@@ -5,14 +5,15 @@ adb shell wm size 1080x2340
 adb shell wm density 420
 adb install -r app/build/outputs/apk/debug/app-debug.apk || { echo "install failed" > out/FAIL.txt; exit 1; }
 adb logcat -c
+adb shell am start -n com.instinctappsv8.koshari.fontlab/.MainActivity >/dev/null; sleep 15
 for p in A B C D E F; do
   for g in 0 1 2; do
     adb shell am force-stop com.instinctappsv8.koshari.fontlab
     adb shell am start -n com.instinctappsv8.koshari.fontlab/.MainActivity --es pair $p --ei page $g >/dev/null
-    sleep 3
+    sleep 9
     adb exec-out screencap -p > out/${p}_$g.png
   done
 done
-adb logcat -d -t 2000 > out/logcat.txt
+adb logcat -d -s AndroidRuntime:E ActivityManager:W > out/logcat.txt
 adb shell getprop ro.build.version.release > out/android_version.txt
 ls -la out
