@@ -40,7 +40,7 @@ All money columns are INTEGER minor units plus a currency code. All ids are rand
 | budget, budget_period | category, amount, period, rollover flag |
 | recurring_rule, recurring_occurrence | schedule, edit scope history, posted or skipped status |
 | certificate | principal, rate, dates, yield events |
-| exchange_rate (reserved for a later version, not built in 1.0) | currency, rate_decimal_text, effective_date |
+| exchange_rate (future placeholder only; no exchange-rate logic or functionality in 1.0) | currency, rate_decimal_text, effective_date |
 | trash_entry | serialised group, deleted_at |
 | settings, backup_log, audit_note | |
 

@@ -24,7 +24,7 @@ Status key: **APPROVE?** = I need your decision before Phase 1 touches it. **DEF
 - Old: a card is an account with a negative balance. A purchase makes the balance more negative. A repayment is a transfer. This is correct and stays. What changes: statement cycle logic is explicit (P-13) and a card never shows "available" above its limit.
 - Example: limit 20,000. Buy 2,000 on the card (expense 2,000, card liability +2,000). Pay 2,000 from CIB later: CIB -2,000, card liability -2,000, expense 0, net worth unchanged at payment. Net worth fell once, on the purchase day.
 
-## P-05 Instalment plans: when is the fee an expense? (APPROVE?)
+## P-05 Instalment plans: when is the fee an expense? (DECIDED)
 - Old: plan with price, down payment, fee percent or fixed (added once), count, first date. Each instalment posts when paid. The fee is added to the plan and appears as part of each payment, so reports show spending spread over the instalments.
 - Problem: the purchase is consumption on the day you buy. Reporting it month by month hides when you actually committed.
 - Options: (A) cash basis, expense when each instalment is paid (old). (B) purchase price is the expense on the purchase date, the fee is a separate finance-charge expense recognised in equal shares as each instalment falls due, liability is the unpaid total. (C) everything on the purchase date.
@@ -32,7 +32,7 @@ Status key: **APPROVE?** = I need your decision before Phase 1 touches it. **DEF
 - Example: phone 12,000.00, 12 months, flat fee 10% (1,200.00), no down payment. Total 13,200.00, instalment 1,100.00. Under B on purchase day: expense 12,000.00 (Electronics) and liability 12,000.00 (unpaid price). The 1,200.00 fee is not recognised yet. Each month: pay 1,100.00 = 1,000.00 principal (liability down) plus 100.00 finance charge (expense). Net worth: -12,000.00 on day one, -100.00 each month. Over the plan: total expense 13,200.00. Under A: expense 1,100.00 per month, net worth does not show the 12,000.00 until paid.
 - **DECIDED: option B** (purchase expense on the purchase date, financing fee recognised separately across the instalments). Approved by you in Telegram 46575898.
 
-## P-06 Loans: schedule, allocation, interest timing (APPROVE?)
+## P-06 Loans: schedule, allocation, interest timing (DECIDED)
 - Old: schedule is computed from dates, not stored. Interest is flat (principal x rate x years) or a fixed amount, with three timings: spread evenly, all in the first payment, all in the last. Which instalment a payment belongs to is guessed from the order of payments. The interest part of a payment is its share by order, scaled if the amount differs.
 - Problem (spec finding): a backdated or partial payment lands on the wrong period and the interest split is wrong.
 - New: the schedule is generated once, stored as rows with stable IDs (period id, due date, principal due, interest due, fees due). Every payment is allocated to specific rows in this order: fees, then interest, then principal, oldest due row first. A partial payment never marks a row complete. Rows can be edited if your lender's schedule differs.
@@ -49,7 +49,7 @@ Status key: **APPROVE?** = I need your decision before Phase 1 touches it. **DEF
 - Rules: lending decreases cash and creates a receivable (not an expense). Collection decreases the receivable and increases cash (not income). Forgiving or writing off an amount is an explicit "write-off" expense event. Backdated payments are ordered by date.
 - Example: lend 3,000.00 to Ahmed from Cash: cash -3,000.00, receivable +3,000.00, net worth 0. He pays back 1,000.00: cash +1,000.00, receivable -1,000.00. You forgive the last 2,000.00: receivable -2,000.00, expense +2,000.00 (category Written off), net worth -2,000.00.
 
-## P-09 Gam3ya accounting (APPROVE?)
+## P-09 Gam3ya accounting (DECIDED)
 - Old: contributions are cash payments linked to the account. Net worth counts none of the money you have paid in and none of what you still owe. So net worth drops by every contribution, then jumps by the whole pot on payout, and then stays too high until the last payment.
 - Options: (A) cash view, as old. (B) claim and obligation view: money paid in before you receive the pot is an asset ("Gam3ya paid in", a claim on the pot). When you receive the pot, that asset is used up and the contributions you still owe become a liability. Admin fee is an expense. Contributions are never counted as expenses.
 - Recommendation: B. It also follows the spec: pending unpaid contributions are not assets, and the payout is recorded separately.
@@ -69,7 +69,7 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 - Question for you: after you have received your pot, should the remaining contributions count as a liability? I recommend yes, because you owe them. If you prefer them as "commitments only", net worth would show +6,000 until they are paid.
 - **DECIDED: option B** (claim and obligation accounting), with the recommended liability treatment. Approved in Telegram 46575898.
 
-## P-10 Savings goals (APPROVE?)
+## P-10 Savings goals (DECIDED)
 - Old: contributing to a goal debits the chosen account and adds to the goal. Goal money is not part of net worth, so contributing 5,000.00 makes net worth drop by 5,000.00 while the money still exists.
 - Spec: goals are earmarks of existing assets, not new assets, and must not inflate or deflate net worth.
 - New: a goal contribution does not move cash. It earmarks an amount on a funding account. Spendable balance = balance minus earmarks (shown as "free to spend"). Withdrawing from a goal releases the earmark. If you also want to physically move money to a savings account, that is a normal transfer.
@@ -80,13 +80,14 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 - Net worth = recognised assets minus recognised liabilities, with a breakdown: liquid cash and bank, savings and deposits, receivables, Gam3ya paid-in, card and pay-later liabilities, loans (principal plus interest already due), instalment plans, payables, Gam3ya obligations. Future commitments (interest not yet due, unpaid instalments not yet due) are shown beside it, not inside it.
 - Old: loans count total payable minus paid, so future interest is already a liability. Example in P-06: after 3 payments of 1,100.00 on the 12,000.00 loan, old liability is 9,900.00 and new is 9,000.00. Net worth is 900.00 higher; the 900.00 of future interest appears as a commitment.
 - History: net worth at any past date is derived from the ledger, not from snapshots taken on certain days.
-- Foreign currency in net worth uses the current manual rate and says so on screen (P-12). Future work, not 1.0: 1.0 is EGP only.
+- Koshari 1.0 is EGP only, so net worth has no foreign-currency part. Foreign-currency valuation is future work and is described only under P-12.
 
-## P-12 Multi-currency and exchange rates (APPROVE?)
+## P-12 Multi-currency and exchange rates (DECIDED)
 - Old: conversions use rates downloaded from the internet. If a rate is missing, the amount is silently shown unconverted (100 USD becomes 100 EGP).
 - New: no internet. Rates are entered by you with an effective date (a rate table). Each foreign-currency transaction stores the rate used and the converted amount, and later rate changes never rewrite history. If a needed rate is missing the figure is marked "rate missing" and excluded from totals with a visible warning. It is never converted 1:1.
 - Example: you hold 100 USD. Rate 48.50 gives 4,850.00 EGP. You update the rate to 50.25 later: the account now shows 5,025.00 EGP and today's net worth moves +175.00, but the 100 USD purchase you recorded last month still shows 4,850.00.
 - **DECIDED: EGP only in 1.0** (Telegram 46575898). No multi-currency or exchange-rate features are built in 1.0. The data model keeps a currency code on every amount so a later version can add them without a rewrite. The rate rules above are kept as the design for that future work.
+- Future work only (not current behaviour): foreign-currency amounts in net worth would use the current manual rate and say so on screen.
 
 ## P-13 Card statement cycles and dates (DEFAULT)
 - A purchase on the closing day belongs to the statement that closes that day. A closing or due day of 29 to 31 moves to the last day of shorter months. Dates are stored as local calendar dates (Africa/Cairo) plus a UTC creation time, so daylight saving changes never shift a purchase to another day. If the due date falls on a weekend or holiday, the app still shows the stated date and adds a note, it does not guess the bank's rule.
@@ -100,7 +101,7 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 - Counted: expenses and loan interest and fees by category. Not counted: transfers, loan principal, card repayments, savings earmarks, receivable lending. A split transaction counts each split in its own category. Roll-over is optional per budget and shows the carried amount. A sub-category rolls up into its parent.
 - Example: budget Food 4,000.00. Spent 3,100.00. Last month unused 400.00 with roll-over on. Allowance 4,400.00, remaining 1,300.00.
 
-## P-16 Outlook and safe-to-spend (APPROVE?)
+## P-16 Outlook and safe-to-spend (DECIDED)
 - Old: for each month, safe to spend = opening balance + expected income - commitments - reserve. It subtracts everything in one step, so it cannot see that the balance dips low before payday.
 - New: a dated timeline from today to the next expected payday: starting liquid cash (credit limits excluded), then each dated inflow and outflow in order. Safe to spend now = lowest projected balance on the timeline minus reserve, never below zero. It shows the lowest balance, its date and the cause. Expected income is a separate, labelled line, included only on its date and with an optional confidence haircut. Three scenarios: Expected, Conservative (uncertain income excluded) and What-if.
 - Example: cash 5,000.00, reserve 500.00. Day 3 bill -3,000.00, day 10 salary share +2,500.00, day 12 rent -4,200.00, day 20 salary +12,000.00, day 25 bill -800.00. Old formula: 5,000 + 14,500 - 8,000 - 500 = 11,000.00 "safe". New: balance after day 12 is 300.00 (lowest), which is 200.00 below your reserve, so safe to spend today is 0.00 and the screen shows a shortfall warning on day 12.
