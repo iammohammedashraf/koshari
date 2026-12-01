@@ -1,8 +1,8 @@
 # 2. Financial policy register
 
-Rule for this register: financial correctness beats matching the old app. Every policy below states what the old app does today (read from its source at commit 49c41ee), what is wrong or ambiguous, my recommendation, and a worked example with the numbers checked by script. **All policies are "awaiting your approval". Nothing is coded.** Amounts are EGP unless stated. Where the old app is fine, I say so and keep it.
+Rule for this register: financial correctness beats matching the old app. Every policy below states what the old app does today (read from its source at commit 49c41ee), what is wrong or ambiguous, my recommendation, and a worked example with the numbers checked by script. **The policies have been approved as plans; they are not awaiting approval. They still require implementation and passing tests. Nothing is coded yet.** Amounts are EGP unless stated. Where the old app is fine, I say so and keep it.
 
-Status key: **APPROVE?** = I need your decision before Phase 1 touches it. **DEFAULT** = I will apply the recommendation unless you object, because it is a pure correctness fix with no judgement in it.
+Status key: **DECIDED** = you decided it. **DEFAULT** = I will apply the recommendation unless you object, because it is a pure correctness fix with no judgement in it.
 
 ## P-01 Money representation and rounding (DEFAULT)
 - Old: every amount is a floating point number (`REAL`). Floating point cannot hold 0.1 exactly: 0.1 + 0.2 gives 0.30000000000000004 and ten additions of 0.1 give 0.9999999999999999.
@@ -84,8 +84,8 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 
 ## P-12 Multi-currency and exchange rates (DECIDED)
 - Old: conversions use rates downloaded from the internet. If a rate is missing, the amount is silently shown unconverted (100 USD becomes 100 EGP).
-- New: no internet. Rates are entered by you with an effective date (a rate table). Each foreign-currency transaction stores the rate used and the converted amount, and later rate changes never rewrite history. If a needed rate is missing the figure is marked "rate missing" and excluded from totals with a visible warning. It is never converted 1:1.
-- Example: you hold 100 USD. Rate 48.50 gives 4,850.00 EGP. You update the rate to 50.25 later: the account now shows 5,025.00 EGP and today's net worth moves +175.00, but the 100 USD purchase you recorded last month still shows 4,850.00.
+- New (future design only, not current behaviour and not part of Koshari 1.0): no internet. Rates are entered by you with an effective date (a rate table). Each foreign-currency transaction stores the rate used and the converted amount, and later rate changes never rewrite history. If a needed rate is missing the figure is marked "rate missing" and excluded from totals with a visible warning. It is never converted 1:1.
+- Example (future design only, not in 1.0): you hold 100 USD. Rate 48.50 gives 4,850.00 EGP. You update the rate to 50.25 later: the account now shows 5,025.00 EGP and today's net worth moves +175.00, but the 100 USD purchase you recorded last month still shows 4,850.00.
 - **DECIDED: EGP only in 1.0** (Telegram 46575898). No multi-currency or exchange-rate features are built in 1.0. The data model keeps a currency code on every amount so a later version can add them without a rewrite. The rate rules above are kept as the design for that future work.
 - Future work only (not current behaviour): foreign-currency amounts in net worth would use the current manual rate and say so on screen.
 
