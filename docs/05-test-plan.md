@@ -18,7 +18,7 @@ Principle: no financial feature is accepted until its worked examples exist as a
 | P-01 | 1,000.00 split by 3 = 333.34, 333.33, 333.33. 0.10 added ten times = 1.00 exactly |
 | P-03 | Transfer 5,000.00 with fee 5.00: CIB -5,005.00, Cash +5,000.00, expense 5.00, net worth -5.00. Reverse: all back to the start |
 | P-04 | Card purchase 2,000.00 then repayment 2,000.00: expense total 2,000.00, net worth change -2,000.00 once |
-| P-05 (B) | 12,000.00 phone, 10% flat fee, 12 months: expense 12,000.00 on day 1, 1,100.00 per month, 100.00 fee expense per month, total expense 13,200.00 |
+| P-05 (B) | 12,000.00 phone, 10% flat fee, 12 months: expense 12,000.00 on day 1, 1,100.00 per month, 100.00 fee expense recognised on each scheduled due date, total expense 13,200.00. Late payment: month-3 instalment unpaid at its due date still recognises the 100.00 fee expense on that date, the 1,100.00 stays outstanding in the liability, and paying it later creates no second expense (total expense still 13,200.00) |
 | P-06 | 12,000.00 loan, fixed interest 1,200.00 spread evenly: partial payment 600.00 to row 1 gives interest 100.00, principal 500.00, row 1 still open |
 | P-07 | Overpayment rejected. Payoff quote 9,300.00 on principal 9,000.00 and future interest 900.00: interest expense 300.00 |
 | P-08 | Lend 3,000.00, collect 1,000.00, forgive 2,000.00: net worth 0, then 0, then -2,000.00 |
