@@ -1,6 +1,6 @@
 # 3. Architecture and database model
 
-Agreed by you in your Telegram approval (message 46466729): Kotlin, Jetpack Compose, Material 3, minSdk 29 (Android 10), package com.instinctappsv8.koshari, Arabic and English, manual exchange rates, 24-week estimate. Everything below is a plan. No app code exists.
+Agreed by you in your Telegram approvals (messages 46466729 and 46575898): Kotlin, Jetpack Compose, Material 3, minSdk 29 (Android 10), package com.instinctappsv8.koshari, Arabic and English, 24-week estimate. EGP only in 1.0: there is no exchange-rate functionality (see P-12). Everything below is a plan. No app code exists.
 
 ## 3.1 Stack (all free)
 - Kotlin, Jetpack Compose, Material 3, Navigation Compose.
@@ -40,7 +40,7 @@ All money columns are INTEGER minor units plus a currency code. All ids are rand
 | budget, budget_period | category, amount, period, rollover flag |
 | recurring_rule, recurring_occurrence | schedule, edit scope history, posted or skipped status |
 | certificate | principal, rate, dates, yield events |
-| exchange_rate | currency, rate_decimal_text, effective_date |
+| exchange_rate (reserved for a later version, not built in 1.0) | currency, rate_decimal_text, effective_date |
 | trash_entry | serialised group, deleted_at |
 | settings, backup_log, audit_note | |
 

@@ -80,7 +80,7 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 - Net worth = recognised assets minus recognised liabilities, with a breakdown: liquid cash and bank, savings and deposits, receivables, Gam3ya paid-in, card and pay-later liabilities, loans (principal plus interest already due), instalment plans, payables, Gam3ya obligations. Future commitments (interest not yet due, unpaid instalments not yet due) are shown beside it, not inside it.
 - Old: loans count total payable minus paid, so future interest is already a liability. Example in P-06: after 3 payments of 1,100.00 on the 12,000.00 loan, old liability is 9,900.00 and new is 9,000.00. Net worth is 900.00 higher; the 900.00 of future interest appears as a commitment.
 - History: net worth at any past date is derived from the ledger, not from snapshots taken on certain days.
-- Foreign currency in net worth uses the current manual rate and says so on screen (P-12).
+- Foreign currency in net worth uses the current manual rate and says so on screen (P-12). Future work, not 1.0: 1.0 is EGP only.
 
 ## P-12 Multi-currency and exchange rates (APPROVE?)
 - Old: conversions use rates downloaded from the internet. If a rate is missing, the amount is silently shown unconverted (100 USD becomes 100 EGP).

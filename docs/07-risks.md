@@ -1,22 +1,23 @@
 # 7. Risks, dependencies and decisions requiring approval
 
-## 7.0 Decided on 2026-12-01 (Telegram 46575898)
-All recommended defaults approved. EGP only. Expensy and Koshari fully separate, Expensy never frozen. Certificates in 1.0. P-05 option B, Gam3ya claim/obligation, chronological safe-to-spend. Real Android font test before the font choice. Phase 1 still needs your explicit approval after you review the finished Phase 0.
+## 7.0 Decided
+- 2026-12-01 (Telegram 46575898): all recommended defaults approved. EGP only in 1.0, no exchange-rate functionality. Expensy and Koshari fully separate, Expensy never frozen. Certificates in 1.0. P-05 option B, Gam3ya claim/obligation, chronological safe-to-spend. Real Android font test before the font choice.
+- 2026-12-02 (Telegram 46678760): font pairing confirmed, option F: Plus Jakarta Sans + IBM Plex Sans Arabic, Western digits as the default. Final rendering check on your A55 later, before release. Pack corrections to 3.1 and 7.1 requested. Phase 1 still needs your explicit approval after you review the finished Phase 0.
 
 ## 7.1 Decisions still open
-Only: the font pairing (after the Android test) and Phase 1 approval. The list below is the original list, kept for the record; items 1 to 8 and 10 are decided.
+Only one: your explicit approval to start Phase 1, after your final review of this pack. The list below is the original list, kept for the record; every item on it is decided.
 
-1. P-05 instalment fee timing (default B).
-2. P-06 stored loan schedule with fees, interest, principal allocation (default approve).
-3. P-09 Gam3ya accounting (default claim and obligation view).
-4. P-10 savings goals as earmarks (default approve).
-5. P-12 do you use foreign currency at all?
-6. P-16 Outlook lowest-balance rule (default approve).
-7. F-071 certificates and term deposits in 1.0 (recommended yes).
-8. Scheduled backup to a local folder in 1.0 (recommended yes).
-9. Font pairing, after the emulator screenshots (provisional: F, Plus Jakarta Sans plus IBM Plex Sans Arabic, since both give true fixed-width Latin digits).
-10. Baseline freeze: please run the A55 checks on build 1.10.2.1 (+46).
-11. Whether to push this pack into the repo on a branch.
+1. P-05 instalment fee timing: DECIDED, option B.
+2. P-06 stored loan schedule with fees, interest, principal allocation: DECIDED, approved as recommended.
+3. P-09 Gam3ya accounting: DECIDED, claim and obligation view.
+4. P-10 savings goals as earmarks: DECIDED, approved.
+5. P-12 foreign currency: DECIDED, EGP only in 1.0, no exchange-rate functionality; the data model keeps a currency code on every amount for later.
+6. P-16 Outlook rule: DECIDED, chronological safe-to-spend.
+7. F-071 certificates and term deposits: DECIDED, in 1.0.
+8. Scheduled backup to a local folder: DECIDED, in 1.0.
+9. Font pairing: DECIDED on 2026-12-02 (Telegram 46678760), option F: Plus Jakarta Sans + IBM Plex Sans Arabic, Western digits by default. The A55 glance before release is a check, not an open decision.
+10. Baseline freeze: DECIDED on 2026-12-01 (Telegram 46575898): there is no freeze. Expensy is never frozen, and the old-app record in 6.4 is simply the baseline the inventory was read from.
+11. Pushing this pack into the repo: DECIDED and done (branch phase0/pack).
 
 ## 7.2 Risks
 

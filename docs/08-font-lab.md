@@ -36,3 +36,5 @@ What the Android render shows:
 - Mixed Arabic and English lines (merchant names, Fawry+, CIB-4411) render without broken shaping.
 
 Recommendation: **F (Plus Jakarta Sans for Latin, IBM Plex Sans Arabic for Arabic)**: fixed-width digits, clean Arabic, a friendlier Latin face than E. E is the fallback if you want a single family. A is not recommended because of uneven digit widths. Final choice is yours. Please also glance at it on your A55; the emulator cannot show real-screen sharpness.
+
+**DECIDED 2026-12-02 (Telegram 46678760): F. Plus Jakarta Sans + IBM Plex Sans Arabic, Western digits as the default. The final rendering check on your A55 happens later, before release.**
