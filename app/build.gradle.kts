@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "com.instinctappsv8.koshari.fontlab"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.instinctappsv8.koshari.fontlab"
         minSdk = 29
