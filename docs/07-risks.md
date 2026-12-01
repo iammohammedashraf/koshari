@@ -1,6 +1,11 @@
 # 7. Risks, dependencies and decisions requiring approval
 
-## 7.1 Decisions I need from you
+## 7.0 Decided on 2026-12-01 (Telegram 46575898)
+All recommended defaults approved. EGP only. Expensy and Koshari fully separate, Expensy never frozen. Certificates in 1.0. P-05 option B, Gam3ya claim/obligation, chronological safe-to-spend. Real Android font test before the font choice. Phase 1 still needs your explicit approval after you review the finished Phase 0.
+
+## 7.1 Decisions still open
+Only: the font pairing (after the Android test) and Phase 1 approval. The list below is the original list, kept for the record; items 1 to 8 and 10 are decided.
+
 1. P-05 instalment fee timing (default B).
 2. P-06 stored loan schedule with fees, interest, principal allocation (default approve).
 3. P-09 Gam3ya accounting (default claim and obligation view).
@@ -20,6 +25,7 @@
 | Loss of the signing key | Cannot update the installed app | You hold the key, secure backup, plan in 3.6 |
 | Floating-point data in old backups | Tiny mismatches on import | Reconciliation report, documented rounding |
 | Policy changes alter your known balances | Surprise | Every change shown with examples, report lists each difference |
+| Currency expansion later | Rework | Currency code stored on every amount |
 | Arabic numerals are not fixed-width in any tested font | Columns can look uneven | Use Latin digits in amounts by default, numeral choice documented |
 | Bidirectional text bug (minus sign and dates reorder) | Wrong-looking amounts | Isolate values, use a true minus sign, tested in the prototype |
 | Emulator is not an A55 | Font rendering and speed differ | A55 manual checks |

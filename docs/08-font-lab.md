@@ -1,6 +1,6 @@
 # 8. Font comparison prototype
 
-Throwaway Android lab in the private repo, branch `phase0/font-lab` (https://github.com/iammohammedashraf/koshari/tree/phase0/font-lab). It is not Koshari. It shows six pairings A to F as Latin plus Arabic text with amounts, dates, minus signs, columns and the Arabic and Western digit sets. The Compose emulator screenshots are still being produced (first CI build failed on a compileSdk setting, fixed and re-running). The pictures below are Chrome renderings of the same fonts and are not what Android will draw, so the final choice waits for the emulator images and for your A55.
+Throwaway Android lab in the private repo, branch `phase0/font-lab` (https://github.com/iammohammedashraf/koshari/tree/phase0/font-lab). It is not Koshari. It shows six pairings A to F as Latin plus Arabic text with amounts, dates, minus signs, columns and the Arabic and Western digit sets. The Compose lab now builds and renders on an Android 14 emulator (CI run 46751780064). The pictures show fonts A, E, F on page 1, but an emulator pop-up (System UI isn't responding, a CI emulator hiccup) covers the lower half, so **the Android test is not finished**: a rerun that dismisses the pop-up is still needed before a font is chosen (your instruction, Telegram 46575898). The pictures below are Chrome renderings of the same fonts and are not what Android will draw, so the final choice waits for the emulator images and for your A55.
 
 Measured facts (font files audited by script):
 - Metropolis (public domain): Latin digits have different widths (357 to 683 units) and there is no fixed-width digit feature. It **fails the column-alignment rule** for money.
@@ -19,3 +19,8 @@ Provisional recommendation: **F** (Plus Jakarta Sans plus IBM Plex Sans Arabic) 
 ![B vs F](BF.png)
 
 ![C vs D](CD.png)
+
+
+Android emulator, page 1: A (left), E (middle), F (right). Top half is readable, the dialog is an emulator artefact.
+
+![Android run](android-run3.png)

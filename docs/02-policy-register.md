@@ -30,7 +30,7 @@ Status key: **APPROVE?** = I need your decision before Phase 1 touches it. **DEF
 - Options: (A) cash basis, expense when each instalment is paid (old). (B) purchase price is the expense on the purchase date, the fee is a separate finance-charge expense recognised in equal shares as each instalment falls due, liability is the unpaid total. (C) everything on the purchase date.
 - Recommendation: B. It matches the spec rule "do not create a second expense when the card is repaid" and keeps fees visible as their own line.
 - Example: phone 12,000.00, 12 months, flat fee 10% (1,200.00), no down payment. Total 13,200.00, instalment 1,100.00. Under B on purchase day: expense 12,000.00 (Electronics) and liability 12,000.00 (unpaid price). The 1,200.00 fee is not recognised yet. Each month: pay 1,100.00 = 1,000.00 principal (liability down) plus 100.00 finance charge (expense). Net worth: -12,000.00 on day one, -100.00 each month. Over the plan: total expense 13,200.00. Under A: expense 1,100.00 per month, net worth does not show the 12,000.00 until paid.
-- Decision needed: A or B. Default if you do not choose: B.
+- **DECIDED: option B** (purchase expense on the purchase date, financing fee recognised separately across the instalments). Approved by you in Telegram 46575898.
 
 ## P-06 Loans: schedule, allocation, interest timing (APPROVE?)
 - Old: schedule is computed from dates, not stored. Interest is flat (principal x rate x years) or a fixed amount, with three timings: spread evenly, all in the first payment, all in the last. Which instalment a payment belongs to is guessed from the order of payments. The interest part of a payment is its share by order, scaled if the amount differs.
@@ -67,14 +67,14 @@ Status key: **APPROVE?** = I need your decision before Phase 1 touches it. **DEF
 
 Under B net worth never moves unless there is an admin fee, which matches reality: a Gam3ya is a savings and obligation scheme, not income. Cash reports are unchanged.
 - Question for you: after you have received your pot, should the remaining contributions count as a liability? I recommend yes, because you owe them. If you prefer them as "commitments only", net worth would show +6,000 until they are paid.
-- Decision needed: A or B, and the liability question. Default if you do not choose: B with the liability.
+- **DECIDED: option B** (claim and obligation accounting), with the recommended liability treatment. Approved in Telegram 46575898.
 
 ## P-10 Savings goals (APPROVE?)
 - Old: contributing to a goal debits the chosen account and adds to the goal. Goal money is not part of net worth, so contributing 5,000.00 makes net worth drop by 5,000.00 while the money still exists.
 - Spec: goals are earmarks of existing assets, not new assets, and must not inflate or deflate net worth.
 - New: a goal contribution does not move cash. It earmarks an amount on a funding account. Spendable balance = balance minus earmarks (shown as "free to spend"). Withdrawing from a goal releases the earmark. If you also want to physically move money to a savings account, that is a normal transfer.
 - Example: Cash account 20,000.00. Goal "Car" earmark 5,000.00 from this account. Net worth 20,000.00 (unchanged), free to spend 15,000.00, goal progress 5,000.00. Old app: account shows 15,000.00 and net worth 15,000.00.
-- Decision needed: earmark model (recommended) or keep the old "money leaves the account" model. Default: earmark.
+- **DECIDED: recommended default (earmark model)**. Approved in Telegram 46575898.
 
 ## P-11 Net worth definition and history (DEFAULT)
 - Net worth = recognised assets minus recognised liabilities, with a breakdown: liquid cash and bank, savings and deposits, receivables, Gam3ya paid-in, card and pay-later liabilities, loans (principal plus interest already due), instalment plans, payables, Gam3ya obligations. Future commitments (interest not yet due, unpaid instalments not yet due) are shown beside it, not inside it.
@@ -86,7 +86,7 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 - Old: conversions use rates downloaded from the internet. If a rate is missing, the amount is silently shown unconverted (100 USD becomes 100 EGP).
 - New: no internet. Rates are entered by you with an effective date (a rate table). Each foreign-currency transaction stores the rate used and the converted amount, and later rate changes never rewrite history. If a needed rate is missing the figure is marked "rate missing" and excluded from totals with a visible warning. It is never converted 1:1.
 - Example: you hold 100 USD. Rate 48.50 gives 4,850.00 EGP. You update the rate to 50.25 later: the account now shows 5,025.00 EGP and today's net worth moves +175.00, but the 100 USD purchase you recorded last month still shows 4,850.00.
-- Question: do you use any foreign currency at all? If not, multi-currency can be reduced to a hidden advanced option. Default: keep it, off the main screens.
+- **DECIDED: EGP only in 1.0** (Telegram 46575898). No multi-currency or exchange-rate features are built in 1.0. The data model keeps a currency code on every amount so a later version can add them without a rewrite. The rate rules above are kept as the design for that future work.
 
 ## P-13 Card statement cycles and dates (DEFAULT)
 - A purchase on the closing day belongs to the statement that closes that day. A closing or due day of 29 to 31 moves to the last day of shorter months. Dates are stored as local calendar dates (Africa/Cairo) plus a UTC creation time, so daylight saving changes never shift a purchase to another day. If the due date falls on a weekend or holiday, the app still shows the stated date and adds a note, it does not guess the bank's rule.
@@ -104,7 +104,7 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 - Old: for each month, safe to spend = opening balance + expected income - commitments - reserve. It subtracts everything in one step, so it cannot see that the balance dips low before payday.
 - New: a dated timeline from today to the next expected payday: starting liquid cash (credit limits excluded), then each dated inflow and outflow in order. Safe to spend now = lowest projected balance on the timeline minus reserve, never below zero. It shows the lowest balance, its date and the cause. Expected income is a separate, labelled line, included only on its date and with an optional confidence haircut. Three scenarios: Expected, Conservative (uncertain income excluded) and What-if.
 - Example: cash 5,000.00, reserve 500.00. Day 3 bill -3,000.00, day 10 salary share +2,500.00, day 12 rent -4,200.00, day 20 salary +12,000.00, day 25 bill -800.00. Old formula: 5,000 + 14,500 - 8,000 - 500 = 11,000.00 "safe". New: balance after day 12 is 300.00 (lowest), which is 200.00 below your reserve, so safe to spend today is 0.00 and the screen shows a shortfall warning on day 12.
-- Decision needed: approve the lowest-balance rule. Default: approve.
+- **DECIDED: approved** (chronological lowest-balance rule), Telegram 46575898.
 
 ## P-17 Expected income versus received income (DEFAULT)
 - Salary is a recurring expected income. It becomes income only when you confirm it received. Until then it appears only in Outlook, labelled expected. Irregular income is excluded from Conservative scenarios.
@@ -120,6 +120,7 @@ Under B net worth never moves unless there is an admin fee, which matches realit
 - Loan interest and bank/transfer fees are expenses and appear in category reports. Loan principal, card repayments and transfers are not. Savings yield credited by a bank is income when you record it; the app does not post yield by itself.
 
 ## Register summary
-- Need your decision: P-05, P-06, P-09, P-10, P-12 (question), P-16.
+- **Status update:** you approved all recommended defaults and the open policies on 2026-12-01 (Telegram 46575898), including P-05 option B, P-09 Gam3ya, P-16 chronological safe-to-spend. P-12 reduced to EGP only. Policies are approved as plans. Each is still proven by tests before its feature counts as done.
+- Formerly open: P-05, P-06, P-09, P-10, P-12, P-16. P-06 and P-10 were approved as recommended.
 - Defaults that apply unless you object: P-01, P-02, P-03, P-04, P-07, P-08, P-11, P-13, P-14, P-15, P-17, P-18, P-19, P-20.
 - Each policy becomes a set of executable acceptance tests (section 5) before the feature is coded.

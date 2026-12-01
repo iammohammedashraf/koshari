@@ -47,6 +47,7 @@ All money columns are INTEGER minor units plus a currency code. All ids are rand
 Rules enforced by the database: foreign keys on, CHECK that legs of an event sum to zero in main currency where the kind requires it, unique constraints for one posting per recurring occurrence, loan period or Gam3ya period (no double posting).
 
 ## 3.4 Migration from the old app
+Expensy stays a separate, living project and is never changed, frozen or stopped because of Koshari (your decision, Telegram 46575898). Koshari only reads a backup file that you export from Expensy. EGP only in 1.0; every amount still carries a currency code.
 Import reads an Expensy JSON backup, shows a preview (counts, balances, mismatches), converts doubles to minor units with a documented rounding, creates opening events and replays history, then shows a reconciliation report: old balance vs new balance per account. Differences caused by the policy changes are listed, never hidden. The import is blocked if the file is corrupt or from a newer schema.
 
 ## 3.5 Backup format

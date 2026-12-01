@@ -17,7 +17,7 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 | F-007 | Savings account target, yield, lock-until | IN | Informational fields; no automatic interest postings without your OK |
 | F-008 | Gold accounts (karat, grams, gold price) | OUT | Your instruction |
 | F-009 | Reconcile account or card balance against a real figure | IN* | Becomes an explicit adjustment event with a reason (P-19) |
-| F-010 | Multi-currency accounts | IN* | Manual rates with dates, no silent fallback (P-12) |
+| F-010 | Multi-currency accounts | LATER | EGP only in 1.0 (Telegram 46575898). Currency code stays in the data model for future expansion |
 | F-011 | Account detail: period strip, filters, search, linked items | IN | |
 | F-012 | Net worth with history chart and snapshots | IN* | History derived from the ledger, not stored guesses (P-11) |
 | F-013 | Fixed assets list (property, car and similar) | OUT | Your instruction (assets) |
@@ -29,7 +29,7 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 | F-020 | Income, expense entry with date, note, category, account | IN | |
 | F-021 | Numeric keypad with an expression evaluator (12+30*2) | IN | Evaluated in exact decimal, not floating point |
 | F-022 | Transfers between accounts, one record, optional fee with fee account | IN* | Fee is a real expense, reversal reverses it (P-03) |
-| F-023 | Cross-currency transfer with destination amount | IN* | Stores both amounts and the rate used |
+| F-023 | Cross-currency transfer with destination amount | LATER | EGP only in 1.0 |
 | F-024 | Split transaction across categories | IN | Splits must sum exactly (P-01) |
 | F-025 | Split a payment across several accounts | IN | Covered by backup and trash restore tests |
 | F-026 | Edit, delete with undo, trash with restore, auto-delete after N days | IN* | Delete is a reversal event; restore is atomic for every linked record (P-18) |
@@ -71,7 +71,7 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 | F-068 | Card instalment plans: price, down payment, fee percent or fixed, count, first date | IN* | P-05 |
 | F-069 | Instalment skip/pay progress, early settlement, commitments view | IN* | |
 | F-070 | Card statement view, available credit after instalments, settle card | IN* | P-04, P-13 |
-| F-071 | Certificates / term deposits with yield collection and early redemption | IN (needs your OK) | Genuine finance. Not on your exclusion list, so I recommend keeping it. Say if you want it out |
+| F-071 | Certificates / term deposits with yield collection and early redemption | IN | You approved it for 1.0 (Telegram 46575898). Keep it practical and simple |
 | F-072 | Recurring payments and bills: frequency, auto-pay, skip, history, variable amount | IN* | Edit scope this / future / all (P-14) |
 | F-073 | Recurring transfers | IN | |
 | F-074 | Upcoming 7 / 45 day commitments | IN | |
@@ -118,7 +118,7 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 | F-131 | Scheduled auto-backup to a chosen local folder | IN | Local folder only |
 | F-132 | Importer for the Expensy backup format | IN | Spec section 10.3. Migration preview and reconciliation report |
 | F-133 | Importers for TrackWallet CSV and GreenStash | LATER | Upstream-only (class D) |
-| F-134 | Online exchange and gold rates | OUT | No internet permission, manual rates |
+| F-134 | Online exchange and gold rates | OUT | No internet permission. Manual rates are also LATER with F-010 |
 | F-135 | Currency converter screen | OUT | Your instruction |
 | F-136 | What's new screen, About, GitHub links, donate link | OUT | Not applicable to a private app. Version and licence notices stay |
 | F-137 | App lock / PIN | OUT | Your instruction. Not present in the old app either |
@@ -126,4 +126,4 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 
 ## 1.8 Totals
 
-IN: 69 items (26 of them change financial behaviour). LATER: 5. OUT: 11. Total 85 rows, nothing unclassified. If you disagree with any row, tell me the ID. F-071 (certificates) is the only item I put in 1.0 that is not covered by your instruction.
+IN: 67 items. LATER: 7 (F-010 and F-023 added by your EGP-only decision). OUT: 11. Total 85 rows. Nothing is unclassified. If you disagree with any row, tell me the ID.

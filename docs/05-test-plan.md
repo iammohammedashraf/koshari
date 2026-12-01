@@ -25,7 +25,7 @@ Principle: no financial feature is accepted until its worked examples exist as a
 | P-09 (B) | 10 members, 1,000.00, turn month 4: net worth effect 0 for months 1 to 10 |
 | P-10 | Earmark 5,000.00 on a 20,000.00 account: net worth 20,000.00, free to spend 15,000.00 |
 | P-11 | Loan after 3 payments of 1,100.00: liability 9,000.00, commitment 900.00 shown separately |
-| P-12 | 100 USD at 48.50 = 4,850.00, at 50.25 = 5,025.00. Missing rate: amount flagged and excluded, never 1:1 |
+| P-12 | Deferred (EGP only). 1.0 test: every amount carries the currency code EGP and non-EGP input is rejected |
 | P-13 | Closing day 31: Feb 2027 closes 28 Feb. Purchase at 23:59 Cairo time on closing day stays on that statement |
 | P-14 | Rent change "this and future" from March leaves January and February untouched |
 | P-15 | Food budget 4,000.00 + roll-over 400.00 - spent 3,100.00 = 1,300.00 remaining |
@@ -36,5 +36,5 @@ Principle: no financial feature is accepted until its worked examples exist as a
 ## 5.3 Release gates
 Every unit and property test passes. Reconciliation report on your real backup shows only explained differences. Manual A55 checklist signed off by you. No test is skipped or loosened to pass.
 
-## 5.4 Baseline testing (for the freeze)
-The old app baseline 1.10.2.1 passed its emulator run (CI run 46742303892). The A55 on-device checks are still yours to do. The old app will be frozen (tag, release, hashes recorded) after you confirm them.
+## 5.4 Baseline
+The old app baseline 1.10.2.1 passed its emulator run (CI run 46742303892). Expensy is not frozen; it keeps developing separately (Telegram 46575898). Koshari's tests are written from the approved policies, not from Expensy's behaviour.
