@@ -1,0 +1,237 @@
+package com.instinctappsv8.koshari.ledger
+
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/**
+ * Acceptance tests for P-02, P-03, P-04, P-19, P-20 from docs/05-test-plan.md
+ * (branch phase0/pack). Amounts in the test names are EGP.
+ */
+class LedgerTest {
+
+    private val opening = Category("cat-opening", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val groceries = Category("cat-groceries", "Groceries", CategoryKind.EXPENSE)
+    private val electronics = Category("cat-electronics", "Electronics", CategoryKind.EXPENSE)
+    private val fees = Category("cat-fees", "Fees", CategoryKind.EXPENSE)
+    private val salary = Category("cat-salary", "Salary", CategoryKind.INCOME)
+    private val reconciliation = Category(
+        "cat-recon", "Reconciliation difference", CategoryKind.ADJUSTMENT, countsAsSpending = false,
+    )
+
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val cib = Account("acc-cib", "CIB", AccountKind.BANK)
+    private val card = Account("acc-card", "Credit card", AccountKind.CARD, creditLimit = egp("20000.00"))
+
+    private val ledger = Ledger(
+        accounts = listOf(cash, cib, card).associateBy { it.id },
+        categories = listOf(opening, groceries, electronics, fees, salary, reconciliation).associateBy { it.id },
+    )
+
+    private val day1: LocalDate = LocalDate.of(2026, 12, 1)
+    private val day2: LocalDate = LocalDate.of(2026, 12, 2)
+    private val t0: Instant = Instant.parse("2026-12-01T10:00:00Z")
+    private fun tLater(): Instant = t0.plusSeconds(ledger.events.size * 60L + 60)
+
+    private fun open(account: Account, amount: String) =
+        ledger.postOpeningBalance(account.id, egp(amount), opening.id, day1, tLater())
+
+    // P-02 -----------------------------------------------------------------
+
+    @Test
+    fun `P-02 correcting 300 to 350 reverses the original and moves the balance -50`() {
+        open(cash, "1000.00")
+        val original = ledger.postExpense(cash.id, groceries.id, egp("300.00"), day1, tLater())
+
+        val replacement = LedgerEvent(
+            id = newId(), effectiveDate = day1, createdAt = tLater(),
+            kind = EventKind.EXPENSE, groupId = newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-350.00")),
+                LedgerLeg(id = newId(), categoryId = groceries.id, amount = egp("350.00")),
+            ),
+        )
+        ledger.edit(original.id, replacement, tLater())
+
+        assertEquals(egp("650.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("350.00"), ledger.totalSpending())
+        // The original stays visible in the audit trail, with its reversal.
+        assertTrue(ledger.events.any { it.id == original.id })
+        val reversal = ledger.events.single { it.reversesEventId == original.id }
+        assertEquals(EventKind.REVERSAL, reversal.kind)
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `P-02 double reversal is rejected`() {
+        open(cash, "100.00")
+        val expense = ledger.postExpense(cash.id, groceries.id, egp("10.00"), day1, tLater())
+        ledger.reverse(expense.id, day2, tLater())
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(expense.id, day2, tLater()) }
+    }
+
+    // P-03 -----------------------------------------------------------------
+
+    @Test
+    fun `P-03 transfer 5000 with fee 5 from CIB`() {
+        open(cib, "20000.00")
+        open(cash, "0.00")
+        ledger.postTransfer(
+            fromAccountId = cib.id, toAccountId = cash.id, amount = egp("5000.00"),
+            date = day1, createdAt = tLater(),
+            fee = egp("5.00"), feeAccountId = cib.id, feeCategoryId = fees.id,
+        )
+        assertEquals(egp("14995.00"), ledger.balanceOf(cib.id)) // -5,005.00
+        assertEquals(egp("5000.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("5.00"), ledger.totalSpending()) // fee is an expense
+        assertEquals(egp("19995.00"), ledger.netWorth()) // net worth -5.00
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `P-03 and P-18 reversing a transfer reverses the fee with it, all back to the start`() {
+        open(cib, "20000.00")
+        open(cash, "0.00")
+        val posted = ledger.postTransfer(
+            fromAccountId = cib.id, toAccountId = cash.id, amount = egp("5000.00"),
+            date = day1, createdAt = tLater(),
+            fee = egp("5.00"), feeAccountId = cib.id, feeCategoryId = fees.id,
+        )
+        ledger.reverseGroup(posted.first().groupId, day2, tLater())
+        assertEquals(egp("20000.00"), ledger.balanceOf(cib.id))
+        assertEquals(egp("0.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("0.00"), ledger.totalSpending())
+        assertEquals(egp("20000.00"), ledger.netWorth())
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `P-18 a partially reversed group refuses a group reversal`() {
+        open(cib, "20000.00")
+        open(cash, "0.00")
+        val posted = ledger.postTransfer(
+            fromAccountId = cib.id, toAccountId = cash.id, amount = egp("5000.00"),
+            date = day1, createdAt = tLater(),
+            fee = egp("5.00"), feeAccountId = cib.id, feeCategoryId = fees.id,
+        )
+        ledger.reverse(posted[1].id, day2, tLater()) // reverse the fee alone
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverseGroup(posted.first().groupId, day2, tLater())
+        }
+    }
+
+    // P-04 -----------------------------------------------------------------
+
+    @Test
+    fun `P-04 card purchase 2000 then repayment 2000 - expense once, net worth -2000 once`() {
+        open(cib, "10000.00")
+        ledger.postCardPurchase(card.id, electronics.id, egp("2000.00"), day1, tLater())
+        assertEquals(egp("-2000.00"), ledger.balanceOf(card.id))
+        assertEquals(egp("8000.00"), ledger.netWorth()) // net worth fell on purchase day
+
+        ledger.postTransfer(cib.id, card.id, egp("2000.00"), day2, tLater())
+        assertEquals(egp("0.00"), ledger.balanceOf(card.id))
+        assertEquals(egp("8000.00"), ledger.balanceOf(cib.id))
+        assertEquals(egp("2000.00"), ledger.totalSpending()) // no second expense
+        assertEquals(egp("8000.00"), ledger.netWorth()) // unchanged at payment
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    // P-19 -----------------------------------------------------------------
+
+    @Test
+    fun `P-19 app 10230 vs bank 10200 posts one adjustment of -30`() {
+        open(cash, "10230.00")
+        val adjustment = ledger.postAdjustment(
+            accountId = cash.id, realBalance = egp("10200.00"),
+            reasonCategoryId = reconciliation.id, date = day1, createdAt = tLater(),
+            reason = "Bank statement 2026-12-01",
+        )
+        assertEquals(egp("10200.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("-30.00"), adjustment.legs.first { it.accountId == cash.id }.amount)
+        // Counted in cash flow, not as spending (P-19/P-20).
+        assertEquals(egp("0.00"), ledger.totalSpending())
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    // P-20 -----------------------------------------------------------------
+
+    @Test
+    fun `P-20 transfers and repayments are never income or expense`() {
+        open(cib, "10000.00")
+        ledger.postTransfer(cib.id, cash.id, egp("1000.00"), day1, tLater())
+        ledger.postIncome(cib.id, salary.id, egp("12000.00"), day1, tLater())
+        // Only the explicit expense events count; the transfer created none.
+        assertEquals(egp("0.00"), ledger.totalSpending())
+        assertEquals(egp("22000.00"), ledger.netWorth()) // 10,000 + 12,000 income; the 1,000 transfer moves nothing
+    }
+
+    // Validation and property tests ----------------------------------------
+
+    @Test
+    fun `legs that do not sum to zero are refused`() {
+        assertFailsWith<IllegalArgumentException> {
+            ledger.post(
+                LedgerEvent(
+                    id = newId(), effectiveDate = day1, createdAt = tLater(),
+                    kind = EventKind.EXPENSE, groupId = newId(),
+                    legs = listOf(
+                        LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-10.00")),
+                        LedgerLeg(id = newId(), categoryId = groceries.id, amount = egp("9.99")),
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `non-EGP legs are refused (P-12)`() {
+        assertFailsWith<IllegalArgumentException> {
+            ledger.post(
+                LedgerEvent(
+                    id = newId(), effectiveDate = day1, createdAt = tLater(),
+                    kind = EventKind.EXPENSE, groupId = newId(),
+                    legs = listOf(
+                        LedgerLeg(id = newId(), accountId = cash.id, amount = Money.ofMajor("-10", Currency.JPY)),
+                        LedgerLeg(id = newId(), categoryId = groceries.id, amount = Money.ofMajor("10", Currency.JPY)),
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `property rebuilt balance always equals cached balance`() {
+        val rng = Random(20261202)
+        repeat(300) {
+            when (rng.nextInt(4)) {
+                0 -> ledger.postExpense(cash.id, groceries.id, egp(rng.nextInt(1, 5000).toString() + ".00"), day1, tLater())
+                1 -> ledger.postIncome(cash.id, salary.id, egp(rng.nextInt(1, 9000).toString() + ".00"), day1, tLater())
+                2 -> ledger.postTransfer(cash.id, cib.id, egp(rng.nextInt(1, 2000).toString() + ".00"), day1, tLater())
+                else -> ledger.postCardPurchase(card.id, electronics.id, egp(rng.nextInt(1, 1500).toString() + ".00"), day1, tLater())
+            }
+        }
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `property reversal returns every balance to its prior value`() {
+        val rng = Random(42)
+        val posted = mutableListOf<LedgerEvent>()
+        repeat(200) {
+            posted += ledger.postExpense(cash.id, groceries.id, egp(rng.nextInt(1, 999).toString() + ".00"), day1, tLater())
+        }
+        posted.forEach { ledger.reverse(it.id, day2, tLater()) }
+        assertEquals(egp("0.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("0.00"), ledger.totalSpending())
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    private fun egp(amount: String): Money = Money.ofMajor(amount, Currency.EGP)
+}

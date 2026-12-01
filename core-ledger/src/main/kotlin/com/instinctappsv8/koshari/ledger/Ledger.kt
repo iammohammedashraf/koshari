@@ -1,0 +1,155 @@
+package com.instinctappsv8.koshari.ledger
+
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Koshari10
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * The single source of truth (P-02): an append-only list of posted events.
+ * Account balances are a cache derived from events and rebuildable at any time;
+ * [integrityCheck] compares the cache against a rebuild.
+ *
+ * In-memory reference implementation of the posting rules. The data layer
+ * (Room) persists the same events and legs; every multi-record change there
+ * runs in one database transaction.
+ */
+class Ledger(
+    val accounts: Map<String, Account>,
+    val categories: Map<String, Category>,
+) {
+    private val _events = mutableListOf<LedgerEvent>()
+    val events: List<LedgerEvent> get() = _events
+
+    private val eventById = mutableMapOf<String, LedgerEvent>()
+    private val reversedIds = mutableSetOf<String>()
+    private val cachedBalances = mutableMapOf<String, Money>()
+
+    init {
+        accounts.keys.forEach { cachedBalances[it] = Money.zero(Currency.EGP) }
+    }
+
+    /** Post a new event. Validates the P-01/P-02/P-12 rules before anything is recorded. */
+    fun post(event: LedgerEvent): LedgerEvent {
+        require(event.id !in eventById) { "duplicate event id ${event.id}" }
+        require(event.legs.isNotEmpty()) { "an event needs at least one leg" }
+        require(event.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
+        validateLegs(event)
+        record(event)
+        return event
+    }
+
+    /**
+     * Reverse an active event (P-02). The original stays in the trail; the
+     * reversal carries negated legs and links back with reversesEventId.
+     * Reversing twice is rejected.
+     */
+    fun reverse(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent {
+        val original = eventById[eventId] ?: throw IllegalArgumentException("unknown event $eventId")
+        require(eventId !in reversedIds) { "event $eventId is already reversed" }
+        val reversal = LedgerEvent(
+            id = newId(),
+            effectiveDate = effectiveDate,
+            createdAt = createdAt,
+            kind = EventKind.REVERSAL,
+            groupId = original.groupId,
+            reversesEventId = original.id,
+            note = note ?: "Reversal of ${original.id}",
+            source = original.source,
+            legs = original.legs.map { it.copy(id = newId(), amount = -it.amount) },
+        )
+        reversedIds += eventId
+        record(reversal)
+        return reversal
+    }
+
+    /**
+     * Reverse every still-active event of one user action in one step (P-03:
+     * reversing a transfer reverses its fee; P-18: a group restores together or
+     * not at all). If any member is already reversed the whole call is refused
+     * and nothing is posted.
+     */
+    fun reverseGroup(groupId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): List<LedgerEvent> {
+        val members = _events.filter { it.groupId == groupId && it.kind != EventKind.REVERSAL }
+        require(members.isNotEmpty()) { "no active events in group $groupId" }
+        val active = members.filter { it.id !in reversedIds }
+        require(active.size == members.size) {
+            "group $groupId is partially reversed; refusing a partial reversal"
+        }
+        return members.map { reverse(it.id, effectiveDate, createdAt, note) }
+    }
+
+    /** An edit is a reversal plus a new event (P-02); the original stays visible. */
+    fun edit(eventId: String, replacement: LedgerEvent, createdAt: Instant): LedgerEvent {
+        reverse(eventId, replacement.effectiveDate, createdAt, note = "Edit of $eventId")
+        return post(replacement)
+    }
+
+    /** Cached balance (P-02: a cache, rebuildable from events at any time). */
+    fun balanceOf(accountId: String): Money =
+        cachedBalances[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+
+    /** Rebuilt from the event list alone; the derivation the integrity check trusts. */
+    fun rebuildBalance(accountId: String): Money {
+        if (accountId !in accounts) throw IllegalArgumentException("unknown account $accountId")
+        return _events.flatMap { it.legs }
+            .filter { it.accountId == accountId }
+            .fold(Money.zero(Currency.EGP)) { acc, leg -> acc + leg.amount }
+    }
+
+    data class IntegrityIssue(val accountId: String, val cached: Money, val rebuilt: Money)
+
+    /** P-02: rebuilt balance versus cached balance for every account. */
+    fun integrityCheck(): List<IntegrityIssue> =
+        accounts.keys.mapNotNull { id ->
+            val cached = balanceOf(id)
+            val rebuilt = rebuildBalance(id)
+            if (cached != rebuilt) IntegrityIssue(id, cached, rebuilt) else null
+        }
+
+    /** Net worth: recognised assets minus recognised liabilities (P-11). At this
+     * layer that is the sum of account balances; receivables, Gam3ya, loans and
+     * the breakdown land with their own modules. Future commitments never enter. */
+    fun netWorth(): Money =
+        accounts.keys.fold(Money.zero(Currency.EGP)) { acc, id -> acc + balanceOf(id) }
+
+    /** Spending by category: expense-category legs that count as spending (P-15, P-20). */
+    fun spendingByCategory(): Map<String, Money> {
+        val out = mutableMapOf<String, Money>()
+        for (event in _events) {
+            for (leg in event.legs) {
+                val catId = leg.categoryId ?: continue
+                val category = categories.getValue(catId)
+                if (category.kind == CategoryKind.EXPENSE && category.countsAsSpending) {
+                    out[catId] = (out[catId] ?: Money.zero(Currency.EGP)) + leg.amount
+                }
+            }
+        }
+        return out
+    }
+
+    /** Total spending across all spending categories (P-20). */
+    fun totalSpending(): Money =
+        spendingByCategory().values.fold(Money.zero(Currency.EGP)) { a, b -> a + b }
+
+    private fun validateLegs(event: LedgerEvent) {
+        for (leg in event.legs) {
+            Koshari10.requireEgp(leg.amount)
+            leg.accountId?.let { require(it in accounts) { "unknown account $it" } }
+            leg.categoryId?.let { require(it in categories) { "unknown category $it" } }
+        }
+        val sum = event.legs.fold(Money.zero(Currency.EGP)) { acc, leg -> acc + leg.amount }
+        require(sum.isZero()) {
+            "legs of event ${event.id} must sum to zero, got ${sum.format()} (${event.kind})"
+        }
+    }
+
+    private fun record(event: LedgerEvent) {
+        _events += event
+        eventById[event.id] = event
+        for (leg in event.legs) {
+            leg.accountId?.let { cachedBalances[it] = cachedBalances.getValue(it) + leg.amount }
+        }
+    }
+}

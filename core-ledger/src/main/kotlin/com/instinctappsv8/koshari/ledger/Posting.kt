@@ -1,0 +1,180 @@
+package com.instinctappsv8.koshari.ledger
+
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * Posting helpers, one per policy-shaped user action. Each builds balanced
+ * events and posts them through [Ledger.post] so every validation applies.
+ */
+
+/** Opening balances are events too (P-02). */
+fun Ledger.postOpeningBalance(
+    accountId: String,
+    amount: Money,
+    openingCategoryId: String,
+    date: LocalDate,
+    createdAt: Instant,
+): LedgerEvent = post(
+    LedgerEvent(
+        id = newId(),
+        effectiveDate = date,
+        createdAt = createdAt,
+        kind = EventKind.OPENING_BALANCE,
+        groupId = newId(),
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = accountId, amount = amount),
+            LedgerLeg(id = newId(), categoryId = openingCategoryId, amount = -amount),
+        ),
+    ),
+)
+
+fun Ledger.postExpense(
+    accountId: String,
+    categoryId: String,
+    amount: Money,
+    date: LocalDate,
+    createdAt: Instant,
+    note: String? = null,
+    source: EventSource = EventSource.MANUAL,
+): LedgerEvent = post(
+    LedgerEvent(
+        id = newId(),
+        effectiveDate = date,
+        createdAt = createdAt,
+        kind = EventKind.EXPENSE,
+        groupId = newId(),
+        note = note,
+        source = source,
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = accountId, amount = -amount),
+            LedgerLeg(id = newId(), categoryId = categoryId, amount = amount),
+        ),
+    ),
+)
+
+fun Ledger.postIncome(
+    accountId: String,
+    categoryId: String,
+    amount: Money,
+    date: LocalDate,
+    createdAt: Instant,
+    note: String? = null,
+    source: EventSource = EventSource.MANUAL,
+): LedgerEvent = post(
+    LedgerEvent(
+        id = newId(),
+        effectiveDate = date,
+        createdAt = createdAt,
+        kind = EventKind.INCOME,
+        groupId = newId(),
+        note = note,
+        source = source,
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = accountId, amount = amount),
+            LedgerLeg(id = newId(), categoryId = categoryId, amount = -amount),
+        ),
+    ),
+)
+
+/**
+ * P-03: a transfer moves value between your own accounts. It is not income and
+ * not expense. A fee is a separate expense event with its own fee account, in
+ * the same group, so reversing the transfer reverses the fee with it.
+ */
+fun Ledger.postTransfer(
+    fromAccountId: String,
+    toAccountId: String,
+    amount: Money,
+    date: LocalDate,
+    createdAt: Instant,
+    fee: Money? = null,
+    feeAccountId: String? = null,
+    feeCategoryId: String? = null,
+    note: String? = null,
+): List<LedgerEvent> {
+    val groupId = newId()
+    val transfer = post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.TRANSFER,
+            groupId = groupId,
+            note = note,
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = fromAccountId, amount = -amount),
+                LedgerLeg(id = newId(), accountId = toAccountId, amount = amount),
+            ),
+        ),
+    )
+    if (fee == null) return listOf(transfer)
+    requireNotNull(feeAccountId) { "a fee needs the account it is paid from" }
+    requireNotNull(feeCategoryId) { "a fee needs an expense category" }
+    val feeEvent = post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.TRANSFER_FEE,
+            groupId = groupId,
+            note = note,
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = feeAccountId, amount = -fee),
+                LedgerLeg(id = newId(), categoryId = feeCategoryId, amount = fee),
+            ),
+        ),
+    )
+    return listOf(transfer, feeEvent)
+}
+
+/**
+ * P-04: a card purchase is an ordinary expense posted to the card account; the
+ * card balance goes more negative (liability up). A repayment is a transfer
+ * onto the card, never a second expense.
+ */
+fun Ledger.postCardPurchase(
+    cardAccountId: String,
+    categoryId: String,
+    amount: Money,
+    date: LocalDate,
+    createdAt: Instant,
+    note: String? = null,
+): LedgerEvent {
+    val account = accounts.getValue(cardAccountId)
+    require(account.isLiability) { "${account.name} is not a card or pay-later account" }
+    return postExpense(cardAccountId, categoryId, amount, date, createdAt, note)
+}
+
+/**
+ * P-19: reconcile against a real figure. The difference becomes one adjustment
+ * event with a reason and a date; the balance never changes without an event.
+ * The reconciliation-difference category has countsAsSpending = false unless
+ * the user picks a real category.
+ */
+fun Ledger.postAdjustment(
+    accountId: String,
+    realBalance: Money,
+    reasonCategoryId: String,
+    date: LocalDate,
+    createdAt: Instant,
+    reason: String,
+): LedgerEvent {
+    val difference = realBalance - balanceOf(accountId)
+    return post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.ADJUSTMENT,
+            groupId = newId(),
+            note = reason,
+            source = EventSource.ADJUSTMENT,
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = accountId, amount = difference),
+                LedgerLeg(id = newId(), categoryId = reasonCategoryId, amount = -difference),
+            ),
+        ),
+    )
+}
