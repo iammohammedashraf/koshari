@@ -1,10 +1,15 @@
 package com.instinctappsv8.koshari.plans
 
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.EventSource
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.LedgerLeg
 import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.math.BigDecimal
 import java.time.Instant
@@ -77,15 +82,27 @@ fun Ledger.createInstalmentPlan(
     downPaymentAccountId: String? = null,
 ): InstalmentPlan {
     require(count > 0) { "an instalment plan needs at least one row" }
+    Koshari10.requireEgp(price)
+    require(price > Money.zero(price.currency)) { "price must be positive, got ${price.format()}" }
     require(downPayment >= Money.zero(price.currency) && downPayment <= price) {
         "down payment must be between zero and the price"
     }
-    require(accounts.getValue(paylaterAccountId).isLiability) {
+    val paylater = accounts[paylaterAccountId]
+        ?: throw IllegalArgumentException("unknown account $paylaterAccountId")
+    require(paylater.isLiability) {
         "instalment plans post to a card or pay-later account"
+    }
+    val financeCategory = categories[financeChargeCategoryId]
+        ?: throw IllegalArgumentException("unknown finance charge category $financeChargeCategoryId")
+    require(financeCategory.kind == CategoryKind.EXPENSE) {
+        "finance charge category must be EXPENSE, got ${financeCategory.kind}"
     }
     if (!downPayment.isZero()) {
         requireNotNull(downPaymentAccountId) { "a down payment needs its funding account" }
         require(downPaymentAccountId in accounts) { "unknown down payment account $downPaymentAccountId" }
+        require(downPaymentAccountId != paylaterAccountId) {
+            "the down payment must come from another account"
+        }
     }
     val fee = when (feeMode) {
         is FeeMode.Percent -> price.times(feeMode.rate)
@@ -95,9 +112,9 @@ fun Ledger.createInstalmentPlan(
     require(fee >= Money.zero(price.currency)) {
         "a finance charge cannot be negative, got ${fee.format()}"
     }
-    postExpense(paylaterAccountId, purchaseCategoryId, price, purchaseDate, createdAt,
-        note = "Instalment purchase", source = EventSource.MANUAL)
 
+    // Build the schedule BEFORE posting anything (P-18): a failure here must
+    // leave the ledger unchanged.
     val principalParts = (price - downPayment).split(count)
     val feeParts = fee.split(count)
     val rows = (0 until count).map { i ->
@@ -111,16 +128,43 @@ fun Ledger.createInstalmentPlan(
         )
     }
     val plan = InstalmentPlan(newId(), paylaterAccountId, financeChargeCategoryId, price, fee, rows)
-    recordSnapshot(plan.id, plan.rows.hashCode())
 
-    if (!downPayment.isZero()) {
-        // The schedule already excludes the down payment (principal parts are
-        // price - downPayment), so this is a plain liability-reducing
-        // transfer: allocating it against the rows would subtract it twice.
-        val posted = postTransfer(downPaymentAccountId!!, paylaterAccountId, downPayment,
-            purchaseDate, createdAt, note = "Instalment down payment")
-        protectFromReversal(posted[0].id)
-    }
+    // Commit the purchase expense and the down payment as one atomic unit
+    // (P-18): postAll validates every event before any is recorded, so a
+    // failing down payment cannot leave an orphaned purchase liability.
+    val purchaseEvent = LedgerEvent(
+        id = newId(),
+        effectiveDate = purchaseDate,
+        createdAt = createdAt,
+        kind = EventKind.EXPENSE,
+        groupId = newId(),
+        note = "Instalment purchase",
+        source = EventSource.MANUAL,
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = paylaterAccountId, amount = -price),
+            LedgerLeg(id = newId(), categoryId = purchaseCategoryId, amount = price),
+        ),
+    )
+    // The schedule already excludes the down payment (principal parts are
+    // price - downPayment), so this is a plain liability-reducing transfer:
+    // allocating it against the rows would subtract it twice.
+    val downPaymentEvent = if (downPayment.isZero()) null else LedgerEvent(
+        id = newId(),
+        effectiveDate = purchaseDate,
+        createdAt = createdAt,
+        kind = EventKind.TRANSFER,
+        groupId = newId(),
+        note = "Instalment down payment",
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = downPaymentAccountId!!, amount = -downPayment),
+            LedgerLeg(id = newId(), accountId = paylaterAccountId, amount = downPayment),
+        ),
+    )
+    val posted = postAll(listOfNotNull(purchaseEvent, downPaymentEvent))
+    // Plan-owned events: reversing or editing them would drift the ledger
+    // from the schedule rows, so both are protected, not only the payment.
+    posted.forEach { protectFromReversal(it.id) }
+    recordSnapshot(plan.id, plan.rows.hashCode())
     return plan
 }
 

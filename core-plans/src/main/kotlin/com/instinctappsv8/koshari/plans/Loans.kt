@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.plans
 
+import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventSource
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
@@ -84,8 +85,15 @@ fun Ledger.disburseLoan(
 ): Loan {
     require(count > 0) { "a loan needs at least one schedule row" }
     require(principal > Money.zero(principal.currency)) { "principal must be positive" }
-    require(accounts.getValue(loanAccountId).isLiability) {
+    val loanAccount = accounts[loanAccountId]
+        ?: throw IllegalArgumentException("unknown account $loanAccountId")
+    require(loanAccount.isLiability) {
         "loans post to a card or pay-later (liability) account"
+    }
+    val interestCategory = categories[interestCategoryId]
+        ?: throw IllegalArgumentException("unknown interest category $interestCategoryId")
+    require(interestCategory.kind == CategoryKind.EXPENSE) {
+        "interest category must be EXPENSE, got ${interestCategory.kind}"
     }
     val interestTotal = when (interest) {
         is LoanInterest.FlatRate -> principal.times(interest.rate.multiply(interest.years))
@@ -231,6 +239,9 @@ fun Ledger.payoffLoan(
 ): Loan {
     require(!loan.closed) { "loan is closed" }
     requireCurrentSnapshot(loan.id, loan.snapshotVersion())
+    require(fundingAccountId != loan.loanAccountId) {
+        "payoff must be funded from another account"
+    }
     require(quotedAmount >= Money.zero(loan.principal.currency)) {
         "a payoff quote cannot be negative, got ${quotedAmount.format()}"
     }

@@ -14,8 +14,10 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":core-money"))
-    implementation(project(":core-ledger"))
+    // Public API exposes Money and Ledger types (S-4): consumers need them
+    // on the compile classpath, so these are api, not implementation.
+    api(project(":core-money"))
+    api(project(":core-ledger"))
     testImplementation(kotlin("test"))
 }
 

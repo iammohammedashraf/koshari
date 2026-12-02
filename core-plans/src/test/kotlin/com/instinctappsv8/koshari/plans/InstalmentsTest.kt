@@ -338,3 +338,80 @@ class InstalmentsGuardTest {
         assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
     }
 }
+
+/** FINDING-4.1 / FINDING-4.2 regression tests: creation-time validation and atomicity. */
+class InstalmentsCreationAtomicityTest {
+
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val plan = Account("acc-plan", "Phone plan", AccountKind.PAYLATER)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val electronics = Category("cat-elec", "Electronics", CategoryKind.EXPENSE)
+    private val finance = Category("cat-fin", "Finance charges", CategoryKind.EXPENSE)
+    private val cashback = Category("cat-cb", "Cashback", CategoryKind.INCOME)
+    private val ledger = Ledger(
+        accounts = listOf(cash, plan).associateBy { it.id },
+        categories = listOf(opening, electronics, finance, cashback).associateBy { it.id },
+    )
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun createPlan(
+        financeChargeCategoryId: String = finance.id,
+        downPayment: Money = Money.zero(Currency.EGP),
+        downPaymentAccountId: String? = null,
+        price: Money = egp("12000.00"),
+    ) = ledger.createInstalmentPlan(
+        paylaterAccountId = plan.id,
+        purchaseCategoryId = electronics.id,
+        financeChargeCategoryId = financeChargeCategoryId,
+        price = price,
+        feeMode = FeeMode.Percent(BigDecimal("0.10")),
+        count = 12,
+        firstDueDate = LocalDate.of(2026, 2, 1),
+        purchaseDate = LocalDate.of(2026, 1, 15),
+        createdAt = t0,
+        downPayment = downPayment,
+        downPaymentAccountId = downPaymentAccountId,
+    )
+
+    @Test
+    fun `down payment funded from the plan account itself is rejected and nothing posts`() {
+        assertFailsWith<IllegalArgumentException> {
+            createPlan(downPayment = egp("2000.00"), downPaymentAccountId = plan.id)
+        }
+        assertEquals(Money.zero(Currency.EGP), ledger.balanceOf(plan.id))
+        assertEquals(null, ledger.spendingByCategory()[electronics.id])
+    }
+
+    @Test
+    fun `unknown or income finance charge category is rejected before posting`() {
+        assertFailsWith<IllegalArgumentException> { createPlan(financeChargeCategoryId = "cat-missing") }
+        assertFailsWith<IllegalArgumentException> { createPlan(financeChargeCategoryId = cashback.id) }
+        assertEquals(Money.zero(Currency.EGP), ledger.balanceOf(plan.id))
+        assertEquals(null, ledger.spendingByCategory()[electronics.id])
+    }
+
+    @Test
+    fun `zero price is rejected before posting`() {
+        assertFailsWith<IllegalArgumentException> { createPlan(price = Money.zero(Currency.EGP)) }
+        assertEquals(Money.zero(Currency.EGP), ledger.balanceOf(plan.id))
+        assertEquals(null, ledger.spendingByCategory()[electronics.id])
+    }
+
+    @Test
+    fun `purchase expense and down payment are both protected from reversal and edit`() {
+        val p = createPlan(downPayment = egp("2000.00"), downPaymentAccountId = cash.id)
+        val purchase = ledger.events.single { it.note == "Instalment purchase" }
+        val down = ledger.events.single { it.note == "Instalment down payment" }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverse(purchase.id, LocalDate.of(2026, 1, 16), t0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverse(down.id, LocalDate.of(2026, 1, 16), t0)
+        }
+        assertFailsWith<IllegalArgumentException> { ledger.edit(purchase.id, purchase, t0) }
+        // The plan itself is unaffected: liability = 12,000 purchase - 2,000 down payment.
+        assertEquals(egp("-10000.00"), ledger.balanceOf(plan.id))
+        assertEquals(12, p.rows.size)
+    }
+}
