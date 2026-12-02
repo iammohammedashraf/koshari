@@ -21,15 +21,15 @@ data class Money(val minor: Long, val currency: Currency) : Comparable<Money> {
 
     operator fun plus(other: Money): Money {
         requireSameCurrency(other)
-        return Money(minor + other.minor, currency)
+        return Money(Math.addExact(minor, other.minor), currency)
     }
 
     operator fun minus(other: Money): Money {
         requireSameCurrency(other)
-        return Money(minor - other.minor, currency)
+        return Money(Math.subtractExact(minor, other.minor), currency)
     }
 
-    operator fun unaryMinus(): Money = Money(-minor, currency)
+    operator fun unaryMinus(): Money = Money(Math.negateExact(minor), currency)
 
     override fun compareTo(other: Money): Int {
         requireSameCurrency(other)
@@ -54,13 +54,11 @@ data class Money(val minor: Long, val currency: Currency) : Comparable<Money> {
      */
     fun split(parts: Int): List<Money> {
         require(parts > 0) { "parts must be positive, got $parts" }
-        val negative = minor < 0
-        val magnitude = abs(minor)
-        val base = magnitude / parts
-        val leftover = (magnitude % parts).toInt()
+        val base = minor / parts
+        val leftover = (minor % parts).toInt()
+        val step = if (leftover > 0) 1L else -1L
         return (0 until parts).map { i ->
-            val part = base + if (i < leftover) 1L else 0L
-            Money(if (negative) -part else part, currency)
+            Money(base + if (i < abs(leftover)) step else 0L, currency)
         }
     }
 
@@ -73,8 +71,7 @@ data class Money(val minor: Long, val currency: Currency) : Comparable<Money> {
     fun format(): String {
         val d = currency.decimals
         val negative = minor < 0
-        val magnitude = abs(minor)
-        val raw = magnitude.toString().padStart(d + 1, '0')
+        val raw = minor.toString().removePrefix("-").padStart(d + 1, '0')
         val intPart = if (d == 0) raw else raw.dropLast(d)
         val fracPart = if (d == 0) "" else "." + raw.takeLast(d)
         val grouped = intPart.reversed().chunked(3).joinToString(",").reversed()

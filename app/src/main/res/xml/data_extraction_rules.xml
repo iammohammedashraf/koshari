@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Threat model: no cloud copy of app data may exist, including device-transfer
-     and cloud backup channels (docs/04-threat-model.md). -->
+     and cloud backup channels (docs/04-threat-model.md). Every storage domain is
+     excluded in both sections: root alone still leaves file, database, sharedpref
+     and external traversals eligible. -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="false">
         <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </device-transfer>
 </data-extraction-rules>

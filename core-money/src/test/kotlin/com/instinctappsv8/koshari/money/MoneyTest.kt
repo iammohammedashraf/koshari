@@ -116,4 +116,39 @@ class MoneyTest {
         assertEquals("0.05", Money.ofMinor(5, Currency.EGP).format())
         assertEquals("1,000,000.00", Money.ofMajor("1000000.00", Currency.EGP).format())
     }
+
+    @Test
+    fun `arithmetic rejects overflow instead of wrapping`() {
+        val max = Money(Long.MAX_VALUE, Currency.EGP)
+        val min = Money(Long.MIN_VALUE, Currency.EGP)
+        val one = Money(1, Currency.EGP)
+        assertFailsWith<ArithmeticException> { max + one }
+        assertFailsWith<ArithmeticException> { min - one }
+        assertFailsWith<ArithmeticException> { -min }
+    }
+
+    @Test
+    fun `split preserves the total for the extreme negative amount`() {
+        val parts = Money(Long.MIN_VALUE, Currency.EGP).split(3)
+        assertEquals(3, parts.size)
+        assertEquals(Long.MIN_VALUE, parts.sumOf { it.minor })
+        assertEquals(Long.MIN_VALUE / 3 - 1, parts[0].minor)
+        assertEquals(Long.MIN_VALUE / 3 - 1, parts[1].minor)
+        assertEquals(Long.MIN_VALUE / 3, parts[2].minor)
+    }
+
+    @Test
+    fun `split of a negative amount keeps leftovers in the first parts`() {
+        val parts = Money.ofMajor("-1000.00", Currency.EGP).split(3)
+        assertEquals(listOf(-33334L, -33333L, -33333L), parts.map { it.minor })
+        assertEquals(-100000L, parts.sumOf { it.minor })
+    }
+
+    @Test
+    fun `format handles the extreme negative amount without a double sign`() {
+        assertEquals(
+            "\u221292,233,720,368,547,758.08",
+            Money(Long.MIN_VALUE, Currency.EGP).format()
+        )
+    }
 }

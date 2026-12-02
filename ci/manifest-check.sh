@@ -15,10 +15,24 @@ if ! grep -q 'android:allowBackup="false"' "$M"; then
   echo 'FAIL: android:allowBackup must be false' >&2
   exit 1
 fi
-if ! grep -q 'domain="root"' app/src/main/res/xml/data_extraction_rules.xml; then
-  echo 'FAIL: data extraction rules must exclude the whole app data root' >&2
+XML=app/src/main/res/xml/data_extraction_rules.xml
+if grep -q '<include' "$XML"; then
+  echo 'FAIL: data extraction rules must not include any data path' >&2
   exit 1
 fi
+for section in cloud-backup device-transfer; do
+  block=$(awk "/<$section[ >]/,/<\/$section>/" "$XML")
+  if [ -z "$block" ]; then
+    echo "FAIL: data extraction rules must have a <$section> section" >&2
+    exit 1
+  fi
+  for domain in root file database sharedpref external; do
+    if ! grep -q "exclude domain=\"$domain\" path=\".\"" <<<"$block"; then
+      echo "FAIL: <$section> must exclude the whole $domain domain" >&2
+      exit 1
+    fi
+  done
+done
 if ! grep -q 'applicationId = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
   echo 'FAIL: applicationId must be com.instinctappsv8.koshari' >&2
   exit 1
