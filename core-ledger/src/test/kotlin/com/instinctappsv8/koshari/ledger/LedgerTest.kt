@@ -629,4 +629,20 @@ class TransferGuardTest {
         }
         assertEquals(egp("900.00"), l.balanceOf("acc-bank"))
     }
+
+    @Test
+    fun `reversal events have legs that cannot be mutated`() {
+        val l = newLedger()
+        val posted = l.postTransfer("acc-bank", "acc-cash", egp("100.00"), LocalDate.of(2026, 1, 2),
+            t0.plusSeconds(60))
+        val reversal = l.reverse(posted[0].id, LocalDate.of(2026, 1, 3), t0.plusSeconds(120))
+        assertFailsWith<UnsupportedOperationException> {
+            @Suppress("UNCHECKED_CAST")
+            (reversal.legs as MutableList<LedgerLeg>).clear()
+        }
+        // The reversal itself is intact and effective.
+        assertEquals(egp("1000.00"), l.balanceOf("acc-bank"))
+        assertEquals(egp("0.00"), l.balanceOf("acc-cash"))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
 }

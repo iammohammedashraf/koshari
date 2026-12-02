@@ -135,7 +135,9 @@ class Ledger(
         reversesEventId = original.id,
         note = note ?: "Reversal of ${original.id}",
         source = original.source,
-        legs = original.legs.map { it.copy(id = newId(), amount = -it.amount) },
+        legs = java.util.Collections.unmodifiableList(
+            original.legs.map { it.copy(id = newId(), amount = -it.amount) },
+        ),
     )
 
     /**
