@@ -1,0 +1,281 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventSource
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.LedgerLeg
+import com.instinctappsv8.koshari.ledger.EventKind
+import com.instinctappsv8.koshari.ledger.newId
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Money
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+
+/** Flat loan interest, the way these loans are quoted (P-06). */
+sealed interface LoanInterest {
+    /** principal x rate x years. */
+    data class FlatRate(val rate: BigDecimal, val years: BigDecimal) : LoanInterest
+
+    /** A fixed interest amount. */
+    data class Fixed(val amount: Money) : LoanInterest
+}
+
+/** Where the interest lands in the schedule (P-06 keeps the three timings). */
+enum class InterestTiming { SPREAD_EVENLY, ALL_FIRST, ALL_LAST }
+
+/**
+ * One stored schedule row with a stable id (P-06): the schedule is generated
+ * once and kept, never recomputed from dates.
+ */
+data class LoanRow(
+    val id: String,
+    val dueDate: LocalDate,
+    val principalDue: Money,
+    val interestDue: Money,
+    val feesDue: Money,
+    val interestRecognised: Boolean = false,
+    val paidPrincipal: Money,
+    val paidInterest: Money,
+    val paidFees: Money,
+) {
+    val complete: Boolean get() =
+        (principalDue - paidPrincipal).isZero() &&
+            (interestDue - paidInterest).isZero() &&
+            (feesDue - paidFees).isZero()
+}
+
+data class Loan(
+    val id: String,
+    val loanAccountId: String,
+    val interestCategoryId: String,
+    val principal: Money,
+    val interestTotal: Money,
+    val rows: List<LoanRow>,
+    val closed: Boolean = false,
+)
+
+/** Interest on rows whose due date has not been recognised yet (P-11's "commitment"). */
+/** Row state plus closed flag: the version a ledger records to reject stale snapshots. */
+internal fun Loan.snapshotVersion(): Int = 31 * rows.hashCode() + closed.hashCode()
+
+fun Loan.futureInterestCommitment(): Money =
+    if (closed) Money.zero(principal.currency)
+    else rows.filter { !it.interestRecognised }
+        .fold(Money.zero(principal.currency)) { acc, r -> acc + (r.interestDue - r.paidInterest) }
+
+/**
+ * Disburse a loan: cash in, liability up by the principal. Interest is not
+ * recognised yet; each row's interest becomes an expense on its due date (the
+ * same commitment model as P-05, see P-11).
+ */
+fun Ledger.disburseLoan(
+    loanAccountId: String,
+    fundingAccountId: String,
+    interestCategoryId: String,
+    principal: Money,
+    interest: LoanInterest,
+    timing: InterestTiming,
+    count: Int,
+    firstDueDate: LocalDate,
+    date: LocalDate,
+    createdAt: Instant,
+): Loan {
+    require(count > 0) { "a loan needs at least one schedule row" }
+    require(principal > Money.zero(principal.currency)) { "principal must be positive" }
+    val loanAccount = accounts[loanAccountId]
+        ?: throw IllegalArgumentException("unknown account $loanAccountId")
+    require(loanAccount.isLiability) {
+        "loans post to a card or pay-later (liability) account"
+    }
+    val interestCategory = categories[interestCategoryId]
+        ?: throw IllegalArgumentException("unknown interest category $interestCategoryId")
+    require(interestCategory.kind == CategoryKind.EXPENSE) {
+        "interest category must be EXPENSE, got ${interestCategory.kind}"
+    }
+    val interestTotal = when (interest) {
+        is LoanInterest.FlatRate -> principal.times(interest.rate.multiply(interest.years))
+        is LoanInterest.Fixed -> interest.amount
+    }
+    require(interestTotal.currency == principal.currency) {
+        "fixed interest currency must match the principal currency"
+    }
+    require(interestTotal >= Money.zero(principal.currency)) {
+        "interest must not be negative, got ${interestTotal.format()}"
+    }
+
+    val principalParts = principal.split(count)
+    val interestParts = when (timing) {
+        InterestTiming.SPREAD_EVENLY -> interestTotal.split(count)
+        InterestTiming.ALL_FIRST -> listOf(interestTotal) + List(count - 1) { Money.zero(principal.currency) }
+        InterestTiming.ALL_LAST -> List(count - 1) { Money.zero(principal.currency) } + listOf(interestTotal)
+    }
+    val zero = Money.zero(principal.currency)
+    // Build the schedule BEFORE posting: if row construction throws (e.g. an
+    // impossible due date), nothing has been committed to the ledger.
+    val rows = (0 until count).map { i ->
+        LoanRow(
+            id = newId(),
+            dueDate = firstDueDate.plusMonths(i.toLong()),
+            principalDue = principalParts[i],
+            interestDue = interestParts[i],
+            feesDue = zero,
+            paidPrincipal = zero,
+            paidInterest = zero,
+            paidFees = zero,
+        )
+    }
+    val disbursed = postTransfer(loanAccountId, fundingAccountId, principal, date, createdAt,
+        note = "Loan disbursement")
+    // Reversing a disbursement would restore the funding account while the
+    // loan rows keep the principal, drifting the rows from the ledger.
+    disbursed.forEach { protectFromReversal(it.id) }
+    val loan = Loan(newId(), loanAccountId, interestCategoryId, principal, interestTotal, rows)
+    recordSnapshot(loan.id, loan.snapshotVersion())
+    return loan
+}
+
+/** A row's interest becomes an expense on its due date (P-06/P-20). */
+fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant): Loan {
+    require(!loan.closed) { "loan ${loan.id} is paid off; no more interest can be recognised" }
+    val row = loan.rows.first { it.id == rowId }
+    require(!row.interestRecognised) { "row interest already recognised" }
+    requireCurrentSnapshot(loan.id, loan.snapshotVersion())
+    if (!row.interestDue.isZero()) {
+        val posted = postExpense(loan.loanAccountId, loan.interestCategoryId, row.interestDue,
+            row.dueDate, createdAt, note = "Loan interest", source = EventSource.RECURRING)
+        // Reversing the expense would leave the row claiming recognised
+        // interest the ledger no longer owes; correct with a new entry instead.
+        protectFromReversal(posted.id)
+    }
+    val updated = loan.copy(rows = loan.rows.map {
+        if (it.id == rowId) it.copy(interestRecognised = true) else it
+    })
+    recordSnapshot(loan.id, updated.snapshotVersion())
+    return updated
+}
+
+/**
+ * Outstanding liability derived from THIS loan's rows: principal remaining
+ * plus recognised unpaid interest and fees. Several loans may share one
+ * liability account, so the account balance is NOT a per-loan figure; a paid
+ * off loan has no outstanding even while rows record its history.
+ */
+fun Ledger.loanOutstanding(loan: Loan): Money {
+    if (loan.closed) return Money.zero(loan.principal.currency)
+    return loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
+        acc + (r.principalDue - r.paidPrincipal) +
+            (if (r.interestRecognised) r.interestDue - r.paidInterest else Money.zero(loan.principal.currency)) +
+            (r.feesDue - r.paidFees)
+    }
+}
+
+/**
+ * A scheduled payment. Allocation order is fixed by P-06: fees, then interest,
+ * then principal, oldest due row first. A partial payment never marks a row
+ * complete. A payment above the total remaining is rejected with the remaining
+ * figure (P-07).
+ */
+fun Ledger.payLoan(
+    loan: Loan,
+    amount: Money,
+    fundingAccountId: String,
+    date: LocalDate,
+    createdAt: Instant,
+): Loan {
+    require(!loan.closed) { "loan is closed" }
+    require(amount > Money.zero(amount.currency)) { "payment must be positive" }
+    requireCurrentSnapshot(loan.id, loan.snapshotVersion())
+    val remaining = loanOutstanding(loan)
+    require(amount <= remaining) {
+        "payment ${amount.format()} exceeds the remaining ${remaining.format()}"
+    }
+    // Allocate BEFORE posting: a payment that the schedule cannot absorb
+    // must leave no transfer behind.
+    var left = amount
+    val zero = Money.zero(amount.currency)
+    val rows = loan.rows.map { row ->
+        if (left.isZero() || row.complete) return@map row
+        val toFees = minOf(row.feesDue - row.paidFees, left)
+        left -= toFees
+        val recognisedInterestLeft =
+            if (row.interestRecognised) row.interestDue - row.paidInterest else zero
+        val toInterest = minOf(recognisedInterestLeft, left)
+        left -= toInterest
+        val toPrincipal = minOf(row.principalDue - row.paidPrincipal, left)
+        left -= toPrincipal
+        row.copy(
+            paidFees = row.paidFees + toFees,
+            paidInterest = row.paidInterest + toInterest,
+            paidPrincipal = row.paidPrincipal + toPrincipal,
+        )
+    }
+    check(left.isZero()) { "payment allocated beyond the schedule" }
+    val posted = postTransfer(fundingAccountId, loan.loanAccountId, amount, date, createdAt,
+        note = "Loan payment")
+    // Reversal policy (consistent with instalment payments): loan-payment
+    // events are protected from reversal so the rows and the ledger can
+    // never disagree; a mistaken payment gets a correcting entry instead.
+    protectFromReversal(posted[0].id)
+    val updated = loan.copy(rows = rows)
+    recordSnapshot(loan.id, updated.snapshotVersion())
+    return updated
+}
+
+/**
+ * P-07 early payoff: you enter the amount your lender quoted. The remaining
+ * principal is cleared; the difference to the quote is an explicit interest
+ * expense line (a rebate posts as a negative expense). Future interest not yet
+ * due is written off as a commitment that ends - the app never invents a rebate.
+ */
+fun Ledger.payoffLoan(
+    loan: Loan,
+    quotedAmount: Money,
+    fundingAccountId: String,
+    date: LocalDate,
+    createdAt: Instant,
+): Loan {
+    require(!loan.closed) { "loan is closed" }
+    requireCurrentSnapshot(loan.id, loan.snapshotVersion())
+    require(fundingAccountId != loan.loanAccountId) {
+        "payoff must be funded from another account"
+    }
+    require(quotedAmount >= Money.zero(loan.principal.currency)) {
+        "a payoff quote cannot be negative, got ${quotedAmount.format()}"
+    }
+    val principalRemaining = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
+        acc + (r.principalDue - r.paidPrincipal)
+    }
+    val recognisedUnpaid = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
+        acc + (if (r.interestRecognised) r.interestDue - r.paidInterest else Money.zero(loan.principal.currency)) +
+            (r.feesDue - r.paidFees)
+    }
+    // The quote pays off principal plus any already-recognised unpaid interest/fees;
+    // what remains of the quote is the explicit interest charge line.
+    val charge = quotedAmount - principalRemaining - recognisedUnpaid
+    val legs = mutableListOf(
+        LedgerLeg(id = newId(), accountId = fundingAccountId, amount = -quotedAmount),
+        LedgerLeg(id = newId(), accountId = loan.loanAccountId, amount = principalRemaining + recognisedUnpaid),
+    )
+    if (!charge.isZero()) {
+        legs += LedgerLeg(id = newId(), categoryId = loan.interestCategoryId, amount = charge)
+    }
+    val payoff = post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.ADJUSTMENT,
+            groupId = newId(),
+            note = "Early payoff at lender quote",
+            source = EventSource.MANUAL,
+            legs = legs,
+        ),
+    )
+    protectFromReversal(payoff.id)
+    val updated = loan.copy(closed = true)
+    recordSnapshot(loan.id, updated.snapshotVersion())
+    return updated
+}

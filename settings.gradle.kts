@@ -3,4 +3,5 @@ dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = "koshari"
 include(":core-money")
 include(":core-ledger")
+include(":core-plans")
 include(":app")

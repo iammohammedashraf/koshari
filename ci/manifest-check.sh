@@ -36,15 +36,18 @@ for section in cloud-backup device-transfer; do
     fi
   done
 done
-if ! grep -Fq 'applicationId = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
+# Check the effective assignments, not text inside comments: strip comment
+# lines before matching so a commented-out value cannot satisfy the policy.
+effective_gradle=$(grep -vE '^\s*(//|/\*|\*)' app/build.gradle.kts)
+if ! grep -Fq 'applicationId = "com.instinctappsv8.koshari"' <<<"$effective_gradle"; then
   echo 'FAIL: applicationId must be com.instinctappsv8.koshari' >&2
   exit 1
 fi
-if ! grep -q 'minSdk = 29' app/build.gradle.kts; then
+if ! grep -q 'minSdk = 29' <<<"$effective_gradle"; then
   echo 'FAIL: minSdk must be 29 (Android 10)' >&2
   exit 1
 fi
-if ! grep -Fq 'namespace = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
+if ! grep -Fq 'namespace = "com.instinctappsv8.koshari"' <<<"$effective_gradle"; then
   echo 'FAIL: namespace must be com.instinctappsv8.koshari' >&2
   exit 1
 fi
