@@ -110,7 +110,12 @@ fun Ledger.createInstalmentPlan(
     val plan = InstalmentPlan(newId(), paylaterAccountId, financeChargeCategoryId, price, fee, rows)
 
     if (!downPayment.isZero()) {
-        payInstalment(plan, downPayment, downPaymentAccountId!!, purchaseDate, createdAt)
+        // The schedule already excludes the down payment (principal parts are
+        // price - downPayment), so this is a plain liability-reducing
+        // transfer: allocating it against the rows would subtract it twice.
+        val posted = postTransfer(downPaymentAccountId!!, paylaterAccountId, downPayment,
+            purchaseDate, createdAt, note = "Instalment down payment")
+        protectFromReversal(posted[0].id)
     }
     return plan
 }
@@ -139,9 +144,21 @@ fun Ledger.recogniseInstalmentFee(
     })
 }
 
-/** Outstanding liability of the plan as posted on the ledger. */
+/** Outstanding liability of the plan as posted on the ledger (account-wide:
+ * other plans on the same pay-later account are included). */
 fun Ledger.instalmentOutstanding(plan: InstalmentPlan): Money =
     -balanceOf(plan.paylaterAccountId)
+
+/**
+ * What a payment toward THIS plan can still absorb: unpaid scheduled
+ * principal plus recognised unpaid fees (an unrecognised fee is not yet in
+ * the liability, so it is not payable). Plans sharing one pay-later account
+ * each get their own limit, so a payment can never exceed its own plan.
+ */
+fun InstalmentPlan.payableOutstanding(): Money = rows.fold(Money.zero(price.currency)) { acc, row ->
+    acc + (row.principalDue - row.paidPrincipal) +
+        (if (row.feeRecognised) row.feeDue - row.paidFee else Money.zero(price.currency))
+}
 
 /**
  * Pay toward the plan. A payment only reduces the liability: it is never a
@@ -158,13 +175,14 @@ fun Ledger.payInstalment(
     createdAt: Instant,
 ): InstalmentPlan {
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
-    val outstanding = instalmentOutstanding(plan)
+    // The limit is this plan's own rows, not the shared account balance:
+    // two plans on one pay-later account cannot spend each other's liability.
+    val outstanding = plan.payableOutstanding()
     require(amount <= outstanding) {
         "payment ${amount.format()} exceeds the remaining ${outstanding.format()}"
     }
-    postTransfer(fundingAccountId, plan.paylaterAccountId, amount, date, createdAt,
-        note = "Instalment payment")
-
+    // Allocate BEFORE posting: a payment that the schedule cannot absorb
+    // must leave no transfer behind.
     var left = amount
     val zero = Money.zero(amount.currency)
     // (see below: zero is used for unrecognised fees)
@@ -180,5 +198,10 @@ fun Ledger.payInstalment(
         row.copy(paidFee = row.paidFee + toFee, paidPrincipal = row.paidPrincipal + toPrincipal)
     }
     check(left.isZero()) { "payment allocated beyond scheduled rows" }
+    val posted = postTransfer(fundingAccountId, plan.paylaterAccountId, amount, date, createdAt,
+        note = "Instalment payment")
+    // Reversing the transfer would restore the balance while the rows keep
+    // the payment; a mistaken payment gets a correcting entry instead.
+    protectFromReversal(posted[0].id)
     return plan.copy(rows = rows)
 }

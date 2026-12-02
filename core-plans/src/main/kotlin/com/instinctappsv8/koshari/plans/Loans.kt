@@ -130,8 +130,20 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
     })
 }
 
-/** Outstanding liability as posted: principal remaining plus recognised unpaid interest/fees. */
-fun Ledger.loanOutstanding(loan: Loan): Money = -balanceOf(loan.loanAccountId)
+/**
+ * Outstanding liability derived from THIS loan's rows: principal remaining
+ * plus recognised unpaid interest and fees. Several loans may share one
+ * liability account, so the account balance is NOT a per-loan figure; a paid
+ * off loan has no outstanding even while rows record its history.
+ */
+fun Ledger.loanOutstanding(loan: Loan): Money {
+    if (loan.closed) return Money.zero(loan.principal.currency)
+    return loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
+        acc + (r.principalDue - r.paidPrincipal) +
+            (if (r.interestRecognised) r.interestDue - r.paidInterest else Money.zero(loan.principal.currency)) +
+            (r.feesDue - r.paidFees)
+    }
+}
 
 /**
  * A scheduled payment. Allocation order is fixed by P-06: fees, then interest,
@@ -152,9 +164,8 @@ fun Ledger.payLoan(
     require(amount <= remaining) {
         "payment ${amount.format()} exceeds the remaining ${remaining.format()}"
     }
-    postTransfer(fundingAccountId, loan.loanAccountId, amount, date, createdAt,
-        note = "Loan payment")
-
+    // Allocate BEFORE posting: a payment that the schedule cannot absorb
+    // must leave no transfer behind.
     var left = amount
     val zero = Money.zero(amount.currency)
     val rows = loan.rows.map { row ->
@@ -174,6 +185,12 @@ fun Ledger.payLoan(
         )
     }
     check(left.isZero()) { "payment allocated beyond the schedule" }
+    val posted = postTransfer(fundingAccountId, loan.loanAccountId, amount, date, createdAt,
+        note = "Loan payment")
+    // Reversal policy (consistent with instalment payments): loan-payment
+    // events are protected from reversal so the rows and the ledger can
+    // never disagree; a mistaken payment gets a correcting entry instead.
+    protectFromReversal(posted[0].id)
     return loan.copy(rows = rows)
 }
 
@@ -208,7 +225,7 @@ fun Ledger.payoffLoan(
     if (!charge.isZero()) {
         legs += LedgerLeg(id = newId(), categoryId = loan.interestCategoryId, amount = charge)
     }
-    post(
+    val payoff = post(
         LedgerEvent(
             id = newId(),
             effectiveDate = date,
@@ -220,5 +237,6 @@ fun Ledger.payoffLoan(
             legs = legs,
         ),
     )
+    protectFromReversal(payoff.id)
     return loan.copy(closed = true)
 }

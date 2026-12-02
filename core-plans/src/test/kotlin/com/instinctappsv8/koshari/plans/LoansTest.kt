@@ -202,4 +202,60 @@ class LoansTest {
         }
         assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
     }
+
+    @Test
+    fun `a payment above this loan's own rows is rejected before posting when the account owes more`() {
+        val first = standardLoan()
+        // A second loan on the same account: the shared liability is now 24,000.
+        ledger.disburseLoan(
+            loanAccountId = loanAcc.id, fundingAccountId = bank.id,
+            interestCategoryId = interest.id, principal = egp("12000.00"),
+            interest = LoanInterest.Fixed(egp("1200.00")), timing = InterestTiming.SPREAD_EVENLY,
+            count = 12, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 11), createdAt = tick(2),
+        )
+        assertEquals(egp("-24000.00"), ledger.balanceOf(loanAcc.id))
+        val bankBefore = ledger.balanceOf(bank.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(first, egp("12000.01"), bank.id, LocalDate.of(2026, 1, 20), tick(3))
+        }
+        assertEquals(egp("-24000.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(bankBefore, ledger.balanceOf(bank.id))
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `a loan payment transfer cannot be reversed`() {
+        var loan = standardLoan()
+        loan = ledger.recogniseLoanInterest(loan, loan.rows[0].id, tick(10))
+        loan = ledger.payLoan(loan, egp("1100.00"), bank.id, loan.rows[0].dueDate, tick(11))
+        val paymentEvent = ledger.events.last { it.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverse(paymentEvent.id, LocalDate.of(2026, 2, 2), tick(12))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverseGroup(paymentEvent.groupId, LocalDate.of(2026, 2, 2), tick(12))
+        }
+        assertEquals(egp("-11000.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(egp("11000.00"), ledger.loanOutstanding(loan))
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `a payoff event cannot be reversed`() {
+        var loan = standardLoan()
+        var minute = 10L
+        repeat(3) { i ->
+            loan = ledger.recogniseLoanInterest(loan, loan.rows[i].id, tick(minute++))
+            loan = ledger.payLoan(loan, egp("1100.00"), bank.id, loan.rows[i].dueDate, tick(minute++))
+        }
+        loan = ledger.payoffLoan(loan, egp("9300.00"), bank.id, LocalDate.of(2026, 5, 1), tick(minute))
+        val payoffEvent = ledger.events.last()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverse(payoffEvent.id, LocalDate.of(2026, 5, 2), tick(minute + 1))
+        }
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(Money.zero(Currency.EGP), ledger.loanOutstanding(loan))
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
 }

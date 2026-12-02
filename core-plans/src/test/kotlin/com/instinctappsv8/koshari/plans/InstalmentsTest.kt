@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.money.Currency
@@ -14,6 +15,7 @@ import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class InstalmentsTest {
@@ -207,5 +209,76 @@ class InstalmentsTest {
         }
         assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
         assertEquals(cashBefore, ledger.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `a down payment reduces the liability once and is not allocated to the reduced schedule`() {
+        funded()
+        val p = ledger.createInstalmentPlan(
+            paylaterAccountId = plan.id, purchaseCategoryId = electronics.id,
+            financeChargeCategoryId = finance.id, price = egp("12000.00"),
+            feeMode = FeeMode.Percent(BigDecimal("0.10")),
+            count = 12, firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 15), createdAt = tick(1),
+            downPayment = egp("8000.00"), downPaymentAccountId = cash.id,
+        )
+        // Purchase 12,000 posted, down payment 8,000 transferred once: liability 4,000.
+        assertEquals(egp("-4000.00"), ledger.balanceOf(plan.id))
+        assertEquals(egp("42000.00"), ledger.balanceOf(cash.id))
+        // The scheduled principal is price - downPayment, and no row consumed the down payment.
+        assertEquals(egp("4000.00"), p.rows.fold(egp("0.00")) { acc, r -> acc + r.principalDue })
+        assertTrue(p.rows.all { it.paidPrincipal.isZero() && it.paidFee.isZero() })
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `a payment is limited by its own plan when two plans share the pay-later account`() {
+        funded()
+        val first = ledger.createInstalmentPlan(
+            paylaterAccountId = plan.id, purchaseCategoryId = electronics.id,
+            financeChargeCategoryId = finance.id, price = egp("1000.00"),
+            feeMode = FeeMode.Fixed(egp("0.00")), count = 10,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 15), createdAt = tick(1),
+        )
+        val second = ledger.createInstalmentPlan(
+            paylaterAccountId = plan.id, purchaseCategoryId = electronics.id,
+            financeChargeCategoryId = finance.id, price = egp("1000.00"),
+            feeMode = FeeMode.Fixed(egp("0.00")), count = 10,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 16), createdAt = tick(2),
+        )
+        assertEquals(egp("-2000.00"), ledger.balanceOf(plan.id))
+        // 1,500 fits the account-wide liability but not the first plan: rejected before posting.
+        val cashBefore = ledger.balanceOf(cash.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payInstalment(first, egp("1500.00"), cash.id, LocalDate.of(2026, 1, 20), tick(3))
+        }
+        assertEquals(egp("-2000.00"), ledger.balanceOf(plan.id))
+        assertEquals(cashBefore, ledger.balanceOf(cash.id))
+        // Each plan can still be paid off in full.
+        val paidFirst = ledger.payInstalment(first, egp("1000.00"), cash.id, LocalDate.of(2026, 1, 20), tick(4))
+        assertTrue(paidFirst.rows.all { it.settled })
+        val paidSecond = ledger.payInstalment(second, egp("1000.00"), cash.id, LocalDate.of(2026, 1, 21), tick(5))
+        assertTrue(paidSecond.rows.all { it.settled })
+        assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `an instalment payment transfer cannot be reversed`() {
+        val p = phonePlan()
+        val paid = p.pay("1100.00", LocalDate.of(2026, 2, 1), 10)
+        assertFalse(paid.rows[0].settled) // fee not yet recognised, only principal absorbed it
+        val paymentEvent = ledger.events.last { it.kind == EventKind.TRANSFER }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverse(paymentEvent.id, LocalDate.of(2026, 2, 2), tick(11))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverseGroup(paymentEvent.groupId, LocalDate.of(2026, 2, 2), tick(11))
+        }
+        // Purchase 12,000 less the 1,100 payment; the fee is not in the liability until recognised.
+        assertEquals(egp("-12000.00") + egp("1100.00"), ledger.balanceOf(plan.id))
+        assertTrue(ledger.integrityCheck().isEmpty())
     }
 }
