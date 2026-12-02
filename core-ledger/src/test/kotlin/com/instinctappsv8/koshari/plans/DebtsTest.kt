@@ -17,7 +17,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-@OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
 class DebtsTest {
     private val cash = Account("cash", "Cash", AccountKind.CASH)
     private val recv = Account("recv-ahmed", "Owed by Ahmed", AccountKind.WALLET)
@@ -200,7 +199,7 @@ class DebtsTest {
     fun `DeepSeek 4 other money in the tracking account fails the debt closed`() {
         start()
         val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
-        ledger.postTransfer(cash.id, recv.id, egp("50.00"), d(3), tick(2))
+        ledger.allowBoundPosting { ledger.postTransfer(cash.id, recv.id, egp("50.00"), d(3), tick(2)) }
         assertFailsWith<IllegalArgumentException> {
             ledger.settleDebt(debt, egp("100.00"), cash.id, d(4), tick(3))
         }
@@ -478,7 +477,7 @@ class DebtsTest {
         var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
         debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(3), tick(2))
         debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id, d(10), "dup"), tick(3))
-        val posted = ledger.postTransfer(debt.trackingAccountId, cash.id, egp("500.00"), d(5), tick(4), note = "manual")
+        val posted = ledger.allowBoundPosting { ledger.postTransfer(debt.trackingAccountId, cash.id, egp("500.00"), d(5), tick(4), note = "manual") }
         ledger.protectFromReversal(posted.single().id)
         val s = Settlement("evil", d(5), tick(4), SettlementKind.PAYMENT, egp("500.00"), posted.single().id)
         ledger.registerChildEvent(debt.id, s.id, s.eventId, s.meta)
@@ -505,12 +504,30 @@ class DebtsTest {
     fun `DeepSeek17r4 registering an event with a claimed amount or date that the event does not show is refused`() {
         start()
         val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
-        val posted = ledger.postTransfer(debt.trackingAccountId, cash.id, egp("100.00"), d(4), tick(2), note = "manual")
+        val posted = ledger.allowBoundPosting { ledger.postTransfer(debt.trackingAccountId, cash.id, egp("100.00"), d(4), tick(2), note = "manual") }
         ledger.protectFromReversal(posted.single().id)
         val eid = posted.single().id
         assertFailsWith<IllegalArgumentException> { ledger.registerChildEvent(debt.id, "a", eid, "PAYMENT|20000|${d(4)}") }
         assertFailsWith<IllegalArgumentException> { ledger.registerChildEvent(debt.id, "b", eid, "PAYMENT|10000|${d(5)}") }
         assertFailsWith<IllegalArgumentException> { ledger.registerChildEvent(debt.id, "c", eid, "garbage") }
         ledger.registerChildEvent(debt.id, "d", eid, "PAYMENT|10000|${d(4)}")
+    }
+
+    @Test
+    fun `DeepSeek17r5 raw postings on a debt tracking account are refused`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        assertFailsWith<IllegalArgumentException> { ledger.postTransfer(debt.trackingAccountId, cash.id, egp("1000.00"), d(3), tick(2)) }
+        assertFailsWith<IllegalArgumentException> { ledger.postTransfer(cash.id, debt.trackingAccountId, egp("5.00"), d(3), tick(2)) }
+        assertTrue(ledger.balanceOf(debt.trackingAccountId) == egp("1000.00"))
+    }
+
+    @Test
+    fun `DeepSeek17r5 a debt payment cannot use the tracking account as the cash account`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        val before = ledger.events.size
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(debt, egp("10.00"), debt.trackingAccountId, d(3), tick(2)) }
+        assertTrue(ledger.events.size == before)
     }
 }

@@ -1,5 +1,3 @@
-@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
-
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -227,9 +225,10 @@ fun Ledger.lend(
     createdAt: Instant,
 ): Debt {
     require(counterparty.isNotBlank()) { "counterparty is required" }
+    require(!isAccountBound(fundingAccountId)) { "the other account of a debt cannot be another debt's tracking account" }
     requirePositiveEgp(amount, "loan amount")
     requireFreshTrackingAccount(receivableAccountId, DebtDirection.LENT)
-    postTransfer(fundingAccountId, receivableAccountId, amount, date, createdAt, note = "Lent to $counterparty")
+    postTransferBound(fundingAccountId, receivableAccountId, amount, date, createdAt, note = "Lent to $counterparty")
         .forEach { protectFromReversal(it.id) }
     val debt = Debt(newId(), DebtDirection.LENT, counterparty, receivableAccountId, amount, date)
     bindEntityAccount(debt.id, receivableAccountId, debt.fingerprint)
@@ -246,9 +245,10 @@ fun Ledger.borrow(
     createdAt: Instant,
 ): Debt {
     require(counterparty.isNotBlank()) { "counterparty is required" }
+    require(!isAccountBound(receivingAccountId)) { "the other account of a debt cannot be another debt's tracking account" }
     requirePositiveEgp(amount, "borrowed amount")
     requireFreshTrackingAccount(liabilityAccountId, DebtDirection.BORROWED)
-    postTransfer(liabilityAccountId, receivingAccountId, amount, date, createdAt, note = "Borrowed from $counterparty")
+    postTransferBound(liabilityAccountId, receivingAccountId, amount, date, createdAt, note = "Borrowed from $counterparty")
         .forEach { protectFromReversal(it.id) }
     val debt = Debt(newId(), DebtDirection.BORROWED, counterparty, liabilityAccountId, amount, date)
     bindEntityAccount(debt.id, liabilityAccountId, debt.fingerprint)
@@ -268,6 +268,7 @@ fun Ledger.settleDebt(
     createdAt: Instant,
 ): Debt {
     requirePositiveEgp(amount, "payment")
+    require(!isAccountBound(cashAccountId)) { "a debt payment must use an ordinary cash account, not a debt tracking account" }
     requireCurrentSnapshot(debt.id, debt.snapshotVersion)
     require(!debt.closed) { "debt with ${debt.counterparty} is already settled" }
     require(date >= debt.date) { "a payment cannot be dated before the debt (${debt.date})" }
@@ -280,7 +281,7 @@ fun Ledger.settleDebt(
         DebtDirection.BORROWED -> cashAccountId to debt.trackingAccountId
     }
     // Validate and post before touching the snapshot: a failed post leaves it untouched.
-    val posted = postTransfer(from, to, amount, date, createdAt, note = "Debt payment: ${debt.counterparty}")
+    val posted = postTransferBound(from, to, amount, date, createdAt, note = "Debt payment: ${debt.counterparty}")
     check(posted.size == 1) { "a debt payment must post exactly one event" }
     posted.forEach { protectFromReversal(it.id) }
     val s = Settlement(newId(), date, createdAt, SettlementKind.PAYMENT, amount, posted.single().id)
@@ -311,7 +312,7 @@ fun Ledger.writeOffDebt(
         "a write-off needs an expense category"
     }
     requireTrackingMatches(debt)
-    val posted = postExpense(debt.trackingAccountId, writeOffCategoryId, amount, date, createdAt,
+    val posted = postExpenseBound(debt.trackingAccountId, writeOffCategoryId, amount, date, createdAt,
         note = "Written off: ${debt.counterparty}")
     protectFromReversal(posted.id)
     val s = Settlement(newId(), date, createdAt, SettlementKind.WRITE_OFF, amount, posted.id)
@@ -371,3 +372,10 @@ fun Ledger.correctSettlement(debt: Debt, confirmation: CorrectionPreview, create
     val c = Correction(newId(), s.id, confirmation.date, createdAt, confirmation.reason, reversal.id)
     return debt.copy(corrections = debt.corrections + c, snapshotVersion = nextSnapshotVersion(debt.id))
 }
+
+// The only places that may post on a debt's tracking account (the ledger refuses everyone else).
+private fun Ledger.postTransferBound(from: String, to: String, amount: Money, date: LocalDate, createdAt: Instant, note: String) =
+    allowBoundPosting { postTransfer(from, to, amount, date, createdAt, note = note) }
+
+private fun Ledger.postExpenseBound(account: String, category: String, amount: Money, date: LocalDate, createdAt: Instant, note: String) =
+    allowBoundPosting { postExpense(account, category, amount, date, createdAt, note = note) }

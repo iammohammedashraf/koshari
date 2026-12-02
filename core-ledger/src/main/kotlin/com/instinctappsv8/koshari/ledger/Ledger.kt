@@ -59,6 +59,15 @@ class Ledger(
 
     fun isAccountBound(accountId: String): Boolean = accountId in accountOwners
 
+    private var boundPostingAllowed = false
+
+    /** Only the audited debt operations (same module) may post on a debt's tracking account. */
+    internal fun <T> allowBoundPosting(block: () -> T): T {
+        val before = boundPostingAllowed
+        boundPostingAllowed = true
+        try { return block() } finally { boundPostingAllowed = before }
+    }
+
     fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
         require(entityId.isNotBlank() && fingerprint.isNotBlank()) { "entity id and fingerprint are required" }
         require(entityId !in entityFingerprints) { "entity $entityId is already bound" }
@@ -171,8 +180,7 @@ class Ledger(
      * be registered: a loan principal, a plan payment or a reversal cannot.
      * [meta] (kind, amount, date) is compared on every later posting.
      */
-    @LedgerInternalApi
-    fun registerChildEvent(entityId: String, childId: String, eventId: String, meta: String) {
+    internal fun registerChildEvent(entityId: String, childId: String, eventId: String, meta: String) {
         require(entityId in entityFingerprints) { "entity $entityId is not bound" }
         val index = _events.indexOfFirst { it.id == eventId }
         require(index >= 0 && eventId in nonReversibleEventIds) { "unknown or unprotected event $eventId" }
@@ -203,8 +211,7 @@ class Ledger(
     fun isChildCorrected(entityId: String, childId: String): Boolean = (entityId to childId) in correctedChildren
 
     /** Record what the user was shown; a correction needs this exact token (latest preview wins). */
-    @LedgerInternalApi
-    fun issueConfirmation(entityId: String, childId: String, token: String) {
+    internal fun issueConfirmation(entityId: String, childId: String, token: String) {
         require(childId.isNotBlank() && token.isNotBlank()) { "confirmation needs a child and a token" }
         confirmations[entityId to childId] = token
     }
@@ -215,8 +222,7 @@ class Ledger(
      * reversal is protected) and marks the child corrected. The owning record
      * must record the correction in the same step.
      */
-    @LedgerInternalApi
-    fun correctChildEvent(
+    internal fun correctChildEvent(
         entityId: String,
         childId: String,
         effectiveDate: LocalDate,
@@ -231,7 +237,7 @@ class Ledger(
         require(effectiveDate >= eventById.getValue(eventId).effectiveDate) {
             "a correction cannot be dated before the event it corrects"
         }
-        val reversal = reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true)
+        val reversal = allowBoundPosting { reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true) }
         nonReversibleEventIds += reversal.id
         correctedChildren += key
         confirmations.remove(key)
@@ -446,6 +452,9 @@ class Ledger(
      * the same ids can be retried.
      */
     private fun recordAll(events: List<LedgerEvent>) {
+        require(boundPostingAllowed || events.none { e -> e.legs.any { it.accountId != null && it.accountId in accountOwners } }) {
+            "a debt's tracking account can only be changed through the debt operations"
+        }
         val deltasPerEvent = events.map { event ->
             val deltas = mutableMapOf<String, Money>()
             for (leg in event.legs) {
@@ -535,13 +544,3 @@ class Ledger(
         }
     }
 }
-
-/**
- * Marks ledger calls that only an audited owning operation (settleDebt, writeOffDebt,
- * previewCorrection, correctSettlement) may make. Calling them directly can register a
- * fake settlement or reverse one without its debt record, so using them needs an explicit
- * opt-in that code review can see. (A-01, DeepSeek17r3 / CodeRabbit17.)
- */
-@RequiresOptIn(level = RequiresOptIn.Level.ERROR, message = "Only the audited debt operations may call this ledger API")
-@Retention(AnnotationRetention.BINARY)
-annotation class LedgerInternalApi
