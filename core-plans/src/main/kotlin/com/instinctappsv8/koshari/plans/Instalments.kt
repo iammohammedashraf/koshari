@@ -83,10 +83,15 @@ fun Ledger.createInstalmentPlan(
     require(accounts.getValue(paylaterAccountId).isLiability) {
         "instalment plans post to a card or pay-later account"
     }
+    if (!downPayment.isZero()) {
+        requireNotNull(downPaymentAccountId) { "a down payment needs its funding account" }
+        require(downPaymentAccountId in accounts) { "unknown down payment account $downPaymentAccountId" }
+    }
     val fee = when (feeMode) {
         is FeeMode.Percent -> price.times(feeMode.rate)
         is FeeMode.Fixed -> feeMode.fee
     }
+    require(fee.currency == price.currency) { "fixed fee currency must match the price currency" }
     postExpense(paylaterAccountId, purchaseCategoryId, price, purchaseDate, createdAt,
         note = "Instalment purchase", source = EventSource.MANUAL)
 
@@ -105,8 +110,7 @@ fun Ledger.createInstalmentPlan(
     val plan = InstalmentPlan(newId(), paylaterAccountId, financeChargeCategoryId, price, fee, rows)
 
     if (!downPayment.isZero()) {
-        requireNotNull(downPaymentAccountId) { "a down payment needs its funding account" }
-        payInstalment(plan, downPayment, downPaymentAccountId, purchaseDate, createdAt)
+        payInstalment(plan, downPayment, downPaymentAccountId!!, purchaseDate, createdAt)
     }
     return plan
 }

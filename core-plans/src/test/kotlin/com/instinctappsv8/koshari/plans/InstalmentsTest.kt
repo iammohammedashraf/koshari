@@ -173,4 +173,39 @@ class InstalmentsTest {
         assertEquals(1000000L, p.rows.sumOf { it.principalDue.minor })
         assertEquals(egp("48000.00"), ledger.balanceOf(cash.id))
     }
+
+    @Test
+    fun `a fixed fee in another currency is rejected before the purchase posts`() {
+        funded()
+        val cashBefore = ledger.balanceOf(cash.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.createInstalmentPlan(
+                paylaterAccountId = plan.id, purchaseCategoryId = electronics.id,
+                financeChargeCategoryId = finance.id, price = egp("12000.00"),
+                feeMode = FeeMode.Fixed(Money.ofMajor("120000", Currency.JPY)),
+                count = 12, firstDueDate = LocalDate.of(2026, 2, 1),
+                purchaseDate = LocalDate.of(2026, 1, 15), createdAt = tick(1),
+            )
+        }
+        assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
+        assertEquals(cashBefore, ledger.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `a down payment without a funding account is rejected before the purchase posts`() {
+        funded()
+        val cashBefore = ledger.balanceOf(cash.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.createInstalmentPlan(
+                paylaterAccountId = plan.id, purchaseCategoryId = electronics.id,
+                financeChargeCategoryId = finance.id, price = egp("12000.00"),
+                feeMode = FeeMode.Percent(BigDecimal("0.10")),
+                count = 12, firstDueDate = LocalDate.of(2026, 2, 1),
+                purchaseDate = LocalDate.of(2026, 1, 15), createdAt = tick(1),
+                downPayment = egp("3000.00"),
+            )
+        }
+        assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
+        assertEquals(cashBefore, ledger.balanceOf(cash.id))
+    }
 }

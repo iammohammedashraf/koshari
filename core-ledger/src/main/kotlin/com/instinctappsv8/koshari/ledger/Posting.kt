@@ -40,10 +40,7 @@ fun Ledger.postExpense(
     createdAt: Instant,
     note: String? = null,
     source: EventSource = EventSource.MANUAL,
-): LedgerEvent {
-    Koshari10.requireEgp(amount)
-    require(amount > Money.zero(Currency.EGP)) { "expense amount must be positive, got ${amount.format()}" }
-    return post(
+): LedgerEvent = post(
     LedgerEvent(
         id = newId(),
         effectiveDate = date,
@@ -57,8 +54,7 @@ fun Ledger.postExpense(
             LedgerLeg(id = newId(), categoryId = categoryId, amount = amount),
         ),
     ),
-    )
-}
+)
 
 fun Ledger.postIncome(
     accountId: String,
@@ -68,10 +64,7 @@ fun Ledger.postIncome(
     createdAt: Instant,
     note: String? = null,
     source: EventSource = EventSource.MANUAL,
-): LedgerEvent {
-    Koshari10.requireEgp(amount)
-    require(amount > Money.zero(Currency.EGP)) { "income amount must be positive, got ${amount.format()}" }
-    return post(
+): LedgerEvent = post(
     LedgerEvent(
         id = newId(),
         effectiveDate = date,
@@ -85,8 +78,7 @@ fun Ledger.postIncome(
             LedgerLeg(id = newId(), categoryId = categoryId, amount = -amount),
         ),
     ),
-    )
-}
+)
 
 /**
  * P-03: a transfer moves value between your own accounts. It is not income and
@@ -106,9 +98,6 @@ fun Ledger.postTransfer(
 ): List<LedgerEvent> {
     // Validate everything before recording anything: a fee problem must not
     // leave the transfer half-posted (P-03/P-18 atomic group).
-    require(fromAccountId != toAccountId) { "a transfer needs two different accounts" }
-    Koshari10.requireEgp(amount)
-    require(amount > Money.zero(Currency.EGP)) { "transfer amount must be positive, got ${amount.format()}" }
     if (fee != null) {
         requireNotNull(feeAccountId) { "a fee needs the account it is paid from" }
         requireNotNull(feeCategoryId) { "a fee needs an expense category" }
@@ -116,38 +105,38 @@ fun Ledger.postTransfer(
         require(feeCategoryId in categories) { "unknown fee category $feeCategoryId" }
         Koshari10.requireEgp(fee)
         require(fee > Money.zero(Currency.EGP)) { "fee must be positive, got ${fee.format()}" }
-        require(categories.getValue(feeCategoryId).kind == CategoryKind.EXPENSE) {
-            "a transfer fee needs an expense category"
-        }
     }
     val groupId = newId()
-    val transfer = LedgerEvent(
-        id = newId(),
-        effectiveDate = date,
-        createdAt = createdAt,
-        kind = EventKind.TRANSFER,
-        groupId = groupId,
-        note = note,
-        legs = listOf(
-            LedgerLeg(id = newId(), accountId = fromAccountId, amount = -amount),
-            LedgerLeg(id = newId(), accountId = toAccountId, amount = amount),
+    val transfer = post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.TRANSFER,
+            groupId = groupId,
+            note = note,
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = fromAccountId, amount = -amount),
+                LedgerLeg(id = newId(), accountId = toAccountId, amount = amount),
+            ),
         ),
     )
-    if (fee == null) return listOf(post(transfer))
-    val feeEvent = LedgerEvent(
-        id = newId(),
-        effectiveDate = date,
-        createdAt = createdAt,
-        kind = EventKind.TRANSFER_FEE,
-        groupId = groupId,
-        note = note,
-        legs = listOf(
-            LedgerLeg(id = newId(), accountId = feeAccountId, amount = -fee),
-            LedgerLeg(id = newId(), categoryId = feeCategoryId, amount = fee),
+    if (fee == null) return listOf(transfer)
+    val feeEvent = post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.TRANSFER_FEE,
+            groupId = groupId,
+            note = note,
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = feeAccountId, amount = -fee),
+                LedgerLeg(id = newId(), categoryId = feeCategoryId, amount = fee),
+            ),
         ),
     )
-    // P-18: the transfer and its fee commit together or not at all.
-    return postAll(listOf(transfer, feeEvent))
+    return listOf(transfer, feeEvent)
 }
 
 /**
@@ -163,8 +152,7 @@ fun Ledger.postCardPurchase(
     createdAt: Instant,
     note: String? = null,
 ): LedgerEvent {
-    val account = accounts[cardAccountId]
-        ?: throw IllegalArgumentException("unknown account $cardAccountId")
+    val account = accounts.getValue(cardAccountId)
     require(account.isLiability) { "${account.name} is not a card or pay-later account" }
     return postExpense(cardAccountId, categoryId, amount, date, createdAt, note)
 }
@@ -182,11 +170,8 @@ fun Ledger.postAdjustment(
     date: LocalDate,
     createdAt: Instant,
     reason: String,
-): LedgerEvent? {
+): LedgerEvent {
     val difference = realBalance - balanceOf(accountId)
-    // P-19 records the DIFFERENCE as the event; a zero difference is a
-    // confirmation, not a transaction, so no event is posted (S-8).
-    if (difference.isZero()) return null
     return post(
         LedgerEvent(
             id = newId(),

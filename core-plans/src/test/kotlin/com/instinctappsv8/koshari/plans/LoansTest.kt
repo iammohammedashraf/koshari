@@ -148,4 +148,58 @@ class LoansTest {
         assertEquals(egp("100.00"), loan.rows[1].paidInterest)
         assertEquals(egp("300.00"), loan.rows[1].paidPrincipal)
     }
+
+    @Test
+    fun `negative principal is rejected before any posting`() {
+        ledger.postOpeningBalance(bank.id, egp("5000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+        val bankBefore = ledger.balanceOf(bank.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(
+                loanAccountId = loanAcc.id, fundingAccountId = bank.id,
+                interestCategoryId = interest.id, principal = egp("-12000.00"),
+                interest = LoanInterest.Fixed(egp("1200.00")), timing = InterestTiming.SPREAD_EVENLY,
+                count = 12, firstDueDate = LocalDate.of(2026, 2, 1),
+                date = LocalDate.of(2026, 1, 10), createdAt = tick(1),
+            )
+        }
+        assertEquals(bankBefore, ledger.balanceOf(bank.id))
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `a fixed interest in another currency is rejected before disbursement`() {
+        ledger.postOpeningBalance(bank.id, egp("5000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+        val bankBefore = ledger.balanceOf(bank.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(
+                loanAccountId = loanAcc.id, fundingAccountId = bank.id,
+                interestCategoryId = interest.id, principal = egp("12000.00"),
+                interest = LoanInterest.Fixed(Money.ofMajor("120000", Currency.JPY)),
+                timing = InterestTiming.SPREAD_EVENLY,
+                count = 12, firstDueDate = LocalDate.of(2026, 2, 1),
+                date = LocalDate.of(2026, 1, 10), createdAt = tick(1),
+            )
+        }
+        assertEquals(bankBefore, ledger.balanceOf(bank.id))
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `a paid off loan has no future interest commitment and recognises no more interest`() {
+        var loan = standardLoan()
+        var minute = 10L
+        repeat(3) { i ->
+            loan = ledger.recogniseLoanInterest(loan, loan.rows[i].id, tick(minute++))
+            loan = ledger.payLoan(loan, egp("1100.00"), bank.id, loan.rows[i].dueDate, tick(minute++))
+        }
+        loan = ledger.payoffLoan(loan, egp("9300.00"), bank.id, LocalDate.of(2026, 5, 1), tick(minute))
+        assertTrue(loan.closed)
+        assertEquals(Money.zero(Currency.EGP), loan.futureInterestCommitment())
+        assertFailsWith<IllegalArgumentException> {
+            ledger.recogniseLoanInterest(loan, loan.rows[5].id, tick(minute + 1))
+        }
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+    }
 }

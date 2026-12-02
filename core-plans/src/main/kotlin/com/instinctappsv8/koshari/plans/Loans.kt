@@ -58,7 +58,8 @@ data class Loan(
 
 /** Interest on rows whose due date has not been recognised yet (P-11's "commitment"). */
 fun Loan.futureInterestCommitment(): Money =
-    rows.filter { !it.interestRecognised }
+    if (closed) Money.zero(principal.currency)
+    else rows.filter { !it.interestRecognised }
         .fold(Money.zero(principal.currency)) { acc, r -> acc + (r.interestDue - r.paidInterest) }
 
 /**
@@ -79,12 +80,16 @@ fun Ledger.disburseLoan(
     createdAt: Instant,
 ): Loan {
     require(count > 0) { "a loan needs at least one schedule row" }
+    require(principal > Money.zero(principal.currency)) { "principal must be positive" }
     require(accounts.getValue(loanAccountId).isLiability) {
         "loans post to a card or pay-later (liability) account"
     }
     val interestTotal = when (interest) {
         is LoanInterest.FlatRate -> principal.times(interest.rate.multiply(interest.years))
         is LoanInterest.Fixed -> interest.amount
+    }
+    require(interestTotal.currency == principal.currency) {
+        "fixed interest currency must match the principal currency"
     }
     postTransfer(loanAccountId, fundingAccountId, principal, date, createdAt,
         note = "Loan disbursement")
@@ -113,6 +118,7 @@ fun Ledger.disburseLoan(
 
 /** A row's interest becomes an expense on its due date (P-06/P-20). */
 fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant): Loan {
+    require(!loan.closed) { "loan ${loan.id} is paid off; no more interest can be recognised" }
     val row = loan.rows.first { it.id == rowId }
     require(!row.interestRecognised) { "row interest already recognised" }
     if (!row.interestDue.isZero()) {
