@@ -12,7 +12,7 @@ class RecurringSeriesTest {
     private fun d(s: String) = LocalDate.parse(s)
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
     private fun rent(kind: SeriesKind = SeriesKind.EXPENSE, day: Int = 1) =
-        RecurringSeries(kind, day, YearMonth.of(2027, 1), 6, mapOf(YearMonth.of(2027, 1) to egp("6200")))
+        RecurringSeries.create(kind, day, YearMonth.of(2027, 1), 6, egp("6200"))
     private fun amounts(s: RecurringSeries) = s.occurrences().map { it.amount.minor / 100 }
 
     // P-14 worked example: rent 6,200 -> 6,500 from March, "this and future" on 1 March.
@@ -97,24 +97,42 @@ class RecurringSeriesTest {
         }
     }
 
-    @Test fun forged_posted_or_override_money_is_rejected() {
+    private val jan = YearMonth.of(2027, 1)
+    private fun restore(
+        revisions: Map<YearMonth, Money> = mapOf(jan to egp("6200")),
+        overrides: Map<YearMonth, Money> = emptyMap(),
+        posted: Map<YearMonth, Money> = emptyMap(),
+        skipped: Map<YearMonth, Money> = emptyMap(),
+    ) = RecurringSeries.restore(SeriesKind.EXPENSE, 1, jan, 6, revisions, overrides, posted, skipped)
+
+    @Test fun restored_money_is_validated() {
         val usd = Currency.entries.first { it != Currency.EGP }
-        val s = rent()
-        val jan = YearMonth.of(2027, 1)
-        assertFailsWith<IllegalArgumentException> { s.copy(posted = mapOf(jan to Money.ofMajor("-100", Currency.EGP))) }
-        assertFailsWith<IllegalArgumentException> { s.copy(posted = mapOf(jan to Money.ofMajor("0", Currency.EGP))) }
-        assertFailsWith<IllegalArgumentException> { s.copy(posted = mapOf(jan to Money.ofMajor("5", usd))) }
-        assertFailsWith<IllegalArgumentException> { s.copy(overrides = mapOf(jan to Money.ofMajor("5", usd))) }
-        assertFailsWith<IllegalArgumentException> { s.copy(skipped = mapOf(jan to Money.ofMajor("5", usd))) }
+        assertFailsWith<IllegalArgumentException> { restore(posted = mapOf(jan to Money.ofMajor("-100", Currency.EGP))) }
+        assertFailsWith<IllegalArgumentException> { restore(posted = mapOf(jan to Money.ofMajor("0", Currency.EGP))) }
+        assertFailsWith<IllegalArgumentException> { restore(posted = mapOf(jan to Money.ofMajor("5", usd))) }
+        assertFailsWith<IllegalArgumentException> { restore(overrides = mapOf(jan to Money.ofMajor("5", usd))) }
+        assertFailsWith<IllegalArgumentException> { restore(skipped = mapOf(jan to Money.ofMajor("5", usd))) }
+        assertFailsWith<IllegalArgumentException> { restore(revisions = mapOf(jan to Money.ofMajor("5", usd))) }
+    }
+
+    @Test fun revisions_keys_outside_series_are_rejected() {
+        assertFailsWith<IllegalArgumentException> {
+            restore(revisions = mapOf(jan to egp("6200"), YearMonth.of(2028, 1) to egp("1")))
+        }
+    }
+
+    @Test fun restore_round_trips_history() {
+        val s = restore(posted = mapOf(jan to egp("6200")))
+        assertEquals(OccurrenceState.POSTED, s.occurrences()[0].state)
+        assertEquals(s, restore(posted = mapOf(jan to egp("6200"))))
     }
 
     @Test fun non_egp_base_series_is_rejected() {
         val usd = Currency.entries.first { it != Currency.EGP }
         assertFailsWith<IllegalArgumentException> {
-            RecurringSeries(SeriesKind.EXPENSE, 1, YearMonth.of(2027, 1), 6, mapOf(YearMonth.of(2027, 1) to Money.ofMajor("6200", usd)))
+            RecurringSeries.create(SeriesKind.EXPENSE, 1, jan, 6, Money.ofMajor("6200", usd))
         }
     }
-
     @Test fun skipped_amounts_are_frozen_and_not_edit_targets() {
         val s = rent(SeriesKind.INSTALMENT).post(d("2027-01-01")).skip(d("2027-02-01"))
         assertFailsWith<IllegalArgumentException> { s.edit(EditScope.THIS_AND_FUTURE, d("2027-02-01"), egp("5000")) }

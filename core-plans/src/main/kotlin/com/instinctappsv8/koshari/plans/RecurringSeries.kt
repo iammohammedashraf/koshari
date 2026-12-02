@@ -22,7 +22,7 @@ enum class OccurrenceState { SCHEDULED, POSTED, SKIPPED }
 
 data class Occurrence(val date: LocalDate, val amount: Money, val state: OccurrenceState)
 
-data class RecurringSeries(
+class RecurringSeries private constructor(
     val kind: SeriesKind,
     val dayOfMonth: Int,
     val firstMonth: YearMonth,
@@ -34,12 +34,26 @@ data class RecurringSeries(
     /** Skipped months keep the amount they carried when skipped; later edits never change them. */
     private val skipped: Map<YearMonth, Money> = emptyMap(),
 ) {
+    private fun copy(
+        revisions: Map<YearMonth, Money> = this.revisions,
+        overrides: Map<YearMonth, Money> = this.overrides,
+        posted: Map<YearMonth, Money> = this.posted,
+        skipped: Map<YearMonth, Money> = this.skipped,
+    ) = RecurringSeries(kind, dayOfMonth, firstMonth, count, revisions, overrides, posted, skipped)
+
+    override fun equals(other: Any?) = other is RecurringSeries && kind == other.kind &&
+        dayOfMonth == other.dayOfMonth && firstMonth == other.firstMonth && count == other.count &&
+        revisions == other.revisions && overrides == other.overrides && posted == other.posted && skipped == other.skipped
+
+    override fun hashCode() = listOf(kind, dayOfMonth, firstMonth, count, revisions, overrides, posted, skipped).hashCode()
+
     init {
         require(dayOfMonth in 1..31) { "day of month must be 1..31" }
         require(count in 1..1200) { "count must be 1..1200" }
         require(firstMonth in revisions.keys) { "series needs an amount for its first month" }
         require(revisions.values.all { it.minor > 0 }) { "amount must be positive" }
         require(overrides.values.all { it.minor > 0 }) { "amount must be positive" }
+        require(revisions.keys.all { inRange(it) }) { "revision month outside the series" }
         require(posted.values.all { it.minor > 0 } && skipped.values.all { it.minor > 0 }) { "amount must be positive" }
         require((revisions.values + overrides.values + posted.values + skipped.values).all { it.currency == Currency.EGP }) {
             "EGP only in 1.0"
@@ -119,5 +133,22 @@ data class RecurringSeries(
                 )
             }
         }
+    }
+
+    companion object {
+        /** A new series with no history. This is the only way app code starts one. */
+        fun create(kind: SeriesKind, dayOfMonth: Int, firstMonth: YearMonth, count: Int, amount: Money) =
+            RecurringSeries(kind, dayOfMonth, firstMonth, count, mapOf(firstMonth to amount))
+
+        /**
+         * Data-layer rehydration of a saved series. Every value is validated (positive, EGP, in range),
+         * but posted and skipped amounts are recorded history: binding them to the ledger events they
+         * came from is the persistence layer's job (carried criterion), as with the ledger's own restore.
+         */
+        internal fun restore(
+            kind: SeriesKind, dayOfMonth: Int, firstMonth: YearMonth, count: Int,
+            revisions: Map<YearMonth, Money>, overrides: Map<YearMonth, Money>,
+            posted: Map<YearMonth, Money>, skipped: Map<YearMonth, Money>,
+        ) = RecurringSeries(kind, dayOfMonth, firstMonth, count, revisions, overrides, posted, skipped)
     }
 }
