@@ -1,0 +1,140 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DebtsTest {
+    private val cash = Account("cash", "Cash", AccountKind.CASH)
+    private val recv = Account("recv-ahmed", "Owed by Ahmed", AccountKind.WALLET)
+    private val payable = Account("pay-sara", "Owed to Sara", AccountKind.PAYLATER)
+    private val opening = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
+    private val writtenOff = Category("wo", "Written off", CategoryKind.EXPENSE)
+    private val income = Category("inc", "Salary", CategoryKind.INCOME)
+    private val ledger = Ledger(
+        accounts = listOf(cash, recv, payable).associateBy { it.id },
+        categories = listOf(opening, writtenOff, income).associateBy { it.id },
+    )
+    private val t0: Instant = Instant.parse("2026-03-01T10:00:00Z")
+    private fun tick(m: Long) = t0.plusSeconds(m * 60)
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+    private fun d(day: Int) = LocalDate.of(2026, 3, day)
+
+    private fun start() = ledger.postOpeningBalance(cash.id, egp("10000.00"), opening.id, d(1), t0)
+
+    @Test
+    fun `P-08 worked example lend 3000 collect 1000 forgive 2000`() {
+        start()
+        val nw0 = ledger.netWorth()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("3000.00"), d(2), tick(1))
+        assertEquals(egp("7000.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("3000.00"), ledger.balanceOf(recv.id))
+        assertEquals(nw0, ledger.netWorth())
+        assertEquals(egp("0.00"), ledger.totalSpending())
+
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(5), tick(2))
+        assertEquals(egp("8000.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("2000.00"), ledger.balanceOf(recv.id))
+        assertEquals(nw0, ledger.netWorth())
+
+        debt = ledger.writeOffDebt(debt, egp("2000.00"), writtenOff.id, d(9), tick(3))
+        assertEquals(egp("0.00"), ledger.balanceOf(recv.id))
+        assertEquals(egp("2000.00"), ledger.spendingByCategory()[writtenOff.id])
+        assertEquals(nw0 - egp("2000.00"), ledger.netWorth())
+        assertTrue(debt.closed)
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `borrowing and repaying never change net worth`() {
+        start()
+        val nw0 = ledger.netWorth()
+        var debt = ledger.borrow("Sara", payable.id, cash.id, egp("500.00"), d(2), tick(1))
+        assertEquals(egp("10500.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("-500.00"), ledger.balanceOf(payable.id))
+        assertEquals(nw0, ledger.netWorth())
+        debt = ledger.settleDebt(debt, egp("200.00"), cash.id, d(4), tick(2))
+        assertEquals(egp("300.00"), debt.outstanding)
+        assertEquals(egp("-300.00"), ledger.balanceOf(payable.id))
+        assertEquals(nw0, ledger.netWorth())
+        assertFailsWith<IllegalArgumentException> {
+            ledger.writeOffDebt(debt, egp("100.00"), writtenOff.id, d(5), tick(3))
+        }
+    }
+
+    @Test
+    fun `backdated payments are ordered by date and outstanding is as of a date`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("3000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("500.00"), cash.id, d(10), tick(2))
+        debt = ledger.settleDebt(debt, egp("700.00"), cash.id, d(4), tick(3))
+        assertEquals(listOf(d(4), d(10)), debt.ordered.map { it.date })
+        assertEquals(egp("2300.00"), debt.outstandingOn(d(4)))
+        assertEquals(egp("1800.00"), debt.outstanding)
+        assertEquals(egp("0.00"), debt.outstandingOn(d(1)))
+    }
+
+    @Test
+    fun `overpayment and over-write-off are rejected with nothing posted`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        val before = ledger.balanceOf(cash.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt, egp("1000.01"), cash.id, d(3), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.writeOffDebt(debt, egp("1000.01"), writtenOff.id, d(3), tick(2))
+        }
+        assertEquals(before, ledger.balanceOf(cash.id))
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(3), tick(3))
+        assertTrue(debt.closed)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt, egp("1.00"), cash.id, d(4), tick(4))
+        }
+    }
+
+    @Test
+    fun `payment before the debt date, bad amounts and wrong category are rejected`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(5), tick(1))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt, egp("100.00"), cash.id, d(4), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt, egp("0.00"), cash.id, d(6), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.writeOffDebt(debt, egp("100.00"), income.id, d(6), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.lend(" ", recv.id, cash.id, egp("10.00"), d(6), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.lend("Ahmed", recv.id, cash.id, egp("-10.00"), d(6), tick(2))
+        }
+    }
+
+    @Test
+    fun `a stale debt snapshot cannot double-collect`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(3))
+        }
+        assertEquals(egp("400.00"), ledger.balanceOf(cash.id) - egp("9000.00"))
+        assertFalse(debt.closed)
+    }
+}
