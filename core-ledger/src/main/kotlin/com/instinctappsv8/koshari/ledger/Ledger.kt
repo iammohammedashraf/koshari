@@ -162,14 +162,16 @@ class Ledger(
     }
 
     private fun record(event: LedgerEvent) {
-        // Two-phase: every balance change is computed (and can throw on overflow)
-        // before the event or any balance is recorded, so a failed post is atomic.
+        // Two-phase: every resulting balance is computed (and can throw on overflow)
+        // before the event or any balance is recorded, so a failed post is atomic
+        // and the same event id can be retried after a rejection.
         val deltas = mutableMapOf<String, Money>()
         for (leg in event.legs) {
             leg.accountId?.let { deltas[it] = (deltas[it] ?: Money.zero(Currency.EGP)) + leg.amount }
         }
+        val newBalances = deltas.mapValues { (id, delta) -> cachedBalances.getValue(id) + delta }
         _events += event
         eventById[event.id] = event
-        deltas.forEach { (id, delta) -> cachedBalances[id] = cachedBalances.getValue(id) + delta }
+        newBalances.forEach { (id, balance) -> cachedBalances[id] = balance }
     }
 }

@@ -326,4 +326,53 @@ class LedgerRobustnessTest {
         assertEquals(egp("2000.00"), l.balanceOf(bank.id))
         assertTrue(l.integrityCheck().isEmpty())
     }
+
+    @Test
+    fun `an overflowing cached balance rejects the event without recording it and the id can be retried`() {
+        val l = newLedger()
+        // Bank already holds 200,000 minor from the opening balance; leave 1,000,000 of headroom.
+        val nearMax = Money(Long.MAX_VALUE - 1_000_000, Currency.EGP)
+        // Push bank near the top: bank +nearMax, cash -nearMax (legs still sum to zero).
+        l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 1, 2), t0, EventKind.ADJUSTMENT, newId(),
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = bank.id, amount = nearMax),
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = -nearMax),
+                ),
+            ),
+        )
+        val bankBefore = l.balanceOf(bank.id)
+        val cashBefore = l.balanceOf(cash.id)
+        val eventsBefore = l.events.size
+
+        // +10,000.00 EGP (1,000,000 minor) more to bank overflows the cached balance;
+        // the deltas themselves are small and the legs still sum to zero.
+        val overflowId = newId()
+        val overflowing = LedgerEvent(
+            overflowId, LocalDate.of(2026, 1, 3), t0, EventKind.ADJUSTMENT, newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = bank.id, amount = egp("10000.00")),
+                LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-10000.00")),
+            ),
+        )
+        assertFailsWith<ArithmeticException> { l.post(overflowing) }
+        assertEquals(eventsBefore, l.events.size)
+        assertEquals(bankBefore, l.balanceOf(bank.id))
+        assertEquals(cashBefore, l.balanceOf(cash.id))
+        assertTrue(l.integrityCheck().isEmpty())
+
+        // The failed post left no residue: the same id posts fine with a valid amount.
+        val retry = LedgerEvent(
+            overflowId, LocalDate.of(2026, 1, 3), t0, EventKind.ADJUSTMENT, newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = bank.id, amount = egp("500.00")),
+                LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-500.00")),
+            ),
+        )
+        l.post(retry)
+        assertEquals(eventsBefore + 1, l.events.size)
+        assertEquals(bankBefore + egp("500.00"), l.balanceOf(bank.id))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
 }

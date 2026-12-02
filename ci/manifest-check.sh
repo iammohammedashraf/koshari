@@ -20,8 +20,11 @@ if grep -q '<include' "$XML"; then
   echo 'FAIL: data extraction rules must not include any data path' >&2
   exit 1
 fi
+# Strip XML comments first: an exclusion that is commented out is not active
+# and must not satisfy the policy gate below.
+STRIPPED=$(awk '/<!--/{f=1;next} /-->/{f=0;next} !f' "$XML")
 for section in cloud-backup device-transfer; do
-  block=$(awk "/<$section[ >]/,/<\/$section>/" "$XML")
+  block=$(awk "/<$section[ >]/,/<\/$section>/" <<<"$STRIPPED")
   if [ -z "$block" ]; then
     echo "FAIL: data extraction rules must have a <$section> section" >&2
     exit 1
