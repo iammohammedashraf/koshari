@@ -1,5 +1,7 @@
 package com.instinctappsv8.koshari.ledger
 
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
@@ -101,6 +103,8 @@ fun Ledger.postTransfer(
         requireNotNull(feeCategoryId) { "a fee needs an expense category" }
         require(feeAccountId in accounts) { "unknown fee account $feeAccountId" }
         require(feeCategoryId in categories) { "unknown fee category $feeCategoryId" }
+        Koshari10.requireEgp(fee)
+        require(fee > Money.zero(Currency.EGP)) { "fee must be positive, got ${fee.format()}" }
     }
     val groupId = newId()
     val transfer = post(

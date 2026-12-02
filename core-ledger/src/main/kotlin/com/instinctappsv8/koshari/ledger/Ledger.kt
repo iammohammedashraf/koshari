@@ -66,8 +66,10 @@ class Ledger(
             source = original.source,
             legs = original.legs.map { it.copy(id = newId(), amount = -it.amount) },
         )
-        reversedIds += eventId
+        // Only mark the original reversed once the reversal is actually recorded:
+        // a failed record must not consume reversal eligibility.
         record(reversal)
+        reversedIds += eventId
         return reversal
     }
 
@@ -109,9 +111,15 @@ class Ledger(
     /** Rebuilt from the event list alone; the derivation the integrity check trusts. */
     fun rebuildBalance(accountId: String): Money {
         if (accountId !in accounts) throw IllegalArgumentException("unknown account $accountId")
-        return _events.flatMap { it.legs }
-            .filter { it.accountId == accountId }
-            .fold(Money.zero(Currency.EGP)) { acc, leg -> acc + leg.amount }
+        // Aggregate per event first, matching record()'s accumulation boundaries:
+        // an event whose legs net to zero for this account must rebuild cleanly
+        // even at a numeric limit.
+        return _events.fold(Money.zero(Currency.EGP)) { acc, event ->
+            val delta = event.legs
+                .filter { it.accountId == accountId }
+                .fold(Money.zero(Currency.EGP)) { d, leg -> d + leg.amount }
+            acc + delta
+        }
     }
 
     data class IntegrityIssue(val accountId: String, val cached: Money, val rebuilt: Money)

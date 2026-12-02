@@ -36,7 +36,7 @@ for section in cloud-backup device-transfer; do
     fi
   done
 done
-if ! grep -q 'applicationId = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
+if ! grep -Fq 'applicationId = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
   echo 'FAIL: applicationId must be com.instinctappsv8.koshari' >&2
   exit 1
 fi
@@ -44,7 +44,7 @@ if ! grep -q 'minSdk = 29' app/build.gradle.kts; then
   echo 'FAIL: minSdk must be 29 (Android 10)' >&2
   exit 1
 fi
-if ! grep -q 'namespace = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
+if ! grep -Fq 'namespace = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
   echo 'FAIL: namespace must be com.instinctappsv8.koshari' >&2
   exit 1
 fi
