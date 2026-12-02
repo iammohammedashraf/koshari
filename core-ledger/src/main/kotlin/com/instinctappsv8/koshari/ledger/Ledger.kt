@@ -14,6 +14,10 @@ import java.time.LocalDate
  * In-memory reference implementation of the posting rules. The data layer
  * (Room) persists the same events and legs; every multi-record change there
  * runs in one database transaction.
+ *
+ * Threading (S-5): this reference model is single-threaded; callers must
+ * serialize access. Concurrency safety arrives with the Room data layer,
+ * where every multi-record change runs inside one database transaction.
  */
 class Ledger(
     accounts: Map<String, Account>,
@@ -29,22 +33,66 @@ class Ledger(
 
     private val eventById = mutableMapOf<String, LedgerEvent>()
     private val reversedIds = mutableSetOf<String>()
+    private val nonReversibleEventIds = mutableSetOf<String>()
     private val cachedBalances = mutableMapOf<String, Money>()
+
+    /**
+     * Last row-state version each plan/loan returned from a posting call.
+     * Plan and loan objects are value snapshots: a caller that pays with an
+     * older snapshot would double-post, so posting calls require the snapshot
+     * to be the latest one this ledger handed out.
+     */
+    private val entitySnapshotVersions = mutableMapOf<String, Int>()
+
+    /** Reject a stale plan/loan snapshot before any posting happens. */
+    fun requireCurrentSnapshot(entityId: String, version: Int) {
+        val recorded = entitySnapshotVersions[entityId]
+        require(recorded == null || recorded == version) {
+            "stale snapshot for $entityId: reload the latest state before posting"
+        }
+    }
+
+    /** Record the row-state version a posting call is about to return. */
+    fun recordSnapshot(entityId: String, version: Int) {
+        entitySnapshotVersions[entityId] = version
+    }
 
     init {
         accounts.keys.forEach { cachedBalances[it] = Money.zero(Currency.EGP) }
     }
 
     /** Post a new event. Validates the P-01/P-02/P-12 rules before anything is recorded. */
-    fun post(event: LedgerEvent): LedgerEvent {
-        // Owned leg snapshot: a caller-held MutableList must not change a stored event.
-        val safe = event.copy(legs = event.legs.toList())
-        require(safe.id !in eventById) { "duplicate event id ${safe.id}" }
-        require(safe.legs.isNotEmpty()) { "an event needs at least one leg" }
-        require(safe.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
-        validateLegs(safe)
-        record(safe)
+    fun post(event: LedgerEvent): LedgerEvent = postAll(listOf(event)).single()
+
+    /**
+     * Post several events as one atomic unit (P-18): every event is validated
+     * and every resulting balance is computed before ANY event is recorded, so
+     * a failure (overflow, bad legs, duplicate id) leaves the ledger unchanged.
+     */
+    fun postAll(events: List<LedgerEvent>): List<LedgerEvent> {
+        require(events.isNotEmpty()) { "nothing to post" }
+        // Owned leg snapshots: a caller-held MutableList must not change a stored event.
+        val safe = events.map { it.copy(legs = java.util.Collections.unmodifiableList(it.legs.toList())) }
+        require(safe.map { it.id }.distinct().size == safe.size) { "duplicate event id within the group" }
+        for (event in safe) {
+            require(event.id !in eventById) { "duplicate event id ${event.id}" }
+            require(event.legs.isNotEmpty()) { "an event needs at least one leg" }
+            require(event.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
+            validateLegs(event)
+        }
+        recordAll(safe)
         return safe
+    }
+
+    /**
+     * Mark an event as non-reversible. Plan and loan payments register here:
+     * reversing them would restore the account balance while their schedule
+     * rows keep the payment, drifting the rows from the ledger. A mistaken
+     * payment is corrected with a new explicit entry instead.
+     */
+    fun protectFromReversal(eventId: String) {
+        require(eventId in eventById) { "unknown event $eventId" }
+        nonReversibleEventIds += eventId
     }
 
     /**
@@ -54,24 +102,41 @@ class Ledger(
      */
     fun reverse(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent {
         val original = eventById[eventId] ?: throw IllegalArgumentException("unknown event $eventId")
+        require(eventId !in nonReversibleEventIds) {
+            "event $eventId cannot be reversed; post a correcting entry instead"
+        }
         require(eventId !in reversedIds) { "event $eventId is already reversed" }
-        val reversal = LedgerEvent(
-            id = newId(),
-            effectiveDate = effectiveDate,
-            createdAt = createdAt,
-            kind = EventKind.REVERSAL,
-            groupId = original.groupId,
-            reversesEventId = original.id,
-            note = note ?: "Reversal of ${original.id}",
-            source = original.source,
-            legs = original.legs.map { it.copy(id = newId(), amount = -it.amount) },
-        )
+        // A reversal cannot itself be reversed; undoing one would silently
+        // resurrect the original amounts outside the audit trail's meaning.
+        require(original.kind != EventKind.REVERSAL) {
+            "event $eventId is a reversal and cannot itself be reversed"
+        }
+        val reversal = buildReversal(original, effectiveDate, createdAt, note)
         // Only mark the original reversed once the reversal is actually recorded:
         // a failed record must not consume reversal eligibility.
-        record(reversal)
+        recordAll(listOf(reversal))
         reversedIds += eventId
         return reversal
     }
+
+    // Leg negation (e.g. a Long.MIN_VALUE amount) throws HERE, while the
+    // reversal is being built, so a failed build never touches the trail.
+    private fun buildReversal(
+        original: LedgerEvent,
+        effectiveDate: LocalDate,
+        createdAt: Instant,
+        note: String?,
+    ): LedgerEvent = LedgerEvent(
+        id = newId(),
+        effectiveDate = effectiveDate,
+        createdAt = createdAt,
+        kind = EventKind.REVERSAL,
+        groupId = original.groupId,
+        reversesEventId = original.id,
+        note = note ?: "Reversal of ${original.id}",
+        source = original.source,
+        legs = original.legs.map { it.copy(id = newId(), amount = -it.amount) },
+    )
 
     /**
      * Reverse every still-active event of one user action in one step (P-03:
@@ -82,11 +147,20 @@ class Ledger(
     fun reverseGroup(groupId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): List<LedgerEvent> {
         val members = _events.filter { it.groupId == groupId && it.kind != EventKind.REVERSAL }
         require(members.isNotEmpty()) { "no active events in group $groupId" }
+        require(members.none { it.id in nonReversibleEventIds }) {
+            "group $groupId contains a protected payment event; refusing the reversal"
+        }
         val active = members.filter { it.id !in reversedIds }
         require(active.size == members.size) {
             "group $groupId is partially reversed; refusing a partial reversal"
         }
-        return members.map { reverse(it.id, effectiveDate, createdAt, note) }
+        // Build every reversal and validate every resulting balance BEFORE
+        // committing any member (P-18): a failure mid-group leaves the whole
+        // group unchanged and still reversible.
+        val reversals = members.map { buildReversal(it, effectiveDate, createdAt, note) }
+        recordAll(reversals)
+        reversedIds += members.map { it.id }
+        return reversals
     }
 
     /**
@@ -95,11 +169,25 @@ class Ledger(
      * bad replacement leaves events and balances untouched.
      */
     fun edit(eventId: String, replacement: LedgerEvent, createdAt: Instant): LedgerEvent {
-        eventById[eventId] ?: throw IllegalArgumentException("unknown event $eventId")
+        val original = eventById[eventId] ?: throw IllegalArgumentException("unknown event $eventId")
+        require(eventId !in nonReversibleEventIds) {
+            "event $eventId cannot be reversed; post a correcting entry instead"
+        }
         require(replacement.id !in eventById) { "duplicate event id ${replacement.id}" }
         require(replacement.legs.isNotEmpty()) { "an event needs at least one leg" }
         require(replacement.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
         validateLegs(replacement)
+        // Validate the COMPLETE edit before committing either event: reversal
+        // legs plus replacement legs against the current balances. A rejected
+        // replacement leaves the original active.
+        val projected = cachedBalances.toMutableMap()
+        fun apply(legs: List<LedgerLeg>) {
+            val deltas = mutableMapOf<String, Money>()
+            for (leg in legs) leg.accountId?.let { deltas[it] = (deltas[it] ?: Money.zero(Currency.EGP)) + leg.amount }
+            deltas.forEach { (id, delta) -> projected[id] = projected.getValue(id) + delta }
+        }
+        apply(original.legs.map { it.copy(amount = -it.amount) })
+        apply(replacement.legs)
         reverse(eventId, replacement.effectiveDate, createdAt, note = "Edit of $eventId")
         return post(replacement)
     }
@@ -158,10 +246,38 @@ class Ledger(
         spendingByCategory().values.fold(Money.zero(Currency.EGP)) { a, b -> a + b }
 
     private fun validateLegs(event: LedgerEvent) {
+        // P-15/P-20 (BUG-4): a misposted event must not silently vanish from
+        // spending or income reports, so a categorized leg's category kind must
+        // match the event kind. REVERSAL is exempt: it mirrors the original
+        // event's legs, which were validated when the original was posted.
+        val allowedKinds: Set<CategoryKind>? = when (event.kind) {
+            EventKind.OPENING_BALANCE -> setOf(CategoryKind.OPENING_BALANCE)
+            EventKind.EXPENSE -> setOf(CategoryKind.EXPENSE)
+            EventKind.INCOME -> setOf(CategoryKind.INCOME)
+            EventKind.TRANSFER_FEE -> setOf(CategoryKind.EXPENSE)
+            // A reconciliation may point at a real expense category or the
+            // dedicated adjustment category; never income or opening balance.
+            EventKind.ADJUSTMENT -> setOf(CategoryKind.ADJUSTMENT, CategoryKind.EXPENSE)
+            EventKind.TRANSFER, EventKind.REVERSAL -> null
+        }
         for (leg in event.legs) {
             Koshari10.requireEgp(leg.amount)
             leg.accountId?.let { require(it in accounts) { "unknown account $it" } }
-            leg.categoryId?.let { require(it in categories) { "unknown category $it" } }
+            leg.categoryId?.let { catId ->
+                require(catId in categories) { "unknown category $catId" }
+                if (allowedKinds != null) {
+                    require(categories.getValue(catId).kind in allowedKinds) {
+                        "category $catId (${categories.getValue(catId).kind}) is incompatible with ${event.kind}"
+                    }
+                }
+            }
+            // A transfer is neither income nor expense (P-03): a categorized
+            // transfer leg would move balances while hiding from every report.
+            if (event.kind == EventKind.TRANSFER) {
+                require(leg.categoryId == null) {
+                    "TRANSFER legs must not carry a category, got ${leg.categoryId}"
+                }
+            }
         }
         val sum = event.legs.fold(Money.zero(Currency.EGP)) { acc, leg -> acc + leg.amount }
         require(sum.isZero()) {
@@ -169,17 +285,31 @@ class Ledger(
         }
     }
 
-    private fun record(event: LedgerEvent) {
-        // Two-phase: every resulting balance is computed (and can throw on overflow)
-        // before the event or any balance is recorded, so a failed post is atomic
-        // and the same event id can be retried after a rejection.
-        val deltas = mutableMapOf<String, Money>()
-        for (leg in event.legs) {
-            leg.accountId?.let { deltas[it] = (deltas[it] ?: Money.zero(Currency.EGP)) + leg.amount }
+    private fun record(event: LedgerEvent) = recordAll(listOf(event))
+
+    /**
+     * Record pre-validated events atomically: the cumulative balance of every
+     * event is computed (and can throw on overflow) before the first event or
+     * balance is committed, so a rejected group leaves the ledger unchanged and
+     * the same ids can be retried.
+     */
+    private fun recordAll(events: List<LedgerEvent>) {
+        val deltasPerEvent = events.map { event ->
+            val deltas = mutableMapOf<String, Money>()
+            for (leg in event.legs) {
+                leg.accountId?.let { deltas[it] = (deltas[it] ?: Money.zero(Currency.EGP)) + leg.amount }
+            }
+            deltas
         }
-        val newBalances = deltas.mapValues { (id, delta) -> cachedBalances.getValue(id) + delta }
-        _events += event
-        eventById[event.id] = event
-        newBalances.forEach { (id, balance) -> cachedBalances[id] = balance }
+        // Cumulative validation across the whole batch before any commit.
+        val projected = cachedBalances.toMutableMap()
+        for (deltas in deltasPerEvent) {
+            deltas.forEach { (id, delta) -> projected[id] = projected.getValue(id) + delta }
+        }
+        for (event in events) {
+            _events += event
+            eventById[event.id] = event
+        }
+        projected.forEach { (id, balance) -> cachedBalances[id] = balance }
     }
 }
