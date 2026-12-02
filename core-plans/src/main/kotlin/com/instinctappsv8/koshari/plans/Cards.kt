@@ -1,0 +1,82 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.money.Money
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+
+/**
+ * P-13 card statement cycles and dates.
+ *
+ * All dates are local calendar dates (Africa/Cairo); nothing here touches a time
+ * zone, so daylight saving can never shift a purchase to another day.
+ */
+object CardCycle {
+
+    /** Default Egyptian weekend. The app shows a note on such a due date; it never moves it. */
+    val DEFAULT_WEEKEND: Set<DayOfWeek> = setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)
+
+    /** A closing or due day of 29 to 31 moves to the last day of a shorter month. */
+    fun clampDay(day: Int, month: YearMonth): LocalDate {
+        require(day in 1..31) { "day of month must be 1..31, got $day" }
+        return month.atDay(minOf(day, month.lengthOfMonth()))
+    }
+
+    /**
+     * The closing date of the statement a purchase belongs to. A purchase on the
+     * closing day belongs to the statement that closes that day.
+     */
+    fun statementClosingFor(purchaseDate: LocalDate, closingDay: Int): LocalDate {
+        val thisMonth = clampDay(closingDay, YearMonth.from(purchaseDate))
+        return if (purchaseDate <= thisMonth) thisMonth
+        else clampDay(closingDay, YearMonth.from(purchaseDate).plusMonths(1))
+    }
+
+    /** The closing date of the statement before the one that closes on [closing]. */
+    fun previousClosing(closing: LocalDate, closingDay: Int): LocalDate =
+        clampDay(closingDay, YearMonth.from(closing).minusMonths(1))
+
+    /** A statement covers purchases after the previous closing date up to and including [closing]. */
+    fun periodOf(closing: LocalDate, closingDay: Int): ClosedRange<LocalDate> =
+        previousClosing(closing, closingDay).plusDays(1)..closing
+
+    /**
+     * The due date for the statement that closes on [closing]: the first due-day
+     * date strictly after the closing date.
+     */
+    fun dueDateFor(closing: LocalDate, dueDay: Int): LocalDate {
+        val sameMonth = clampDay(dueDay, YearMonth.from(closing))
+        return if (sameMonth > closing) sameMonth
+        else clampDay(dueDay, YearMonth.from(closing).plusMonths(1))
+    }
+
+    /**
+     * The due date exactly as stated, with a flag when it falls on a weekend.
+     * Holidays are not known to the app, so no holiday note is ever invented;
+     * the date is never moved to guess the bank's rule.
+     */
+    data class DueDate(val date: LocalDate, val fallsOnWeekend: Boolean)
+
+    fun dueDateWithNote(
+        closing: LocalDate,
+        dueDay: Int,
+        weekend: Set<DayOfWeek> = DEFAULT_WEEKEND,
+    ): DueDate {
+        val d = dueDateFor(closing, dueDay)
+        return DueDate(d, d.dayOfWeek in weekend)
+    }
+
+    /**
+     * A card never shows "available" above its limit. A card balance is <= 0 when
+     * money is owed; an overpaid (positive) balance does not raise availability
+     * above the limit, and a balance beyond the limit shows zero, never negative.
+     */
+    fun available(limit: Money, balance: Money): Money {
+        val raw = limit + balance
+        return when {
+            raw > limit -> limit
+            raw < Money.zero(limit.currency) -> Money.zero(limit.currency)
+            else -> raw
+        }
+    }
+}
