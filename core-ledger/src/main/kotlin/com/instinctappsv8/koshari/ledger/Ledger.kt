@@ -181,6 +181,14 @@ class Ledger(
         require(event.kind != EventKind.REVERSAL) { "a reversal cannot be a child event" }
         val account = accountOwners.entries.first { it.value == entityId }.key
         require(event.legs.any { it.accountId == account }) { "event $eventId does not touch the entity's account" }
+        // The ledger checks the claimed amount and date against the event itself (DeepSeek17r4), never the caller's word.
+        val parts = meta.split("|")
+        require(parts.size == 3) { "settlement meta must be kind|amount|date" }
+        val movedOnAccount = event.legs.filter { it.accountId == account }.sumOf { it.amount.minor }
+        require(parts[1].toLongOrNull() == kotlin.math.abs(movedOnAccount)) {
+            "settlement amount does not match what the event moved on the account"
+        }
+        require(parts[2] == event.effectiveDate.toString()) { "settlement date does not match the event's date" }
         require(childId.isNotBlank() && (entityId to childId) !in childEvents) { "child $childId is already registered" }
         require(childEvents.values.none { it.first == eventId }) { "event $eventId already belongs to a child" }
         childEvents[entityId to childId] = eventId to meta

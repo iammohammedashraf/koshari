@@ -170,6 +170,7 @@ private fun Ledger.requireTrackingMatches(debt: Debt) {
             "settlement ${st.id} correction state does not match the ledger"
         }
     }
+    require(debt.corrections.map { it.id }.toSet().size == debt.corrections.size) { "correction ids must be unique" }
     // Each correction must be the ledger's own reversal of that settlement's event, on the same date.
     debt.corrections.forEach { c ->
         val st = debt.settlements.firstOrNull { it.id == c.settlementId }

@@ -500,4 +500,17 @@ class DebtsTest {
             ledger.settleDebt(debt.copy(corrections = listOf(c.copy(createdAt = tick(99)))), egp("1.00"), cash.id, d(7), tick(4))
         }
     }
+
+    @Test
+    fun `DeepSeek17r4 registering an event with a claimed amount or date that the event does not show is refused`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        val posted = ledger.postTransfer(debt.trackingAccountId, cash.id, egp("100.00"), d(4), tick(2), note = "manual")
+        ledger.protectFromReversal(posted.single().id)
+        val eid = posted.single().id
+        assertFailsWith<IllegalArgumentException> { ledger.registerChildEvent(debt.id, "a", eid, "PAYMENT|20000|${d(4)}") }
+        assertFailsWith<IllegalArgumentException> { ledger.registerChildEvent(debt.id, "b", eid, "PAYMENT|10000|${d(5)}") }
+        assertFailsWith<IllegalArgumentException> { ledger.registerChildEvent(debt.id, "c", eid, "garbage") }
+        ledger.registerChildEvent(debt.id, "d", eid, "PAYMENT|10000|${d(4)}")
+    }
 }
