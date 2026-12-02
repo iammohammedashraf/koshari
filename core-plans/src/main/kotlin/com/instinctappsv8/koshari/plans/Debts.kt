@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.ledger.postExpense
@@ -165,6 +166,15 @@ private fun Ledger.requireTrackingMatches(debt: Debt) {
         }
         require(isChildCorrected(debt.id, st.id) == debt.isCorrected(st.id)) {
             "settlement ${st.id} correction state does not match the ledger"
+        }
+    }
+    // Each correction must be the ledger's own reversal of that settlement's event, on the same date.
+    debt.corrections.forEach { c ->
+        val st = debt.settlements.firstOrNull { it.id == c.settlementId }
+        val rev = events.firstOrNull { it.id == c.reversalEventId }
+        require(st != null && rev != null && rev.kind == EventKind.REVERSAL &&
+            rev.reversesEventId == st.eventId && rev.effectiveDate == c.date) {
+            "correction ${c.id} does not match the ledger reversal"
         }
     }
     val expected = if (debt.direction == DebtDirection.LENT) debt.outstanding else -debt.outstanding

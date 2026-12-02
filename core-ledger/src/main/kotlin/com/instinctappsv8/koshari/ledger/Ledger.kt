@@ -217,6 +217,9 @@ class Ledger(
         val eventId = requireNotNull(childEvents[key]?.first) { "no registered event for $childId" }
         require(key !in correctedChildren) { "$childId is already corrected" }
         require(confirmations[key] == confirmationToken) { "the correction was not confirmed as shown" }
+        require(effectiveDate >= eventById.getValue(eventId).effectiveDate) {
+            "a correction cannot be dated before the event it corrects"
+        }
         val reversal = reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true)
         nonReversibleEventIds += reversal.id
         correctedChildren += key

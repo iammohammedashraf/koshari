@@ -441,4 +441,33 @@ class DebtsTest {
         assertTrue(debt.closed)
         for (day in 1..9) assertTrue(debt.outstandingOn(d(day)).minor >= 0)
     }
+
+    @Test
+    fun `CodeRabbit17 a forged correction date or reversal reference is rejected`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(3), tick(2))
+        val sid = debt.settlements.single().id
+        debt = ledger.correctSettlement(debt, confirm(debt, sid, d(6), "dup"), tick(3))
+        val c = debt.corrections.single()
+        val forgedDate = debt.copy(corrections = listOf(c.copy(date = d(3))))
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forgedDate, egp("1000.00"), cash.id, d(4), tick(4)) }
+        val forgedRef = debt.copy(corrections = listOf(c.copy(reversalEventId = debt.settlements.single().eventId)))
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forgedRef, egp("1.00"), cash.id, d(7), tick(4)) }
+        // the genuine debt still works
+        assertTrue(ledger.settleDebt(debt, egp("1000.00"), cash.id, d(7), tick(5)).closed)
+    }
+
+    @Test
+    fun `CodeRabbit17 ledger refuses a correction dated before the settlement`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(5), tick(2))
+        val sid = debt.settlements.single().id
+        val preview = ledger.previewCorrection(debt, sid, d(6), "dup")
+        ledger.issueConfirmation(debt.id, sid, "tok")
+        assertFailsWith<IllegalArgumentException> { ledger.correctChildEvent(debt.id, sid, d(3), tick(3), "x", "tok") }
+        assertFalse(ledger.isChildCorrected(debt.id, sid))
+        assertTrue(preview.date == d(6))
+    }
 }
