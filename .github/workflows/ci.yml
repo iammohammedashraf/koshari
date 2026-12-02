@@ -17,6 +17,8 @@ jobs:
         with: { gradle-version: '9.9.3' }
       - name: Manifest and policy checks (source pre-check)
         run: bash ci/manifest-check.sh
+      - name: Manifest-check self-test (proves the gate discriminates)
+        run: bash ci/manifest-check-selftest.sh
       - name: Unit tests
         run: gradle --no-daemon test
       - name: Build debug APK

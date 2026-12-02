@@ -1,0 +1,139 @@
+package com.instinctappsv8.koshari.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Room/SQLite execution coverage for the store (Auditor Brief section 2):
+ * real database, real transactions, no emulator. The pure mapping rules stay
+ * in ConvertersTest; the ledger invariants stay in core-ledger's tests.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class LedgerStoreTest {
+
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val bank = Account("acc-bank", "CIB", AccountKind.BANK)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
+    private val accounts = listOf(cash, bank).associateBy { it.id }
+    private val categories = listOf(opening, food).associateBy { it.id }
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun newStore(): Pair<KoshariDatabase, LedgerStore> {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        return db to LedgerStore(db)
+    }
+
+    private fun LedgerStore.saveFixtures(ledger: Ledger, openingEventId: String) {
+        saveAccounts(listOf(cash, bank), mapOf(cash.id to openingEventId))
+        saveCategories(listOf(opening, food))
+    }
+
+    /** FINDING-7.1: the second save must not re-insert rows already stored. */
+    @Test
+    fun `two consecutive postings persist and reload in seq order`() {
+        val (db, store) = newStore()
+        val ledger = Ledger(accounts, categories)
+        val openingEvent =
+            ledger.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        store.saveFixtures(ledger, openingEvent.id)
+        store.savePosting(ledger, fromSeqExclusive = -1)
+
+        ledger.postExpense(cash.id, food.id, egp("50.00"), LocalDate.of(2026, 1, 2), tick(1))
+        store.savePosting(ledger, fromSeqExclusive = 0)
+
+        val loaded = store.load()
+        assertEquals(ledger.events, loaded.events)
+        assertEquals(ledger.balanceOf(cash.id), loaded.balanceOf(cash.id))
+        assertEquals(2, db.eventDao().count())
+        db.close()
+    }
+
+    /** FINDING-7.1: a caller's stale watermark is refused, atomically. */
+    @Test
+    fun `a stale watermark is rejected and leaves the database untouched`() {
+        val (db, store) = newStore()
+        val ledger = Ledger(accounts, categories)
+        val openingEvent =
+            ledger.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        store.saveFixtures(ledger, openingEvent.id)
+        store.savePosting(ledger, fromSeqExclusive = -1)
+
+        ledger.postExpense(cash.id, food.id, egp("50.00"), LocalDate.of(2026, 1, 2), tick(1))
+        assertFailsWith<IllegalArgumentException> {
+            store.savePosting(ledger, fromSeqExclusive = -1)
+        }
+        assertEquals(1, db.eventDao().count())
+        assertEquals(1, store.load().events.size)
+        db.close()
+    }
+
+    /** A reversal flips the earlier row's flag inside the same save. */
+    @Test
+    fun `a reversal save updates flags on the stored row and reloads armed guards`() {
+        val (db, store) = newStore()
+        val ledger = Ledger(accounts, categories)
+        val openingEvent =
+            ledger.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        store.saveFixtures(ledger, openingEvent.id)
+        store.savePosting(ledger, fromSeqExclusive = -1)
+
+        val meal = ledger.postExpense(cash.id, food.id, egp("50.00"), LocalDate.of(2026, 1, 2), tick(1))
+        store.savePosting(ledger, fromSeqExclusive = 0)
+
+        ledger.reverse(meal.id, LocalDate.of(2026, 1, 3), tick(2))
+        store.savePosting(ledger, fromSeqExclusive = 1)
+
+        val loaded = store.load()
+        assertEquals(ledger.events, loaded.events)
+        assertEquals(ledger.persistedReversedEventIds, loaded.persistedReversedEventIds)
+        assertEquals(ledger.balanceOf(cash.id), loaded.balanceOf(cash.id))
+        // The guard survived the round trip: the meal cannot reverse twice.
+        assertFailsWith<IllegalArgumentException> {
+            loaded.reverse(meal.id, LocalDate.of(2026, 1, 4), tick(3))
+        }
+        db.close()
+    }
+
+    /** Snapshot versions persist with the posting and come back on load. */
+    @Test
+    fun `snapshot versions round trip with the trail`() {
+        val (db, store) = newStore()
+        val ledger = Ledger(accounts, categories)
+        val openingEvent =
+            ledger.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        store.saveFixtures(ledger, openingEvent.id)
+        ledger.nextSnapshotVersion("plan-1")
+        ledger.nextSnapshotVersion("plan-1")
+        store.savePosting(ledger, fromSeqExclusive = -1)
+
+        val loaded = store.load()
+        assertEquals(ledger.persistedSnapshotVersions, loaded.persistedSnapshotVersions)
+        loaded.requireCurrentSnapshot("plan-1", 2)
+        db.close()
+    }
+}

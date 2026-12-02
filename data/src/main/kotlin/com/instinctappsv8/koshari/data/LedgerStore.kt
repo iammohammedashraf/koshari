@@ -1,0 +1,90 @@
+package com.instinctappsv8.koshari.data
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.Ledger
+
+/**
+ * The data layer's bridge to core-ledger (docs/03 3.2, layer 3). A posting
+ * writes its events + legs + version bump in one Room transaction; a load
+ * replays the trail through [Ledger.restore], which recomputes balances from
+ * the legs and re-arms every guard (reversal, protection, staleness).
+ *
+ * Synchronous on purpose: threading belongs to the domain layer (docs/03 3.2,
+ * layer 4), which will call this off the main thread.
+ */
+class LedgerStore(private val db: KoshariDatabase) {
+
+    /**
+     * Persist freshly posted events. [fromSeqExclusive] is the caller's high-
+     * water mark: the seq of the last event already persisted (-1 when the
+     * trail was never saved, matching [EventDao.maxSeq] on an empty table).
+     * The save re-derives the mark from the database inside the transaction and
+     * refuses a mismatch, then inserts only rows strictly above it, so a stale
+     * or off-by-one caller can never re-insert an old row. The caller updates
+     * accounts/categories with [saveAccounts]/[saveCategories] when those
+     * change; [load] needs them present before events reference them.
+     * Everything here runs inside a single transaction, so a failed save
+     * leaves the database exactly as it was.
+     */
+    fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
+        val events = ledger.events
+        val reversed = ledger.persistedReversedEventIds
+        val nonReversible = ledger.persistedProtectedEventIds
+        val rows = events.mapIndexed { index, event ->
+            // Event flags persist on the event row; seq comes from the trail position.
+            event.toEntities(seq = index, reversed = event.id in reversed,
+                nonReversible = event.id in nonReversible)
+        }
+        db.runInTransaction {
+            // The database is the source of truth for what is already stored.
+            val persistedMax = db.eventDao().maxSeq()
+            require(fromSeqExclusive == persistedMax) {
+                "caller watermark fromSeqExclusive=$fromSeqExclusive does not match persisted maxSeq=$persistedMax"
+            }
+            val newRows = rows.filter { it.first.seq > persistedMax }
+            db.eventDao().insertPosting(
+                newRows.map { it.first },
+                newRows.flatMap { it.second },
+                // Reversal/protection flags only ever flip false -> true, so a
+                // save touches flagged rows and the rows it just inserted
+                // instead of rewriting every historical event.
+                flags = rows.filter { it.first.reversed || it.first.nonReversible || it.first.seq > persistedMax }
+                    .map { it.first },
+            )
+            db.versionDao().upsertAll(
+                ledger.persistedSnapshotVersions.map { (id, v) -> EntityVersionEntity(id, v) },
+            )
+        }
+    }
+
+    fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap()) {
+        db.accountDao().upsertAll(accounts.map { it.toEntity(openingEventIds[it.id]) })
+    }
+
+    fun saveCategories(categories: Collection<Category>) {
+        db.categoryDao().upsertAll(categories.map { it.toEntity() })
+    }
+
+    /**
+     * Rebuild the full ledger from the trail. Balances are derived, never
+     * stored. All reads share one transaction snapshot: a save committing
+     * between the leg and event queries could otherwise pair new events with
+     * no legs.
+     */
+    fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
+        val accounts = db.accountDao().all().map { it.toModel() }.associateBy { it.id }
+        val categories = db.categoryDao().all().map { it.toModel() }.associateBy { it.id }
+        val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }
+        val eventRows = db.eventDao().allEvents()
+        val events = eventRows.map { row -> row.toModel(legsByEvent[row.id] ?: emptyList()) }
+        Ledger.restore(
+            accounts = accounts,
+            categories = categories,
+            events = events,
+            reversedEventIds = eventRows.filter { it.reversed }.map { it.id }.toSet(),
+            protectedEventIds = eventRows.filter { it.nonReversible }.map { it.id }.toSet(),
+            snapshotVersions = db.versionDao().all().associate { it.entityId to it.version },
+        )
+    })
+}
