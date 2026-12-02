@@ -1,0 +1,392 @@
+package com.instinctappsv8.koshari.importer
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventSource
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postIncome
+import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Conversion engine for an [ExpensyBackup] (docs/03-architecture.md 3.4).
+ *
+ * Produces an [ImportPlan]: the accounts, categories and replayed events in
+ * Koshari's model, a per-account reconciliation report (old balance vs the
+ * replayed balance), and every skip or mismatch as a listed warning — never
+ * hidden.
+ *
+ * Money conversion: Expensy stores amounts as doubles in major units. Each is
+ * converted through `BigDecimal.valueOf` and rounded HALF_UP to whole piastres
+ * (the same single-rounding rule as [Money.ofMajor], P-01).
+ *
+ * Scope of this engine: accounts, categories and transactions (expense, income,
+ * transfers and transfer fees). The remaining backup tables (loans, gam3yas,
+ * budgets, certificates, recurring payments, ...) are counted in the preview
+ * but not converted yet; they land with their own layers.
+ */
+object Importer {
+
+    /** Expensy account types this version converts. */
+    private val ACCOUNT_KINDS = mapOf(
+        "cash" to AccountKind.CASH,
+        "bank" to AccountKind.BANK,
+        "wallet" to AccountKind.WALLET,
+        "savings" to AccountKind.SAVINGS,
+        "credit" to AccountKind.CARD,
+        "paylater" to AccountKind.PAYLATER,
+    )
+
+    /** Account types skipped with a warning (debit/prepaid views and gold, F-010). */
+    private val SKIPPED_ACCOUNT_TYPES = setOf("debit", "prepaid", "gold")
+
+    /** Expensy system/neutral categories that Koshari replaces with its own. */
+    private val SYSTEM_CATEGORY_IDS = setOf("sys_transfer", "sys_investment", "sys_transfer_fee")
+
+    private const val FALLBACK_EXPENSE_CATEGORY = "import-uncategorised-expense"
+    private const val FALLBACK_INCOME_CATEGORY = "import-uncategorised-income"
+
+    /** Tables this engine reads; everything else is preview-only. */
+    private val CONVERTED_TABLES = setOf("accounts", "categories", "transactions")
+
+    fun plan(backup: ExpensyBackup, now: Instant = Instant.now()): ImportPlan {
+        val warnings = mutableListOf<ImportWarning>()
+
+        // ── Categories ───────────────────────────────────────────────────────
+        val categories = linkedMapOf<String, Category>()
+        for (row in backup.rows("categories")) {
+            val id = row.str("id")
+            if (id == null) {
+                warnings += ImportWarning("category-missing-id", "a category row has no id; skipped")
+                continue
+            }
+            val type = row.str("type") ?: ""
+            val kind = when (type) {
+                "expense" -> CategoryKind.EXPENSE
+                "income" -> CategoryKind.INCOME
+                else -> null
+            }
+            if (kind == null || id in SYSTEM_CATEGORY_IDS) {
+                warnings += ImportWarning(
+                    "category-skipped",
+                    "category '${row.str("name") ?: id}' ($id, type '$type') is an Expensy system category; Koshari uses its own",
+                )
+                continue
+            }
+            categories[id] = Category(
+                id = id,
+                name = row.str("name")?.ifBlank { null } ?: id,
+                kind = kind,
+                parentId = row.str("parent_id")?.takeIf { it.isNotEmpty() },
+            )
+        }
+        // Drop parents that were not imported (single level, so no chains).
+        categories.replaceAll { _, c ->
+            if (c.parentId != null && c.parentId !in categories) c.copy(parentId = null) else c
+        }
+        categories[FALLBACK_EXPENSE_CATEGORY] =
+            Category(FALLBACK_EXPENSE_CATEGORY, "Imported - uncategorised", CategoryKind.EXPENSE)
+        categories[FALLBACK_INCOME_CATEGORY] =
+            Category(FALLBACK_INCOME_CATEGORY, "Imported - uncategorised", CategoryKind.INCOME)
+
+        // ── Accounts ─────────────────────────────────────────────────────────
+        val fallbackCurrency =
+            backup.settings?.str("currency")?.takeIf { it.isNotBlank() } ?: "EGP"
+        val accounts = linkedMapOf<String, Account>()
+        val oldBalances = linkedMapOf<String, Money>()
+        val skippedAccountIds = mutableSetOf<String>()
+        for (row in backup.rows("accounts")) {
+            val id = row.str("id")
+            if (id == null) {
+                warnings += ImportWarning("account-missing-id", "an account row has no id; skipped")
+                continue
+            }
+            val name = row.str("name")?.ifBlank { null } ?: id
+            val type = row.str("type") ?: ""
+            val currency = row.str("currency")?.takeIf { it.isNotBlank() } ?: fallbackCurrency
+            val kind = ACCOUNT_KINDS[type]
+            if (kind == null) {
+                skippedAccountIds += id
+                warnings += ImportWarning(
+                    "account-skipped",
+                    "account '$name' ($id, type '$type') is not imported in this version" +
+                        if (type in SKIPPED_ACCOUNT_TYPES) "" else " (unknown type)",
+                )
+                continue
+            }
+            if (currency != Currency.EGP.code) {
+                skippedAccountIds += id
+                warnings += ImportWarning(
+                    "account-non-egp",
+                    "account '$name' ($id) is in $currency; Koshari 1.0 is EGP only, so it and its transactions are skipped",
+                )
+                continue
+            }
+            val balance = row.money("balance", warnings, "account '$name' balance") ?: Money.zero(Currency.EGP)
+            val creditLimit = row.money("credit_limit", warnings, "account '$name' credit limit")
+            accounts[id] = Account(
+                id = id,
+                name = name,
+                kind = kind,
+                creditLimit = if (kind == AccountKind.CARD || kind == AccountKind.PAYLATER) creditLimit else null,
+            )
+            oldBalances[id] = balance
+        }
+
+        // ── Transactions ─────────────────────────────────────────────────────
+        val ledger = Ledger(accounts, categories)
+        val events = mutableListOf<LedgerEvent>()
+        var importedTx = 0
+        var skippedTx = 0
+
+        // Transfer fee rows keyed by the transfer group they belong to.
+        val feeRows = backup.rows("transactions")
+            .filter { !it.str("fee_group_id").isNullOrEmpty() }
+            .groupBy { it.str("fee_group_id")!! }
+        val transferGroups = backup.rows("transactions")
+            .filter { !it.str("transfer_group_id").isNullOrEmpty() }
+            .groupBy { it.str("transfer_group_id")!! }
+        val groupedIds = transferGroups.values.flatten().mapNotNull { it.str("id") }.toSet() +
+            feeRows.values.flatten().mapNotNull { it.str("id") }.toSet()
+
+        for ((groupId, rows) in transferGroups) {
+            val out = rows.firstOrNull { it.str("type") == "expense" }
+            val into = rows.firstOrNull { it.str("type") == "income" }
+            if (out == null || into == null || rows.size > 2) {
+                skippedTx += rows.size
+                warnings += ImportWarning(
+                    "transfer-malformed",
+                    "transfer group $groupId has ${rows.size} rows and no clear out/in pair; skipped",
+                )
+                continue
+            }
+            val fromId = out.str("account_id")
+            val toId = into.str("account_id")
+            if (fromId == null || toId == null || fromId !in accounts || toId !in accounts) {
+                skippedTx += rows.size
+                warnings += ImportWarning(
+                    "transfer-skipped-account",
+                    "transfer group $groupId touches a skipped or unknown account; skipped",
+                )
+                continue
+            }
+            val amount = out.money("amount", warnings, "transfer $groupId amount")
+            val date = out.localDate("date")
+            if (amount == null || amount <= Money.zero(Currency.EGP) || date == null) {
+                skippedTx += rows.size
+                warnings += ImportWarning("transfer-invalid", "transfer group $groupId has a bad amount or date; skipped")
+                continue
+            }
+            val note = out.str("note")?.ifBlank { null }
+            val fees = feeRows[groupId].orEmpty()
+            val feeRow = fees.singleOrNull()
+            if (fees.size > 1) {
+                warnings += ImportWarning(
+                    "transfer-extra-fees",
+                    "transfer group $groupId has ${fees.size} fee rows; only the first is imported",
+                )
+            }
+            val fee = feeRow?.money("amount", warnings, "transfer $groupId fee")
+                ?.takeIf { it > Money.zero(Currency.EGP) }
+            val feeAccountId = feeRow?.str("account_id")?.takeIf { it in accounts }
+            if (feeRow != null && feeAccountId == null) {
+                warnings += ImportWarning(
+                    "transfer-fee-skipped-account",
+                    "the fee of transfer group $groupId is paid from a skipped account; fee dropped",
+                )
+            }
+            val posted = ledger.postTransfer(
+                fromAccountId = fromId,
+                toAccountId = toId,
+                amount = amount,
+                date = date,
+                createdAt = now,
+                fee = if (feeAccountId != null) fee else null,
+                feeAccountId = feeAccountId,
+                feeCategoryId = if (feeAccountId != null) FALLBACK_EXPENSE_CATEGORY else null,
+                note = note,
+            )
+            events += posted.map { it.copy(source = EventSource.IMPORT) }
+            importedTx += rows.size + fees.size
+        }
+
+        val plainRows = backup.rows("transactions")
+            .filter { it.str("id") !in groupedIds }
+            .sortedBy { it.str("date") ?: "" }
+        for (row in plainRows) {
+            val id = row.str("id") ?: "?"
+            val type = row.str("type")
+            val accountId = row.str("account_id")
+            if (accountId == null || accountId !in accounts) {
+                skippedTx++
+                warnings += ImportWarning("transaction-skipped-account", "transaction $id touches a skipped or unknown account; skipped")
+                continue
+            }
+            val currency = row.str("currency")?.takeIf { it.isNotBlank() } ?: "EGP"
+            if (currency != Currency.EGP.code) {
+                skippedTx++
+                warnings += ImportWarning("transaction-non-egp", "transaction $id is in $currency; skipped (EGP only)")
+                continue
+            }
+            val amount = row.money("amount", warnings, "transaction $id amount")
+            val date = row.localDate("date")
+            if (amount == null || amount <= Money.zero(Currency.EGP) || date == null) {
+                skippedTx++
+                warnings += ImportWarning("transaction-invalid", "transaction $id has a bad amount or date; skipped")
+                continue
+            }
+            val rawCategory = row.str("category_id")
+            val note = row.str("note")?.ifBlank { null }
+            val posted = when (type) {
+                "expense" -> {
+                    val categoryId = pickCategory(rawCategory, categories, CategoryKind.EXPENSE, FALLBACK_EXPENSE_CATEGORY, warnings, id)
+                    ledger.postExpense(accountId, categoryId, amount, date, now, note, EventSource.IMPORT)
+                }
+                "income" -> {
+                    val categoryId = pickCategory(rawCategory, categories, CategoryKind.INCOME, FALLBACK_INCOME_CATEGORY, warnings, id)
+                    ledger.postIncome(accountId, categoryId, amount, date, now, note, EventSource.IMPORT)
+                }
+                else -> {
+                    skippedTx++
+                    warnings += ImportWarning("transaction-unknown-type", "transaction $id has type '$type'; skipped")
+                    null
+                }
+            }
+            if (posted != null) {
+                events += posted
+                importedTx++
+            } else if (type == "expense" || type == "income") {
+                skippedTx++
+            }
+        }
+
+        // ── Reconciliation: old stored balance vs replayed balance ───────────
+        val reconciliation = accounts.map { (id, account) ->
+            val oldBalance = oldBalances.getValue(id)
+            val newBalance = ledger.balanceOf(id)
+            AccountReconciliation(
+                accountId = id,
+                accountName = account.name,
+                oldBalance = oldBalance,
+                newBalance = newBalance,
+                difference = newBalance - oldBalance,
+            )
+        }
+        for (rec in reconciliation.filter { !it.matched }) {
+            warnings += ImportWarning(
+                "reconciliation-mismatch",
+                "account '${rec.accountName}': old balance ${rec.oldBalance.format()} vs replayed ${rec.newBalance.format()} " +
+                    "(difference ${rec.difference.format()}); listed, not adjusted",
+            )
+        }
+
+        val preview = ImportPreview(
+            version = backup.version,
+            importedTransactions = importedTx,
+            skippedTransactions = skippedTx,
+            importedAccounts = accounts.size,
+            skippedAccounts = skippedAccountIds.size,
+            importedCategories = categories.size - 2,
+            skippedTables = backup.tables.keys
+                .filter { it !in CONVERTED_TABLES }
+                .associateWith { backup.rows(it).size }
+                .filterValues { it > 0 },
+        )
+        return ImportPlan(
+            accounts = accounts.values.toList(),
+            categories = categories.values.toList(),
+            events = events.toList(),
+            reconciliation = reconciliation,
+            warnings = warnings.toList(),
+            preview = preview,
+        )
+    }
+
+    private fun pickCategory(
+        raw: String?,
+        categories: Map<String, Category>,
+        kind: CategoryKind,
+        fallback: String,
+        warnings: MutableList<ImportWarning>,
+        txId: String,
+    ): String {
+        if (raw != null && raw in categories && categories.getValue(raw).kind == kind) return raw
+        if (raw != null) {
+            warnings += ImportWarning(
+                "transaction-category-fallback",
+                "transaction $txId refers to category $raw, which was not imported; using the uncategorised fallback",
+            )
+        }
+        return fallback
+    }
+
+    /** Documented double -> minor-unit conversion (HALF_UP, P-01 single rounding). */
+    internal fun toMoney(value: Double): Money =
+        Money.ofMajor(BigDecimal.valueOf(value), Currency.EGP)
+
+    private fun JsonObject.str(key: String): String? =
+        this[key]?.jsonPrimitive?.takeIf { it.isString }?.content
+
+    private fun JsonObject.money(
+        key: String,
+        warnings: MutableList<ImportWarning>,
+        what: String,
+    ): Money? {
+        val raw = this[key]?.jsonPrimitive?.doubleOrNull ?: return null
+        if (!raw.isFinite()) {
+            warnings += ImportWarning("money-non-finite", "$what is not a finite number; treated as missing")
+            return null
+        }
+        return toMoney(raw)
+    }
+
+    private fun JsonObject.localDate(key: String): LocalDate? {
+        val raw = str(key) ?: return null
+        // Expensy stores ISO-8601 timestamps; the date part is the first 10 chars.
+        return runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
+    }
+}
+
+data class ImportWarning(val code: String, val detail: String)
+
+data class AccountReconciliation(
+    val accountId: String,
+    val accountName: String,
+    val oldBalance: Money,
+    val newBalance: Money,
+    val difference: Money,
+) {
+    val matched: Boolean get() = difference.isZero()
+}
+
+data class ImportPreview(
+    val version: Int,
+    val importedTransactions: Int,
+    val skippedTransactions: Int,
+    val importedAccounts: Int,
+    val skippedAccounts: Int,
+    val importedCategories: Int,
+    /** Tables this engine does not convert yet, with their row counts. */
+    val skippedTables: Map<String, Int>,
+)
+
+data class ImportPlan(
+    val accounts: List<Account>,
+    val categories: List<Category>,
+    val events: List<LedgerEvent>,
+    val reconciliation: List<AccountReconciliation>,
+    val warnings: List<ImportWarning>,
+    val preview: ImportPreview,
+)
