@@ -375,4 +375,120 @@ class LedgerRobustnessTest {
         assertEquals(bankBefore + egp("500.00"), l.balanceOf(bank.id))
         assertTrue(l.integrityCheck().isEmpty())
     }
+
+    @Test
+    fun `a failed group reversal leaves every member active and the group unchanged`() {
+        val l = newLedger()
+        val groupId = newId()
+        val cashBefore = l.balanceOf(cash.id)
+        val bankBefore = l.balanceOf(bank.id)
+        val transfer = l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 1, 2), t0, EventKind.TRANSFER, groupId,
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-100.00")),
+                    LedgerLeg(id = newId(), accountId = bank.id, amount = egp("100.00")),
+                ),
+            ),
+        )
+        // A member whose negation overflows: MIN_VALUE + 1 + MAX_VALUE sums to zero.
+        l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 1, 2), t0, EventKind.ADJUSTMENT, groupId,
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = Money(Long.MIN_VALUE, Currency.EGP)),
+                    LedgerLeg(id = newId(), categoryId = fees.id, amount = Money(1, Currency.EGP)),
+                    LedgerLeg(id = newId(), categoryId = fees.id, amount = Money(Long.MAX_VALUE, Currency.EGP)),
+                ),
+            ),
+        )
+        assertFailsWith<ArithmeticException> {
+            l.reverseGroup(groupId, LocalDate.of(2026, 1, 3), t0)
+        }
+        // Nothing was reversed: balances and trail are exactly as before the call.
+        assertEquals(cashBefore - egp("100.00") + Money(Long.MIN_VALUE, Currency.EGP), l.balanceOf(cash.id))
+        assertEquals(bankBefore + egp("100.00"), l.balanceOf(bank.id))
+        assertTrue(l.events.none { it.kind == EventKind.REVERSAL })
+        assertTrue(l.integrityCheck().isEmpty())
+        // The group members are still reversible individually.
+        l.reverse(transfer.id, LocalDate.of(2026, 1, 3), t0)
+        assertEquals(cashBefore + Money(Long.MIN_VALUE, Currency.EGP), l.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `an overflowing replacement leaves the original event active`() {
+        val l = newLedger()
+        // Push bank to exactly Long.MAX_VALUE minor.
+        val topUp = Money(Long.MAX_VALUE - 200_000, Currency.EGP)
+        l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 1, 2), t0, EventKind.ADJUSTMENT, newId(),
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = bank.id, amount = topUp),
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = -topUp),
+                ),
+            ),
+        )
+        val original = l.postExpense(cash.id, fees.id, egp("50.00"), LocalDate.of(2026, 1, 3), t0)
+        val overflowing = LedgerEvent(
+            newId(), LocalDate.of(2026, 1, 3), t0, EventKind.EXPENSE, newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = bank.id, amount = Money(1, Currency.EGP)),
+                LedgerLeg(id = newId(), categoryId = fees.id, amount = Money(-1, Currency.EGP)),
+            ),
+        )
+        assertFailsWith<ArithmeticException> { l.edit(original.id, overflowing, t0) }
+        // The original was NOT reversed and no replacement was posted.
+        assertTrue(l.events.none { it.kind == EventKind.REVERSAL })
+        assertEquals(Money(Long.MAX_VALUE, Currency.EGP), l.balanceOf(bank.id))
+        assertTrue(l.integrityCheck().isEmpty())
+        l.reverse(original.id, LocalDate.of(2026, 1, 4), t0)
+        assertTrue(l.events.any { it.reversesEventId == original.id })
+    }
+
+    @Test
+    fun `an overflowing fee balance leaves the transfer unposted`() {
+        val l = newLedger()
+        // Push bank to MIN_VALUE + 200001 minor so a 3,000.00 fee underflows it.
+        l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 1, 2), t0, EventKind.ADJUSTMENT, newId(),
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = bank.id, amount = Money(-Long.MAX_VALUE, Currency.EGP)),
+                    LedgerLeg(id = newId(), categoryId = fees.id, amount = Money(Long.MAX_VALUE, Currency.EGP)),
+                ),
+            ),
+        )
+        val bankBefore = l.balanceOf(bank.id)
+        val cashBefore = l.balanceOf(cash.id)
+        val eventsBefore = l.events.size
+        assertFailsWith<ArithmeticException> {
+            l.postTransfer(cash.id, bank.id, egp("100.00"), LocalDate.of(2026, 1, 3), t0,
+                fee = egp("3000.00"), feeAccountId = bank.id, feeCategoryId = fees.id)
+        }
+        assertEquals(bankBefore, l.balanceOf(bank.id))
+        assertEquals(cashBefore, l.balanceOf(cash.id))
+        assertEquals(eventsBefore, l.events.size)
+        assertTrue(l.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `a protected payment event cannot be reversed directly or through its group`() {
+        val l = newLedger()
+        val posted = l.postTransfer(cash.id, bank.id, egp("100.00"), LocalDate.of(2026, 1, 2), t0,
+            fee = egp("5.00"), feeAccountId = cash.id, feeCategoryId = fees.id)
+        l.protectFromReversal(posted[0].id)
+        assertFailsWith<IllegalArgumentException> {
+            l.reverse(posted[0].id, LocalDate.of(2026, 1, 3), t0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            l.reverseGroup(posted[0].groupId, LocalDate.of(2026, 1, 3), t0)
+        }
+        assertEquals(egp("895.00"), l.balanceOf(cash.id))
+        assertEquals(egp("2100.00"), l.balanceOf(bank.id))
+        // The unprotected fee event can still be reversed on its own.
+        l.reverse(posted[1].id, LocalDate.of(2026, 1, 3), t0)
+        assertEquals(egp("900.00"), l.balanceOf(cash.id))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
 }

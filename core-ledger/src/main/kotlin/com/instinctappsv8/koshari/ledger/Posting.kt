@@ -107,36 +107,33 @@ fun Ledger.postTransfer(
         require(fee > Money.zero(Currency.EGP)) { "fee must be positive, got ${fee.format()}" }
     }
     val groupId = newId()
-    val transfer = post(
-        LedgerEvent(
-            id = newId(),
-            effectiveDate = date,
-            createdAt = createdAt,
-            kind = EventKind.TRANSFER,
-            groupId = groupId,
-            note = note,
-            legs = listOf(
-                LedgerLeg(id = newId(), accountId = fromAccountId, amount = -amount),
-                LedgerLeg(id = newId(), accountId = toAccountId, amount = amount),
-            ),
+    val transfer = LedgerEvent(
+        id = newId(),
+        effectiveDate = date,
+        createdAt = createdAt,
+        kind = EventKind.TRANSFER,
+        groupId = groupId,
+        note = note,
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = fromAccountId, amount = -amount),
+            LedgerLeg(id = newId(), accountId = toAccountId, amount = amount),
         ),
     )
-    if (fee == null) return listOf(transfer)
-    val feeEvent = post(
-        LedgerEvent(
-            id = newId(),
-            effectiveDate = date,
-            createdAt = createdAt,
-            kind = EventKind.TRANSFER_FEE,
-            groupId = groupId,
-            note = note,
-            legs = listOf(
-                LedgerLeg(id = newId(), accountId = feeAccountId, amount = -fee),
-                LedgerLeg(id = newId(), categoryId = feeCategoryId, amount = fee),
-            ),
+    if (fee == null) return listOf(post(transfer))
+    val feeEvent = LedgerEvent(
+        id = newId(),
+        effectiveDate = date,
+        createdAt = createdAt,
+        kind = EventKind.TRANSFER_FEE,
+        groupId = groupId,
+        note = note,
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = feeAccountId, amount = -fee),
+            LedgerLeg(id = newId(), categoryId = feeCategoryId, amount = fee),
         ),
     )
-    return listOf(transfer, feeEvent)
+    // P-18: the transfer and its fee commit together or not at all.
+    return postAll(listOf(transfer, feeEvent))
 }
 
 /**
