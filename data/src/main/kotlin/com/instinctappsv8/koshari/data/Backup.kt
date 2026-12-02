@@ -1,0 +1,287 @@
+package com.instinctappsv8.koshari.data
+
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * The Koshari backup container (docs/03-architecture.md 3.5): one versioned
+ * JSON document carrying a header (format version, database version, app
+ * version, creation time, SHA-256 of the plaintext payload) and the payload,
+ * either in clear or encrypted with AES-256-GCM under a key derived from the
+ * user's passphrase with PBKDF2-HmacSHA256 (210k iterations; both are
+ * Android-platform algorithms, no extra dependency).
+ *
+ * Restore contract: validate the hash FIRST, then write every row into the
+ * target database in ONE transaction (a mid-way failure rolls back and leaves
+ * the target untouched), then run the core-ledger integrity check on the
+ * restored data. The app restores into a temporary database and only swaps
+ * after this returns; the previous database is kept until the user confirms
+ * (the swap itself is the app layer's file operation, not done here).
+ */
+object KoshariBackup {
+
+    /** Version of this container format. Restores reject anything newer. */
+    const val FORMAT_VERSION = 1
+
+    private const val KDF = "PBKDF2WithHmacSHA256"
+    private const val KDF_ITERATIONS = 210_000
+    /** Bound on an imported iteration count: above this a crafted file would
+     * keep the device in PBKDF2 for a very long time (CodeRabbit PR #11). */
+    private const val MAX_KDF_ITERATIONS = 1_000_000
+    private const val KEY_BITS = 256
+    private const val GCM_TAG_BITS = 128
+    private const val SALT_BYTES = 16
+    private const val IV_BYTES = 12
+
+    /** Any backup failure: unreadable file, newer schema, tampered hash,
+     * wrong passphrase, or data that fails the ledger integrity check. */
+    class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+    @Serializable
+    data class EncryptionHeader(
+        val kdf: String,
+        val iterations: Int,
+        val salt: String,
+        val cipher: String,
+        val iv: String,
+    )
+
+    @Serializable
+    data class Container(
+        val format: Int,
+        val dbVersion: Int,
+        val appVersion: String,
+        val createdAtUtcMs: Long,
+        val encryption: EncryptionHeader? = null,
+        val payloadSha256: String,
+        /** Present when encryption is null. */
+        val payload: JsonObject? = null,
+        /** Base64 AES-256-GCM ciphertext of the payload JSON, present when encrypted. */
+        val payloadEncrypted: String? = null,
+    )
+
+    @Serializable
+    data class Payload(
+        val accounts: List<AccountEntity>,
+        val categories: List<CategoryEntity>,
+        val events: List<LedgerEventEntity>,
+        val legs: List<LedgerLegEntity>,
+        val entityVersions: List<EntityVersionEntity>,
+        val loans: List<LoanEntity>,
+        val loanRows: List<LoanRowEntity>,
+        val instalmentPlans: List<InstalmentPlanEntity>,
+        val instalmentRows: List<InstalmentRowEntity>,
+    )
+
+    private val json = Json { explicitNulls = false }
+
+    /** Serializes the whole database into the versioned container. */
+    fun export(
+        db: KoshariDatabase,
+        appVersion: String,
+        createdAtUtcMs: Long,
+        passphrase: CharArray? = null,
+    ): String {
+        require(passphrase == null || passphrase.isNotEmpty()) { "passphrase must not be empty" }
+        // One read transaction: every table comes from the SAME ledger state,
+        // so a posting that lands mid-export cannot orphan legs in the backup.
+        val payload = db.runInTransaction(java.util.concurrent.Callable {
+            Payload(
+                accounts = db.accountDao().all(),
+                categories = db.categoryDao().all(),
+                events = db.eventDao().allEvents(),
+                legs = db.eventDao().allLegs(),
+                entityVersions = db.versionDao().all(),
+                loans = db.planDao().allLoans(),
+                loanRows = db.planDao().allLoanRows(),
+                instalmentPlans = db.planDao().allInstalmentPlans(),
+                instalmentRows = db.planDao().allInstalmentRows(),
+            )
+        })
+        // The payload string is hashed and embedded verbatim (or encrypted),
+        // so what restore re-encodes is byte-identical: same Json settings,
+        // declaration-ordered fields.
+        val payloadText = json.encodeToString(Payload.serializer(), payload)
+        val sha = sha256Hex(payloadText.toByteArray(Charsets.UTF_8))
+        val container = if (passphrase == null) {
+            Container(
+                format = FORMAT_VERSION,
+                dbVersion = KoshariDatabase.DB_VERSION,
+                appVersion = appVersion,
+                createdAtUtcMs = createdAtUtcMs,
+                payloadSha256 = sha,
+                payload = json.parseToJsonElement(payloadText) as JsonObject,
+            )
+        } else {
+            val salt = randomBytes(SALT_BYTES)
+            val iv = randomBytes(IV_BYTES)
+            val key = deriveKey(passphrase, salt, KDF_ITERATIONS)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            val ciphertext = cipher.doFinal(payloadText.toByteArray(Charsets.UTF_8))
+            Container(
+                format = FORMAT_VERSION,
+                dbVersion = KoshariDatabase.DB_VERSION,
+                appVersion = appVersion,
+                createdAtUtcMs = createdAtUtcMs,
+                encryption = EncryptionHeader(
+                    kdf = KDF,
+                    iterations = KDF_ITERATIONS,
+                    salt = Base64.getEncoder().encodeToString(salt),
+                    cipher = "AES-256-GCM",
+                    iv = Base64.getEncoder().encodeToString(iv),
+                ),
+                payloadSha256 = sha,
+                payloadEncrypted = Base64.getEncoder().encodeToString(ciphertext),
+            )
+        }
+        return json.encodeToString(Container.serializer(), container)
+    }
+
+    /**
+     * Validates and restores [jsonText] into [db] per the contract above.
+     * Throws [BackupException] on any violation; on a mid-restore failure the
+     * transaction rolls back and [db] is left untouched.
+     */
+    fun restore(jsonText: String, passphrase: CharArray?, db: KoshariDatabase) {
+        val container = try {
+            json.decodeFromString(Container.serializer(), jsonText)
+        } catch (e: Exception) {
+            throw BackupException("unreadable backup file: not a Koshari backup container", e)
+        }
+        if (container.format < 1 || container.dbVersion < 1) {
+            throw BackupException("invalid backup header: format and database versions start at 1")
+        }
+        if (container.format > FORMAT_VERSION) {
+            throw BackupException(
+                "backup format ${container.format} is newer than supported $FORMAT_VERSION",
+            )
+        }
+        if (container.dbVersion > KoshariDatabase.DB_VERSION) {
+            throw BackupException(
+                "backup comes from database schema ${container.dbVersion}, " +
+                    "newer than this app's ${KoshariDatabase.DB_VERSION}; update the app first",
+            )
+        }
+        val payloadText = if (container.encryption == null) {
+            val payload = container.payload
+                ?: throw BackupException("unencrypted backup without a payload")
+            json.encodeToString(JsonObject.serializer(), payload)
+        } else {
+            val enc = container.encryption
+            if (passphrase == null) throw BackupException("backup is encrypted: passphrase required")
+            if (enc.kdf != KDF) throw BackupException("unsupported key derivation ${enc.kdf}")
+            if (enc.cipher != "AES-256-GCM") {
+                throw BackupException("unsupported cipher ${enc.cipher}")
+            }
+            if (enc.iterations <= 0 || enc.iterations > MAX_KDF_ITERATIONS) {
+                throw BackupException(
+                    "unsupported iteration count ${enc.iterations} " +
+                        "(must be between 1 and $MAX_KDF_ITERATIONS)",
+                )
+            }
+            val ciphertext = container.payloadEncrypted
+                ?: throw BackupException("encrypted backup without a payload")
+            try {
+                val key = deriveKey(
+                    passphrase,
+                    Base64.getDecoder().decode(enc.salt),
+                    enc.iterations,
+                )
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(
+                    Cipher.DECRYPT_MODE, key,
+                    GCMParameterSpec(GCM_TAG_BITS, Base64.getDecoder().decode(enc.iv)),
+                )
+                String(cipher.doFinal(Base64.getDecoder().decode(ciphertext)), Charsets.UTF_8)
+            } catch (e: BackupException) {
+                throw e
+            } catch (e: Exception) {
+                throw BackupException("wrong passphrase or corrupted payload", e)
+            }
+        }
+        // The hash guards the plaintext payload: tampering with an
+        // unencrypted file is caught here, and for an encrypted file this is
+        // a second line behind the GCM tag.
+        val actual = sha256Hex(payloadText.toByteArray(Charsets.UTF_8))
+        if (actual != container.payloadSha256) {
+            throw BackupException("payload hash mismatch: the backup was tampered with or corrupted")
+        }
+        val payload = try {
+            json.decodeFromString(Payload.serializer(), payloadText)
+        } catch (e: Exception) {
+            throw BackupException("payload is not a valid Koshari data dump", e)
+        }
+
+        // ONE transaction holding the empty-target guard, every row write AND
+        // the validation: any failure rolls everything back, so a rejected
+        // restore never leaves rows behind in the target database.
+        db.runInTransaction {
+            if (db.accountDao().count() != 0 || db.categoryDao().count() != 0 ||
+                db.eventDao().count() != 0
+            ) {
+                throw BackupException("restore target database must be empty")
+            }
+            db.accountDao().upsertAll(payload.accounts)
+            db.categoryDao().upsertAll(payload.categories)
+            db.eventDao().insertEvents(payload.events)
+            db.eventDao().insertLegs(payload.legs)
+            db.versionDao().upsertAll(payload.entityVersions)
+            db.planDao().upsertLoans(payload.loans)
+            db.planDao().upsertLoanRows(payload.loanRows)
+            db.planDao().upsertInstalmentPlans(payload.instalmentPlans)
+            db.planDao().upsertInstalmentRows(payload.instalmentRows)
+
+            // The restored data must pass the same integrity check the app
+            // runs: a backup that rebuilds to broken balances (or cannot even
+            // rebuild) is rejected, never swapped in. Runs inside the
+            // transaction, so the reads see the uncommitted rows and a failure
+            // rolls them back (Room runs nested runInTransaction blocks inline).
+            val problems = try {
+                val store = LedgerStore(db)
+                // The same loaders the app uses: a schedule row that cannot
+                // parse (e.g. a non-ISO due date) must fail HERE, never after
+                // the swap.
+                store.loadLoans()
+                store.loadInstalmentPlans()
+                store.load().integrityCheck()
+            } catch (e: BackupException) {
+                throw e
+            } catch (e: Exception) {
+                throw BackupException(
+                    "restored data failed the ledger integrity check: ${e.message}", e,
+                )
+            }
+            if (problems.isNotEmpty()) {
+                throw BackupException(
+                    "restored data failed the ledger integrity check: ${problems.first()}",
+                )
+            }
+        }
+    }
+
+    private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val spec = PBEKeySpec(passphrase, salt, iterations, KEY_BITS)
+        try {
+            val bytes = SecretKeyFactory.getInstance(KDF).generateSecret(spec).encoded
+            return SecretKeySpec(bytes, "AES")
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun randomBytes(count: Int): ByteArray = ByteArray(count).also { SecureRandom().nextBytes(it) }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+}

@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Room tables for the ledger core (docs/03-architecture.md 3.3). Money is
@@ -13,6 +14,7 @@ import androidx.room.PrimaryKey
  * remaining tables land with their own modules' PRs.
  */
 @Entity(tableName = "account")
+@Serializable
 data class AccountEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -24,6 +26,7 @@ data class AccountEntity(
 )
 
 @Entity(tableName = "category")
+@Serializable
 data class CategoryEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -36,6 +39,7 @@ data class CategoryEntity(
     tableName = "ledger_event",
     indices = [Index("group_id"), Index("reverses_event_id")],
 )
+@Serializable
 data class LedgerEventEntity(
     @PrimaryKey val id: String,
     /** Local ISO date (yyyy-MM-dd), per the data model. */
@@ -66,6 +70,7 @@ data class LedgerEventEntity(
     ],
     indices = [Index("event_id"), Index("account_id"), Index("category_id")],
 )
+@Serializable
 data class LedgerLegEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "event_id") val eventId: String,
@@ -78,6 +83,7 @@ data class LedgerLegEntity(
 
 /** Monotonic per-entity snapshot versions (core-ledger nextSnapshotVersion). */
 @Entity(tableName = "entity_version")
+@Serializable
 data class EntityVersionEntity(
     @PrimaryKey @ColumnInfo(name = "entity_id") val entityId: String,
     val version: Int,
@@ -89,6 +95,7 @@ data class EntityVersionEntity(
  * disbursement). The snapshot version lives in entity_version, not here.
  */
 @Entity(tableName = "loan")
+@Serializable
 data class LoanEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "loan_account_id") val loanAccountId: String,
@@ -111,6 +118,7 @@ data class LoanEntity(
     ],
     indices = [Index("loan_id")],
 )
+@Serializable
 data class LoanRowEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "loan_id") val loanId: String,
@@ -128,6 +136,7 @@ data class LoanRowEntity(
 
 /** P-05 instalment plans: price expensed at purchase, fee recognised per row. */
 @Entity(tableName = "instalment_plan")
+@Serializable
 data class InstalmentPlanEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "paylater_account_id") val paylaterAccountId: String,
@@ -149,6 +158,7 @@ data class InstalmentPlanEntity(
     ],
     indices = [Index("plan_id")],
 )
+@Serializable
 data class InstalmentRowEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "plan_id") val planId: String,

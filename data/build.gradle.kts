@@ -1,6 +1,7 @@
 plugins {
     id("com.android.library")
     id("com.google.devtools.ksp")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 android {
@@ -21,6 +22,8 @@ dependencies {
     api(project(":domain"))
     api(project(":core-plans"))
     implementation("androidx.room:room-runtime:2.8.5")
+    // Backup container (docs/03 3.5): entities double as the dump DTOs.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     ksp("androidx.room:room-compiler:2.8.5")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5:2.4.21")
     // Room DAO/transaction coverage runs on the JVM through Robolectric
