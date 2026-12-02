@@ -98,6 +98,7 @@ fun Ledger.postTransfer(
 ): List<LedgerEvent> {
     // Validate everything before recording anything: a fee problem must not
     // leave the transfer half-posted (P-03/P-18 atomic group).
+    require(fromAccountId != toAccountId) { "a transfer needs two different accounts" }
     if (fee != null) {
         requireNotNull(feeAccountId) { "a fee needs the account it is paid from" }
         requireNotNull(feeCategoryId) { "a fee needs an expense category" }
@@ -105,6 +106,9 @@ fun Ledger.postTransfer(
         require(feeCategoryId in categories) { "unknown fee category $feeCategoryId" }
         Koshari10.requireEgp(fee)
         require(fee > Money.zero(Currency.EGP)) { "fee must be positive, got ${fee.format()}" }
+        require(categories.getValue(feeCategoryId).kind == CategoryKind.EXPENSE) {
+            "a transfer fee needs an expense category"
+        }
     }
     val groupId = newId()
     val transfer = LedgerEvent(

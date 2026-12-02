@@ -32,6 +32,27 @@ class Ledger(
     private val nonReversibleEventIds = mutableSetOf<String>()
     private val cachedBalances = mutableMapOf<String, Money>()
 
+    /**
+     * Last row-state version each plan/loan returned from a posting call.
+     * Plan and loan objects are value snapshots: a caller that pays with an
+     * older snapshot would double-post, so posting calls require the snapshot
+     * to be the latest one this ledger handed out.
+     */
+    private val entitySnapshotVersions = mutableMapOf<String, Int>()
+
+    /** Reject a stale plan/loan snapshot before any posting happens. */
+    fun requireCurrentSnapshot(entityId: String, version: Int) {
+        val recorded = entitySnapshotVersions[entityId]
+        require(recorded == null || recorded == version) {
+            "stale snapshot for $entityId: reload the latest state before posting"
+        }
+    }
+
+    /** Record the row-state version a posting call is about to return. */
+    fun recordSnapshot(entityId: String, version: Int) {
+        entitySnapshotVersions[entityId] = version
+    }
+
     init {
         accounts.keys.forEach { cachedBalances[it] = Money.zero(Currency.EGP) }
     }
@@ -47,7 +68,7 @@ class Ledger(
     fun postAll(events: List<LedgerEvent>): List<LedgerEvent> {
         require(events.isNotEmpty()) { "nothing to post" }
         // Owned leg snapshots: a caller-held MutableList must not change a stored event.
-        val safe = events.map { it.copy(legs = it.legs.toList()) }
+        val safe = events.map { it.copy(legs = java.util.Collections.unmodifiableList(it.legs.toList())) }
         require(safe.map { it.id }.distinct().size == safe.size) { "duplicate event id within the group" }
         for (event in safe) {
             require(event.id !in eventById) { "duplicate event id ${event.id}" }

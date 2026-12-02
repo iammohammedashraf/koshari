@@ -492,3 +492,57 @@ class LedgerRobustnessTest {
         assertTrue(l.integrityCheck().isEmpty())
     }
 }
+
+class TransferGuardTest {
+
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun newLedger(): Ledger {
+        val bank = Account("acc-bank", "CIB", AccountKind.BANK)
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+        val fees = Category("cat-fees", "Fees", CategoryKind.EXPENSE)
+        val income = Category("cat-inc", "Salary", CategoryKind.INCOME)
+        val l = Ledger(
+            accounts = listOf(bank, cash).associateBy { it.id },
+            categories = listOf(opening, fees, income).associateBy { it.id },
+        )
+        l.postOpeningBalance("acc-bank", egp("1000.00"), "cat-open", LocalDate.of(2026, 1, 1), t0)
+        return l
+    }
+
+    @Test
+    fun `a transfer between the same account is rejected`() {
+        val l = newLedger()
+        assertFailsWith<IllegalArgumentException> {
+            l.postTransfer("acc-bank", "acc-bank", egp("100.00"), LocalDate.of(2026, 1, 2),
+                t0.plusSeconds(60))
+        }
+        assertEquals(egp("1000.00"), l.balanceOf("acc-bank"))
+    }
+
+    @Test
+    fun `a transfer fee needs an expense category`() {
+        val l = newLedger()
+        assertFailsWith<IllegalArgumentException> {
+            l.postTransfer("acc-bank", "acc-cash", egp("100.00"), LocalDate.of(2026, 1, 2),
+                t0.plusSeconds(60), fee = egp("5.00"), feeAccountId = "acc-bank",
+                feeCategoryId = "cat-inc")
+        }
+        assertEquals(egp("1000.00"), l.balanceOf("acc-bank"))
+        assertEquals(egp("0.00"), l.balanceOf("acc-cash"))
+    }
+
+    @Test
+    fun `postAll returns events whose leg lists cannot be mutated`() {
+        val l = newLedger()
+        val posted = l.postTransfer("acc-bank", "acc-cash", egp("100.00"), LocalDate.of(2026, 1, 2),
+            t0.plusSeconds(60))
+        assertFailsWith<UnsupportedOperationException> {
+            @Suppress("UNCHECKED_CAST")
+            (posted[0].legs as MutableList<LedgerLeg>).clear()
+        }
+        assertEquals(egp("900.00"), l.balanceOf("acc-bank"))
+    }
+}
