@@ -85,7 +85,7 @@ data class EntityVersionEntity(
 
 /**
  * P-06 loans: the schedule is generated once and kept, never recomputed.
- * Rows are replaced wholesale on each save (a loan's row count is fixed at
+ * Rows are upserted in place on each save (a loan's row count is fixed at
  * disbursement). The snapshot version lives in entity_version, not here.
  */
 @Entity(tableName = "loan")

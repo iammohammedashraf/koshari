@@ -105,14 +105,14 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      */
     fun loadLoans(): List<Loan> = db.runInTransaction(java.util.concurrent.Callable {
         val versions = db.versionDao().all().associate { it.entityId to it.version }
-        val rows = db.planDao().allLoanRows()
-        db.planDao().allLoans().map { it.toModel(rows, versions[it.id] ?: 0) }
+        val rowsByLoan = db.planDao().allLoanRows().groupBy { it.loanId }
+        db.planDao().allLoans().map { it.toModel(rowsByLoan[it.id] ?: emptyList(), versions[it.id] ?: 0) }
     })
 
     fun loadInstalmentPlans(): List<InstalmentPlan> = db.runInTransaction(java.util.concurrent.Callable {
         val versions = db.versionDao().all().associate { it.entityId to it.version }
-        val rows = db.planDao().allInstalmentRows()
-        db.planDao().allInstalmentPlans().map { it.toModel(rows, versions[it.id] ?: 0) }
+        val rowsByPlan = db.planDao().allInstalmentRows().groupBy { it.planId }
+        db.planDao().allInstalmentPlans().map { it.toModel(rowsByPlan[it.id] ?: emptyList(), versions[it.id] ?: 0) }
     })
 
     /**

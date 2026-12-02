@@ -116,8 +116,25 @@ private fun requireEgp(currency: String, what: String, id: String) {
     require(currency == Currency.EGP.code) { "Koshari 1.0 is EGP only; $what $id stores $currency" }
 }
 
-fun com.instinctappsv8.koshari.plans.Loan.toEntities(): Pair<LoanEntity, List<LoanRowEntity>> =
-    LoanEntity(
+private fun requireEgpMoney(money: Money, what: String, id: String) {
+    // P-12 parity on the write path: never persist a non-EGP amount as "EGP".
+    require(money.currency == Currency.EGP) {
+        "Koshari 1.0 is EGP only; $what $id carries ${money.currency.code}"
+    }
+}
+
+fun com.instinctappsv8.koshari.plans.Loan.toEntities(): Pair<LoanEntity, List<LoanRowEntity>> {
+    requireEgpMoney(principal, "loan principal", id)
+    requireEgpMoney(interestTotal, "loan interest total", id)
+    rows.forEach { row ->
+        requireEgpMoney(row.principalDue, "loan row principal due", row.id)
+        requireEgpMoney(row.interestDue, "loan row interest due", row.id)
+        requireEgpMoney(row.feesDue, "loan row fees due", row.id)
+        requireEgpMoney(row.paidPrincipal, "loan row paid principal", row.id)
+        requireEgpMoney(row.paidInterest, "loan row paid interest", row.id)
+        requireEgpMoney(row.paidFees, "loan row paid fees", row.id)
+    }
+    return LoanEntity(
         id = id,
         loanAccountId = loanAccountId,
         interestCategoryId = interestCategoryId,
@@ -140,6 +157,7 @@ fun com.instinctappsv8.koshari.plans.Loan.toEntities(): Pair<LoanEntity, List<Lo
             paidFeesMinor = row.paidFees.minor,
         )
     }
+}
 
 fun LoanEntity.toModel(rows: List<LoanRowEntity>, snapshotVersion: Int): com.instinctappsv8.koshari.plans.Loan {
     requireEgp(currency, "loan", id)
@@ -168,8 +186,16 @@ fun LoanEntity.toModel(rows: List<LoanRowEntity>, snapshotVersion: Int): com.ins
     )
 }
 
-fun com.instinctappsv8.koshari.plans.InstalmentPlan.toEntities(): Pair<InstalmentPlanEntity, List<InstalmentRowEntity>> =
-    InstalmentPlanEntity(
+fun com.instinctappsv8.koshari.plans.InstalmentPlan.toEntities(): Pair<InstalmentPlanEntity, List<InstalmentRowEntity>> {
+    requireEgpMoney(price, "instalment plan price", id)
+    requireEgpMoney(fee, "instalment plan fee", id)
+    rows.forEach { row ->
+        requireEgpMoney(row.principalDue, "instalment row principal due", row.id)
+        requireEgpMoney(row.feeDue, "instalment row fee due", row.id)
+        requireEgpMoney(row.paidFee, "instalment row paid fee", row.id)
+        requireEgpMoney(row.paidPrincipal, "instalment row paid principal", row.id)
+    }
+    return InstalmentPlanEntity(
         id = id,
         paylaterAccountId = paylaterAccountId,
         financeChargeCategoryId = financeChargeCategoryId,
@@ -189,6 +215,7 @@ fun com.instinctappsv8.koshari.plans.InstalmentPlan.toEntities(): Pair<Instalmen
             paidPrincipalMinor = row.paidPrincipal.minor,
         )
     }
+}
 
 fun InstalmentPlanEntity.toModel(rows: List<InstalmentRowEntity>, snapshotVersion: Int): com.instinctappsv8.koshari.plans.InstalmentPlan {
     requireEgp(currency, "instalment plan", id)

@@ -13,12 +13,15 @@ import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.plans.createInstalmentPlan
 import com.instinctappsv8.koshari.plans.disburseLoan
 import com.instinctappsv8.koshari.plans.payLoan
+import com.instinctappsv8.koshari.plans.payInstalment
+import com.instinctappsv8.koshari.plans.recogniseInstalmentFee
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -274,6 +277,40 @@ class LedgerStoreTest {
 
         val loaded = store.loadInstalmentPlans().single()
         assertEquals(plan, loaded)
+        db.close()
+    }
+    /** FINDING-9.2: recognised and paid fee columns must survive SQLite. */
+    @Test
+    fun `instalment plan round trips recognised and paid fee state`() {
+        val (db, store) = newStore()
+        val valu = Account("acc-valu", "ValU", AccountKind.PAYLATER)
+        store.saveAccounts(listOf(cash, valu))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, valu.id to valu), categories)
+        var plan = ledger.createInstalmentPlan(
+            paylaterAccountId = valu.id,
+            purchaseCategoryId = food.id,
+            financeChargeCategoryId = food.id,
+            price = egp("6000.00"),
+            feeMode = com.instinctappsv8.koshari.plans.FeeMode.Fixed(egp("600.00")),
+            count = 6,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 1),
+            createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveInstalmentPlan(plan)
+
+        plan = ledger.recogniseInstalmentFee(plan, plan.rows[0].id, tick(1))
+        plan = ledger.payInstalment(plan, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(2))
+        store.savePosting(ledger, fromSeqExclusive = 0)
+        store.saveInstalmentPlan(plan)
+
+        val loaded = store.loadInstalmentPlans().single()
+        assertTrue(loaded.rows[0].feeRecognised)
+        assertEquals(egp("100.00"), loaded.rows[0].paidFee)
+        assertEquals(egp("1000.00"), loaded.rows[0].paidPrincipal)
+        assertEquals(plan.snapshotVersion, loaded.snapshotVersion)
         db.close()
     }
 }

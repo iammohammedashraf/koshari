@@ -201,4 +201,53 @@ class PlanConvertersTest {
         val back = entity.toModel(rows, snapshotVersion = 5)
         assertEquals(plan, back)
     }
+    @Test
+    fun `a non-EGP instalment plan row fails loudly`() {
+        val plan = com.instinctappsv8.koshari.plans.InstalmentPlan(
+            id = "plan-2",
+            paylaterAccountId = "acc-valu",
+            financeChargeCategoryId = "cat-finance",
+            price = egp("600.00"),
+            fee = egp("60.00"),
+            rows = listOf(
+                com.instinctappsv8.koshari.plans.InstalmentRow(
+                    id = "irow-1", dueDate = LocalDate.of(2026, 2, 1),
+                    principalDue = egp("600.00"), feeDue = egp("60.00"),
+                    paidFee = egp("0.00"), paidPrincipal = egp("0.00"),
+                ),
+            ),
+            snapshotVersion = 0,
+        )
+        val (entity, rows) = plan.toEntities()
+        assertFailsWith<IllegalArgumentException> {
+            entity.copy(currency = "USD").toModel(rows, snapshotVersion = 0)
+        }
+    }
+
+    @Test
+    fun `toEntities refuses to persist a non-EGP loan amount as EGP`() {
+        assertFailsWith<IllegalArgumentException> {
+            loan().copy(interestTotal = Money(60_000, Currency.JPY)).toEntities()
+        }
+    }
+
+    @Test
+    fun `toEntities refuses to persist a non-EGP instalment amount as EGP`() {
+        val plan = com.instinctappsv8.koshari.plans.InstalmentPlan(
+            id = "plan-3",
+            paylaterAccountId = "acc-valu",
+            financeChargeCategoryId = "cat-finance",
+            price = egp("600.00"),
+            fee = Money(6_000, Currency.JPY),
+            rows = listOf(
+                com.instinctappsv8.koshari.plans.InstalmentRow(
+                    id = "irow-1", dueDate = LocalDate.of(2026, 2, 1),
+                    principalDue = egp("600.00"), feeDue = egp("60.00"),
+                    paidFee = egp("0.00"), paidPrincipal = egp("0.00"),
+                ),
+            ),
+            snapshotVersion = 0,
+        )
+        assertFailsWith<IllegalArgumentException> { plan.toEntities() }
+    }
 }
