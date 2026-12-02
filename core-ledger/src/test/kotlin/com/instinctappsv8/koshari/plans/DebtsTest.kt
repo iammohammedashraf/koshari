@@ -530,4 +530,14 @@ class DebtsTest {
         assertFailsWith<IllegalArgumentException> { ledger.settleDebt(debt, egp("10.00"), debt.trackingAccountId, d(3), tick(2)) }
         assertTrue(ledger.events.size == before)
     }
+
+    @Test
+    fun `DeepSeek17r6 a fake debt cannot be bound over an account that already holds history`() {
+        start()
+        // bindEntityAccount is internal to the ledger module; the only public way to create a debt is lend/borrow,
+        // which demand a fresh zero-balance tracking account.
+        val used = ledger.accounts.values.first { it.id == cash.id }
+        assertFailsWith<IllegalArgumentException> { ledger.lend("Ahmed", cash.id, recv.id, egp("10.00"), d(2), tick(1)) }
+        assertTrue(used.id == cash.id)
+    }
 }

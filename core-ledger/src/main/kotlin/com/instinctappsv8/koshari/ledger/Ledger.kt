@@ -68,7 +68,7 @@ class Ledger(
         try { return block() } finally { boundPostingAllowed = before }
     }
 
-    fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
+    internal fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
         require(entityId.isNotBlank() && fingerprint.isNotBlank()) { "entity id and fingerprint are required" }
         require(entityId !in entityFingerprints) { "entity $entityId is already bound" }
         require(accountId !in accountOwners) { "account $accountId already belongs to another debt" }
