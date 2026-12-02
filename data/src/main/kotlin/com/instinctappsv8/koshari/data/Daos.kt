@@ -80,3 +80,46 @@ interface VersionDao {
     @Query("SELECT * FROM entity_version")
     fun all(): List<EntityVersionEntity>
 }
+
+@Dao
+interface PlanDao {
+    // @Upsert: rows are fixed in number and updated in place as payments and
+    // recognitions land; REPLACE would delete + re-insert (cascade-safe here,
+    // but pointless churn).
+    @Upsert
+    fun upsertLoans(loans: List<LoanEntity>)
+
+    @Upsert
+    fun upsertLoanRows(rows: List<LoanRowEntity>)
+
+    @Upsert
+    fun upsertInstalmentPlans(plans: List<InstalmentPlanEntity>)
+
+    @Upsert
+    fun upsertInstalmentRows(rows: List<InstalmentRowEntity>)
+
+    @Query("SELECT * FROM loan ORDER BY rowid")
+    fun allLoans(): List<LoanEntity>
+
+    @Query("SELECT * FROM loan_schedule_row ORDER BY loan_id, position")
+    fun allLoanRows(): List<LoanRowEntity>
+
+    @Query("SELECT * FROM instalment_plan ORDER BY rowid")
+    fun allInstalmentPlans(): List<InstalmentPlanEntity>
+
+    @Query("SELECT * FROM instalment_row ORDER BY plan_id, position")
+    fun allInstalmentRows(): List<InstalmentRowEntity>
+
+    /** A plan and its rows commit together (docs/03 3.2: one transaction). */
+    @Transaction
+    fun upsertLoanWithRows(loan: LoanEntity, rows: List<LoanRowEntity>) {
+        upsertLoans(listOf(loan))
+        upsertLoanRows(rows)
+    }
+
+    @Transaction
+    fun upsertInstalmentPlanWithRows(plan: InstalmentPlanEntity, rows: List<InstalmentRowEntity>) {
+        upsertInstalmentPlans(listOf(plan))
+        upsertInstalmentRows(rows)
+    }
+}

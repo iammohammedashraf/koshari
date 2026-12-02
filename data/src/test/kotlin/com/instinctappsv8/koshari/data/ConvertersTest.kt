@@ -123,3 +123,82 @@ class ConvertersTest {
         assertEquals(reversal, row.toModel(legRows))
     }
 }
+
+class PlanConvertersTest {
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun loan() = com.instinctappsv8.koshari.plans.Loan(
+        id = "loan-1",
+        loanAccountId = "acc-loan",
+        interestCategoryId = "cat-interest",
+        principal = egp("12000.00"),
+        interestTotal = egp("1200.00"),
+        closed = false,
+        rows = listOf(
+            com.instinctappsv8.koshari.plans.LoanRow(
+                id = "row-1", dueDate = LocalDate.of(2026, 2, 1),
+                principalDue = egp("1000.00"), interestDue = egp("100.00"), feesDue = egp("0.00"),
+                interestRecognised = true,
+                paidPrincipal = egp("1000.00"), paidInterest = egp("100.00"), paidFees = egp("0.00"),
+            ),
+            com.instinctappsv8.koshari.plans.LoanRow(
+                id = "row-2", dueDate = LocalDate.of(2026, 3, 1),
+                principalDue = egp("1000.00"), interestDue = egp("100.00"), feesDue = egp("0.00"),
+                interestRecognised = false,
+                paidPrincipal = egp("0.00"), paidInterest = egp("0.00"), paidFees = egp("0.00"),
+            ),
+        ),
+        snapshotVersion = 3,
+    )
+
+    @Test
+    fun `loan round trip keeps rows, flags and paid amounts`() {
+        val loan = loan()
+        val (entity, rows) = loan.toEntities()
+        val back = entity.toModel(rows, snapshotVersion = 3)
+        assertEquals(loan, back)
+    }
+
+    @Test
+    fun `loan rows restore in position order`() {
+        val loan = loan()
+        val (entity, rows) = loan.toEntities()
+        val back = entity.toModel(rows.reversed(), snapshotVersion = 3)
+        assertEquals(listOf("row-1", "row-2"), back.rows.map { it.id })
+    }
+
+    @Test
+    fun `a non-EGP loan row fails loudly`() {
+        val (entity, rows) = loan().toEntities()
+        assertFailsWith<IllegalArgumentException> {
+            entity.copy(currency = "USD").toModel(rows, snapshotVersion = 0)
+        }
+    }
+
+    @Test
+    fun `instalment plan round trip keeps fee recognition state`() {
+        val plan = com.instinctappsv8.koshari.plans.InstalmentPlan(
+            id = "plan-1",
+            paylaterAccountId = "acc-valu",
+            financeChargeCategoryId = "cat-finance",
+            price = egp("6000.00"),
+            fee = egp("600.00"),
+            rows = listOf(
+                com.instinctappsv8.koshari.plans.InstalmentRow(
+                    id = "irow-1", dueDate = LocalDate.of(2026, 2, 1),
+                    principalDue = egp("1000.00"), feeDue = egp("100.00"),
+                    feeRecognised = true, paidFee = egp("100.00"), paidPrincipal = egp("1000.00"),
+                ),
+                com.instinctappsv8.koshari.plans.InstalmentRow(
+                    id = "irow-2", dueDate = LocalDate.of(2026, 3, 1),
+                    principalDue = egp("1000.00"), feeDue = egp("100.00"),
+                    feeRecognised = false, paidFee = egp("0.00"), paidPrincipal = egp("0.00"),
+                ),
+            ),
+            snapshotVersion = 5,
+        )
+        val (entity, rows) = plan.toEntities()
+        val back = entity.toModel(rows, snapshotVersion = 5)
+        assertEquals(plan, back)
+    }
+}

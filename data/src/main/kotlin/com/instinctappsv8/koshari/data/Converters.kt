@@ -107,3 +107,109 @@ fun LedgerEventEntity.toModel(legs: List<LedgerLegEntity>): LedgerEvent = Ledger
         )
     },
 )
+
+// --- Plans (P-05/P-06): rows are stored apart from the parent, with an
+// explicit position so the schedule restores in generation order.
+
+private fun requireEgp(currency: String, what: String, id: String) {
+    // P-12: a stored non-EGP row must fail loudly, not load as EGP.
+    require(currency == Currency.EGP.code) { "Koshari 1.0 is EGP only; $what $id stores $currency" }
+}
+
+fun com.instinctappsv8.koshari.plans.Loan.toEntities(): Pair<LoanEntity, List<LoanRowEntity>> =
+    LoanEntity(
+        id = id,
+        loanAccountId = loanAccountId,
+        interestCategoryId = interestCategoryId,
+        principalMinor = principal.minor,
+        interestTotalMinor = interestTotal.minor,
+        currency = principal.currency.code,
+        closed = closed,
+    ) to rows.mapIndexed { index, row ->
+        LoanRowEntity(
+            id = row.id,
+            loanId = id,
+            position = index,
+            dueDate = row.dueDate.toString(),
+            principalDueMinor = row.principalDue.minor,
+            interestDueMinor = row.interestDue.minor,
+            feesDueMinor = row.feesDue.minor,
+            interestRecognised = row.interestRecognised,
+            paidPrincipalMinor = row.paidPrincipal.minor,
+            paidInterestMinor = row.paidInterest.minor,
+            paidFeesMinor = row.paidFees.minor,
+        )
+    }
+
+fun LoanEntity.toModel(rows: List<LoanRowEntity>, snapshotVersion: Int): com.instinctappsv8.koshari.plans.Loan {
+    requireEgp(currency, "loan", id)
+    val ordered = rows.filter { it.loanId == id }.sortedBy { it.position }
+    return com.instinctappsv8.koshari.plans.Loan(
+        id = id,
+        loanAccountId = loanAccountId,
+        interestCategoryId = interestCategoryId,
+        principal = Money(principalMinor, Currency.EGP),
+        interestTotal = Money(interestTotalMinor, Currency.EGP),
+        closed = closed,
+        rows = ordered.map { row ->
+            com.instinctappsv8.koshari.plans.LoanRow(
+                id = row.id,
+                dueDate = LocalDate.parse(row.dueDate),
+                principalDue = Money(row.principalDueMinor, Currency.EGP),
+                interestDue = Money(row.interestDueMinor, Currency.EGP),
+                feesDue = Money(row.feesDueMinor, Currency.EGP),
+                interestRecognised = row.interestRecognised,
+                paidPrincipal = Money(row.paidPrincipalMinor, Currency.EGP),
+                paidInterest = Money(row.paidInterestMinor, Currency.EGP),
+                paidFees = Money(row.paidFeesMinor, Currency.EGP),
+            )
+        },
+        snapshotVersion = snapshotVersion,
+    )
+}
+
+fun com.instinctappsv8.koshari.plans.InstalmentPlan.toEntities(): Pair<InstalmentPlanEntity, List<InstalmentRowEntity>> =
+    InstalmentPlanEntity(
+        id = id,
+        paylaterAccountId = paylaterAccountId,
+        financeChargeCategoryId = financeChargeCategoryId,
+        priceMinor = price.minor,
+        feeMinor = fee.minor,
+        currency = price.currency.code,
+    ) to rows.mapIndexed { index, row ->
+        InstalmentRowEntity(
+            id = row.id,
+            planId = id,
+            position = index,
+            dueDate = row.dueDate.toString(),
+            principalDueMinor = row.principalDue.minor,
+            feeDueMinor = row.feeDue.minor,
+            feeRecognised = row.feeRecognised,
+            paidFeeMinor = row.paidFee.minor,
+            paidPrincipalMinor = row.paidPrincipal.minor,
+        )
+    }
+
+fun InstalmentPlanEntity.toModel(rows: List<InstalmentRowEntity>, snapshotVersion: Int): com.instinctappsv8.koshari.plans.InstalmentPlan {
+    requireEgp(currency, "instalment plan", id)
+    val ordered = rows.filter { it.planId == id }.sortedBy { it.position }
+    return com.instinctappsv8.koshari.plans.InstalmentPlan(
+        id = id,
+        paylaterAccountId = paylaterAccountId,
+        financeChargeCategoryId = financeChargeCategoryId,
+        price = Money(priceMinor, Currency.EGP),
+        fee = Money(feeMinor, Currency.EGP),
+        rows = ordered.map { row ->
+            com.instinctappsv8.koshari.plans.InstalmentRow(
+                id = row.id,
+                dueDate = LocalDate.parse(row.dueDate),
+                principalDue = Money(row.principalDueMinor, Currency.EGP),
+                feeDue = Money(row.feeDueMinor, Currency.EGP),
+                feeRecognised = row.feeRecognised,
+                paidFee = Money(row.paidFeeMinor, Currency.EGP),
+                paidPrincipal = Money(row.paidPrincipalMinor, Currency.EGP),
+            )
+        },
+        snapshotVersion = snapshotVersion,
+    )
+}

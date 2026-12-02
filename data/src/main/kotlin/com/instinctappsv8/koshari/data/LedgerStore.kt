@@ -3,6 +3,8 @@ package com.instinctappsv8.koshari.data
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.plans.InstalmentPlan
+import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.ledger.Ledger
 
 /**
@@ -83,6 +85,35 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     override fun saveCategories(categories: Collection<Category>) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })
     }
+
+    /** Persists a loan and its fixed schedule in one transaction. */
+    fun saveLoan(loan: Loan) {
+        val (entity, rows) = loan.toEntities()
+        db.planDao().upsertLoanWithRows(entity, rows)
+    }
+
+    /** Persists an instalment plan and its rows in one transaction. */
+    fun saveInstalmentPlan(plan: InstalmentPlan) {
+        val (entity, rows) = plan.toEntities()
+        db.planDao().upsertInstalmentPlanWithRows(entity, rows)
+    }
+
+    /**
+     * Loads every loan with its rows in schedule order. The snapshot version
+     * comes from entity_version (0 when the plan was never posted), so the
+     * staleness guard survives restarts.
+     */
+    fun loadLoans(): List<Loan> = db.runInTransaction(java.util.concurrent.Callable {
+        val versions = db.versionDao().all().associate { it.entityId to it.version }
+        val rows = db.planDao().allLoanRows()
+        db.planDao().allLoans().map { it.toModel(rows, versions[it.id] ?: 0) }
+    })
+
+    fun loadInstalmentPlans(): List<InstalmentPlan> = db.runInTransaction(java.util.concurrent.Callable {
+        val versions = db.versionDao().all().associate { it.entityId to it.version }
+        val rows = db.planDao().allInstalmentRows()
+        db.planDao().allInstalmentPlans().map { it.toModel(rows, versions[it.id] ?: 0) }
+    })
 
     /**
      * Rebuild the full ledger from the trail. Balances are derived, never

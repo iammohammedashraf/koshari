@@ -9,8 +9,8 @@ import androidx.room.PrimaryKey
 /**
  * Room tables for the ledger core (docs/03-architecture.md 3.3). Money is
  * INTEGER minor units plus a currency code; ids are random 128-bit text;
- * dates are local ISO strings, timestamps UTC millis. The plan/loan/gam3ya
- * and remaining tables land with their own modules' PRs.
+ * dates are local ISO strings, timestamps UTC millis. The gam3ya and
+ * remaining tables land with their own modules' PRs.
  */
 @Entity(tableName = "account")
 data class AccountEntity(
@@ -81,4 +81,82 @@ data class LedgerLegEntity(
 data class EntityVersionEntity(
     @PrimaryKey @ColumnInfo(name = "entity_id") val entityId: String,
     val version: Int,
+)
+
+/**
+ * P-06 loans: the schedule is generated once and kept, never recomputed.
+ * Rows are replaced wholesale on each save (a loan's row count is fixed at
+ * disbursement). The snapshot version lives in entity_version, not here.
+ */
+@Entity(tableName = "loan")
+data class LoanEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "loan_account_id") val loanAccountId: String,
+    @ColumnInfo(name = "interest_category_id") val interestCategoryId: String,
+    @ColumnInfo(name = "principal_minor") val principalMinor: Long,
+    @ColumnInfo(name = "interest_total_minor") val interestTotalMinor: Long,
+    val currency: String,
+    val closed: Boolean = false,
+)
+
+@Entity(
+    tableName = "loan_schedule_row",
+    foreignKeys = [
+        ForeignKey(
+            entity = LoanEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["loan_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("loan_id")],
+)
+data class LoanRowEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "loan_id") val loanId: String,
+    /** Schedule order: rows restore in this order, not by date sort. */
+    val position: Int,
+    @ColumnInfo(name = "due_date") val dueDate: String,
+    @ColumnInfo(name = "principal_due_minor") val principalDueMinor: Long,
+    @ColumnInfo(name = "interest_due_minor") val interestDueMinor: Long,
+    @ColumnInfo(name = "fees_due_minor") val feesDueMinor: Long,
+    @ColumnInfo(name = "interest_recognised") val interestRecognised: Boolean,
+    @ColumnInfo(name = "paid_principal_minor") val paidPrincipalMinor: Long,
+    @ColumnInfo(name = "paid_interest_minor") val paidInterestMinor: Long,
+    @ColumnInfo(name = "paid_fees_minor") val paidFeesMinor: Long,
+)
+
+/** P-05 instalment plans: price expensed at purchase, fee recognised per row. */
+@Entity(tableName = "instalment_plan")
+data class InstalmentPlanEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "paylater_account_id") val paylaterAccountId: String,
+    @ColumnInfo(name = "finance_charge_category_id") val financeChargeCategoryId: String,
+    @ColumnInfo(name = "price_minor") val priceMinor: Long,
+    @ColumnInfo(name = "fee_minor") val feeMinor: Long,
+    val currency: String,
+)
+
+@Entity(
+    tableName = "instalment_row",
+    foreignKeys = [
+        ForeignKey(
+            entity = InstalmentPlanEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["plan_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("plan_id")],
+)
+data class InstalmentRowEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "plan_id") val planId: String,
+    val position: Int,
+    @ColumnInfo(name = "due_date") val dueDate: String,
+    @ColumnInfo(name = "principal_due_minor") val principalDueMinor: Long,
+    @ColumnInfo(name = "fee_due_minor") val feeDueMinor: Long,
+    @ColumnInfo(name = "fee_recognised") val feeRecognised: Boolean,
+    @ColumnInfo(name = "paid_fee_minor") val paidFeeMinor: Long,
+    @ColumnInfo(name = "paid_principal_minor") val paidPrincipalMinor: Long,
 )
