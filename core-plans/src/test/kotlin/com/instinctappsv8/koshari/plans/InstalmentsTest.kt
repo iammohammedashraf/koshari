@@ -337,6 +337,21 @@ class InstalmentsGuardTest {
         assertEquals(egp("4900.00"), ledger.balanceOf(cash.id))
         assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
     }
+
+    @Test
+    fun `snapshot versions are ledger-assigned and strictly increasing, never content hashes`() {
+        var p = smallPlan()
+        assertEquals(1, p.snapshotVersion)
+        p = ledger.payInstalment(p, egp("50.00"), cash.id, LocalDate.of(2026, 2, 1), tick(10))
+        assertEquals(2, p.snapshotVersion)
+        p = ledger.payInstalment(p, egp("50.00"), cash.id, LocalDate.of(2026, 3, 1), tick(11))
+        assertEquals(3, p.snapshotVersion)
+        // A hand-built copy of the current content at version 0 is not current:
+        // staleness is tracked by the counter, not by comparing row content.
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payInstalment(p.copy(snapshotVersion = 0), egp("10.00"), cash.id, LocalDate.of(2026, 3, 2), tick(12))
+        }
+    }
 }
 
 /** FINDING-4.1 / FINDING-4.2 regression tests: creation-time validation and atomicity. */

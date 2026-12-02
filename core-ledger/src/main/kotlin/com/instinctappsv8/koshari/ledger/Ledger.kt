@@ -37,10 +37,13 @@ class Ledger(
     private val cachedBalances = mutableMapOf<String, Money>()
 
     /**
-     * Last row-state version each plan/loan returned from a posting call.
-     * Plan and loan objects are value snapshots: a caller that pays with an
-     * older snapshot would double-post, so posting calls require the snapshot
-     * to be the latest one this ledger handed out.
+     * Monotonic per-entity row-state version each plan/loan returned from a
+     * posting call. Plan and loan objects are value snapshots: a caller that
+     * pays with an older snapshot would double-post, so posting calls require
+     * the snapshot to be the latest one this ledger handed out. The version
+     * is a ledger-owned counter, never a content hash: two states with equal
+     * content (or a hash collision) still get distinct versions, and the
+     * counter maps directly onto a persisted version column in the data layer.
      */
     private val entitySnapshotVersions = mutableMapOf<String, Int>()
 
@@ -52,9 +55,16 @@ class Ledger(
         }
     }
 
-    /** Record the row-state version a posting call is about to return. */
-    fun recordSnapshot(entityId: String, version: Int) {
-        entitySnapshotVersions[entityId] = version
+    /**
+     * Advance the entity's row-state version and return the new value; the
+     * posting call copies it into the snapshot it returns. Versions start at
+     * 1: a freshly built plan/loan carries the default 0 until its first
+     * posting call hands it back.
+     */
+    fun nextSnapshotVersion(entityId: String): Int {
+        val next = (entitySnapshotVersions[entityId] ?: 0) + 1
+        entitySnapshotVersions[entityId] = next
+        return next
     }
 
     init {

@@ -57,6 +57,8 @@ data class InstalmentPlan(
     val price: Money,
     val fee: Money,
     val rows: List<InstalmentRow>,
+    /** Ledger-assigned monotonic version of this row state (0 = never posted). */
+    val snapshotVersion: Int = 0,
 ) {
     val totalCost: Money get() = price + fee
 }
@@ -164,8 +166,7 @@ fun Ledger.createInstalmentPlan(
     // Plan-owned events: reversing or editing them would drift the ledger
     // from the schedule rows, so both are protected, not only the payment.
     posted.forEach { protectFromReversal(it.id) }
-    recordSnapshot(plan.id, plan.rows.hashCode())
-    return plan
+    return plan.copy(snapshotVersion = nextSnapshotVersion(plan.id))
 }
 
 /**
@@ -180,7 +181,7 @@ fun Ledger.recogniseInstalmentFee(
 ): InstalmentPlan {
     val row = plan.rows.first { it.id == rowId }
     require(!row.feeRecognised) { "row fee already recognised" }
-    requireCurrentSnapshot(plan.id, plan.rows.hashCode())
+    requireCurrentSnapshot(plan.id, plan.snapshotVersion)
     if (!row.feeDue.isZero()) {
         val posted = postExpense(
             plan.paylaterAccountId, plan.financeChargeCategoryId, row.feeDue,
@@ -194,8 +195,7 @@ fun Ledger.recogniseInstalmentFee(
     val updated = plan.copy(rows = plan.rows.map {
         if (it.id == rowId) it.copy(feeRecognised = true) else it
     })
-    recordSnapshot(plan.id, updated.rows.hashCode())
-    return updated
+    return updated.copy(snapshotVersion = nextSnapshotVersion(plan.id))
 }
 
 /** Outstanding liability posted on a pay-later ACCOUNT (account-wide: every
@@ -230,7 +230,7 @@ fun Ledger.payInstalment(
     createdAt: Instant,
 ): InstalmentPlan {
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
-    requireCurrentSnapshot(plan.id, plan.rows.hashCode())
+    requireCurrentSnapshot(plan.id, plan.snapshotVersion)
     // The limit is this plan's own rows, not the shared account balance:
     // two plans on one pay-later account cannot spend each other's liability.
     val outstanding = plan.payableOutstanding()
@@ -260,6 +260,5 @@ fun Ledger.payInstalment(
     // the payment; a mistaken payment gets a correcting entry instead.
     protectFromReversal(posted[0].id)
     val updated = plan.copy(rows = rows)
-    recordSnapshot(plan.id, updated.rows.hashCode())
-    return updated
+    return updated.copy(snapshotVersion = nextSnapshotVersion(plan.id))
 }
