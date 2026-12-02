@@ -1,0 +1,176 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class InstalmentsTest {
+
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val plan = Account("acc-plan", "Phone plan", AccountKind.PAYLATER)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val electronics = Category("cat-elec", "Electronics", CategoryKind.EXPENSE)
+    private val finance = Category("cat-fin", "Finance charges", CategoryKind.EXPENSE)
+    private val ledger = Ledger(
+        accounts = listOf(cash, plan).associateBy { it.id },
+        categories = listOf(opening, electronics, finance).associateBy { it.id },
+    )
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun funded() {
+        ledger.postOpeningBalance(cash.id, egp("50000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+    }
+
+    /** The P-05 acceptance test: 12,000.00 phone, 10% flat fee, 12 months. */
+    private fun phonePlan(): InstalmentPlan {
+        funded()
+        return ledger.createInstalmentPlan(
+            paylaterAccountId = plan.id,
+            purchaseCategoryId = electronics.id,
+            financeChargeCategoryId = finance.id,
+            price = egp("12000.00"),
+            feeMode = FeeMode.Percent(BigDecimal("0.10")),
+            count = 12,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 15),
+            createdAt = tick(1),
+        )
+    }
+
+    private fun InstalmentPlan.recogniseRow(i: Int, minute: Long) =
+        ledger.recogniseInstalmentFee(this, rows[i].id, tick(minute))
+
+    private fun InstalmentPlan.pay(amount: String, day: LocalDate, minute: Long) =
+        ledger.payInstalment(this, egp(amount), cash.id, day, tick(minute))
+
+    @Test
+    fun `P-05 day one posts the price expense and the liability, fee not yet recognised`() {
+        val p = phonePlan()
+        assertEquals(egp("12000.00"), ledger.spendingByCategory()[electronics.id])
+        assertEquals(egp("-12000.00"), ledger.balanceOf(plan.id))
+        // The plan's day-one effect on net worth is -12,000.00 (opening 50,000 -> 38,000).
+        assertEquals(egp("38000.00"), ledger.netWorth())
+        assertEquals(egp("13200.00"), p.totalExpense())
+        assertEquals(egp("1000.00"), p.rows[0].principalDue)
+        assertEquals(egp("100.00"), p.rows[0].feeDue)
+    }
+
+    @Test
+    fun `P-05 on-time months - fee expense on each due date, total expense 13200 over the plan`() {
+        var p = phonePlan()
+        var minute = 10L
+        repeat(12) { i ->
+            p = p.recogniseRow(i, minute++)
+            p = p.pay("1100.00", p.rows[i].dueDate, minute++)
+        }
+        assertTrue(p.rows.all { it.settled })
+        assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
+        assertEquals(egp("12000.00"), ledger.spendingByCategory()[electronics.id])
+        assertEquals(egp("1200.00"), ledger.spendingByCategory()[finance.id])
+        // Net worth: -12,000.00 on day one, -100.00 each due date, payments neutral.
+        assertEquals(egp("50000.00") - egp("13200.00"), ledger.netWorth())
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `P-05 late payment - fee still expensed on the due date, later payment creates no second expense`() {
+        var p = phonePlan()
+        // Months 1 and 2 on time.
+        p = p.recogniseRow(0, 10); p = p.pay("1100.00", p.rows[0].dueDate, 11)
+        p = p.recogniseRow(1, 12); p = p.pay("1100.00", p.rows[1].dueDate, 13)
+        assertEquals(egp("-10000.00"), ledger.balanceOf(plan.id))
+        // Month 3 falls due and is NOT paid.
+        p = p.recogniseRow(2, 14)
+        assertEquals(egp("200.00") + egp("100.00"), ledger.spendingByCategory()[finance.id])
+        assertEquals(egp("-10100.00"), ledger.balanceOf(plan.id))
+        val expenseBefore = ledger.spendingByCategory().values.fold(Money.zero(Currency.EGP)) { a, m -> a + m }
+        // A week later the user pays 1,100.00.
+        p = p.pay("1100.00", LocalDate.of(2026, 4, 8), 15)
+        assertEquals(egp("-9000.00"), ledger.balanceOf(plan.id))
+        val expenseAfter = ledger.spendingByCategory().values.fold(Money.zero(Currency.EGP)) { a, m -> a + m }
+        assertEquals(expenseBefore, expenseAfter)
+        assertEquals(egp("13200.00"), p.totalExpense())
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `P-05 overpayment is rejected with the remaining figure`() {
+        val p = phonePlan()
+        val e = assertFailsWith<IllegalArgumentException> {
+            p.pay("12001.00", LocalDate.of(2026, 1, 20), 10)
+        }
+        assertTrue(e.message!!.contains("12,000.00"))
+    }
+
+    @Test
+    fun `P-05 paying early touches principal only, fee still recognises on the due date`() {
+        var p = phonePlan()
+        // Pay 1,100.00 before the first due date: no fee is recognised yet,
+        // so the payment covers 1,000.00 principal of row 1 and 100.00 of row 2.
+        p = p.pay("1100.00", LocalDate.of(2026, 1, 20), 10)
+        assertEquals(egp("-10900.00"), ledger.balanceOf(plan.id))
+        assertEquals(egp("1000.00"), p.rows[0].paidPrincipal)
+        assertEquals(egp("100.00"), p.rows[1].paidPrincipal)
+        assertEquals(egp("0.00"), p.rows[0].paidFee)
+        // Row 1's due date arrives: its fee still becomes an expense then.
+        p = p.recogniseRow(0, 11)
+        assertEquals(egp("100.00"), ledger.spendingByCategory()[finance.id])
+        assertEquals(egp("-11000.00"), ledger.balanceOf(plan.id))
+    }
+
+    @Test
+    fun `P-05 fixed fee mode and odd piastres split exactly`() {
+        funded()
+        val p = ledger.createInstalmentPlan(
+            paylaterAccountId = plan.id,
+            purchaseCategoryId = electronics.id,
+            financeChargeCategoryId = finance.id,
+            price = egp("1000.00"),
+            feeMode = FeeMode.Fixed(egp("100.00")),
+            count = 3,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 15),
+            createdAt = tick(1),
+        )
+        assertEquals(egp("1100.00"), p.totalExpense())
+        assertEquals(100000L, p.rows.sumOf { it.principalDue.minor })
+        assertEquals(10000L, p.rows.sumOf { it.feeDue.minor })
+        assertEquals(listOf(3334L, 3333L, 3333L), p.rows.map { it.feeDue.minor })
+    }
+
+    @Test
+    fun `P-05 down payment reduces the liability and the scheduled principal`() {
+        funded()
+        var p = ledger.createInstalmentPlan(
+            paylaterAccountId = plan.id,
+            purchaseCategoryId = electronics.id,
+            financeChargeCategoryId = finance.id,
+            price = egp("12000.00"),
+            feeMode = FeeMode.Percent(BigDecimal("0.10")),
+            count = 12,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 15),
+            createdAt = tick(1),
+            downPayment = egp("2000.00"),
+            downPaymentAccountId = cash.id,
+        )
+        assertEquals(egp("-10000.00"), ledger.balanceOf(plan.id))
+        assertEquals(1000000L, p.rows.sumOf { it.principalDue.minor })
+        assertEquals(egp("48000.00"), ledger.balanceOf(cash.id))
+    }
+}

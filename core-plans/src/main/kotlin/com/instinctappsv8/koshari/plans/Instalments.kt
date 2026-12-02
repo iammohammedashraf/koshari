@@ -1,0 +1,180 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.ledger.EventSource
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.newId
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Money
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+
+/** How an instalment plan's finance fee is quoted (P-05). */
+sealed interface FeeMode {
+    /** Flat percentage of the purchase price (the common Egyptian quoting). */
+    data class Percent(val rate: BigDecimal) : FeeMode
+
+    /** A fixed fee added once. */
+    data class Fixed(val fee: Money) : FeeMode
+}
+
+/**
+ * One scheduled instalment row (docs/03-architecture.md 3.3 instalment_row).
+ * [feeRecognised] flips when the row's fee is expensed on its due date (P-05
+ * option B): from that moment the fee is part of the outstanding liability,
+ * whether or not the user pays on time.
+ */
+data class InstalmentRow(
+    val id: String,
+    val dueDate: LocalDate,
+    val principalDue: Money,
+    val feeDue: Money,
+    val feeRecognised: Boolean = false,
+    val paidFee: Money,
+    val paidPrincipal: Money,
+) {
+    val totalDue: Money get() = principalDue + feeDue
+    val outstanding: Money get() = (principalDue - paidPrincipal) + (feeDue - paidFee)
+    val settled: Boolean get() = outstanding.isZero()
+}
+
+/**
+ * P-05 option B: the purchase price is an expense on the purchase date, the
+ * fee is a separate finance-charge expense recognised in equal shares as each
+ * instalment falls due, and the unpaid total is a liability on the plan's
+ * pay-later account.
+ */
+data class InstalmentPlan(
+    val id: String,
+    val paylaterAccountId: String,
+    val financeChargeCategoryId: String,
+    val price: Money,
+    val fee: Money,
+    val rows: List<InstalmentRow>,
+) {
+    val totalCost: Money get() = price + fee
+}
+
+/** Total expense a plan creates over its life: price + fee, never more (P-05). */
+fun InstalmentPlan.totalExpense(): Money = price + fee
+
+/**
+ * Create the plan and post the purchase: expense [price] against the pay-later
+ * account on the purchase date. The fee is NOT recognised yet.
+ */
+fun Ledger.createInstalmentPlan(
+    paylaterAccountId: String,
+    purchaseCategoryId: String,
+    financeChargeCategoryId: String,
+    price: Money,
+    feeMode: FeeMode,
+    count: Int,
+    firstDueDate: LocalDate,
+    purchaseDate: LocalDate,
+    createdAt: Instant,
+    downPayment: Money = Money.zero(price.currency),
+    downPaymentAccountId: String? = null,
+): InstalmentPlan {
+    require(count > 0) { "an instalment plan needs at least one row" }
+    require(downPayment >= Money.zero(price.currency) && downPayment <= price) {
+        "down payment must be between zero and the price"
+    }
+    require(accounts.getValue(paylaterAccountId).isLiability) {
+        "instalment plans post to a card or pay-later account"
+    }
+    val fee = when (feeMode) {
+        is FeeMode.Percent -> price.times(feeMode.rate)
+        is FeeMode.Fixed -> feeMode.fee
+    }
+    postExpense(paylaterAccountId, purchaseCategoryId, price, purchaseDate, createdAt,
+        note = "Instalment purchase", source = EventSource.MANUAL)
+
+    val principalParts = (price - downPayment).split(count)
+    val feeParts = fee.split(count)
+    val rows = (0 until count).map { i ->
+        InstalmentRow(
+            id = newId(),
+            dueDate = firstDueDate.plusMonths(i.toLong()),
+            principalDue = principalParts[i],
+            feeDue = feeParts[i],
+            paidFee = Money.zero(price.currency),
+            paidPrincipal = Money.zero(price.currency),
+        )
+    }
+    val plan = InstalmentPlan(newId(), paylaterAccountId, financeChargeCategoryId, price, fee, rows)
+
+    if (!downPayment.isZero()) {
+        requireNotNull(downPaymentAccountId) { "a down payment needs its funding account" }
+        payInstalment(plan, downPayment, downPaymentAccountId, purchaseDate, createdAt)
+    }
+    return plan
+}
+
+/**
+ * The due-date event (P-05 confirmed 2026-12-02): the row's finance fee becomes
+ * an expense on its scheduled due date, whether or not the user pays that day.
+ * The unpaid fee stays outstanding in the liability.
+ */
+fun Ledger.recogniseInstalmentFee(
+    plan: InstalmentPlan,
+    rowId: String,
+    createdAt: Instant,
+): InstalmentPlan {
+    val row = plan.rows.first { it.id == rowId }
+    require(!row.feeRecognised) { "row fee already recognised" }
+    if (!row.feeDue.isZero()) {
+        postExpense(
+            plan.paylaterAccountId, plan.financeChargeCategoryId, row.feeDue,
+            row.dueDate, createdAt,
+            note = "Instalment finance charge", source = EventSource.RECURRING,
+        )
+    }
+    return plan.copy(rows = plan.rows.map {
+        if (it.id == rowId) it.copy(feeRecognised = true) else it
+    })
+}
+
+/** Outstanding liability of the plan as posted on the ledger. */
+fun Ledger.instalmentOutstanding(plan: InstalmentPlan): Money =
+    -balanceOf(plan.paylaterAccountId)
+
+/**
+ * Pay toward the plan. A payment only reduces the liability: it is never a
+ * second expense (P-05 late-payment rule). Paying more than the outstanding
+ * liability is rejected with the remaining figure (P-07's rule applied here).
+ * Allocation is bookkeeping only: oldest open row first, fee share then
+ * principal share.
+ */
+fun Ledger.payInstalment(
+    plan: InstalmentPlan,
+    amount: Money,
+    fundingAccountId: String,
+    date: LocalDate,
+    createdAt: Instant,
+): InstalmentPlan {
+    require(amount > Money.zero(amount.currency)) { "payment must be positive" }
+    val outstanding = instalmentOutstanding(plan)
+    require(amount <= outstanding) {
+        "payment ${amount.format()} exceeds the remaining ${outstanding.format()}"
+    }
+    postTransfer(fundingAccountId, plan.paylaterAccountId, amount, date, createdAt,
+        note = "Instalment payment")
+
+    var left = amount
+    val zero = Money.zero(amount.currency)
+    // (see below: zero is used for unrecognised fees)
+    val rows = plan.rows.map { row ->
+        if (left.isZero() || row.settled) return@map row
+        // Only a recognised fee is payable: an unrecognised fee is not yet in the liability.
+        val feeLeft = if (row.feeRecognised) row.feeDue - row.paidFee else zero
+        val toFee = minOf(feeLeft, left)
+        left -= toFee
+        val principalLeft = row.principalDue - row.paidPrincipal
+        val toPrincipal = minOf(principalLeft, left)
+        left -= toPrincipal
+        row.copy(paidFee = row.paidFee + toFee, paidPrincipal = row.paidPrincipal + toPrincipal)
+    }
+    check(left.isZero()) { "payment allocated beyond scheduled rows" }
+    return plan.copy(rows = rows)
+}

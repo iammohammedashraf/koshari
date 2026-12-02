@@ -1,0 +1,151 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class LoansTest {
+
+    private val bank = Account("acc-bank", "CIB", AccountKind.BANK)
+    private val loanAcc = Account("acc-loan", "Personal loan", AccountKind.PAYLATER)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val interest = Category("cat-int", "Loan interest", CategoryKind.EXPENSE)
+    private val ledger = Ledger(
+        accounts = listOf(bank, loanAcc).associateBy { it.id },
+        categories = listOf(opening, interest).associateBy { it.id },
+    )
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    /** The P-06 loan: 12,000.00, 12 months, fixed interest 1,200.00 spread evenly. */
+    private fun standardLoan(): Loan {
+        ledger.postOpeningBalance(bank.id, egp("5000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+        return ledger.disburseLoan(
+            loanAccountId = loanAcc.id,
+            fundingAccountId = bank.id,
+            interestCategoryId = interest.id,
+            principal = egp("12000.00"),
+            interest = LoanInterest.Fixed(egp("1200.00")),
+            timing = InterestTiming.SPREAD_EVENLY,
+            count = 12,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 10),
+            createdAt = tick(1),
+        )
+    }
+
+    @Test
+    fun `P-06 disbursement is not income and posts the principal liability`() {
+        val loan = standardLoan()
+        assertEquals(egp("17000.00"), ledger.balanceOf(bank.id))
+        assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(egp("0.00"), ledger.spendingByCategory()[interest.id] ?: Money.zero(Currency.EGP))
+        assertEquals(12, loan.rows.size)
+        assertEquals(egp("1000.00"), loan.rows[0].principalDue)
+        assertEquals(egp("100.00"), loan.rows[0].interestDue)
+        assertEquals(egp("1200.00"), loan.futureInterestCommitment())
+    }
+
+    @Test
+    fun `P-06 partial payment 600 allocates fees then interest then principal - row stays open`() {
+        var loan = standardLoan()
+        loan = ledger.recogniseLoanInterest(loan, loan.rows[0].id, tick(10))
+        assertEquals(egp("-12100.00"), ledger.balanceOf(loanAcc.id))
+        loan = ledger.payLoan(loan, egp("600.00"), bank.id, LocalDate.of(2026, 2, 1), tick(11))
+        val row1 = loan.rows[0]
+        assertEquals(egp("100.00"), row1.paidInterest)
+        assertEquals(egp("500.00"), row1.paidPrincipal)
+        assertFalse(row1.complete)
+        assertEquals(egp("500.00"), row1.principalDue - row1.paidPrincipal)
+        assertEquals(egp("-11500.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(egp("100.00"), ledger.spendingByCategory()[interest.id])
+    }
+
+    @Test
+    fun `P-06 flat rate interest and all-first timing land on row one`() {
+        ledger.postOpeningBalance(bank.id, egp("1000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+        val loan = ledger.disburseLoan(
+            loanAccountId = loanAcc.id, fundingAccountId = bank.id,
+            interestCategoryId = interest.id, principal = egp("10000.00"),
+            interest = LoanInterest.FlatRate(BigDecimal("0.10"), BigDecimal("2")),
+            timing = InterestTiming.ALL_FIRST, count = 4,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 10), createdAt = tick(1),
+        )
+        assertEquals(egp("2000.00"), loan.interestTotal)
+        assertEquals(egp("2000.00"), loan.rows[0].interestDue)
+        assertEquals(egp("0.00"), loan.rows[3].interestDue)
+    }
+
+    @Test
+    fun `P-07 payment above the remaining is rejected with the remaining figure`() {
+        var loan = standardLoan()
+        loan = ledger.payLoan(loan, egp("2000.00"), bank.id, LocalDate.of(2026, 1, 20), tick(10))
+        val e = assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(loan, egp("10001.00"), bank.id, LocalDate.of(2026, 1, 21), tick(11))
+        }
+        assertTrue(e.message!!.contains("10,000.00"))
+    }
+
+    @Test
+    fun `P-07 early payoff clears principal - expenses the quoted difference - ends future interest`() {
+        var loan = standardLoan()
+        // Pay rows 1-3 in full (recognise + pay 1,100.00 each).
+        var minute = 10L
+        repeat(3) { i ->
+            loan = ledger.recogniseLoanInterest(loan, loan.rows[i].id, tick(minute++))
+            loan = ledger.payLoan(loan, egp("1100.00"), bank.id, loan.rows[i].dueDate, tick(minute++))
+        }
+        assertEquals(egp("-9000.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(egp("900.00"), loan.futureInterestCommitment())
+        // Lender quotes 9,300.00 to close: interest expense 300.00, net worth -300.00.
+        val netWorthBefore = ledger.netWorth()
+        loan = ledger.payoffLoan(loan, egp("9300.00"), bank.id, LocalDate.of(2026, 5, 1), tick(minute))
+        assertTrue(loan.closed)
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(egp("300.00") + egp("300.00"), ledger.spendingByCategory()[interest.id])
+        assertEquals(netWorthBefore - egp("300.00"), ledger.netWorth())
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `P-11 after three payments the liability is 9000 and the commitment 900 shown separately`() {
+        var loan = standardLoan()
+        var minute = 10L
+        repeat(3) { i ->
+            loan = ledger.recogniseLoanInterest(loan, loan.rows[i].id, tick(minute++))
+            loan = ledger.payLoan(loan, egp("1100.00"), bank.id, loan.rows[i].dueDate, tick(minute++))
+        }
+        assertEquals(egp("9000.00"), ledger.loanOutstanding(loan))
+        assertEquals(egp("900.00"), loan.futureInterestCommitment())
+    }
+
+    @Test
+    fun `P-06 payments allocate oldest due row first across rows`() {
+        var loan = standardLoan()
+        loan = ledger.recogniseLoanInterest(loan, loan.rows[0].id, tick(10))
+        loan = ledger.recogniseLoanInterest(loan, loan.rows[1].id, tick(11))
+        // 1,500.00: row 1 interest 100 + principal 1,000 (row 1 complete),
+        // then row 2 interest 100 + principal 300.
+        loan = ledger.payLoan(loan, egp("1500.00"), bank.id, LocalDate.of(2026, 3, 1), tick(12))
+        assertTrue(loan.rows[0].complete)
+        assertEquals(egp("100.00"), loan.rows[1].paidInterest)
+        assertEquals(egp("300.00"), loan.rows[1].paidPrincipal)
+    }
+}

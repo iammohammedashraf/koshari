@@ -1,0 +1,218 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.ledger.EventSource
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.LedgerLeg
+import com.instinctappsv8.koshari.ledger.EventKind
+import com.instinctappsv8.koshari.ledger.newId
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Money
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+
+/** Flat loan interest, the way these loans are quoted (P-06). */
+sealed interface LoanInterest {
+    /** principal x rate x years. */
+    data class FlatRate(val rate: BigDecimal, val years: BigDecimal) : LoanInterest
+
+    /** A fixed interest amount. */
+    data class Fixed(val amount: Money) : LoanInterest
+}
+
+/** Where the interest lands in the schedule (P-06 keeps the three timings). */
+enum class InterestTiming { SPREAD_EVENLY, ALL_FIRST, ALL_LAST }
+
+/**
+ * One stored schedule row with a stable id (P-06): the schedule is generated
+ * once and kept, never recomputed from dates.
+ */
+data class LoanRow(
+    val id: String,
+    val dueDate: LocalDate,
+    val principalDue: Money,
+    val interestDue: Money,
+    val feesDue: Money,
+    val interestRecognised: Boolean = false,
+    val paidPrincipal: Money,
+    val paidInterest: Money,
+    val paidFees: Money,
+) {
+    val complete: Boolean get() =
+        (principalDue - paidPrincipal).isZero() &&
+            (interestDue - paidInterest).isZero() &&
+            (feesDue - paidFees).isZero()
+}
+
+data class Loan(
+    val id: String,
+    val loanAccountId: String,
+    val interestCategoryId: String,
+    val principal: Money,
+    val interestTotal: Money,
+    val rows: List<LoanRow>,
+    val closed: Boolean = false,
+)
+
+/** Interest on rows whose due date has not been recognised yet (P-11's "commitment"). */
+fun Loan.futureInterestCommitment(): Money =
+    rows.filter { !it.interestRecognised }
+        .fold(Money.zero(principal.currency)) { acc, r -> acc + (r.interestDue - r.paidInterest) }
+
+/**
+ * Disburse a loan: cash in, liability up by the principal. Interest is not
+ * recognised yet; each row's interest becomes an expense on its due date (the
+ * same commitment model as P-05, see P-11).
+ */
+fun Ledger.disburseLoan(
+    loanAccountId: String,
+    fundingAccountId: String,
+    interestCategoryId: String,
+    principal: Money,
+    interest: LoanInterest,
+    timing: InterestTiming,
+    count: Int,
+    firstDueDate: LocalDate,
+    date: LocalDate,
+    createdAt: Instant,
+): Loan {
+    require(count > 0) { "a loan needs at least one schedule row" }
+    require(accounts.getValue(loanAccountId).isLiability) {
+        "loans post to a card or pay-later (liability) account"
+    }
+    val interestTotal = when (interest) {
+        is LoanInterest.FlatRate -> principal.times(interest.rate.multiply(interest.years))
+        is LoanInterest.Fixed -> interest.amount
+    }
+    postTransfer(loanAccountId, fundingAccountId, principal, date, createdAt,
+        note = "Loan disbursement")
+
+    val principalParts = principal.split(count)
+    val interestParts = when (timing) {
+        InterestTiming.SPREAD_EVENLY -> interestTotal.split(count)
+        InterestTiming.ALL_FIRST -> listOf(interestTotal) + List(count - 1) { Money.zero(principal.currency) }
+        InterestTiming.ALL_LAST -> List(count - 1) { Money.zero(principal.currency) } + listOf(interestTotal)
+    }
+    val zero = Money.zero(principal.currency)
+    val rows = (0 until count).map { i ->
+        LoanRow(
+            id = newId(),
+            dueDate = firstDueDate.plusMonths(i.toLong()),
+            principalDue = principalParts[i],
+            interestDue = interestParts[i],
+            feesDue = zero,
+            paidPrincipal = zero,
+            paidInterest = zero,
+            paidFees = zero,
+        )
+    }
+    return Loan(newId(), loanAccountId, interestCategoryId, principal, interestTotal, rows)
+}
+
+/** A row's interest becomes an expense on its due date (P-06/P-20). */
+fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant): Loan {
+    val row = loan.rows.first { it.id == rowId }
+    require(!row.interestRecognised) { "row interest already recognised" }
+    if (!row.interestDue.isZero()) {
+        postExpense(loan.loanAccountId, loan.interestCategoryId, row.interestDue,
+            row.dueDate, createdAt, note = "Loan interest", source = EventSource.RECURRING)
+    }
+    return loan.copy(rows = loan.rows.map {
+        if (it.id == rowId) it.copy(interestRecognised = true) else it
+    })
+}
+
+/** Outstanding liability as posted: principal remaining plus recognised unpaid interest/fees. */
+fun Ledger.loanOutstanding(loan: Loan): Money = -balanceOf(loan.loanAccountId)
+
+/**
+ * A scheduled payment. Allocation order is fixed by P-06: fees, then interest,
+ * then principal, oldest due row first. A partial payment never marks a row
+ * complete. A payment above the total remaining is rejected with the remaining
+ * figure (P-07).
+ */
+fun Ledger.payLoan(
+    loan: Loan,
+    amount: Money,
+    fundingAccountId: String,
+    date: LocalDate,
+    createdAt: Instant,
+): Loan {
+    require(!loan.closed) { "loan is closed" }
+    require(amount > Money.zero(amount.currency)) { "payment must be positive" }
+    val remaining = loanOutstanding(loan)
+    require(amount <= remaining) {
+        "payment ${amount.format()} exceeds the remaining ${remaining.format()}"
+    }
+    postTransfer(fundingAccountId, loan.loanAccountId, amount, date, createdAt,
+        note = "Loan payment")
+
+    var left = amount
+    val zero = Money.zero(amount.currency)
+    val rows = loan.rows.map { row ->
+        if (left.isZero() || row.complete) return@map row
+        val toFees = minOf(row.feesDue - row.paidFees, left)
+        left -= toFees
+        val recognisedInterestLeft =
+            if (row.interestRecognised) row.interestDue - row.paidInterest else zero
+        val toInterest = minOf(recognisedInterestLeft, left)
+        left -= toInterest
+        val toPrincipal = minOf(row.principalDue - row.paidPrincipal, left)
+        left -= toPrincipal
+        row.copy(
+            paidFees = row.paidFees + toFees,
+            paidInterest = row.paidInterest + toInterest,
+            paidPrincipal = row.paidPrincipal + toPrincipal,
+        )
+    }
+    check(left.isZero()) { "payment allocated beyond the schedule" }
+    return loan.copy(rows = rows)
+}
+
+/**
+ * P-07 early payoff: you enter the amount your lender quoted. The remaining
+ * principal is cleared; the difference to the quote is an explicit interest
+ * expense line (a rebate posts as a negative expense). Future interest not yet
+ * due is written off as a commitment that ends - the app never invents a rebate.
+ */
+fun Ledger.payoffLoan(
+    loan: Loan,
+    quotedAmount: Money,
+    fundingAccountId: String,
+    date: LocalDate,
+    createdAt: Instant,
+): Loan {
+    require(!loan.closed) { "loan is closed" }
+    val principalRemaining = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
+        acc + (r.principalDue - r.paidPrincipal)
+    }
+    val recognisedUnpaid = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
+        acc + (if (r.interestRecognised) r.interestDue - r.paidInterest else Money.zero(loan.principal.currency)) +
+            (r.feesDue - r.paidFees)
+    }
+    // The quote pays off principal plus any already-recognised unpaid interest/fees;
+    // what remains of the quote is the explicit interest charge line.
+    val charge = quotedAmount - principalRemaining - recognisedUnpaid
+    val legs = mutableListOf(
+        LedgerLeg(id = newId(), accountId = fundingAccountId, amount = -quotedAmount),
+        LedgerLeg(id = newId(), accountId = loan.loanAccountId, amount = principalRemaining + recognisedUnpaid),
+    )
+    if (!charge.isZero()) {
+        legs += LedgerLeg(id = newId(), categoryId = loan.interestCategoryId, amount = charge)
+    }
+    post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.ADJUSTMENT,
+            groupId = newId(),
+            note = "Early payoff at lender quote",
+            source = EventSource.MANUAL,
+            legs = legs,
+        ),
+    )
+    return loan.copy(closed = true)
+}
