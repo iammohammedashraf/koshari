@@ -22,6 +22,9 @@ import java.time.YearMonth
  * (its limit plus what it carried, minus what was spent), never below zero: overspending
  * does not become a debt in the next month. Carry starts at [Budget.startMonth].
  */
+/** Longest budget span in months. */
+const val MAX_SPAN_MONTHS = 1200
+
 data class Budget(
     val categoryId: String,
     val limit: Money,
@@ -31,6 +34,8 @@ data class Budget(
     init {
         require(limit.minor > 0) { "budget limit must be positive" }
         require(limit.currency == Currency.EGP) { "EGP only in 1.0" }
+        // Roll-over can pile up to limit x span; keep every sum far from Long overflow.
+        require(limit.minor <= Long.MAX_VALUE / (2L * MAX_SPAN_MONTHS)) { "budget limit too large" }
     }
 }
 
@@ -46,11 +51,24 @@ data class BudgetStatus(
 )
 
 object Budgets {
-    private const val MAX_MONTHS = 1200
+    private const val MAX_MONTHS = MAX_SPAN_MONTHS
+
+    /** Refuse a category tree where a parent chain loops back on itself. */
+    private fun requireAcyclic(ledger: Ledger) {
+        for (start in ledger.categories.values) {
+            var current = start
+            var steps = 0
+            while (current.parentId != null) {
+                current = ledger.categories[current.parentId] ?: break
+                require(++steps <= ledger.categories.size) { "category parent cycle at ${start.id}" }
+            }
+        }
+    }
 
     /** The category and every descendant. A parent cycle in the data is refused. */
     fun subtree(ledger: Ledger, categoryId: String): Set<String> {
         require(categoryId in ledger.categories) { "unknown category $categoryId" }
+        requireAcyclic(ledger)
         val out = mutableSetOf(categoryId)
         var grew = true
         while (grew) {
@@ -100,6 +118,8 @@ object Budgets {
     }
 
     fun status(ledger: Ledger, budget: Budget, month: YearMonth): BudgetStatus {
+        val cat = ledger.categories[budget.categoryId] ?: throw IllegalArgumentException("unknown category ${budget.categoryId}")
+        require(cat.kind == CategoryKind.EXPENSE && cat.countsAsSpending) { "a budget needs a spending category" }
         require(month >= budget.startMonth) { "month is before the budget starts" }
         val months = java.time.temporal.ChronoUnit.MONTHS.between(budget.startMonth, month)
         require(months < MAX_MONTHS) { "budget span too long" }

@@ -175,4 +175,44 @@ class BudgetsTest {
             Budgets.status(ledger(), foodBudget, jan.plusMonths(1300))
         }
     }
+
+    @Test fun huge_limit_is_refused_and_the_largest_allowed_limit_does_not_overflow() {
+        assertFailsWith<IllegalArgumentException> { Budget("food", Money.ofMinor(Long.MAX_VALUE / 2 + 1, Currency.EGP), true, jan) }
+        val big = Budget("food", Money.ofMinor(Long.MAX_VALUE / 2400, Currency.EGP), true, jan)
+        val s = Budgets.status(ledger(), big, jan.plusMonths(1199))
+        assertEquals(1200L * (Long.MAX_VALUE / 2400), s.allowance.minor)
+    }
+
+    @Test fun parent_cycle_is_refused() {
+        val a = Category("a", "A", CategoryKind.EXPENSE, parentId = "b")
+        val b = Category("b", "B", CategoryKind.EXPENSE, parentId = "a")
+        val l = Ledger(listOf(cash).associateBy { it.id }, listOf(open, a, b).associateBy { it.id })
+        assertFailsWith<IllegalArgumentException> { Budgets.subtree(l, "a") }
+        assertFailsWith<IllegalArgumentException> { Budgets.spent(l, "b", jan) }
+    }
+
+    @Test fun transfer_or_opening_event_carrying_a_spending_category_leg_cannot_be_posted() {
+        val l = ledger()
+        for (kind in listOf(EventKind.TRANSFER, EventKind.OPENING_BALANCE)) {
+            assertFailsWith<IllegalArgumentException> {
+                l.post(
+                    LedgerEvent(
+                        id = newId(), effectiveDate = d("2027-01-12"), createdAt = t0, kind = kind, groupId = newId(),
+                        legs = listOf(
+                            LedgerLeg(newId(), accountId = "cash", amount = egp("-1000")),
+                            LedgerLeg(newId(), categoryId = "food", amount = egp("1000")),
+                        ),
+                    ),
+                )
+            }
+        }
+        assertEquals(egp("0"), Budgets.spent(l, "food", jan))
+    }
+
+    @Test fun budget_needs_an_existing_spending_category() {
+        val l = ledger()
+        assertFailsWith<IllegalArgumentException> { Budgets.status(l, Budget("nope", egp("1"), true, jan), jan) }
+        assertFailsWith<IllegalArgumentException> { Budgets.status(l, Budget("nc", egp("1"), true, jan), jan) }
+        assertFailsWith<IllegalArgumentException> { Budgets.status(l, Budget("recon", egp("1"), true, jan), jan) }
+    }
 }
