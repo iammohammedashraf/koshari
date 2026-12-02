@@ -6,6 +6,7 @@ import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -128,5 +129,56 @@ class Gam3yaTest {
         assertFailsWith<IllegalArgumentException> { l.reverse(payId, d(1), t0) }
         l.receiveGam3yaPot(g, "cash", d(1), t0)
         assertFailsWith<IllegalArgumentException> { l.reverse(l.events.last().id, d(1), t0) }
+    }
+
+    // DeepSeek P-09 round 1: forged / tampered copies must fail closed.
+    @Test fun tampered_counters_with_same_version_are_rejected() {
+        val l = ledger()
+        val g = l.payGam3yaContribution(l.startGam3ya("claim", "owed", 10, egp("1000"), 4), "cash", d(1), t0)
+        val bad = g.copy(contributionsPaid = 0)
+        assertFailsWith<IllegalArgumentException> { l.payGam3yaContribution(bad, "cash", d(2), t0) }
+        assertEquals(egp("49000"), l.balanceOf("cash"))
+    }
+
+    @Test fun unknown_id_or_forged_accounts_are_rejected() {
+        val l = ledger()
+        l.startGam3ya("claim", "owed", 10, egp("1000"), 4)
+        val forged = Gam3ya("x", "cash", "owed", 2, egp("1000"), 1, contributionsPaid = 1)
+        assertFailsWith<IllegalArgumentException> { l.receiveGam3yaPot(forged, "card", d(1), t0) }
+        val forgedTerms = Gam3ya("y", "claim", "owed", 2, egp("1000"), 1, contributionsPaid = 1)
+        assertFailsWith<IllegalArgumentException> { l.receiveGam3yaPot(forgedTerms, "cash", d(1), t0) }
+        assertEquals(egp("50000"), l.netWorth())
+    }
+
+    @Test fun changed_terms_on_a_real_gam3ya_are_rejected() {
+        val l = ledger()
+        val g = l.startGam3ya("claim", "owed", 10, egp("1000"), 4)
+        assertFailsWith<IllegalArgumentException> { l.payGam3yaContribution(g.copy(monthly = egp("1")), "cash", d(1), t0) }
+        assertFailsWith<IllegalArgumentException> { l.payGam3yaContribution(g.copy(turnMonth = 1), "cash", d(1), t0) }
+    }
+
+    @Test fun receiving_into_a_card_or_funding_from_one_is_rejected() {
+        val l = ledger()
+        var g = l.startGam3ya("claim", "owed", 2, egp("100"), 1)
+        assertFailsWith<IllegalArgumentException> { l.payGam3yaContribution(g, "card", d(1), t0) }
+        g = l.payGam3yaContribution(g, "cash", d(1), t0)
+        assertFailsWith<IllegalArgumentException> { l.receiveGam3yaPot(g, "card", d(1), t0) }
+    }
+
+    @Test fun pot_overflow_and_member_bounds_are_rejected() {
+        val l = ledger()
+        assertFailsWith<ArithmeticException> {
+            l.startGam3ya("claim", "owed", 2, Money.ofMinor(Long.MAX_VALUE / 2 + 1, Currency.EGP), 1)
+        }
+        assertFailsWith<IllegalArgumentException> { l.startGam3ya("claim", "owed", 1201, egp("1"), 1) }
+    }
+
+    @Test fun accounts_are_exclusive_and_closed_to_other_postings() {
+        val l = ledger()
+        l.startGam3ya("claim", "owed", 10, egp("1000"), 4)
+        assertFailsWith<IllegalArgumentException> { l.startGam3ya("claim", "owed", 10, egp("1000"), 4) }
+        assertFailsWith<IllegalArgumentException> {
+            l.postTransfer("cash", "claim", egp("5"), d(1), t0)
+        }
     }
 }

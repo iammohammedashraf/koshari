@@ -47,7 +47,36 @@ data class Gam3ya(
 
     /** Liability: the contributions still owed after you received the pot. */
     val obligation: Money get() = if (received) pot - paidIn else Money.zero(monthly.currency)
+
+    /** Immutable terms the ledger bound at start. */
+    val fingerprint: String get() = "$members|${monthly.minor}|$turnMonth|$claimAccountId|$obligationAccountId"
 }
+
+private fun Gam3ya.claimKey() = "$id:claim"
+private fun Gam3ya.owedKey() = "$id:owed"
+
+/** Fail closed unless this object matches the bound terms, sane counters and the ledger balances. */
+private fun Ledger.requireGenuine(g: Gam3ya) {
+    requireEntityBinding(g.claimKey(), g.claimAccountId, g.fingerprint)
+    requireEntityBinding(g.owedKey(), g.obligationAccountId, g.fingerprint)
+    requireCurrentSnapshot(g.id, g.snapshotVersion)
+    require(g.contributionsPaid in 0..g.members) { "contributions paid must be between 0 and ${g.members}" }
+    require(balanceOf(g.claimAccountId) == g.claim) {
+        "the claim account does not match this Gam3ya (${balanceOf(g.claimAccountId).format()} vs ${g.claim.format()})"
+    }
+    require(balanceOf(g.obligationAccountId) == -g.obligation) {
+        "the obligation account does not match this Gam3ya"
+    }
+}
+
+private fun Ledger.requireSpendable(accountId: String, g: Gam3ya) {
+    val a = accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+    require(accountId != g.claimAccountId && accountId != g.obligationAccountId) {
+        "use your own cash or bank account, not the Gam3ya accounts"
+    }
+    require(!a.isLiability) { "use a cash, bank or wallet account, not ${a.kind}" }
+}
+
 
 fun Ledger.startGam3ya(
     claimAccountId: String,
@@ -58,15 +87,23 @@ fun Ledger.startGam3ya(
 ): Gam3ya {
     Koshari10.requireEgp(monthly)
     require(monthly > Money.zero(monthly.currency)) { "monthly contribution must be positive" }
-    require(members >= 2) { "a Gam3ya needs at least 2 members" }
+    require(members in 2..1200) { "a Gam3ya needs between 2 and 1200 members" }
     require(turnMonth in 1..members) { "turn month must be between 1 and $members" }
+    // The pot must fit the Long minor-unit range.
+    Math.multiplyExact(monthly.minor, members.toLong())
+    require(claimAccountId != obligationAccountId) { "claim and obligation need two different accounts" }
     require(accounts[claimAccountId]?.kind == AccountKind.SAVINGS) {
         "the Gam3ya paid-in claim needs a SAVINGS-kind account"
     }
     require(accounts[obligationAccountId]?.kind == AccountKind.PAYLATER) {
         "the Gam3ya obligation needs a PAYLATER-kind (liability) account"
     }
+    require(balanceOf(claimAccountId).isZero() && balanceOf(obligationAccountId).isZero()) {
+        "the Gam3ya accounts must start empty"
+    }
     val g = Gam3ya(newId(), claimAccountId, obligationAccountId, members, monthly, turnMonth)
+    bindEntityAccount(g.claimKey(), claimAccountId, g.fingerprint)
+    bindEntityAccount(g.owedKey(), obligationAccountId, g.fingerprint)
     return g.copy(snapshotVersion = nextSnapshotVersion(g.id))
 }
 
@@ -80,13 +117,13 @@ fun Ledger.payGam3yaContribution(
     date: LocalDate,
     createdAt: Instant,
 ): Gam3ya {
-    requireCurrentSnapshot(g.id, g.snapshotVersion)
+    requireGenuine(g)
     require(g.monthsLeft > 0) { "all ${g.members} contributions are already paid" }
-    require(fundingAccountId != g.claimAccountId && fundingAccountId != g.obligationAccountId) {
-        "pay contributions from your own cash or bank account"
-    }
+    requireSpendable(fundingAccountId, g)
     val to = if (g.received) g.obligationAccountId else g.claimAccountId
-    val events = postTransfer(fundingAccountId, to, g.monthly, date, createdAt, note = "Gam3ya contribution")
+    val events = allowBoundPosting {
+        postTransfer(fundingAccountId, to, g.monthly, date, createdAt, note = "Gam3ya contribution")
+    }
     // A reversal would leave the counters claiming a payment the ledger undid.
     events.forEach { protectFromReversal(it.id) }
     return g.copy(contributionsPaid = g.contributionsPaid + 1)
@@ -104,30 +141,26 @@ fun Ledger.receiveGam3yaPot(
     date: LocalDate,
     createdAt: Instant,
 ): Gam3ya {
-    requireCurrentSnapshot(g.id, g.snapshotVersion)
+    requireGenuine(g)
     require(!g.received) { "the pot was already received" }
     require(g.contributionsPaid >= g.turnMonth) {
         "pay your month-${g.turnMonth} contribution before receiving the pot"
     }
-    require(receivingAccountId != g.claimAccountId && receivingAccountId != g.obligationAccountId) {
-        "receive the pot into your own cash or bank account"
-    }
-    require(receivingAccountId in accounts) { "unknown account $receivingAccountId" }
-    require(balanceOf(g.claimAccountId) >= g.paidIn) {
-        "the claim account holds less than the ${g.paidIn.format()} paid in"
-    }
+    requireSpendable(receivingAccountId, g)
     val owed = g.pot - g.paidIn
     val legs = buildList {
         add(LedgerLeg(newId(), accountId = receivingAccountId, amount = g.pot))
         add(LedgerLeg(newId(), accountId = g.claimAccountId, amount = -g.paidIn))
         if (!owed.isZero()) add(LedgerLeg(newId(), accountId = g.obligationAccountId, amount = -owed))
     }
-    val event = post(
-        LedgerEvent(
-            id = newId(), effectiveDate = date, createdAt = createdAt, kind = EventKind.TRANSFER,
-            groupId = newId(), note = "Gam3ya payout", source = EventSource.MANUAL, legs = legs,
-        ),
-    )
+    val event = allowBoundPosting {
+        post(
+            LedgerEvent(
+                id = newId(), effectiveDate = date, createdAt = createdAt, kind = EventKind.TRANSFER,
+                groupId = newId(), note = "Gam3ya payout", source = EventSource.MANUAL, legs = legs,
+            ),
+        )
+    }
     protectFromReversal(event.id)
     return g.copy(received = true).let { it.copy(snapshotVersion = nextSnapshotVersion(g.id)) }
 }
@@ -141,8 +174,7 @@ fun Ledger.postGam3yaFee(
     date: LocalDate,
     createdAt: Instant,
 ): LedgerEvent {
-    require(fundingAccountId != g.claimAccountId && fundingAccountId != g.obligationAccountId) {
-        "pay the fee from your own cash or bank account"
-    }
+    requireGenuine(g)
+    requireSpendable(fundingAccountId, g)
     return postExpense(fundingAccountId, feeCategoryId, amount, date, createdAt, note = "Gam3ya admin fee")
 }
