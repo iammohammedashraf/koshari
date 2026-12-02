@@ -75,6 +75,14 @@ class MoneyTest {
             assertEquals(total, parts.reduce { a, b -> a + b })
             val minors = parts.map { it.minor }
             assertTrue(minors.max() - minors.min() <= 1, "parts differ by more than one minor unit")
+            // P-01 determinism: the leftover minor units go to the FIRST parts,
+            // never scattered or back-loaded (S-1).
+            val base = total.minor / partsCount
+            val leftover = kotlin.math.abs((total.minor % partsCount).toInt())
+            minors.forEachIndexed { i, m ->
+                val expected = base + if (i < leftover) (if (total.minor % partsCount > 0) 1L else if (total.minor % partsCount < 0) -1L else 0L) else 0L
+                assertEquals(expected, m, "part $i of $partsCount for total ${total.minor}")
+            }
         }
     }
 
