@@ -29,19 +29,22 @@ else
   fail=1
 fi
 
-# 2. A commented-out exclusion must not satisfy the gate: removing every
-#    active <exclude> while leaving one commented out must fail the gate.
+# 2. A commented-out exclusion must not satisfy the gate: remove ONLY the
+#    active cloud-backup <exclude domain="file"> and add it back as a comment.
+#    Every other exclusion (root included) stays active, so the gate can fail
+#    for exactly one reason: whether comment handling counts the exclusion.
 cp "$BACKUP" "$XML"
 python3 - "$XML" <<'PY'
-import re, sys
+import sys
 p = sys.argv[1]
 s = open(p).read()
-s = re.sub(r'<exclude[^/]*/>', '', s)  # drop all active exclusions
-s = s.replace('<cloud-backup ', '<cloud-backup ', 1)
-s = s.replace('<cloud-backup', '<cloud-backup', 1)
-s = s.replace('<cloud-backup disableIfNoEncryptionCapabilities="false">',
-              '<cloud-backup disableIfNoEncryptionCapabilities="false">\n    <!-- <exclude domain="file" path="."/> -->', 1)
-assert '<!-- <exclude' in s
+active = '<cloud-backup disableIfNoEncryptionCapabilities="false">\n        <exclude domain="root" path="." />\n        <exclude domain="file" path="." />'
+assert active in s, 'expected active root+file exclusions at cloud-backup head'
+s = s.replace(active,
+    '<cloud-backup disableIfNoEncryptionCapabilities="false">\n        <exclude domain="root" path="." />\n'
+    '        <!-- <exclude domain="file" path="."/> -->', 1)
+assert '<!-- <exclude domain="file"' in s
+assert s.count('<exclude domain="file" path="." />') == 1, 'only device-transfer file exclusion stays active'
 open(p, 'w').write(s)
 PY
 if bash ci/manifest-check.sh >/dev/null 2>&1; then

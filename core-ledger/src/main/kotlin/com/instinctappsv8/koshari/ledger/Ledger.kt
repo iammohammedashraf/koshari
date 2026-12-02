@@ -47,6 +47,11 @@ class Ledger(
      */
     private val entitySnapshotVersions = mutableMapOf<String, Int>()
 
+    /** Persisted views for the data layer: copies, so a caller cannot mutate state. */
+    val persistedReversedEventIds: Set<String> get() = reversedIds.toSet()
+    val persistedProtectedEventIds: Set<String> get() = nonReversibleEventIds.toSet()
+    val persistedSnapshotVersions: Map<String, Int> get() = entitySnapshotVersions.toMap()
+
     /** Reject a stale plan/loan snapshot before any posting happens. */
     fun requireCurrentSnapshot(entityId: String, version: Int) {
         val recorded = entitySnapshotVersions[entityId]
@@ -323,5 +328,61 @@ class Ledger(
             eventById[event.id] = event
         }
         projected.forEach { (id, balance) -> cachedBalances[id] = balance }
+    }
+
+    companion object {
+        /**
+         * Trusted restore from the data layer (docs/03 3.2: the data layer
+         * persists what the ledger posts). Events arrive exactly as posted,
+         * including REVERSAL events (which [postAll] refuses), so this path
+         * reconstructs state directly instead of replaying postings: balances
+         * are recomputed from the legs with the same per-event aggregation as
+         * [rebuildBalance], and the reversal/protection/snapshot state comes
+         * back with them. The result passes [integrityCheck] by construction
+         * (the cache is derived, not stored); persistence bugs surface as
+         * wrong balances or broken guard behaviour, which the round-trip
+         * tests cover.
+         */
+        fun restore(
+            accounts: Map<String, Account>,
+            categories: Map<String, Category>,
+            events: List<LedgerEvent>,
+            reversedEventIds: Set<String>,
+            protectedEventIds: Set<String>,
+            snapshotVersions: Map<String, Int>,
+        ): Ledger {
+            val ledger = Ledger(accounts, categories)
+            for (event in events) {
+                require(event.id !in ledger.eventById) { "duplicate event id ${event.id} in restore" }
+                ledger._events += event
+                ledger.eventById[event.id] = event
+                for (leg in event.legs) {
+                    leg.accountId?.let { accountId ->
+                        require(accountId in ledger.accounts) { "restore: unknown account $accountId" }
+                        ledger.cachedBalances[accountId] =
+                            ledger.cachedBalances.getValue(accountId) + leg.amount
+                    }
+                    leg.categoryId?.let { categoryId ->
+                        require(categoryId in ledger.categories) { "restore: unknown category $categoryId" }
+                    }
+                }
+            }
+            // Reversal bookkeeping must reference real events, and a reversal's
+            // target must itself be marked reversed, or the guards would allow
+            // a double reversal after an app restart.
+            for (event in ledger._events) {
+                event.reversesEventId?.let { target ->
+                    require(target in reversedEventIds) {
+                        "restore: reversal ${event.id} targets $target but that event is not marked reversed"
+                    }
+                }
+            }
+            require(reversedEventIds.all { it in ledger.eventById }) { "restore: reversed id with no event" }
+            require(protectedEventIds.all { it in ledger.eventById }) { "restore: protected id with no event" }
+            ledger.reversedIds += reversedEventIds
+            ledger.nonReversibleEventIds += protectedEventIds
+            ledger.entitySnapshotVersions.putAll(snapshotVersions)
+            return ledger
+        }
     }
 }

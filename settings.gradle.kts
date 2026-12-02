@@ -4,4 +4,5 @@ rootProject.name = "koshari"
 include(":core-money")
 include(":core-ledger")
 include(":core-plans")
+include(":data")
 include(":app")
