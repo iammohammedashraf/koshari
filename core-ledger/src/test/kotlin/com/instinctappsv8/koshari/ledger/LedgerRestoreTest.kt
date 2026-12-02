@@ -189,6 +189,30 @@ class LedgerRestoreTest {
     }
 
     @Test
+    fun `restore rejects a reversal that targets an event not in the trail`() {
+        val ledger = Ledger(accounts, categories)
+        ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        val ghostReversal = LedgerEvent(
+            id = "ev-rev-ghost",
+            effectiveDate = LocalDate.of(2026, 1, 2),
+            createdAt = tick(1),
+            kind = EventKind.REVERSAL,
+            groupId = "g-ghost",
+            reversesEventId = "ev-ghost",
+            legs = listOf(
+                LedgerLeg(id = "l-g-1", accountId = cash.id, amount = egp("1.00")),
+                LedgerLeg(id = "l-g-2", categoryId = opening.id, amount = egp("-1.00")),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            Ledger.restore(
+                accounts, categories, ledger.events + ghostReversal,
+                setOf("ev-ghost"), emptySet(), emptyMap(),
+            )
+        }
+    }
+
+    @Test
     fun `restore rejects reversed or protected ids with no matching event`() {
         val ledger = Ledger(accounts, categories)
         ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)

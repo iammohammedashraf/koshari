@@ -395,6 +395,11 @@ class Ledger(
             require(reversedEventIds == ledger._events.mapNotNull { it.reversesEventId }.toSet()) {
                 "restore: reversed flags do not match the reversal events in the trail"
             }
+            // A reversal must also target a real event: the equality above
+            // alone would accept a REVERSAL aimed at an id nobody posted.
+            require(reversedEventIds.all { it in ledger.eventById }) {
+                "restore: reversal targets an event that is not in the trail"
+            }
             require(protectedEventIds.all { it in ledger.eventById }) { "restore: protected id with no event" }
             ledger.reversedIds += reversedEventIds
             ledger.nonReversibleEventIds += protectedEventIds
