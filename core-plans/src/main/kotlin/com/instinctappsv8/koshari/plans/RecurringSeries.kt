@@ -28,12 +28,18 @@ class RecurringSeries private constructor(
     val firstMonth: YearMonth,
     val count: Int,
     /** Base amount, effective from each [revisions] key. Always holds the first month. */
-    private val revisions: Map<YearMonth, Money>,
-    private val overrides: Map<YearMonth, Money> = emptyMap(),
-    private val posted: Map<YearMonth, Money> = emptyMap(),
+    revisionsIn: Map<YearMonth, Money>,
+    overridesIn: Map<YearMonth, Money> = emptyMap(),
+    postedIn: Map<YearMonth, Money> = emptyMap(),
     /** Skipped months keep the amount they carried when skipped; later edits never change them. */
-    private val skipped: Map<YearMonth, Money> = emptyMap(),
+    skippedIn: Map<YearMonth, Money> = emptyMap(),
 ) {
+    // Owned snapshots: a caller's mutable map can never change an existing series later.
+    private val revisions: Map<YearMonth, Money> = revisionsIn.toMap()
+    private val overrides: Map<YearMonth, Money> = overridesIn.toMap()
+    private val posted: Map<YearMonth, Money> = postedIn.toMap()
+    private val skipped: Map<YearMonth, Money> = skippedIn.toMap()
+
     private fun copy(
         revisions: Map<YearMonth, Money> = this.revisions,
         overrides: Map<YearMonth, Money> = this.overrides,

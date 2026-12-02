@@ -164,4 +164,14 @@ class RecurringSeriesTest {
         for (i in 1..6) s = s.post(d("2027-0$i-01"))
         assertEquals(s, s.edit(EditScope.WHOLE_SERIES, d("2027-06-01"), egp("1")))
     }
+
+    @Test fun later_changes_to_a_callers_map_do_not_change_the_series() {
+        val posted = mutableMapOf(jan to egp("6200"))
+        val revisions = mutableMapOf(jan to egp("6200"))
+        val s = restore(revisions = revisions, posted = posted)
+        posted[jan] = egp("1")
+        revisions[jan] = egp("1")
+        assertEquals(6200L, s.occurrences()[0].amount.minor / 100)
+        assertEquals(6200L, s.occurrences()[1].amount.minor / 100)
+    }
 }
