@@ -342,6 +342,19 @@ class LoansGuardTest {
     }
 
     @Test
+    fun `snapshot versions are ledger-assigned and strictly increasing, never content hashes`() {
+        var l = smallLoan()
+        assertEquals(1, l.snapshotVersion)
+        l = ledger.payLoan(l, egp("10.00"), bank.id, LocalDate.of(2026, 2, 1), tick(10))
+        assertEquals(2, l.snapshotVersion)
+        // A hand-built copy of the current content at version 0 is not current:
+        // staleness is tracked by the counter, not by comparing row content.
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(l.copy(snapshotVersion = 0), egp("10.00"), bank.id, LocalDate.of(2026, 2, 2), tick(11))
+        }
+    }
+
+    @Test
     fun `a stale loan snapshot cannot post a second payoff`() {
         var loan = smallLoan()
         val stale = loan

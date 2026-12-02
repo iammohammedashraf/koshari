@@ -55,12 +55,11 @@ data class Loan(
     val interestTotal: Money,
     val rows: List<LoanRow>,
     val closed: Boolean = false,
+    /** Ledger-assigned monotonic version of this row state (0 = never posted). */
+    val snapshotVersion: Int = 0,
 )
 
 /** Interest on rows whose due date has not been recognised yet (P-11's "commitment"). */
-/** Row state plus closed flag: the version a ledger records to reject stale snapshots. */
-internal fun Loan.snapshotVersion(): Int = 31 * rows.hashCode() + closed.hashCode()
-
 fun Loan.futureInterestCommitment(): Money =
     if (closed) Money.zero(principal.currency)
     else rows.filter { !it.interestRecognised }
@@ -133,8 +132,7 @@ fun Ledger.disburseLoan(
     // loan rows keep the principal, drifting the rows from the ledger.
     disbursed.forEach { protectFromReversal(it.id) }
     val loan = Loan(newId(), loanAccountId, interestCategoryId, principal, interestTotal, rows)
-    recordSnapshot(loan.id, loan.snapshotVersion())
-    return loan
+    return loan.copy(snapshotVersion = nextSnapshotVersion(loan.id))
 }
 
 /** A row's interest becomes an expense on its due date (P-06/P-20). */
@@ -142,7 +140,7 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
     require(!loan.closed) { "loan ${loan.id} is paid off; no more interest can be recognised" }
     val row = loan.rows.first { it.id == rowId }
     require(!row.interestRecognised) { "row interest already recognised" }
-    requireCurrentSnapshot(loan.id, loan.snapshotVersion())
+    requireCurrentSnapshot(loan.id, loan.snapshotVersion)
     if (!row.interestDue.isZero()) {
         val posted = postExpense(loan.loanAccountId, loan.interestCategoryId, row.interestDue,
             row.dueDate, createdAt, note = "Loan interest", source = EventSource.RECURRING)
@@ -153,8 +151,7 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
     val updated = loan.copy(rows = loan.rows.map {
         if (it.id == rowId) it.copy(interestRecognised = true) else it
     })
-    recordSnapshot(loan.id, updated.snapshotVersion())
-    return updated
+    return updated.copy(snapshotVersion = nextSnapshotVersion(loan.id))
 }
 
 /**
@@ -187,7 +184,7 @@ fun Ledger.payLoan(
 ): Loan {
     require(!loan.closed) { "loan is closed" }
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
-    requireCurrentSnapshot(loan.id, loan.snapshotVersion())
+    requireCurrentSnapshot(loan.id, loan.snapshotVersion)
     val remaining = loanOutstanding(loan)
     require(amount <= remaining) {
         "payment ${amount.format()} exceeds the remaining ${remaining.format()}"
@@ -220,8 +217,7 @@ fun Ledger.payLoan(
     // never disagree; a mistaken payment gets a correcting entry instead.
     protectFromReversal(posted[0].id)
     val updated = loan.copy(rows = rows)
-    recordSnapshot(loan.id, updated.snapshotVersion())
-    return updated
+    return updated.copy(snapshotVersion = nextSnapshotVersion(loan.id))
 }
 
 /**
@@ -238,7 +234,7 @@ fun Ledger.payoffLoan(
     createdAt: Instant,
 ): Loan {
     require(!loan.closed) { "loan is closed" }
-    requireCurrentSnapshot(loan.id, loan.snapshotVersion())
+    requireCurrentSnapshot(loan.id, loan.snapshotVersion)
     require(fundingAccountId != loan.loanAccountId) {
         "payoff must be funded from another account"
     }
@@ -276,6 +272,5 @@ fun Ledger.payoffLoan(
     )
     protectFromReversal(payoff.id)
     val updated = loan.copy(closed = true)
-    recordSnapshot(loan.id, updated.snapshotVersion())
-    return updated
+    return updated.copy(snapshotVersion = nextSnapshotVersion(loan.id))
 }
