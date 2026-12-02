@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -88,6 +89,9 @@ class MigrationTest {
         raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-1','ev-open','acc-cash',NULL,500000,'EGP')")
         raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-2','ev-open',NULL,'cat-open',-500000,'EGP')")
         raw.execSQL("INSERT INTO entity_version VALUES ('acc-cash',3)")
+        // Room's open helper reads PRAGMA user_version: 0 would route through
+        // onCreate (createAllTables) and never execute MIGRATION_1_2.
+        raw.version = 1
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
@@ -132,6 +136,38 @@ class MigrationTest {
             )
             assertEquals(1, planDao.allLoans().size)
             assertEquals(1, planDao.allLoanRows().size)
+        } finally {
+            db.close()
+            path.delete()
+        }
+    }
+
+    /** Proves the positive test really takes the v1 -> v2 upgrade path. */
+    @Test
+    fun `v1 database without the migration is rejected`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val path = context.getDatabasePath(dbName)
+        path.parentFile?.mkdirs()
+        path.delete()
+
+        val raw = SQLiteDatabase.openOrCreateDatabase(path, null)
+        raw.execSQL(
+            "CREATE TABLE IF NOT EXISTS `account` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`kind` TEXT NOT NULL, `currency` TEXT NOT NULL, `credit_limit_minor` INTEGER, " +
+                "`opening_event_id` TEXT, `archived` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        raw.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+        raw.execSQL(
+            "INSERT INTO room_master_table (id, identity_hash) VALUES (42, '79eb0e7fbc4fe24566ed0901d9801eda')",
+        )
+        raw.version = 1
+        raw.close()
+
+        val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertFailsWith<IllegalStateException> { db.openHelper.writableDatabase }
         } finally {
             db.close()
             path.delete()
