@@ -171,6 +171,7 @@ class Ledger(
      * be registered: a loan principal, a plan payment or a reversal cannot.
      * [meta] (kind, amount, date) is compared on every later posting.
      */
+    @LedgerInternalApi
     fun registerChildEvent(entityId: String, childId: String, eventId: String, meta: String) {
         require(entityId in entityFingerprints) { "entity $entityId is not bound" }
         val index = _events.indexOfFirst { it.id == eventId }
@@ -194,6 +195,7 @@ class Ledger(
     fun isChildCorrected(entityId: String, childId: String): Boolean = (entityId to childId) in correctedChildren
 
     /** Record what the user was shown; a correction needs this exact token (latest preview wins). */
+    @LedgerInternalApi
     fun issueConfirmation(entityId: String, childId: String, token: String) {
         require(childId.isNotBlank() && token.isNotBlank()) { "confirmation needs a child and a token" }
         confirmations[entityId to childId] = token
@@ -205,6 +207,7 @@ class Ledger(
      * reversal is protected) and marks the child corrected. The owning record
      * must record the correction in the same step.
      */
+    @LedgerInternalApi
     fun correctChildEvent(
         entityId: String,
         childId: String,
@@ -524,3 +527,13 @@ class Ledger(
         }
     }
 }
+
+/**
+ * Marks ledger calls that only an audited owning operation (settleDebt, writeOffDebt,
+ * previewCorrection, correctSettlement) may make. Calling them directly can register a
+ * fake settlement or reverse one without its debt record, so using them needs an explicit
+ * opt-in that code review can see. (A-01, DeepSeek17r3 / CodeRabbit17.)
+ */
+@RequiresOptIn(level = RequiresOptIn.Level.ERROR, message = "Only the audited debt operations may call this ledger API")
+@Retention(AnnotationRetention.BINARY)
+annotation class LedgerInternalApi

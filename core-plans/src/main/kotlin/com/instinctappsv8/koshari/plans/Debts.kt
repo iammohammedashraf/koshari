@@ -1,3 +1,5 @@
+@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -176,6 +178,14 @@ private fun Ledger.requireTrackingMatches(debt: Debt) {
             rev.reversesEventId == st.eventId && rev.effectiveDate == c.date) {
             "correction ${c.id} does not match the ledger reversal"
         }
+        require(rev!!.createdAt == c.createdAt && rev.note == "Correction of ${debt.counterparty}: ${c.reason}") {
+            "correction ${c.id} reason or time does not match the ledger reversal"
+        }
+    }
+    // The dated outstanding must never go negative on any day that matters.
+    val days = (debt.settlements.map { it.date } + debt.corrections.map { it.date } + debt.date).toSortedSet()
+    days.forEach { day ->
+        require(debt.outstandingOn(day).minor >= 0) { "debt with ${debt.counterparty} would owe a negative amount on $day" }
     }
     val expected = if (debt.direction == DebtDirection.LENT) debt.outstanding else -debt.outstanding
     val actual = balanceOf(debt.trackingAccountId)

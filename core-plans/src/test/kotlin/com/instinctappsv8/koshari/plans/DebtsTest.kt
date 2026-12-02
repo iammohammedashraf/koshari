@@ -17,6 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
 class DebtsTest {
     private val cash = Account("cash", "Cash", AccountKind.CASH)
     private val recv = Account("recv-ahmed", "Owed by Ahmed", AccountKind.WALLET)
@@ -469,5 +470,34 @@ class DebtsTest {
         assertFailsWith<IllegalArgumentException> { ledger.correctChildEvent(debt.id, sid, d(3), tick(3), "x", "tok") }
         assertFalse(ledger.isChildCorrected(debt.id, sid))
         assertTrue(preview.date == d(6))
+    }
+
+    @Test
+    fun `DeepSeek17r3 a manually registered settlement cannot make dated outstanding negative`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(3), tick(2))
+        debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id, d(10), "dup"), tick(3))
+        val posted = ledger.postTransfer(debt.trackingAccountId, cash.id, egp("500.00"), d(5), tick(4), note = "manual")
+        ledger.protectFromReversal(posted.single().id)
+        val s = Settlement("evil", d(5), tick(4), SettlementKind.PAYMENT, egp("500.00"), posted.single().id)
+        ledger.registerChildEvent(debt.id, s.id, s.eventId, s.meta)
+        val forged = debt.copy(settlements = debt.settlements + s)
+        assertFailsWith<IllegalArgumentException> { ledger.previewCorrection(forged, "evil", d(11), "x") }
+    }
+
+    @Test
+    fun `DeepSeek17r3 forged correction reason or time is rejected`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
+        debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id, d(6), "dup"), tick(3))
+        val c = debt.corrections.single()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt.copy(corrections = listOf(c.copy(reason = "forged"))), egp("1.00"), cash.id, d(7), tick(4))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt.copy(corrections = listOf(c.copy(createdAt = tick(99)))), egp("1.00"), cash.id, d(7), tick(4))
+        }
     }
 }
