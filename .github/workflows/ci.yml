@@ -1,0 +1,35 @@
+name: CI
+on:
+  push:
+    branches: [main, 'phase1/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.9.3' }
+      - name: Manifest and policy checks (source pre-check)
+        run: bash ci/manifest-check.sh
+      - name: Unit tests
+        run: gradle --no-daemon test
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+      # The real gate: a dependency can inject permissions or flip allowBackup
+      # through Manifest Merger, so verify the merged manifest in the built APK.
+      - name: APK merged-manifest check
+        run: bash ci/apk-manifest-check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-results
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            **/build/reports/tests/
+          retention-days: 14

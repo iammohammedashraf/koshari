@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# CI policy gate (docs/03-architecture.md "declared in the manifest and checked
+# by a CI test"; docs/04-threat-model.md): Koshari has no INTERNET permission,
+# no cloud backup of any kind, the fixed package id and minSdk 29.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+M=app/src/main/AndroidManifest.xml
+
+if grep -q 'android.permission.INTERNET' "$M"; then
+  echo 'FAIL: INTERNET permission must never be declared' >&2
+  exit 1
+fi
+if ! grep -q 'android:allowBackup="false"' "$M"; then
+  echo 'FAIL: android:allowBackup must be false' >&2
+  exit 1
+fi
+XML=app/src/main/res/xml/data_extraction_rules.xml
+if grep -q '<include' "$XML"; then
+  echo 'FAIL: data extraction rules must not include any data path' >&2
+  exit 1
+fi
+for section in cloud-backup device-transfer; do
+  block=$(awk "/<$section[ >]/,/<\/$section>/" "$XML")
+  if [ -z "$block" ]; then
+    echo "FAIL: data extraction rules must have a <$section> section" >&2
+    exit 1
+  fi
+  for domain in root file database sharedpref external; do
+    if ! grep -q "exclude domain=\"$domain\" path=\".\"" <<<"$block"; then
+      echo "FAIL: <$section> must exclude the whole $domain domain" >&2
+      exit 1
+    fi
+  done
+done
+if ! grep -q 'applicationId = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
+  echo 'FAIL: applicationId must be com.instinctappsv8.koshari' >&2
+  exit 1
+fi
+if ! grep -q 'minSdk = 29' app/build.gradle.kts; then
+  echo 'FAIL: minSdk must be 29 (Android 10)' >&2
+  exit 1
+fi
+if ! grep -q 'namespace = "com.instinctappsv8.koshari"' app/build.gradle.kts; then
+  echo 'FAIL: namespace must be com.instinctappsv8.koshari' >&2
+  exit 1
+fi
+echo 'manifest/policy checks OK'
