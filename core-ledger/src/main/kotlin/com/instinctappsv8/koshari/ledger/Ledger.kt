@@ -59,6 +59,7 @@ class Ledger(
     fun isAccountBound(accountId: String): Boolean = accountId in accountOwners
 
     fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
+        require(entityId.isNotBlank() && fingerprint.isNotBlank()) { "entity id and fingerprint are required" }
         require(entityId !in entityFingerprints) { "entity $entityId is already bound" }
         require(accountId !in accountOwners) { "account $accountId already belongs to another debt" }
         require(accountId in accounts) { "unknown account $accountId" }
@@ -148,9 +149,26 @@ class Ledger(
      * reversal carries negated legs and links back with reversesEventId.
      * Reversing twice is rejected.
      */
-    fun reverse(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent {
+    fun reverse(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent =
+        reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = false)
+
+    /**
+     * Reverse a protected event. Reserved for audited correction APIs (A-01 debt
+     * corrections) that also update the owning record in the same step; callers
+     * outside such an API must use [reverse].
+     */
+    fun reverseProtected(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent =
+        reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true)
+
+    private fun reverseEvent(
+        eventId: String,
+        effectiveDate: LocalDate,
+        createdAt: Instant,
+        note: String?,
+        allowProtected: Boolean,
+    ): LedgerEvent {
         val original = eventById[eventId] ?: throw IllegalArgumentException("unknown event $eventId")
-        require(eventId !in nonReversibleEventIds) {
+        require(allowProtected || eventId !in nonReversibleEventIds) {
             "event $eventId cannot be reversed; post a correcting entry instead"
         }
         require(eventId !in reversedIds) { "event $eventId is already reversed" }
