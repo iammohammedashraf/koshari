@@ -26,5 +26,19 @@ interface LedgerRepository {
 
     fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap())
 
+    /**
+     * Commits a new account, its opening-balance posting and the opening-event
+     * link in ONE transaction, with the same watermark check as [savePosting].
+     * Separate [saveAccounts] + [savePosting] calls would leave the account
+     * persisted without its opening balance when the posting is rejected.
+     * [openingEventId] is null only when there is no opening balance.
+     */
+    fun saveAccountWithOpening(
+        account: Account,
+        openingEventId: String?,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+    )
+
     fun saveCategories(categories: Collection<Category>)
 }

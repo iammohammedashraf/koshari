@@ -54,6 +54,22 @@ private class FakeLedgerRepository : LedgerRepository {
         savePostingCalls++
     }
 
+    override fun saveAccountWithOpening(
+        account: Account,
+        openingEventId: String?,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+    ) {
+        // In-memory the whole block is trivially atomic; enforce the same
+        // watermark contract so a stale caller still fails before any change.
+        require(fromSeqExclusive == events.size - 1) {
+            "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
+        }
+        accounts[account.id] = account
+        if (openingEventId != null) openingEventIds[account.id] = openingEventId
+        savePosting(ledger, fromSeqExclusive)
+    }
+
     override fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String>) {
         accounts.forEach { this.accounts[it.id] = it }
         this.openingEventIds.putAll(openingEventIds)
@@ -240,5 +256,43 @@ class UseCasesTest {
 
         assertEquals(category, repo.load().categories[category.id])
         assertEquals(0, repo.eventCount())
+    }
+
+    @Test
+    fun `edit rejects a non-positive replacement amount`() {
+        val (repo, pair) = seededRepo()
+        val (cash, food) = pair
+        val original = AddExpense(repo)(cash.id, food.id, egp(25), date, now)
+        val savesBefore = repo.savePostingCalls
+
+        assertFailsWith<IllegalArgumentException> {
+            EditTransaction(repo)(original.id, egp(0), date, food.id, now)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            EditTransaction(repo)(original.id, egp(-10), date, food.id, now)
+        }
+        assertEquals(savesBefore, repo.savePostingCalls)
+        assertEquals(egp(-25), repo.load().balanceOf(cash.id))
+    }
+
+    @Test
+    fun `reversing a transfer reverses its fee in the same group`() {
+        val repo = FakeLedgerRepository()
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        val bank = Account("acc-bank", "Bank", AccountKind.BANK)
+        repo.saveAccounts(listOf(cash, bank))
+        repo.saveCategories(listOf(Category("cat-fees", "Fees", CategoryKind.EXPENSE)))
+        val events = AddTransfer(repo)(
+            cash.id, bank.id, egp(1000), date, now,
+            fee = egp(10), feeAccountId = cash.id, feeCategoryId = "cat-fees",
+        )
+
+        val reversals = ReverseTransaction(repo)(events[0].id, date, now, "wrong transfer")
+
+        assertEquals(2, reversals.size)
+        val ledger = repo.load()
+        assertEquals(egp(0), ledger.balanceOf(cash.id))
+        assertEquals(egp(0), ledger.balanceOf(bank.id))
+        assertTrue(events.all { repo.isReversed(it.id) })
     }
 }

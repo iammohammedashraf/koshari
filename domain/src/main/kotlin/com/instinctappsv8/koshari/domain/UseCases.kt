@@ -15,6 +15,7 @@ import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postIncome
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
@@ -114,20 +115,28 @@ class AddAccount(private val repo: LedgerRepository) {
         creditLimit: Money? = null,
     ): Account {
         require(name.isNotBlank()) { "account name must not be blank" }
-        // The in-memory ledger fixes its accounts at construction, so the new
-        // account must be persisted first; the opening balance then posts on a
-        // freshly loaded ledger that knows it.
         val account = Account(id = newId(), name = name.trim(), kind = kind, creditLimit = creditLimit)
         if (openingBalance.isZero()) {
             repo.saveAccounts(listOf(account))
             return account
         }
-        repo.saveAccounts(listOf(account))
-        val ledger = repo.load()
-        val watermark = ledger.persistedWatermark
-        val openingEvent = ledger.postOpeningBalance(account.id, openingBalance, openingCategoryId, date, createdAt)
-        repo.saveAccounts(listOf(account), openingEventIds = mapOf(account.id to openingEvent.id))
-        repo.savePosting(ledger, watermark)
+        // The in-memory ledger fixes its accounts at construction, so the
+        // opening balance posts on a replay of the trail that includes the new
+        // account; the account, the posting and the opening-event link then
+        // commit in ONE transaction, so a rejected watermark cannot leave the
+        // account persisted without its opening balance.
+        val loaded = repo.load()
+        val watermark = loaded.persistedWatermark
+        val posting = Ledger.restore(
+            loaded.accounts + (account.id to account),
+            loaded.categories,
+            loaded.events,
+            loaded.persistedReversedEventIds,
+            loaded.persistedProtectedEventIds,
+            loaded.persistedSnapshotVersions,
+        )
+        val openingEvent = posting.postOpeningBalance(account.id, openingBalance, openingCategoryId, date, createdAt)
+        repo.saveAccountWithOpening(account, openingEvent.id, posting, watermark)
         return account
     }
 }
@@ -172,6 +181,14 @@ class EditTransaction(private val repo: LedgerRepository) {
         require(original.kind == EventKind.EXPENSE || original.kind == EventKind.INCOME) {
             "only expense and income events can be edited in place, got ${original.kind}"
         }
+        require(original.legs.count { it.accountId != null } == 1 &&
+            original.legs.count { it.categoryId != null } == 1) {
+            "only events with one account leg and one category leg can be edited in place"
+        }
+        // Creation helpers reject non-positive amounts; edits must match them.
+        require(newAmount > Money.zero(Currency.EGP)) {
+            "edited amount must be positive, got ${newAmount.format()}"
+        }
         val accountLeg = original.legs.first { it.accountId != null }
         // Expenses draw the account down and feed the category; income is the mirror.
         val accountAmount = if (original.kind == EventKind.EXPENSE) -newAmount else newAmount
@@ -194,19 +211,29 @@ class EditTransaction(private val repo: LedgerRepository) {
     }
 }
 
-/** Reverses a posted event (P-18: nothing is ever deleted or overwritten). */
+/**
+ * Reverses a posted event (P-18: nothing is ever deleted or overwritten).
+ * A transfer and its fee are one group (P-03): selecting either reverses the
+ * whole group, so a fee can never stay active after its transfer is undone.
+ */
 class ReverseTransaction(private val repo: LedgerRepository) {
     operator fun invoke(
         eventId: String,
         date: LocalDate,
         createdAt: Instant,
         reason: String? = null,
-    ): LedgerEvent {
+    ): List<LedgerEvent> {
         val ledger = repo.load()
         val watermark = ledger.persistedWatermark
-        val reversal = ledger.reverse(eventId, date, createdAt, reason)
+        val target = ledger.events.firstOrNull { it.id == eventId }
+            ?: throw IllegalArgumentException("unknown event $eventId")
+        val reversals = if (target.kind == EventKind.TRANSFER || target.kind == EventKind.TRANSFER_FEE) {
+            ledger.reverseGroup(target.groupId, date, createdAt, reason)
+        } else {
+            listOf(ledger.reverse(eventId, date, createdAt, reason))
+        }
         repo.savePosting(ledger, watermark)
-        return reversal
+        return reversals
     }
 }
 
