@@ -4,6 +4,9 @@
      excluded in both sections: root alone still leaves file, database, sharedpref
      and external traversals eligible. -->
 <data-extraction-rules>
+    <!-- disableIfNoEncryptionCapabilities="false" is deliberate: the exclusions
+         must apply on EVERY device, including ones without file-based encryption.
+         Setting it true would silently re-enable cloud backup on such devices. -->
     <cloud-backup disableIfNoEncryptionCapabilities="false">
         <exclude domain="root" path="." />
         <exclude domain="file" path="." />

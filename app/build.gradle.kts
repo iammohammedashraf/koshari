@@ -5,6 +5,9 @@ plugins {
 
 android {
     namespace = "com.instinctappsv8.koshari"
+    // compileSdk may lead targetSdk: 37.1 gives the latest APIs to compile
+    // against while runtime behaviour stays gated to targetSdk 36. This is the
+    // standard AGP pattern, not a mismatch.
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.instinctappsv8.koshari"
