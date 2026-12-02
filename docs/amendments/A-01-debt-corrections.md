@@ -16,7 +16,10 @@ Principle: financial history must be correctable, never silently erasable.
 6. A correction is allowed only on the current debt snapshot, a debt issued by the ledger, and a settlement not already corrected.
 7. The user must confirm. The app shows a preview (settlement, amount, outstanding after, later settlements that stay) and the correction call needs the confirmation from that preview. A confirmation for a different settlement, amount or snapshot is refused.
 8. Correcting does not recognise income or expense twice: a collection correction is a transfer reversal (no income), a write-off correction cancels the original expense.
-9. Lending and borrowing themselves (the principal) are not corrected by A-01.
+9. The ledger, not the caller's debt object, decides which event a settlement is. Only events the ledger registered as a debt's settlements or write-offs can be reversed by a correction; a loan principal or plan payment never can. A debt whose settlements do not match the ledger's record fails closed.
+10. The reversal is dated the correction date. Reports as of an earlier date keep showing what was known then: outstanding as of a date counts a settlement until its correction date.
+11. The confirmation covers the settlement, amounts, snapshot, correction date and reason; changing any of them needs a new preview.
+12. Lending and borrowing themselves (the principal) are not corrected by A-01.
 
 ## Acceptance tests
 - A1 partial settlement: lend 1,000, collect 400, correct: receivable 1,000, cash back, outstanding 1,000; original and reversal events remain; corrected settlement remains in history.
@@ -28,5 +31,9 @@ Principle: financial history must be correctable, never silently erasable.
 - A7 borrowed repayment correction restores the liability.
 - A8 Gemini 16.1 to 16.3 notes: non-blank tracking account id, counterparty in the fingerprint, blank checks in bindEntityAccount.
 
+- A9 (DeepSeek review of PR #17) a protected event outside the settlement registry cannot be reversed; a forged settlement event id cannot redirect a correction.
+- A10 dated ledger balances equal outstandingOn for every date after a backdated-history correction.
+- A11 preview counts later settlements in order; a debt payment posts exactly one event.
+
 ## Data-layer note
-The correction record, the reversal event and the debt row change must persist in one transaction.
+The correction record, the reversal event and the debt row change must persist in one transaction. The data layer also persists and restores the ledger's settlement registry (persistedChildEvents, persistedCorrectedChildren) with the entity bindings.

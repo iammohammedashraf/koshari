@@ -153,12 +153,50 @@ class Ledger(
         reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = false)
 
     /**
-     * Reverse a protected event. Reserved for audited correction APIs (A-01 debt
-     * corrections) that also update the owning record in the same step; callers
-     * outside such an API must use [reverse].
+     * Child events of an issued entity (a debt's settlements and write-offs):
+     * the ledger, not the caller's object, decides which event belongs to which
+     * child. Only these events can be reversed through [correctChildEvent]; a
+     * protected event outside this registry (a loan principal, a plan payment)
+     * can never be reversed by a correction.
      */
-    fun reverseProtected(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent =
-        reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true)
+    private val childEvents = mutableMapOf<Pair<String, String>, String>()
+    private val correctedChildren = mutableSetOf<Pair<String, String>>()
+
+    fun registerChildEvent(entityId: String, childId: String, eventId: String) {
+        require(entityId in entityFingerprints) { "entity $entityId is not bound" }
+        require(eventId in eventById && eventId in nonReversibleEventIds) { "unknown or unprotected event $eventId" }
+        require(childId.isNotBlank() && (entityId to childId) !in childEvents) { "child $childId is already registered" }
+        require(childEvents.values.none { it == eventId }) { "event $eventId already belongs to a child" }
+        childEvents[entityId to childId] = eventId
+    }
+
+    fun childEventId(entityId: String, childId: String): String? = childEvents[entityId to childId]
+
+    fun isChildCorrected(entityId: String, childId: String): Boolean = (entityId to childId) in correctedChildren
+
+    /**
+     * Audited correction of one registered child event (A-01). Reverses the
+     * event (the original stays, the reversal is protected) and marks the child
+     * corrected. The owning record must record the correction in the same step.
+     */
+    fun correctChildEvent(
+        entityId: String,
+        childId: String,
+        effectiveDate: LocalDate,
+        createdAt: Instant,
+        note: String,
+    ): LedgerEvent {
+        val key = entityId to childId
+        val eventId = requireNotNull(childEvents[key]) { "no registered event for $childId" }
+        require(key !in correctedChildren) { "$childId is already corrected" }
+        val reversal = reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true)
+        nonReversibleEventIds += reversal.id
+        correctedChildren += key
+        return reversal
+    }
+
+    val persistedChildEvents: Map<Pair<String, String>, String> get() = childEvents.toMap()
+    val persistedCorrectedChildren: Set<Pair<String, String>> get() = correctedChildren.toSet()
 
     private fun reverseEvent(
         eventId: String,

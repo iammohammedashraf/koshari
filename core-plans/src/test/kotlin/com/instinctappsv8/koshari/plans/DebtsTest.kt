@@ -244,7 +244,8 @@ class DebtsTest {
     }
 
     // ---- A-01 debt corrections ----
-    private fun confirm(debt: Debt, settlementId: String) = ledger.previewCorrection(debt, settlementId)
+    private fun confirm(debt: Debt, settlementId: String, date: LocalDate, reason: String) =
+        ledger.previewCorrection(debt, settlementId, date, reason)
 
     @Test
     fun `A1 correcting a partial collection restores receivable and cash and keeps history`() {
@@ -253,7 +254,7 @@ class DebtsTest {
         debt = ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
         val sid = debt.settlements.single().id
         val before = ledger.events.size
-        debt = ledger.correctSettlement(debt, confirm(debt, sid), d(4), tick(3), "wrong amount")
+        debt = ledger.correctSettlement(debt, confirm(debt, sid, d(4), "wrong amount"), tick(3))
         assertEquals(egp("1000.00"), ledger.balanceOf(recv.id))
         assertEquals(egp("9000.00"), ledger.balanceOf(cash.id))
         assertEquals(egp("1000.00"), debt.outstanding)
@@ -270,7 +271,7 @@ class DebtsTest {
         var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
         debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(3), tick(2))
         assertTrue(debt.closed)
-        debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id), d(4), tick(3), "not paid")
+        debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id, d(4), "not paid"), tick(3))
         assertFalse(debt.closed)
         assertEquals(egp("1000.00"), debt.outstanding)
         debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(5), tick(4))
@@ -287,7 +288,7 @@ class DebtsTest {
         debt = ledger.writeOffDebt(debt, egp("2000.00"), writtenOff.id, d(4), tick(3))
         assertEquals(nwBefore - egp("2000.00"), ledger.netWorth())
         val wo = debt.settlements.first { it.kind == SettlementKind.WRITE_OFF }
-        debt = ledger.correctSettlement(debt, confirm(debt, wo.id), d(5), tick(4), "he did not owe it")
+        debt = ledger.correctSettlement(debt, confirm(debt, wo.id, d(5), "he did not owe it"), tick(4))
         assertEquals(nwBefore, ledger.netWorth())
         assertEquals(egp("2000.00"), ledger.balanceOf(recv.id))
         assertEquals(egp("2000.00"), debt.outstanding)
@@ -301,13 +302,15 @@ class DebtsTest {
         debt = ledger.settleDebt(debt, egp("300.00"), cash.id, d(3), tick(2))
         debt = ledger.settleDebt(debt, egp("200.00"), cash.id, d(5), tick(3))
         val first = debt.settlements.first { it.amount == egp("300.00") }
-        val preview = confirm(debt, first.id)
+        val preview = confirm(debt, first.id, d(6), "duplicate entry")
         assertEquals(1, preview.laterSettlementsKept)
-        debt = ledger.correctSettlement(debt, preview, d(6), tick(4), "duplicate entry")
+        debt = ledger.correctSettlement(debt, preview, tick(4))
         assertEquals(egp("800.00"), debt.outstanding)
         assertEquals(egp("800.00"), ledger.balanceOf(recv.id))
-        assertEquals(egp("1000.00"), debt.outstandingOn(d(4)))
-        assertEquals(egp("800.00"), debt.outstandingOn(d(5)))
+        // Reports as of a date before the correction keep showing what was known then.
+        assertEquals(egp("700.00"), debt.outstandingOn(d(4)))
+        assertEquals(egp("500.00"), debt.outstandingOn(d(5)))
+        assertEquals(egp("800.00"), debt.outstandingOn(d(6)))
         debt = ledger.settleDebt(debt, egp("800.00"), cash.id, d(7), tick(5))
         assertTrue(debt.closed)
     }
@@ -318,17 +321,68 @@ class DebtsTest {
         var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
         debt = ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
         val sid = debt.settlements.single().id
-        val preview = confirm(debt, sid)
+        val preview = confirm(debt, sid, d(4), "ok")
         val events = ledger.events.size
-        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, preview.copy(amount = egp("1.00")), d(4), tick(3), "x") }
-        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, preview, d(4), tick(3), " ") }
-        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, preview, d(2), tick(3), "before settlement") }
-        val forged = debt.copy(trackingAccountId = cash.id)
-        assertFailsWith<IllegalArgumentException> { ledger.previewCorrection(forged, sid) }
+        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, preview.copy(amount = egp("1.00")), tick(3)) }
+        assertFailsWith<IllegalArgumentException> { confirm(debt, sid, d(4), " ") }
+        assertFailsWith<IllegalArgumentException> { confirm(debt, sid, d(2), "before settlement") }
+        assertFailsWith<IllegalArgumentException> { confirm(debt.copy(trackingAccountId = cash.id), sid, d(4), "forged") }
         assertEquals(events, ledger.events.size)
-        val corrected = ledger.correctSettlement(debt, preview, d(4), tick(3), "ok")
-        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, preview, d(4), tick(4), "stale") }
-        assertFailsWith<IllegalArgumentException> { ledger.previewCorrection(corrected, sid) }
+        val corrected = ledger.correctSettlement(debt, preview, tick(3))
+        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, preview, tick(4)) }
+        assertFailsWith<IllegalArgumentException> { confirm(corrected, sid, d(5), "again") }
+    }
+
+    @Test
+    fun `DeepSeek17 B1 a protected event outside the registry cannot be reversed by a correction`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
+        val principalEvent = ledger.events.first { it.note == "Lent to Ahmed" }
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(principalEvent.id, d(4), tick(3)) }
+        assertFailsWith<IllegalArgumentException> { ledger.correctChildEvent(debt.id, "not-a-settlement", d(4), tick(3), "x") }
+        assertEquals(egp("600.00"), ledger.balanceOf(recv.id))
+    }
+
+    @Test
+    fun `DeepSeek17 B2 a forged settlement event id cannot redirect a correction`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
+        val principalEvent = ledger.events.first { it.note == "Lent to Ahmed" }
+        val forged = debt.copy(settlements = listOf(debt.settlements.single().copy(eventId = principalEvent.id)))
+        assertEquals(debt.outstanding, forged.outstanding)
+        assertFailsWith<IllegalArgumentException> { confirm(forged, forged.settlements.single().id, d(4), "forged") }
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("100.00"), cash.id, d(4), tick(3)) }
+        assertEquals(egp("600.00"), ledger.balanceOf(recv.id))
+    }
+
+    private fun asOfBalance(accountId: String, asOf: LocalDate): Money =
+        ledger.events.flatMap { e -> e.legs.filter { it.accountId == accountId && e.effectiveDate <= asOf } }
+            .fold(Money.zero(Currency.EGP)) { a, l -> a + l.amount }
+
+    @Test
+    fun `DeepSeek17 H3 dated ledger balances agree with outstandingOn after a correction`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("300.00"), cash.id, d(3), tick(2))
+        debt = ledger.settleDebt(debt, egp("200.00"), cash.id, d(5), tick(3))
+        val first = debt.settlements.first { it.amount == egp("300.00") }
+        debt = ledger.correctSettlement(debt, confirm(debt, first.id, d(6), "dup"), tick(4))
+        for (day in 1..8) {
+            assertEquals(debt.outstandingOn(d(day)), asOfBalance(recv.id, d(day)), "day $day")
+        }
+    }
+
+    @Test
+    fun `DeepSeek17 M4 preview counts later settlements in order`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("100.00"), cash.id, d(3), tick(2))
+        debt = ledger.settleDebt(debt, egp("100.00"), cash.id, d(3), tick(2))
+        debt = ledger.settleDebt(debt, egp("100.00"), cash.id, d(3), tick(2))
+        val counts = debt.ordered.map { confirm(debt, it.id, d(4), "r").laterSettlementsKept }
+        assertEquals(listOf(2, 1, 0), counts)
     }
 
     @Test
@@ -337,7 +391,7 @@ class DebtsTest {
         var debt = ledger.borrow("Sara", payable.id, cash.id, egp("1000.00"), d(2), tick(1))
         debt = ledger.settleDebt(debt, egp("600.00"), cash.id, d(3), tick(2))
         assertEquals(egp("-400.00"), ledger.balanceOf(payable.id))
-        debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id), d(4), tick(3), "wrong")
+        debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id, d(4), "wrong"), tick(3))
         assertEquals(egp("-1000.00"), ledger.balanceOf(payable.id))
         assertEquals(egp("1000.00"), debt.outstanding)
         assertEquals(egp("11000.00"), ledger.balanceOf(cash.id))

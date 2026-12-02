@@ -71,6 +71,9 @@ data class CorrectionPreview(
     val outstandingAfter: Money,
     val laterSettlementsKept: Int,
     val snapshotVersion: Int,
+    /** The correction date and reason the user is confirming. */
+    val date: LocalDate,
+    val reason: String,
 )
 
 data class Debt(
@@ -125,7 +128,9 @@ data class Debt(
     /** Outstanding on [asOf], counting only settlements dated on or before it. */
     fun outstandingOn(asOf: LocalDate): Money {
         if (asOf < date) return Money.zero(principal.currency)
-        return active.filter { it.date <= asOf }
+        // A settlement counts on [asOf] if it was dated by then and its correction (if any) was not yet in effect.
+        return settlements
+            .filter { st -> st.date <= asOf && corrections.none { it.settlementId == st.id && it.date <= asOf } }
             .fold(principal) { a, s -> a - s.amount }
     }
 }
@@ -138,6 +143,13 @@ data class Debt(
  */
 private fun Ledger.requireTrackingMatches(debt: Debt) {
     requireEntityBinding(debt.id, debt.trackingAccountId, debt.fingerprint)
+    // The ledger's own record of which event is which settlement must match the object we were handed.
+    debt.settlements.forEach { st ->
+        require(childEventId(debt.id, st.id) == st.eventId) { "settlement ${st.id} does not match the ledger" }
+        require(isChildCorrected(debt.id, st.id) == debt.isCorrected(st.id)) {
+            "settlement ${st.id} correction state does not match the ledger"
+        }
+    }
     val expected = if (debt.direction == DebtDirection.LENT) debt.outstanding else -debt.outstanding
     val actual = balanceOf(debt.trackingAccountId)
     require(actual == expected) {
@@ -231,8 +243,10 @@ fun Ledger.settleDebt(
     }
     // Validate and post before touching the snapshot: a failed post leaves it untouched.
     val posted = postTransfer(from, to, amount, date, createdAt, note = "Debt payment: ${debt.counterparty}")
+    check(posted.size == 1) { "a debt payment must post exactly one event" }
     posted.forEach { protectFromReversal(it.id) }
-    val s = Settlement(newId(), date, createdAt, SettlementKind.PAYMENT, amount, posted.first().id)
+    val s = Settlement(newId(), date, createdAt, SettlementKind.PAYMENT, amount, posted.single().id)
+    registerChildEvent(debt.id, s.id, s.eventId)
     return debt.withSettlement(s, nextSnapshotVersion(debt.id))
 }
 
@@ -263,15 +277,20 @@ fun Ledger.writeOffDebt(
         note = "Written off: ${debt.counterparty}")
     protectFromReversal(posted.id)
     val s = Settlement(newId(), date, createdAt, SettlementKind.WRITE_OFF, amount, posted.id)
+    registerChildEvent(debt.id, s.id, s.eventId)
     return debt.withSettlement(s, nextSnapshotVersion(debt.id))
 }
 
-/** Show the user what a correction would do. Posts nothing. */
-fun Ledger.previewCorrection(debt: Debt, settlementId: String): CorrectionPreview {
-    requireEntityBinding(debt.id, debt.trackingAccountId, debt.fingerprint)
+/** Show the user what a correction would do. Posts nothing. The date and reason are part of what is confirmed. */
+fun Ledger.previewCorrection(debt: Debt, settlementId: String, date: LocalDate, reason: String): CorrectionPreview {
+    require(reason.isNotBlank()) { "a correction needs a reason" }
+    requireTrackingMatches(debt)
     requireCurrentSnapshot(debt.id, debt.snapshotVersion)
     val s = requireNotNull(debt.settlements.firstOrNull { it.id == settlementId }) { "unknown settlement $settlementId" }
     require(!debt.isCorrected(settlementId)) { "settlement $settlementId is already corrected" }
+    require(date >= s.date) { "a correction cannot be dated before the settlement (${s.date})" }
+    val order = debt.ordered.filter { !debt.isCorrected(it.id) }
+    val later = order.size - 1 - order.indexOfFirst { it.id == s.id }
     return CorrectionPreview(
         debtId = debt.id,
         settlementId = s.id,
@@ -279,34 +298,30 @@ fun Ledger.previewCorrection(debt: Debt, settlementId: String): CorrectionPrevie
         amount = s.amount,
         outstandingBefore = debt.outstanding,
         outstandingAfter = debt.outstanding + s.amount,
-        laterSettlementsKept = debt.active.count { it.id != s.id && (it.date > s.date || (it.date == s.date && it.createdAt > s.createdAt)) },
+        laterSettlementsKept = later,
         snapshotVersion = debt.snapshotVersion,
+        date = date,
+        reason = reason,
     )
 }
 
 /**
  * A-01: correct a settlement or write-off after the user confirmed [confirmation]
- * (from [previewCorrection]). Reverses the settlement's ledger event and records
- * the correction on the debt; the original settlement, its event, the reversal
- * and the correction all stay. Later settlements are untouched. If the ledger
- * refuses the reversal nothing changes.
+ * (from [previewCorrection], which carries the date and reason). The ledger finds
+ * the event from its own record, never from the caller's object, reverses it
+ * (the reversal is dated [CorrectionPreview.date], so earlier reports keep
+ * showing what was known then), and the debt records the correction. Original
+ * settlement, event, reversal and correction all stay. Later settlements are
+ * untouched. If the ledger refuses the reversal nothing changes.
  */
-fun Ledger.correctSettlement(
-    debt: Debt,
-    confirmation: CorrectionPreview,
-    date: LocalDate,
-    createdAt: Instant,
-    reason: String,
-): Debt {
-    require(reason.isNotBlank()) { "a correction needs a reason" }
-    val fresh = previewCorrection(debt, confirmation.settlementId)
+fun Ledger.correctSettlement(debt: Debt, confirmation: CorrectionPreview, createdAt: Instant): Debt {
+    val fresh = previewCorrection(debt, confirmation.settlementId, confirmation.date, confirmation.reason)
     require(fresh == confirmation) { "the confirmation does not match this correction; show the preview again" }
-    requireTrackingMatches(debt)
     val s = debt.settlements.first { it.id == confirmation.settlementId }
-    require(date >= s.date) { "a correction cannot be dated before the settlement (${s.date})" }
-    // Reverse first: a refused reversal leaves the debt and its snapshot untouched.
-    val reversal = reverseProtected(s.eventId, date, createdAt, note = "Correction of ${debt.counterparty}: $reason")
-    protectFromReversal(reversal.id)
-    val c = Correction(newId(), s.id, date, createdAt, reason, reversal.id)
+    val reversal = correctChildEvent(
+        debt.id, s.id, confirmation.date, createdAt,
+        note = "Correction of ${debt.counterparty}: ${confirmation.reason}",
+    )
+    val c = Correction(newId(), s.id, confirmation.date, createdAt, confirmation.reason, reversal.id)
     return debt.copy(corrections = debt.corrections + c, snapshotVersion = nextSnapshotVersion(debt.id))
 }
