@@ -38,7 +38,7 @@ if ! grep -Eq "(minSdkVersion|sdkVersion):'29'" <<<"$BADGING"; then
   echo 'FAIL: merged APK minSdkVersion must be 29 (Android 10)' >&2
   exit 1
 fi
-if grep -q "uses-permission: name='android.permission.INTERNET'" <<<"$BADGING"; then
+if grep -Eq "uses-permission(-sdk-[0-9]+)?: name='android\.permission\.INTERNET'" <<<"$BADGING"; then
   echo 'FAIL: merged APK declares INTERNET permission (injected by a dependency?)' >&2
   exit 1
 fi
@@ -46,7 +46,10 @@ fi
 # allowBackup lives on the <application> element; badging does not report it.
 # Default is true, so the attribute must be present and explicitly false (0x0).
 XMLTREE=$("$AAPT2" dump xmltree --file AndroidManifest.xml "$APK")
-APP_BLOCK=$(awk '/E: application /{f=1; print; next} f && /^E: [a-z]/ {exit} f{print}' <<<"$XMLTREE")
+# Stop at the first CHILD element (indented E: lines): only <application>'s
+# own attributes belong in this block. The old ^E: [a-z] stop never matched
+# indented children, so the block ran to EOF.
+APP_BLOCK=$(awk '/E: application /{f=1; print; next} f && /^[[:space:]]*E: / {exit} f{print}' <<<"$XMLTREE")
 if ! grep -Eq 'android:allowBackup\(0x[0-9a-f]+\)=(\(type 0x[0-9a-f]+\)0x0|false)' <<<"$APP_BLOCK"; then
   echo 'FAIL: merged APK application must set android:allowBackup=false' >&2
   exit 1

@@ -22,7 +22,10 @@ if grep -q '<include' "$XML"; then
 fi
 # Strip XML comments first: an exclusion that is commented out is not active
 # and must not satisfy the policy gate below.
-STRIPPED=$(awk '/<!--/{f=1;next} /-->/{f=0;next} !f' "$XML")
+# Strip both single-line and multi-line comments; an awk state machine drops
+# everything after a single-line <!-- ... --> because it never re-evaluates
+# the closing marker on the same line.
+STRIPPED=$(python3 -c 'import re,sys; print(re.sub(r"<!--.*?-->", "", sys.stdin.read(), flags=re.S))' < "$XML")
 for section in cloud-backup device-transfer; do
   block=$(awk "/<$section[ >]/,/<\/$section>/" <<<"$STRIPPED")
   if [ -z "$block" ]; then

@@ -198,10 +198,11 @@ fun Ledger.recogniseInstalmentFee(
     return updated
 }
 
-/** Outstanding liability of the plan as posted on the ledger (account-wide:
- * other plans on the same pay-later account are included). */
-fun Ledger.instalmentOutstanding(plan: InstalmentPlan): Money =
-    -balanceOf(plan.paylaterAccountId)
+/** Outstanding liability posted on a pay-later ACCOUNT (account-wide: every
+ * plan on the same account is included). For what one plan can still absorb,
+ * use [InstalmentPlan.payableOutstanding] instead. */
+fun Ledger.accountLiability(accountId: String): Money =
+    -balanceOf(accountId)
 
 /**
  * What a payment toward THIS plan can still absorb: unpaid scheduled
