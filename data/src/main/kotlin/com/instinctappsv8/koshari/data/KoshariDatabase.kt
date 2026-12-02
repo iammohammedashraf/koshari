@@ -15,10 +15,15 @@ import androidx.room.RoomDatabase
         InstalmentPlanEntity::class,
         InstalmentRowEntity::class,
     ],
-    version = 2,
+    version = KoshariDatabase.DB_VERSION,
     exportSchema = true,
 )
 abstract class KoshariDatabase : RoomDatabase() {
+    companion object {
+        /** The Room schema version; the backup container rejects newer dumps. */
+        const val DB_VERSION = 2
+    }
+
     abstract fun accountDao(): AccountDao
     abstract fun categoryDao(): CategoryDao
     abstract fun eventDao(): EventDao
