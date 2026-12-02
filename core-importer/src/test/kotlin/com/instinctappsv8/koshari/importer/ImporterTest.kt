@@ -319,3 +319,80 @@ class ImporterTest {
         assertEquals(37, plan.preview.version)
     }
 }
+
+class ImporterCodeRabbitRegressionTest {
+
+    private val now: Instant = Instant.parse("2026-12-02T12:00:00Z")
+
+    private fun plan(json: String): ImportPlan =
+        Importer.plan(ExpensyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
+
+    @Test
+    fun `non-integer version is corrupt not default 1`() {
+        for (v in listOf("3000000000", "38.0", "null", "\"37\"", "{}")) {
+            val ex = assertFailsWith<ImportException> {
+                ExpensyBackupParser.parse("""{"version": $v, "accounts": []}""".toByteArray()).getOrThrow()
+            }
+            assertIs<ImportBlock.CorruptFile>(ex.block, "version $v must be CorruptFile")
+        }
+    }
+
+    @Test
+    fun `non-primitive selective flag is corrupt`() {
+        val ex = assertFailsWith<ImportException> {
+            ExpensyBackupParser.parse("""{"version": 37, "selective": {}, "accounts": []}""".toByteArray()).getOrThrow()
+        }
+        assertIs<ImportBlock.CorruptFile>(ex.block)
+    }
+
+    @Test
+    fun `non-primitive row values skip the row without aborting the plan`() {
+        val plan = plan(
+            """{"version": 37, "accounts": [{"id": {}, "name": "Weird", "type": "cash", "balance": 1.0, "currency": "EGP"}, {"id": "a1", "name": "Cash", "type": "cash", "balance": 5.0, "currency": "EGP"}], "categories": [], "transactions": [{"id": [], "type": "expense", "amount": [], "account_id": "a1", "category_id": "c1", "date": "2026-01-05"}]}""",
+        )
+        assertEquals(listOf("a1"), plan.accounts.map { it.id })
+        assertTrue(plan.warnings.any { it.code == "account-missing-id" })
+        assertTrue(plan.warnings.any { it.code == "transaction-invalid" })
+        assertEquals(0, plan.events.size)
+    }
+
+    @Test
+    fun `out-of-range amount is skipped and listed not fatal`() {
+        val plan = plan(
+            """{"version": 37, "accounts": [{"id": "a1", "name": "Cash", "type": "cash", "balance": 1e30, "currency": "EGP"}], "categories": [], "transactions": []}""",
+        )
+        assertEquals(1, plan.accounts.size)
+        assertTrue(plan.warnings.any { it.code == "money-out-of-range" })
+        // Balance treated as missing -> zero; the stored 1e30 is not imported.
+        assertEquals(Money.zero(Currency.EGP), plan.reconciliation.single().oldBalance)
+    }
+
+    @Test
+    fun `first of several fee rows is imported and the rest are listed`() {
+        val plan = plan(
+            """{"version": 37, "accounts": [{"id": "a1", "name": "Bank", "type": "bank", "balance": -103.5, "currency": "EGP"}, {"id": "a2", "name": "Wallet", "type": "wallet", "balance": 100.0, "currency": "EGP"}], "categories": [], "transactions": [
+              {"id": "t1", "type": "expense", "amount": 100.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"},
+              {"id": "t2", "type": "income", "amount": 100.0, "account_id": "a2", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"},
+              {"id": "t3", "type": "expense", "amount": 2.5, "account_id": "a1", "category_id": "sys_transfer_fee", "date": "2026-01-10", "fee_group_id": "g1"},
+              {"id": "t4", "type": "expense", "amount": 1.0, "account_id": "a1", "category_id": "sys_transfer_fee", "date": "2026-01-10", "fee_group_id": "g1"}
+            ]}""",
+        )
+        val fees = plan.events.filter { it.kind == EventKind.TRANSFER_FEE }
+        assertEquals(1, fees.size)
+        assertEquals(Money.ofMajor("2.50", Currency.EGP), fees.single().legs.first { it.categoryId != null }.amount)
+        assertTrue(plan.warnings.any { it.code == "transfer-extra-fees" })
+        assertEquals(1, plan.preview.skippedTransactions)
+    }
+
+    @Test
+    fun `orphan fee group is skipped and listed`() {
+        val plan = plan(
+            """{"version": 37, "accounts": [{"id": "a1", "name": "Cash", "type": "cash", "balance": 0.0, "currency": "EGP"}], "categories": [], "transactions": [
+              {"id": "t9", "type": "expense", "amount": 3.0, "account_id": "a1", "category_id": "sys_transfer_fee", "date": "2026-01-10", "fee_group_id": "ghost"}
+            ]}""",
+        )
+        assertEquals(0, plan.events.size)
+        assertTrue(plan.warnings.any { it.code == "transfer-fee-orphan" })
+        assertEquals(1, plan.preview.skippedTransactions)
+    }
+}

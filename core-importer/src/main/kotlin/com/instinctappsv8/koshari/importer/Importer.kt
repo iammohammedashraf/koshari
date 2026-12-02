@@ -16,9 +16,9 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Conversion engine for an [ExpensyBackup] (docs/03-architecture.md 3.4).
@@ -164,9 +164,19 @@ object Importer {
         for ((groupId, rows) in transferGroups) {
             val out = rows.firstOrNull { it.str("type") == "expense" }
             val into = rows.firstOrNull { it.str("type") == "income" }
+            fun skipGroup(code: String, detail: String) {
+                val feeCount = feeRows[groupId].orEmpty().size
+                skippedTx += rows.size + feeCount
+                warnings += ImportWarning(code, detail)
+                if (feeCount > 0) {
+                    warnings += ImportWarning(
+                        "transfer-fee-dropped",
+                        "transfer group $groupId is skipped, so its $feeCount fee row(s) are dropped and listed",
+                    )
+                }
+            }
             if (out == null || into == null || rows.size > 2) {
-                skippedTx += rows.size
-                warnings += ImportWarning(
+                skipGroup(
                     "transfer-malformed",
                     "transfer group $groupId has ${rows.size} rows and no clear out/in pair; skipped",
                 )
@@ -175,8 +185,7 @@ object Importer {
             val fromId = out.str("account_id")
             val toId = into.str("account_id")
             if (fromId == null || toId == null || fromId !in accounts || toId !in accounts) {
-                skippedTx += rows.size
-                warnings += ImportWarning(
+                skipGroup(
                     "transfer-skipped-account",
                     "transfer group $groupId touches a skipped or unknown account; skipped",
                 )
@@ -185,14 +194,14 @@ object Importer {
             val amount = out.money("amount", warnings, "transfer $groupId amount")
             val date = out.localDate("date")
             if (amount == null || amount <= Money.zero(Currency.EGP) || date == null) {
-                skippedTx += rows.size
-                warnings += ImportWarning("transfer-invalid", "transfer group $groupId has a bad amount or date; skipped")
+                skipGroup("transfer-invalid", "transfer group $groupId has a bad amount or date; skipped")
                 continue
             }
             val note = out.str("note")?.ifBlank { null }
             val fees = feeRows[groupId].orEmpty()
-            val feeRow = fees.singleOrNull()
+            val feeRow = fees.firstOrNull()
             if (fees.size > 1) {
+                skippedTx += fees.size - 1
                 warnings += ImportWarning(
                     "transfer-extra-fees",
                     "transfer group $groupId has ${fees.size} fee rows; only the first is imported",
@@ -201,10 +210,14 @@ object Importer {
             val fee = feeRow?.money("amount", warnings, "transfer $groupId fee")
                 ?.takeIf { it > Money.zero(Currency.EGP) }
             val feeAccountId = feeRow?.str("account_id")?.takeIf { it in accounts }
-            if (feeRow != null && feeAccountId == null) {
+            val feeImported = feeRow != null && fee != null && feeAccountId != null
+            if (feeRow != null && !feeImported) {
+                skippedTx++
                 warnings += ImportWarning(
-                    "transfer-fee-skipped-account",
-                    "the fee of transfer group $groupId is paid from a skipped account; fee dropped",
+                    "transfer-fee-dropped",
+                    "the fee of transfer group $groupId " +
+                        (if (feeAccountId == null) "is paid from a skipped account" else "has a bad amount") +
+                        "; fee dropped and listed",
                 )
             }
             val posted = ledger.postTransfer(
@@ -213,13 +226,24 @@ object Importer {
                 amount = amount,
                 date = date,
                 createdAt = now,
-                fee = if (feeAccountId != null) fee else null,
-                feeAccountId = feeAccountId,
-                feeCategoryId = if (feeAccountId != null) FALLBACK_EXPENSE_CATEGORY else null,
+                fee = if (feeImported) fee else null,
+                feeAccountId = if (feeImported) feeAccountId else null,
+                feeCategoryId = if (feeImported) FALLBACK_EXPENSE_CATEGORY else null,
                 note = note,
             )
             events += posted.map { it.copy(source = EventSource.IMPORT) }
-            importedTx += rows.size + fees.size
+            importedTx += rows.size + (if (feeImported) 1 else 0)
+        }
+
+        // Fee groups with no matching transfer group are never read above; skip
+        // and list them instead of dropping them silently.
+        for ((feeGroupId, fees) in feeRows) {
+            if (feeGroupId in transferGroups) continue
+            skippedTx += fees.size
+            warnings += ImportWarning(
+                "transfer-fee-orphan",
+                "${fees.size} fee row(s) reference transfer group $feeGroupId, which does not exist; skipped",
+            )
         }
 
         val plainRows = backup.rows("transactions")
@@ -337,19 +361,24 @@ object Importer {
         Money.ofMajor(BigDecimal.valueOf(value), Currency.EGP)
 
     private fun JsonObject.str(key: String): String? =
-        this[key]?.jsonPrimitive?.takeIf { it.isString }?.content
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     private fun JsonObject.money(
         key: String,
         warnings: MutableList<ImportWarning>,
         what: String,
     ): Money? {
-        val raw = this[key]?.jsonPrimitive?.doubleOrNull ?: return null
+        val raw = (this[key] as? JsonPrimitive)?.doubleOrNull ?: return null
         if (!raw.isFinite()) {
             warnings += ImportWarning("money-non-finite", "$what is not a finite number; treated as missing")
             return null
         }
-        return toMoney(raw)
+        // Values far outside the Long range of minor units (e.g. 1e30) must not
+        // abort the whole plan; skip the value and list it.
+        return runCatching { toMoney(raw) }.getOrElse {
+            warnings += ImportWarning("money-out-of-range", "$what ($raw) does not fit a minor-unit amount; treated as missing")
+            null
+        }
     }
 
     private fun JsonObject.localDate(key: String): LocalDate? {

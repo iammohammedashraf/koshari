@@ -4,9 +4,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -103,11 +103,29 @@ object ExpensyBackupParser {
         if (root !is JsonObject) {
             return Result.failure(ImportException(ImportBlock.CorruptFile("top level is not a JSON object")))
         }
-        if ((root["selective"] as? JsonElement)?.jsonPrimitive?.booleanOrNull == true) {
+        val selectiveEl = root["selective"]
+        if (selectiveEl != null && selectiveEl !is JsonPrimitive) {
+            return Result.failure(ImportException(ImportBlock.CorruptFile("'selective' is not a primitive")))
+        }
+        if ((selectiveEl as? JsonPrimitive)?.booleanOrNull == true) {
             return Result.failure(ImportException(ImportBlock.SelectiveBackup))
         }
-        // Missing version means a pre-versioning backup; the old app treats it as 1.
-        val version = root["version"]?.jsonPrimitive?.intOrNull ?: 1
+        // A missing version means a pre-versioning backup; the old app treats it as 1.
+        // A present but non-integer version is corrupt, not "version 1" (a value such
+        // as 3000000000 or 38.0 must not slip past the newer-schema check).
+        val versionEl = root["version"]
+        val version = when {
+            versionEl == null -> 1
+            versionEl !is JsonPrimitive ->
+                return Result.failure(ImportException(ImportBlock.CorruptFile("'version' is not a primitive")))
+            // Only a real JSON integer is a version; a numeric string is not.
+            else -> if (versionEl.isString) {
+                return Result.failure(ImportException(ImportBlock.CorruptFile("'version' is not an integer")))
+            } else {
+                versionEl.intOrNull
+                    ?: return Result.failure(ImportException(ImportBlock.CorruptFile("'version' is not an integer")))
+            }
+        }
         if (version > EXPENSY_SCHEMA_VERSION) {
             return Result.failure(
                 ImportException(ImportBlock.NewerSchema(version, EXPENSY_SCHEMA_VERSION)),
