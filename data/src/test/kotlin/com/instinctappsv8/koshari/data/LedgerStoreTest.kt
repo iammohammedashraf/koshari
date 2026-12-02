@@ -10,12 +10,18 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.plans.createInstalmentPlan
+import com.instinctappsv8.koshari.plans.disburseLoan
+import com.instinctappsv8.koshari.plans.payLoan
+import com.instinctappsv8.koshari.plans.payInstalment
+import com.instinctappsv8.koshari.plans.recogniseInstalmentFee
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -181,6 +187,130 @@ class LedgerStoreTest {
         // The account insert rolled back with the transaction; the trail is unchanged.
         assertEquals(listOf(cash.id), db.accountDao().all().map { it.id })
         assertEquals(1, db.eventDao().count())
+        db.close()
+    }
+
+    /** Plan persistence: a disbursed loan round-trips with rows and version. */
+    @Test
+    fun `loan save and load round trips rows, paid amounts and snapshot version`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val loan = ledger.disburseLoan(
+            loanAccountId = card.id,
+            fundingAccountId = cash.id,
+            interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1),
+            createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(loan)
+
+        val loaded = store.loadLoans().single()
+        assertEquals(loan.rows, loaded.rows)
+        assertEquals(loan.principal, loaded.principal)
+        assertEquals(loan.snapshotVersion, loaded.snapshotVersion)
+        assertEquals(6, loaded.rows.size)
+        db.close()
+    }
+
+    /** Plan persistence: paid amounts survive an update save. */
+    @Test
+    fun `loan payment updates row paid amounts on re-save`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        var loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(loan)
+
+        loan = ledger.payLoan(loan, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
+        store.savePosting(ledger, fromSeqExclusive = 0)
+        store.saveLoan(loan)
+
+        val loaded = store.loadLoans().single()
+        assertEquals(loan.rows.map { it.paidPrincipal }, loaded.rows.map { it.paidPrincipal })
+        // Interest is not recognised at disbursement, so the 1100 payment is
+        // all principal: 1000 completes row 1, 100 spills into row 2 (P-06).
+        assertEquals(egp("1000.00"), loaded.rows[0].paidPrincipal)
+        assertEquals(egp("100.00"), loaded.rows[1].paidPrincipal)
+        db.close()
+    }
+
+    /** Plan persistence: an instalment plan round-trips with fee state. */
+    @Test
+    fun `instalment plan save and load round trips fee recognition state`() {
+        val (db, store) = newStore()
+        val valu = Account("acc-valu", "ValU", AccountKind.PAYLATER)
+        store.saveAccounts(listOf(cash, valu))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, valu.id to valu), categories)
+        val plan = ledger.createInstalmentPlan(
+            paylaterAccountId = valu.id,
+            purchaseCategoryId = food.id,
+            financeChargeCategoryId = food.id,
+            price = egp("6000.00"),
+            feeMode = com.instinctappsv8.koshari.plans.FeeMode.Fixed(egp("600.00")),
+            count = 6,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 1),
+            createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveInstalmentPlan(plan)
+
+        val loaded = store.loadInstalmentPlans().single()
+        assertEquals(plan, loaded)
+        db.close()
+    }
+    /** FINDING-9.2: recognised and paid fee columns must survive SQLite. */
+    @Test
+    fun `instalment plan round trips recognised and paid fee state`() {
+        val (db, store) = newStore()
+        val valu = Account("acc-valu", "ValU", AccountKind.PAYLATER)
+        store.saveAccounts(listOf(cash, valu))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, valu.id to valu), categories)
+        var plan = ledger.createInstalmentPlan(
+            paylaterAccountId = valu.id,
+            purchaseCategoryId = food.id,
+            financeChargeCategoryId = food.id,
+            price = egp("6000.00"),
+            feeMode = com.instinctappsv8.koshari.plans.FeeMode.Fixed(egp("600.00")),
+            count = 6,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 1),
+            createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveInstalmentPlan(plan)
+
+        plan = ledger.recogniseInstalmentFee(plan, plan.rows[0].id, tick(1))
+        plan = ledger.payInstalment(plan, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(2))
+        store.savePosting(ledger, fromSeqExclusive = 0)
+        store.saveInstalmentPlan(plan)
+
+        val loaded = store.loadInstalmentPlans().single()
+        assertTrue(loaded.rows[0].feeRecognised)
+        assertEquals(egp("100.00"), loaded.rows[0].paidFee)
+        assertEquals(egp("1000.00"), loaded.rows[0].paidPrincipal)
+        assertEquals(plan.snapshotVersion, loaded.snapshotVersion)
         db.close()
     }
 }
