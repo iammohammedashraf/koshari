@@ -86,6 +86,31 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })
     }
 
+    /**
+     * Commits the posting tail and the updated loan in ONE transaction
+     * (LedgerRepository contract): a rejected watermark or a failing upsert
+     * rolls back both sides, so events and plan rows never diverge.
+     */
+    override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) {
+        db.runInTransaction {
+            savePostingInside(ledger, fromSeqExclusive)
+            val (entity, rows) = loan.toEntities()
+            db.planDao().upsertLoanWithRows(entity, rows)
+        }
+    }
+
+    override fun savePostingWithInstalmentPlan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        plan: InstalmentPlan,
+    ) {
+        db.runInTransaction {
+            savePostingInside(ledger, fromSeqExclusive)
+            val (entity, rows) = plan.toEntities()
+            db.planDao().upsertInstalmentPlanWithRows(entity, rows)
+        }
+    }
+
     /** Persists a loan and its fixed schedule in one transaction. */
     fun saveLoan(loan: Loan) {
         val (entity, rows) = loan.toEntities()
@@ -103,13 +128,13 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      * comes from entity_version (0 when the plan was never posted), so the
      * staleness guard survives restarts.
      */
-    fun loadLoans(): List<Loan> = db.runInTransaction(java.util.concurrent.Callable {
+    override fun loadLoans(): List<Loan> = db.runInTransaction(java.util.concurrent.Callable {
         val versions = db.versionDao().all().associate { it.entityId to it.version }
         val rowsByLoan = db.planDao().allLoanRows().groupBy { it.loanId }
         db.planDao().allLoans().map { it.toModel(rowsByLoan[it.id] ?: emptyList(), versions[it.id] ?: 0) }
     })
 
-    fun loadInstalmentPlans(): List<InstalmentPlan> = db.runInTransaction(java.util.concurrent.Callable {
+    override fun loadInstalmentPlans(): List<InstalmentPlan> = db.runInTransaction(java.util.concurrent.Callable {
         val versions = db.versionDao().all().associate { it.entityId to it.version }
         val rowsByPlan = db.planDao().allInstalmentRows().groupBy { it.planId }
         db.planDao().allInstalmentPlans().map { it.toModel(rowsByPlan[it.id] ?: emptyList(), versions[it.id] ?: 0) }

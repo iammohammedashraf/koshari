@@ -1,0 +1,159 @@
+package com.instinctappsv8.koshari.domain
+
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.FeeMode
+import com.instinctappsv8.koshari.plans.InstalmentPlan
+import com.instinctappsv8.koshari.plans.InterestTiming
+import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.LoanInterest
+import com.instinctappsv8.koshari.plans.createInstalmentPlan
+import com.instinctappsv8.koshari.plans.disburseLoan
+import com.instinctappsv8.koshari.plans.payInstalment
+import com.instinctappsv8.koshari.plans.payLoan
+import com.instinctappsv8.koshari.plans.payoffLoan
+import com.instinctappsv8.koshari.plans.recogniseInstalmentFee
+import com.instinctappsv8.koshari.plans.recogniseLoanInterest
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * Plan use cases (docs/03 3.2, layer 4). Each loads the ledger and the plan
+ * from the repository, applies the core-plans operation (so every policy
+ * guard and the snapshot staleness check apply), and commits the posting and
+ * the updated plan in ONE transaction through the repository port.
+ *
+ * Plans are value snapshots: the loaded plan's snapshotVersion must match the
+ * ledger's, and the returned plan carries the bumped version, so a use case
+ * always works from a fresh repository read, never a caller-held copy.
+ */
+
+private val Ledger.planWatermark: Int get() = events.size - 1
+
+class DisburseLoan(private val repo: LedgerRepository) {
+    operator fun invoke(
+        loanAccountId: String,
+        fundingAccountId: String,
+        interestCategoryId: String,
+        principal: Money,
+        interest: LoanInterest,
+        timing: InterestTiming,
+        count: Int,
+        firstDueDate: LocalDate,
+        date: LocalDate,
+        createdAt: Instant,
+    ): Loan {
+        val ledger = repo.load()
+        val watermark = ledger.planWatermark
+        val loan = ledger.disburseLoan(
+            loanAccountId, fundingAccountId, interestCategoryId, principal,
+            interest, timing, count, firstDueDate, date, createdAt,
+        )
+        repo.savePostingWithLoan(ledger, watermark, loan)
+        return loan
+    }
+}
+
+class PayLoan(private val repo: LedgerRepository) {
+    operator fun invoke(
+        loanId: String,
+        amount: Money,
+        fundingAccountId: String,
+        date: LocalDate,
+        createdAt: Instant,
+    ): Loan {
+        val ledger = repo.load()
+        val loan = repo.loadLoans().firstOrNull { it.id == loanId }
+            ?: throw IllegalArgumentException("unknown loan $loanId")
+        val watermark = ledger.planWatermark
+        val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt)
+        repo.savePostingWithLoan(ledger, watermark, updated)
+        return updated
+    }
+}
+
+class PayoffLoan(private val repo: LedgerRepository) {
+    operator fun invoke(
+        loanId: String,
+        quotedAmount: Money,
+        fundingAccountId: String,
+        date: LocalDate,
+        createdAt: Instant,
+    ): Loan {
+        val ledger = repo.load()
+        val loan = repo.loadLoans().firstOrNull { it.id == loanId }
+            ?: throw IllegalArgumentException("unknown loan $loanId")
+        val watermark = ledger.planWatermark
+        val updated = ledger.payoffLoan(loan, quotedAmount, fundingAccountId, date, createdAt)
+        repo.savePostingWithLoan(ledger, watermark, updated)
+        return updated
+    }
+}
+
+class RecogniseLoanInterest(private val repo: LedgerRepository) {
+    operator fun invoke(loanId: String, rowId: String, createdAt: Instant): Loan {
+        val ledger = repo.load()
+        val loan = repo.loadLoans().firstOrNull { it.id == loanId }
+            ?: throw IllegalArgumentException("unknown loan $loanId")
+        val watermark = ledger.planWatermark
+        val updated = ledger.recogniseLoanInterest(loan, rowId, createdAt)
+        repo.savePostingWithLoan(ledger, watermark, updated)
+        return updated
+    }
+}
+
+class CreateInstalmentPlan(private val repo: LedgerRepository) {
+    operator fun invoke(
+        paylaterAccountId: String,
+        purchaseCategoryId: String,
+        financeChargeCategoryId: String,
+        price: Money,
+        feeMode: FeeMode,
+        count: Int,
+        firstDueDate: LocalDate,
+        purchaseDate: LocalDate,
+        createdAt: Instant,
+        downPayment: Money = Money.zero(price.currency),
+        downPaymentAccountId: String? = null,
+    ): InstalmentPlan {
+        val ledger = repo.load()
+        val watermark = ledger.planWatermark
+        val plan = ledger.createInstalmentPlan(
+            paylaterAccountId, purchaseCategoryId, financeChargeCategoryId,
+            price, feeMode, count, firstDueDate, purchaseDate, createdAt,
+            downPayment, downPaymentAccountId,
+        )
+        repo.savePostingWithInstalmentPlan(ledger, watermark, plan)
+        return plan
+    }
+}
+
+class PayInstalment(private val repo: LedgerRepository) {
+    operator fun invoke(
+        planId: String,
+        amount: Money,
+        fundingAccountId: String,
+        date: LocalDate,
+        createdAt: Instant,
+    ): InstalmentPlan {
+        val ledger = repo.load()
+        val plan = repo.loadInstalmentPlans().firstOrNull { it.id == planId }
+            ?: throw IllegalArgumentException("unknown instalment plan $planId")
+        val watermark = ledger.planWatermark
+        val updated = ledger.payInstalment(plan, amount, fundingAccountId, date, createdAt)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, updated)
+        return updated
+    }
+}
+
+class RecogniseInstalmentFee(private val repo: LedgerRepository) {
+    operator fun invoke(planId: String, rowId: String, createdAt: Instant): InstalmentPlan {
+        val ledger = repo.load()
+        val plan = repo.loadInstalmentPlans().firstOrNull { it.id == planId }
+            ?: throw IllegalArgumentException("unknown instalment plan $planId")
+        val watermark = ledger.planWatermark
+        val updated = ledger.recogniseInstalmentFee(plan, rowId, createdAt)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, updated)
+        return updated
+    }
+}

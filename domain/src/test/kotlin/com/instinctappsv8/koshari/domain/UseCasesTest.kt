@@ -90,6 +90,25 @@ private class FakeLedgerRepository : LedgerRepository {
         categories.forEach { this.categories[it.id] = it }
     }
 
+    // Plan port members, unused by these tests (covered in PlanUseCasesTest).
+    override fun loadLoans(): List<com.instinctappsv8.koshari.plans.Loan> =
+        throw UnsupportedOperationException("not used by UseCasesTest")
+
+    override fun loadInstalmentPlans(): List<com.instinctappsv8.koshari.plans.InstalmentPlan> =
+        throw UnsupportedOperationException("not used by UseCasesTest")
+
+    override fun savePostingWithLoan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        loan: com.instinctappsv8.koshari.plans.Loan,
+    ): Unit = throw UnsupportedOperationException("not used by UseCasesTest")
+
+    override fun savePostingWithInstalmentPlan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        plan: com.instinctappsv8.koshari.plans.InstalmentPlan,
+    ): Unit = throw UnsupportedOperationException("not used by UseCasesTest")
+
     fun eventCount(): Int = events.size
     fun isReversed(eventId: String): Boolean = eventId in reversed
 }
