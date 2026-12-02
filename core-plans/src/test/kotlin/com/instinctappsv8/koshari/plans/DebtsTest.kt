@@ -204,4 +204,42 @@ class DebtsTest {
             ledger.settleDebt(debt, egp("100.00"), cash.id, d(4), tick(3))
         }
     }
+
+    @Test
+    fun `DeepSeek16 F1 a forged debt on another account cannot drain it`() {
+        start()
+        val forged = Debt("fake", DebtDirection.LENT, "X", cash.id, egp("10000.00"), d(1))
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("10000.00"), recv.id, d(2), tick(1)) }
+        assertFailsWith<IllegalArgumentException> { ledger.writeOffDebt(forged, egp("10000.00"), writtenOff.id, d(2), tick(1)) }
+        assertEquals(egp("10000.00"), ledger.balanceOf(cash.id))
+        // a real id pointed at a different account is also rejected
+        val real = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(2))
+        val redirected = real.copy(trackingAccountId = cash.id)
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(redirected, egp("1.00"), recv.id, d(3), tick(3)) }
+    }
+
+    @Test
+    fun `DeepSeek16 F2 forged principal and settlements with the right outstanding fail`() {
+        start()
+        val real = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        val paid = ledger.settleDebt(real, egp("500.00"), cash.id, d(3), tick(2))
+        val s = Settlement("s9", d(3), tick(1), SettlementKind.PAYMENT, egp("1000.00"), "x")
+        val forged = paid.copy(principal = egp("1500.00"), settlements = listOf(s))
+        assertEquals(paid.outstanding, forged.outstanding)
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("500.00"), cash.id, d(4), tick(3)) }
+    }
+
+    @Test
+    fun `DeepSeek16 F6 a settled debt's account cannot be reused`() {
+        start()
+        val real = ledger.lend("Ahmed", recv.id, cash.id, egp("100.00"), d(2), tick(1))
+        ledger.settleDebt(real, egp("100.00"), cash.id, d(3), tick(2))
+        assertFailsWith<IllegalArgumentException> { ledger.lend("Omar", recv.id, cash.id, egp("50.00"), d(4), tick(3)) }
+    }
+
+    @Test
+    fun `DeepSeek16 F8 blank ids are rejected`() {
+        assertFailsWith<IllegalArgumentException> { Debt(" ", DebtDirection.LENT, "A", "t", egp("10.00"), d(2)) }
+        assertFailsWith<IllegalArgumentException> { Settlement(" ", d(3), tick(1), SettlementKind.PAYMENT, egp("1.00"), "e") }
+    }
 }

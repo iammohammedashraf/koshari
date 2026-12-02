@@ -38,9 +38,9 @@ class GoalBook private constructor(
     goals: Map<String, Goal>,
     earmarks: Map<Pair<String, String>, Money>,
 ) {
-    /** Defensive copies: a caller that casts the exposed map cannot change another snapshot. */
-    val goals: Map<String, Goal> = goals.toMap()
-    private val earmarks: Map<Pair<String, String>, Money> = earmarks.toMap()
+    /** Defensive copies: a cast to MutableMap throws instead of mutating this or another snapshot. */
+    val goals: Map<String, Goal> = java.util.Collections.unmodifiableMap(goals.toMap())
+    private val earmarks: Map<Pair<String, String>, Money> = java.util.Collections.unmodifiableMap(earmarks.toMap())
 
     constructor() : this(emptyMap(), emptyMap())
 

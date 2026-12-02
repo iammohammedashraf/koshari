@@ -38,6 +38,7 @@ data class Settlement(
     val eventId: String,
 ) {
     init {
+        require(id.isNotBlank()) { "settlement id is required" }
         Koshari10.requireEgp(amount)
         require(amount.minor > 0) { "settlement amount must be positive, got ${amount.format()}" }
         require(eventId.isNotBlank()) { "a settlement must reference its ledger event" }
@@ -56,6 +57,7 @@ data class Debt(
     val snapshotVersion: Int = 0,
 ) {
     init {
+        require(id.isNotBlank()) { "debt id is required" }
         require(counterparty.isNotBlank()) { "counterparty is required" }
         Koshari10.requireEgp(principal)
         require(principal.minor > 0) { "debt principal must be positive" }
@@ -75,6 +77,9 @@ data class Debt(
 
     val closed: Boolean get() = outstanding.isZero()
 
+    /** The terms a ledger binds at issue time; a forged copy cannot match them. */
+    val fingerprint: String get() = "$direction|${principal.minor}|$date|$trackingAccountId"
+
     /** Outstanding on [asOf], counting only settlements dated on or before it. */
     fun outstandingOn(asOf: LocalDate): Money {
         if (asOf < date) return Money.zero(principal.currency)
@@ -90,6 +95,7 @@ data class Debt(
  * cannot post anything.
  */
 private fun Ledger.requireTrackingMatches(debt: Debt) {
+    requireEntityBinding(debt.id, debt.trackingAccountId, debt.fingerprint)
     val expected = if (debt.direction == DebtDirection.LENT) debt.outstanding else -debt.outstanding
     val actual = balanceOf(debt.trackingAccountId)
     require(actual == expected) {
@@ -104,6 +110,7 @@ private fun Ledger.requireFreshTrackingAccount(accountId: String, direction: Deb
         DebtDirection.LENT -> require(!account.isLiability) { "a receivable cannot sit on a card or pay-later account" }
         DebtDirection.BORROWED -> require(account.isLiability) { "borrowed money needs a liability account" }
     }
+    require(!isAccountBound(accountId)) { "account ${account.name} already belongs to a debt" }
     require(balanceOf(accountId).isZero()) {
         "account ${account.name} already holds money; each debt needs its own tracking account"
     }
@@ -133,6 +140,7 @@ fun Ledger.lend(
     postTransfer(fundingAccountId, receivableAccountId, amount, date, createdAt, note = "Lent to $counterparty")
         .forEach { protectFromReversal(it.id) }
     val debt = Debt(newId(), DebtDirection.LENT, counterparty, receivableAccountId, amount, date)
+    bindEntityAccount(debt.id, receivableAccountId, debt.fingerprint)
     return debt.copy(snapshotVersion = nextSnapshotVersion(debt.id))
 }
 
@@ -151,6 +159,7 @@ fun Ledger.borrow(
     postTransfer(liabilityAccountId, receivingAccountId, amount, date, createdAt, note = "Borrowed from $counterparty")
         .forEach { protectFromReversal(it.id) }
     val debt = Debt(newId(), DebtDirection.BORROWED, counterparty, liabilityAccountId, amount, date)
+    bindEntityAccount(debt.id, liabilityAccountId, debt.fingerprint)
     return debt.copy(snapshotVersion = nextSnapshotVersion(debt.id))
 }
 

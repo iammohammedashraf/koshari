@@ -47,6 +47,34 @@ class Ledger(
      */
     private val entitySnapshotVersions = mutableMapOf<String, Int>()
 
+    /**
+     * Entity bindings: which account an issued entity (a debt) owns, and a
+     * fingerprint of its immutable terms. A posting call checks the caller's
+     * object against the binding, so a forged object cannot point at another
+     * account or invent terms. The data layer persists and restores these.
+     */
+    private val entityFingerprints = mutableMapOf<String, String>()
+    private val accountOwners = mutableMapOf<String, String>()
+
+    fun isAccountBound(accountId: String): Boolean = accountId in accountOwners
+
+    fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
+        require(entityId !in entityFingerprints) { "entity $entityId is already bound" }
+        require(accountId !in accountOwners) { "account $accountId already belongs to another debt" }
+        require(accountId in accounts) { "unknown account $accountId" }
+        entityFingerprints[entityId] = fingerprint
+        accountOwners[accountId] = entityId
+    }
+
+    fun requireEntityBinding(entityId: String, accountId: String, fingerprint: String) {
+        require(entityFingerprints[entityId] == fingerprint && accountOwners[accountId] == entityId) {
+            "$entityId was not issued by this ledger with these terms"
+        }
+    }
+
+    val persistedEntityBindings: Map<String, Pair<String, String>>
+        get() = accountOwners.entries.associate { (acc, ent) -> ent to (acc to entityFingerprints.getValue(ent)) }
+
     /** Persisted views for the data layer: copies, so a caller cannot mutate state. */
     val persistedReversedEventIds: Set<String> get() = reversedIds.toSet()
     val persistedProtectedEventIds: Set<String> get() = nonReversibleEventIds.toSet()

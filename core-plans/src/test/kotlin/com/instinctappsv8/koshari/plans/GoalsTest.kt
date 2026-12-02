@@ -136,4 +136,14 @@ class GoalsTest {
         runCatching { (other.goals as? MutableMap<String, Goal>)?.remove("car") }
         assertTrue("car" in book.goals)
     }
+
+    @Test
+    fun `DeepSeek16 GoalBook exposed map cannot be mutated by a cast`() {
+        val book = GoalBook().withGoal(car)
+        @Suppress("UNCHECKED_CAST")
+        assertFailsWith<UnsupportedOperationException> {
+            (book.goals as MutableMap<String, Goal>)["x"] = Goal("x", "X")
+        }
+        assertEquals(setOf("car"), book.goals.keys)
+    }
 }
