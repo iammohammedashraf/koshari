@@ -107,7 +107,12 @@ object ExpensyBackupParser {
         if (selectiveEl != null && selectiveEl !is JsonPrimitive) {
             return Result.failure(ImportException(ImportBlock.CorruptFile("'selective' is not a primitive")))
         }
-        if ((selectiveEl as? JsonPrimitive)?.booleanOrNull == true) {
+        val selectivePrim = selectiveEl as? JsonPrimitive
+        if (selectivePrim != null && selectivePrim.booleanOrNull == null && selectivePrim.content != "null") {
+            // A present but non-boolean flag (42, "yes", ...) is corrupt, not false.
+            return Result.failure(ImportException(ImportBlock.CorruptFile("'selective' is not a boolean")))
+        }
+        if (selectivePrim?.booleanOrNull == true) {
             return Result.failure(ImportException(ImportBlock.SelectiveBackup))
         }
         // A missing version means a pre-versioning backup; the old app treats it as 1.
@@ -125,6 +130,9 @@ object ExpensyBackupParser {
                 versionEl.intOrNull
                     ?: return Result.failure(ImportException(ImportBlock.CorruptFile("'version' is not an integer")))
             }
+        }
+        if (version <= 0) {
+            return Result.failure(ImportException(ImportBlock.CorruptFile("'version' must be positive, got $version")))
         }
         if (version > EXPENSY_SCHEMA_VERSION) {
             return Result.failure(
@@ -166,6 +174,8 @@ object ExpensyBackupParser {
             cipher.doFinal(ciphertext)
         } catch (e: javax.crypto.AEADBadTagException) {
             throw ImportException(ImportBlock.WrongPassphrase)
+        } catch (e: java.security.GeneralSecurityException) {
+            throw ImportException(ImportBlock.CorruptFile("cannot decrypt: ${e.message}"))
         }
     }
 }

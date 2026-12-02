@@ -396,3 +396,129 @@ class ImporterCodeRabbitRegressionTest {
         assertEquals(1, plan.preview.skippedTransactions)
     }
 }
+
+class ImporterGeminiR1RegressionTest {
+
+    private val now: Instant = Instant.parse("2026-12-02T12:00:00Z")
+
+    private fun plan(json: String): ImportPlan =
+        Importer.plan(ExpensyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
+
+    private val accounts = """"accounts": [{"id": "a1", "name": "Bank", "type": "bank", "balance": 0.0, "currency": "EGP"}, {"id": "a2", "name": "Wallet", "type": "wallet", "balance": 0.0, "currency": "EGP"}]"""
+
+    @Test
+    fun `self transfer group is skipped not fatal`() {
+        val plan = plan(
+            """{"version": 37, $accounts, "categories": [], "transactions": [
+              {"id": "t1", "type": "expense", "amount": 50.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"},
+              {"id": "t2", "type": "income", "amount": 50.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"}
+            ]}""",
+        )
+        assertEquals(0, plan.events.size)
+        assertTrue(plan.warnings.any { it.code == "transfer-same-account" })
+        assertEquals(2, plan.preview.skippedTransactions)
+    }
+
+    @Test
+    fun `non-egp transfer group is skipped and listed`() {
+        val plan = plan(
+            """{"version": 37, $accounts, "categories": [], "transactions": [
+              {"id": "t1", "type": "expense", "amount": 100.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "currency": "USD", "transfer_group_id": "g1"},
+              {"id": "t2", "type": "income", "amount": 100.0, "account_id": "a2", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"}
+            ]}""",
+        )
+        assertEquals(0, plan.events.size)
+        assertTrue(plan.warnings.any { it.code == "transfer-non-egp" })
+    }
+
+    @Test
+    fun `mismatched transfer pair is skipped and listed`() {
+        val plan = plan(
+            """{"version": 37, $accounts, "categories": [], "transactions": [
+              {"id": "t1", "type": "expense", "amount": 100.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"},
+              {"id": "t2", "type": "income", "amount": 4850.0, "account_id": "a2", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"}
+            ]}""",
+        )
+        assertEquals(0, plan.events.size)
+        assertTrue(plan.warnings.any { it.code == "transfer-mismatched-amount" })
+    }
+
+    @Test
+    fun `grouped rows without ids are not processed twice`() {
+        val plan = plan(
+            """{"version": 37, $accounts, "categories": [], "transactions": [
+              {"type": "expense", "amount": 100.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"},
+              {"type": "income", "amount": 100.0, "account_id": "a2", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"}
+            ]}""",
+        )
+        // Exactly one TRANSFER event; the id-less rows must not reappear as plain rows.
+        assertEquals(1, plan.events.size)
+        assertEquals(EventKind.TRANSFER, plan.events.single().kind)
+        assertEquals(2, plan.preview.importedTransactions)
+        assertEquals(0, plan.preview.skippedTransactions)
+    }
+
+    @Test
+    fun `orphan fee row without id is not processed twice`() {
+        val plan = plan(
+            """{"version": 37, $accounts, "categories": [], "transactions": [
+              {"type": "expense", "amount": 3.0, "account_id": "a1", "category_id": "sys_transfer_fee", "date": "2026-01-10", "fee_group_id": "ghost"}
+            ]}""",
+        )
+        assertEquals(0, plan.events.size)
+        assertTrue(plan.warnings.any { it.code == "transfer-fee-orphan" })
+        assertEquals(1, plan.preview.skippedTransactions)
+    }
+
+    @Test
+    fun `row with both grouping columns is skipped once and listed`() {
+        val plan = plan(
+            """{"version": 37, $accounts, "categories": [], "transactions": [
+              {"id": "t1", "type": "expense", "amount": 10.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1", "fee_group_id": "g1"}
+            ]}""",
+        )
+        assertEquals(0, plan.events.size)
+        assertEquals(1, plan.preview.skippedTransactions)
+        assertTrue(plan.warnings.any { it.code == "transfer-malformed" && it.detail.contains("both") })
+    }
+
+    @Test
+    fun `replay order is chronological across transfers and plain rows`() {
+        val plan = plan(
+            """{"version": 37, $accounts, "categories": [], "transactions": [
+              {"id": "t3", "type": "expense", "amount": 100.0, "account_id": "a1", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"},
+              {"id": "t4", "type": "income", "amount": 100.0, "account_id": "a2", "category_id": "sys_transfer", "date": "2026-01-10", "transfer_group_id": "g1"},
+              {"id": "t1", "type": "expense", "amount": 5.0, "account_id": "a1", "category_id": "c1", "date": "2026-01-01"},
+              {"id": "t2", "type": "expense", "amount": 7.0, "account_id": "a1", "category_id": "c1", "date": "2026-01-05"}
+            ]}""",
+        )
+        assertEquals(listOf("2026-01-01", "2026-01-05", "2026-01-10"), plan.events.map { it.effectiveDate.toString() })
+    }
+
+    @Test
+    fun `version zero and negative are corrupt`() {
+        for (v in listOf("0", "-1")) {
+            val ex = assertFailsWith<ImportException> {
+                ExpensyBackupParser.parse("""{"version": $v, "accounts": []}""".toByteArray()).getOrThrow()
+            }
+            assertIs<ImportBlock.CorruptFile>(ex.block, "version $v must be CorruptFile")
+        }
+    }
+
+    @Test
+    fun `non-boolean selective flag is corrupt`() {
+        val ex = assertFailsWith<ImportException> {
+            ExpensyBackupParser.parse("""{"version": 37, "selective": 42, "accounts": []}""".toByteArray()).getOrThrow()
+        }
+        assertIs<ImportBlock.CorruptFile>(ex.block)
+    }
+
+    @Test
+    fun `non-positive credit limit is dropped with a warning`() {
+        val plan = plan(
+            """{"version": 37, "accounts": [{"id": "a1", "name": "Card", "type": "credit", "balance": -50.0, "currency": "EGP", "credit_limit": -100.0}], "categories": [], "transactions": []}""",
+        )
+        assertEquals(null, plan.accounts.single().creditLimit)
+        assertTrue(plan.warnings.any { it.code == "account-credit-limit-dropped" })
+    }
+}

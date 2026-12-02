@@ -135,7 +135,14 @@ object Importer {
                 continue
             }
             val balance = row.money("balance", warnings, "account '$name' balance") ?: Money.zero(Currency.EGP)
-            val creditLimit = row.money("credit_limit", warnings, "account '$name' credit limit")
+            var creditLimit = row.money("credit_limit", warnings, "account '$name' credit limit")
+            if (creditLimit != null && creditLimit <= Money.zero(Currency.EGP)) {
+                warnings += ImportWarning(
+                    "account-credit-limit-dropped",
+                    "account '$name' ($id) has a non-positive credit limit; dropped",
+                )
+                creditLimit = null
+            }
             accounts[id] = Account(
                 id = id,
                 name = name,
@@ -151,88 +158,200 @@ object Importer {
         var importedTx = 0
         var skippedTx = 0
 
+        val allTx = backup.rows("transactions")
+
+        // A row with both grouping columns set is malformed: exclude it from
+        // both maps and list it (FINDING-12.2 note).
+        val bothGrouped = allTx.filter {
+            !it.str("transfer_group_id").isNullOrEmpty() && !it.str("fee_group_id").isNullOrEmpty()
+        }
+        for (row in bothGrouped) {
+            skippedTx++
+            warnings += ImportWarning(
+                "transfer-malformed",
+                "transaction ${row.str("id") ?: "?"} sets both transfer_group_id and fee_group_id; skipped",
+            )
+        }
+        val cleanTx = allTx - bothGrouped.toSet()
+
         // Transfer fee rows keyed by the transfer group they belong to.
-        val feeRows = backup.rows("transactions")
+        val feeRows = cleanTx
             .filter { !it.str("fee_group_id").isNullOrEmpty() }
             .groupBy { it.str("fee_group_id")!! }
-        val transferGroups = backup.rows("transactions")
+        val transferGroups = cleanTx
             .filter { !it.str("transfer_group_id").isNullOrEmpty() }
             .groupBy { it.str("transfer_group_id")!! }
-        val groupedIds = transferGroups.values.flatten().mapNotNull { it.str("id") }.toSet() +
-            feeRows.values.flatten().mapNotNull { it.str("id") }.toSet()
 
+        // Replay work in chronological order, transfers and plain rows merged
+        // by date (FINDING-12.3). Sort keys are the raw ISO date strings, which
+        // order chronologically; unparseable dates sort last and are skipped by
+        // the row's own validation.
+
+        // [sortDate, transfer marker, payload index] work items merged by date.
+        val work = mutableListOf<Triple<String, Boolean, Int>>()
+        val transferPayloads = mutableListOf<Pair<String, List<JsonObject>>>()
+        val plainPayloads = mutableListOf<JsonObject>()
         for ((groupId, rows) in transferGroups) {
             val out = rows.firstOrNull { it.str("type") == "expense" }
-            val into = rows.firstOrNull { it.str("type") == "income" }
-            fun skipGroup(code: String, detail: String) {
-                val feeCount = feeRows[groupId].orEmpty().size
-                skippedTx += rows.size + feeCount
-                warnings += ImportWarning(code, detail)
-                if (feeCount > 0) {
+            transferPayloads += groupId to rows
+            work += Triple(out?.str("date") ?: rows.firstNotNullOfOrNull { it.str("date") } ?: "\uFFFF", true, transferPayloads.size - 1)
+        }
+        for (row in cleanTx) {
+            if (!row.str("transfer_group_id").isNullOrEmpty() || !row.str("fee_group_id").isNullOrEmpty()) continue
+            plainPayloads += row
+            work += Triple(row.str("date") ?: "\uFFFF", false, plainPayloads.size - 1)
+        }
+        work.sortBy { it.first }
+
+        fun rowCurrency(row: JsonObject): String =
+            row.str("currency")?.takeIf { it.isNotBlank() } ?: fallbackCurrency
+
+        for (item in work) {
+            if (item.second) {
+                val (groupId, rows) = transferPayloads[item.third]
+                fun skipGroup(code: String, detail: String) {
+                    val feeCount = feeRows[groupId].orEmpty().size
+                    skippedTx += rows.size + feeCount
+                    warnings += ImportWarning(code, detail)
+                    if (feeCount > 0) {
+                        warnings += ImportWarning(
+                            "transfer-fee-dropped",
+                            "transfer group $groupId is skipped, so its $feeCount fee row(s) are dropped and listed",
+                        )
+                    }
+                }
+                val out = rows.firstOrNull { it.str("type") == "expense" }
+                val into = rows.firstOrNull { it.str("type") == "income" }
+                if (out == null || into == null || rows.size > 2) {
+                    skipGroup(
+                        "transfer-malformed",
+                        "transfer group $groupId has ${rows.size} rows and no clear out/in pair; skipped",
+                    )
+                    continue
+                }
+                val fromId = out.str("account_id")
+                val toId = into.str("account_id")
+                if (fromId == null || toId == null || fromId !in accounts || toId !in accounts) {
+                    skipGroup(
+                        "transfer-skipped-account",
+                        "transfer group $groupId touches a skipped or unknown account; skipped",
+                    )
+                    continue
+                }
+                // A self-transfer pair would crash Ledger.postTransfer's
+                // from != to guard; skip it instead of aborting the plan.
+                if (fromId == toId) {
+                    skipGroup("transfer-same-account", "transfer group $groupId moves money from $fromId to itself; skipped")
+                    continue
+                }
+                // P-12: transfer rows carry a currency too; non-EGP is skipped and listed.
+                if (rowCurrency(out) != Currency.EGP.code || rowCurrency(into) != Currency.EGP.code) {
+                    skipGroup(
+                        "transfer-non-egp",
+                        "transfer group $groupId is tagged ${rowCurrency(out)}/${rowCurrency(into)}; skipped (EGP only)",
+                    )
+                    continue
+                }
+                val amount = out.money("amount", warnings, "transfer $groupId amount")
+                val intoAmount = into.money("amount", warnings, "transfer $groupId destination amount")
+                val date = out.localDate("date")
+                if (amount == null || amount <= Money.zero(Currency.EGP) || date == null) {
+                    skipGroup("transfer-invalid", "transfer group $groupId has a bad amount or date; skipped")
+                    continue
+                }
+                // A mismatched pair is a cross-currency transfer (F-023, LATER)
+                // or corrupt data; never post only one side's amount.
+                if (intoAmount == null || intoAmount != amount) {
+                    skipGroup(
+                        "transfer-mismatched-amount",
+                        "transfer group $groupId has mismatched out/in amounts (cross-currency or corrupt); skipped",
+                    )
+                    continue
+                }
+                val note = out.str("note")?.ifBlank { null }
+                val fees = feeRows[groupId].orEmpty()
+                val feeRow = fees.firstOrNull()
+                if (fees.size > 1) {
+                    skippedTx += fees.size - 1
                     warnings += ImportWarning(
-                        "transfer-fee-dropped",
-                        "transfer group $groupId is skipped, so its $feeCount fee row(s) are dropped and listed",
+                        "transfer-extra-fees",
+                        "transfer group $groupId has ${fees.size} fee rows; only the first is imported",
                     )
                 }
-            }
-            if (out == null || into == null || rows.size > 2) {
-                skipGroup(
-                    "transfer-malformed",
-                    "transfer group $groupId has ${rows.size} rows and no clear out/in pair; skipped",
+                val feeNonEgp = feeRow != null && feeRow.let { rowCurrency(it) != Currency.EGP.code }
+                val fee = if (feeNonEgp) null else feeRow?.money("amount", warnings, "transfer $groupId fee")
+                    ?.takeIf { it > Money.zero(Currency.EGP) }
+                val feeAccountId = feeRow?.str("account_id")?.takeIf { it in accounts }
+                val feeImported = feeRow != null && !feeNonEgp && fee != null && feeAccountId != null
+                if (feeRow != null && !feeImported) {
+                    skippedTx++
+                    warnings += ImportWarning(
+                        "transfer-fee-dropped",
+                        "the fee of transfer group $groupId " +
+                            (if (feeNonEgp) "is tagged non-EGP" else if (feeAccountId == null) "is paid from a skipped account" else "has a bad amount") +
+                            "; fee dropped and listed",
+                    )
+                }
+                val posted = ledger.postTransfer(
+                    fromAccountId = fromId,
+                    toAccountId = toId,
+                    amount = amount,
+                    date = date,
+                    createdAt = now,
+                    fee = if (feeImported) fee else null,
+                    feeAccountId = if (feeImported) feeAccountId else null,
+                    feeCategoryId = if (feeImported) FALLBACK_EXPENSE_CATEGORY else null,
+                    note = note,
                 )
-                continue
+                events += posted.map { it.copy(source = EventSource.IMPORT) }
+                importedTx += rows.size + (if (feeImported) 1 else 0)
+            } else {
+                val row = plainPayloads[item.third]
+                val id = row.str("id") ?: "?"
+                val type = row.str("type")
+                val accountId = row.str("account_id")
+                if (accountId == null || accountId !in accounts) {
+                    skippedTx++
+                    warnings += ImportWarning("transaction-skipped-account", "transaction $id touches a skipped or unknown account; skipped")
+                    continue
+                }
+                val currency = rowCurrency(row)
+                if (currency != Currency.EGP.code) {
+                    skippedTx++
+                    warnings += ImportWarning("transaction-non-egp", "transaction $id is in $currency; skipped (EGP only)")
+                    continue
+                }
+                val amount = row.money("amount", warnings, "transaction $id amount")
+                val date = row.localDate("date")
+                if (amount == null || amount <= Money.zero(Currency.EGP) || date == null) {
+                    skippedTx++
+                    warnings += ImportWarning("transaction-invalid", "transaction $id has a bad amount or date; skipped")
+                    continue
+                }
+                val rawCategory = row.str("category_id")
+                val note = row.str("note")?.ifBlank { null }
+                val posted = when (type) {
+                    "expense" -> {
+                        val categoryId = pickCategory(rawCategory, categories, CategoryKind.EXPENSE, FALLBACK_EXPENSE_CATEGORY, warnings, id)
+                        ledger.postExpense(accountId, categoryId, amount, date, now, note, EventSource.IMPORT)
+                    }
+                    "income" -> {
+                        val categoryId = pickCategory(rawCategory, categories, CategoryKind.INCOME, FALLBACK_INCOME_CATEGORY, warnings, id)
+                        ledger.postIncome(accountId, categoryId, amount, date, now, note, EventSource.IMPORT)
+                    }
+                    else -> {
+                        skippedTx++
+                        warnings += ImportWarning("transaction-unknown-type", "transaction $id has type '$type'; skipped")
+                        null
+                    }
+                }
+                if (posted != null) {
+                    events += posted
+                    importedTx++
+                } else if (type == "expense" || type == "income") {
+                    skippedTx++
+                }
             }
-            val fromId = out.str("account_id")
-            val toId = into.str("account_id")
-            if (fromId == null || toId == null || fromId !in accounts || toId !in accounts) {
-                skipGroup(
-                    "transfer-skipped-account",
-                    "transfer group $groupId touches a skipped or unknown account; skipped",
-                )
-                continue
-            }
-            val amount = out.money("amount", warnings, "transfer $groupId amount")
-            val date = out.localDate("date")
-            if (amount == null || amount <= Money.zero(Currency.EGP) || date == null) {
-                skipGroup("transfer-invalid", "transfer group $groupId has a bad amount or date; skipped")
-                continue
-            }
-            val note = out.str("note")?.ifBlank { null }
-            val fees = feeRows[groupId].orEmpty()
-            val feeRow = fees.firstOrNull()
-            if (fees.size > 1) {
-                skippedTx += fees.size - 1
-                warnings += ImportWarning(
-                    "transfer-extra-fees",
-                    "transfer group $groupId has ${fees.size} fee rows; only the first is imported",
-                )
-            }
-            val fee = feeRow?.money("amount", warnings, "transfer $groupId fee")
-                ?.takeIf { it > Money.zero(Currency.EGP) }
-            val feeAccountId = feeRow?.str("account_id")?.takeIf { it in accounts }
-            val feeImported = feeRow != null && fee != null && feeAccountId != null
-            if (feeRow != null && !feeImported) {
-                skippedTx++
-                warnings += ImportWarning(
-                    "transfer-fee-dropped",
-                    "the fee of transfer group $groupId " +
-                        (if (feeAccountId == null) "is paid from a skipped account" else "has a bad amount") +
-                        "; fee dropped and listed",
-                )
-            }
-            val posted = ledger.postTransfer(
-                fromAccountId = fromId,
-                toAccountId = toId,
-                amount = amount,
-                date = date,
-                createdAt = now,
-                fee = if (feeImported) fee else null,
-                feeAccountId = if (feeImported) feeAccountId else null,
-                feeCategoryId = if (feeImported) FALLBACK_EXPENSE_CATEGORY else null,
-                note = note,
-            )
-            events += posted.map { it.copy(source = EventSource.IMPORT) }
-            importedTx += rows.size + (if (feeImported) 1 else 0)
         }
 
         // Fee groups with no matching transfer group are never read above; skip
@@ -244,56 +363,6 @@ object Importer {
                 "transfer-fee-orphan",
                 "${fees.size} fee row(s) reference transfer group $feeGroupId, which does not exist; skipped",
             )
-        }
-
-        val plainRows = backup.rows("transactions")
-            .filter { it.str("id") !in groupedIds }
-            .sortedBy { it.str("date") ?: "" }
-        for (row in plainRows) {
-            val id = row.str("id") ?: "?"
-            val type = row.str("type")
-            val accountId = row.str("account_id")
-            if (accountId == null || accountId !in accounts) {
-                skippedTx++
-                warnings += ImportWarning("transaction-skipped-account", "transaction $id touches a skipped or unknown account; skipped")
-                continue
-            }
-            val currency = row.str("currency")?.takeIf { it.isNotBlank() } ?: "EGP"
-            if (currency != Currency.EGP.code) {
-                skippedTx++
-                warnings += ImportWarning("transaction-non-egp", "transaction $id is in $currency; skipped (EGP only)")
-                continue
-            }
-            val amount = row.money("amount", warnings, "transaction $id amount")
-            val date = row.localDate("date")
-            if (amount == null || amount <= Money.zero(Currency.EGP) || date == null) {
-                skippedTx++
-                warnings += ImportWarning("transaction-invalid", "transaction $id has a bad amount or date; skipped")
-                continue
-            }
-            val rawCategory = row.str("category_id")
-            val note = row.str("note")?.ifBlank { null }
-            val posted = when (type) {
-                "expense" -> {
-                    val categoryId = pickCategory(rawCategory, categories, CategoryKind.EXPENSE, FALLBACK_EXPENSE_CATEGORY, warnings, id)
-                    ledger.postExpense(accountId, categoryId, amount, date, now, note, EventSource.IMPORT)
-                }
-                "income" -> {
-                    val categoryId = pickCategory(rawCategory, categories, CategoryKind.INCOME, FALLBACK_INCOME_CATEGORY, warnings, id)
-                    ledger.postIncome(accountId, categoryId, amount, date, now, note, EventSource.IMPORT)
-                }
-                else -> {
-                    skippedTx++
-                    warnings += ImportWarning("transaction-unknown-type", "transaction $id has type '$type'; skipped")
-                    null
-                }
-            }
-            if (posted != null) {
-                events += posted
-                importedTx++
-            } else if (type == "expense" || type == "income") {
-                skippedTx++
-            }
         }
 
         // ── Reconciliation: old stored balance vs replayed balance ───────────
