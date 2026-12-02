@@ -207,4 +207,13 @@ class Gam3yaTest {
         assertFailsWith<IllegalArgumentException> { l.receiveGam3yaPot(reset.copy(contributionsPaid = 3), "cash", d(4), t0) }
         assertEquals(egp("50000"), l.balanceOf("cash"))
     }
+
+    // DeepSeek P-09 round 3: a failed start must not leave an orphan binding.
+    @Test fun failed_start_does_not_leave_the_claim_account_bound() {
+        val l = ledger()
+        l.startGam3ya("claim", "owed", 2, egp("100"), 1)
+        assertFailsWith<IllegalArgumentException> { l.startGam3ya("claim2", "owed", 2, egp("100"), 1) }
+        assertTrue(!l.isAccountBound("claim2"))
+        l.startGam3ya("claim2", "owed2", 2, egp("100"), 1)
+    }
 }

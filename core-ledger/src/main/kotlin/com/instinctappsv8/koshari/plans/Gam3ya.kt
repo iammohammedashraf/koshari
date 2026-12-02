@@ -111,6 +111,10 @@ fun Ledger.startGam3ya(
     require(accounts[obligationAccountId]?.kind == AccountKind.PAYLATER) {
         "the Gam3ya obligation needs a PAYLATER-kind (liability) account"
     }
+    // Check BOTH accounts are free before binding either: a failed start must not leave one bound.
+    require(!isAccountBound(claimAccountId) && !isAccountBound(obligationAccountId)) {
+        "a Gam3ya account already belongs to a Gam3ya or debt"
+    }
     require(balanceOf(claimAccountId).isZero() && balanceOf(obligationAccountId).isZero()) {
         "the Gam3ya accounts must start empty"
     }
