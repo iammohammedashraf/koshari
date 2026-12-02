@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.data
 
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Ledger
 
 /**
@@ -13,7 +14,7 @@ import com.instinctappsv8.koshari.ledger.Ledger
  * Synchronous on purpose: threading belongs to the domain layer (docs/03 3.2,
  * layer 4), which will call this off the main thread.
  */
-class LedgerStore(private val db: KoshariDatabase) {
+class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     /**
      * Persist freshly posted events. [fromSeqExclusive] is the caller's high-
@@ -27,7 +28,26 @@ class LedgerStore(private val db: KoshariDatabase) {
      * Everything here runs inside a single transaction, so a failed save
      * leaves the database exactly as it was.
      */
-    fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
+    override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
+        db.runInTransaction { savePostingInside(ledger, fromSeqExclusive) }
+    }
+
+    override fun saveAccountWithOpening(
+        account: Account,
+        openingEventId: String?,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+    ) {
+        // One transaction: a rejected watermark must not leave the account
+        // persisted without its opening balance (LedgerRepository contract).
+        db.runInTransaction {
+            db.accountDao().upsertAll(listOf(account.toEntity(openingEventId)))
+            savePostingInside(ledger, fromSeqExclusive)
+        }
+    }
+
+    /** Caller must already be inside a Room transaction. */
+    private fun savePostingInside(ledger: Ledger, fromSeqExclusive: Int) {
         val events = ledger.events
         val reversed = ledger.persistedReversedEventIds
         val nonReversible = ledger.persistedProtectedEventIds
@@ -36,33 +56,31 @@ class LedgerStore(private val db: KoshariDatabase) {
             event.toEntities(seq = index, reversed = event.id in reversed,
                 nonReversible = event.id in nonReversible)
         }
-        db.runInTransaction {
-            // The database is the source of truth for what is already stored.
-            val persistedMax = db.eventDao().maxSeq()
-            require(fromSeqExclusive == persistedMax) {
-                "caller watermark fromSeqExclusive=$fromSeqExclusive does not match persisted maxSeq=$persistedMax"
-            }
-            val newRows = rows.filter { it.first.seq > persistedMax }
-            db.eventDao().insertPosting(
-                newRows.map { it.first },
-                newRows.flatMap { it.second },
-                // Reversal/protection flags only ever flip false -> true, so a
-                // save touches flagged rows and the rows it just inserted
-                // instead of rewriting every historical event.
-                flags = rows.filter { it.first.reversed || it.first.nonReversible || it.first.seq > persistedMax }
-                    .map { it.first },
-            )
-            db.versionDao().upsertAll(
-                ledger.persistedSnapshotVersions.map { (id, v) -> EntityVersionEntity(id, v) },
-            )
+        // The database is the source of truth for what is already stored.
+        val persistedMax = db.eventDao().maxSeq()
+        require(fromSeqExclusive == persistedMax) {
+            "caller watermark fromSeqExclusive=$fromSeqExclusive does not match persisted maxSeq=$persistedMax"
         }
+        val newRows = rows.filter { it.first.seq > persistedMax }
+        db.eventDao().insertPosting(
+            newRows.map { it.first },
+            newRows.flatMap { it.second },
+            // Reversal/protection flags only ever flip false -> true, so a
+            // save touches flagged rows and the rows it just inserted
+            // instead of rewriting every historical event.
+            flags = rows.filter { it.first.reversed || it.first.nonReversible || it.first.seq > persistedMax }
+                .map { it.first },
+        )
+        db.versionDao().upsertAll(
+            ledger.persistedSnapshotVersions.map { (id, v) -> EntityVersionEntity(id, v) },
+        )
     }
 
-    fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap()) {
+    override fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String>) {
         db.accountDao().upsertAll(accounts.map { it.toEntity(openingEventIds[it.id]) })
     }
 
-    fun saveCategories(categories: Collection<Category>) {
+    override fun saveCategories(categories: Collection<Category>) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })
     }
 
@@ -72,7 +90,7 @@ class LedgerStore(private val db: KoshariDatabase) {
      * between the leg and event queries could otherwise pair new events with
      * no legs.
      */
-    fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
+    override fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
         val accounts = db.accountDao().all().map { it.toModel() }.associateBy { it.id }
         val categories = db.categoryDao().all().map { it.toModel() }.associateBy { it.id }
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }

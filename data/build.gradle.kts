@@ -18,6 +18,7 @@ dependencies {
     // compile classpath, so these are api, not implementation.
     api(project(":core-money"))
     api(project(":core-ledger"))
+    api(project(":domain"))
     implementation("androidx.room:room-runtime:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5:2.4.21")

@@ -136,4 +136,51 @@ class LedgerStoreTest {
         loaded.requireCurrentSnapshot("plan-1", 2)
         db.close()
     }
+
+    /** FINDING-8.2: account + opening posting + link commit atomically. */
+    @Test
+    fun `saveAccountWithOpening persists account, link and event in one commit`() {
+        val (db, store) = newStore()
+        store.saveCategories(listOf(opening, food))
+        val wallet = Account("acc-wallet", "Wallet", AccountKind.CASH)
+        val all = accounts + (wallet.id to wallet)
+        val ledger = Ledger(all, categories)
+        val openingEvent =
+            ledger.postOpeningBalance(wallet.id, egp("500.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+
+        store.saveAccountWithOpening(wallet, openingEvent.id, ledger, fromSeqExclusive = -1)
+
+        val loaded = store.load()
+        assertEquals(egp("500.00"), loaded.balanceOf(wallet.id))
+        assertEquals(1, loaded.events.size)
+        val row = db.accountDao().all().single { it.id == wallet.id }
+        assertEquals(openingEvent.id, row.openingEventId)
+        db.close()
+    }
+
+    /** FINDING-8.2: a stale watermark rolls the account insert back too. */
+    @Test
+    fun `saveAccountWithOpening with a stale watermark rolls back the account row`() {
+        val (db, store) = newStore()
+        store.saveCategories(listOf(opening, food))
+        // Seed one committed posting so a wrong watermark is observable.
+        val seed = Ledger(accounts, categories)
+        val seedEvent =
+            seed.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        store.saveAccounts(listOf(cash), mapOf(cash.id to seedEvent.id))
+        store.savePosting(seed, fromSeqExclusive = -1)
+        val wallet = Account("acc-wallet", "Wallet", AccountKind.CASH)
+        val ledger = Ledger(accounts + (wallet.id to wallet), categories)
+        val openingEvent =
+            ledger.postOpeningBalance(wallet.id, egp("500.00"), opening.id, LocalDate.of(2026, 1, 2), tick(1))
+
+        assertFailsWith<IllegalArgumentException> {
+            store.saveAccountWithOpening(wallet, openingEvent.id, ledger, fromSeqExclusive = 5)
+        }
+
+        // The account insert rolled back with the transaction; the trail is unchanged.
+        assertEquals(listOf(cash.id), db.accountDao().all().map { it.id })
+        assertEquals(1, db.eventDao().count())
+        db.close()
+    }
 }
