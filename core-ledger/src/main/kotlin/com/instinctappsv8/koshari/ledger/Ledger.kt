@@ -14,6 +14,10 @@ import java.time.LocalDate
  * In-memory reference implementation of the posting rules. The data layer
  * (Room) persists the same events and legs; every multi-record change there
  * runs in one database transaction.
+ *
+ * Threading (S-5): this reference model is single-threaded; callers must
+ * serialize access. Concurrency safety arrives with the Room data layer,
+ * where every multi-record change runs inside one database transaction.
  */
 class Ledger(
     accounts: Map<String, Account>,

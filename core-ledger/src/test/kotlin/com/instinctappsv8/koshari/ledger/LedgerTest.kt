@@ -246,6 +246,9 @@ class LedgerTest {
     @Test
     fun `P-20 transfers and repayments are never income or expense`() {
         open(cib, "10000.00")
+        // Explicit zero opening (S-9): P-02 says opening balances are events,
+        // so no account balance appears from thin air, even 0.00.
+        open(cash, "0.00")
         ledger.postTransfer(cib.id, cash.id, egp("1000.00"), day1, tLater())
         ledger.postIncome(cib.id, salary.id, egp("12000.00"), day1, tLater())
         // Only the explicit expense events count; the transfer created none.
