@@ -216,4 +216,14 @@ class Gam3yaTest {
         assertTrue(!l.isAccountBound("claim2"))
         l.startGam3ya("claim2", "owed2", 2, egp("100"), 1)
     }
+
+    // DeepSeek P-09 round 4: pre-seeded reserved-note events must not count as history.
+    @Test fun accounts_with_prior_history_cannot_start_a_gam3ya() {
+        val l = ledger()
+        l.postTransfer("cash", "claim", egp("10"), d(1), t0, note = "Gam3ya contribution")
+        l.postTransfer("claim", "cash", egp("10"), d(1), t0)
+        assertEquals(egp("0"), l.balanceOf("claim"))
+        assertFailsWith<IllegalArgumentException> { l.startGam3ya("claim", "owed", 2, egp("100"), 1) }
+        assertTrue(!l.isAccountBound("claim") && !l.isAccountBound("owed"))
+    }
 }

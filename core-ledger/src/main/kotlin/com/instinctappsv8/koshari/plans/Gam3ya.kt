@@ -115,8 +115,10 @@ fun Ledger.startGam3ya(
     require(!isAccountBound(claimAccountId) && !isAccountBound(obligationAccountId)) {
         "a Gam3ya account already belongs to a Gam3ya or debt"
     }
-    require(balanceOf(claimAccountId).isZero() && balanceOf(obligationAccountId).isZero()) {
-        "the Gam3ya accounts must start empty"
+    // Zero balances are not enough: prior events (even net-zero ones with a reserved note) would be
+    // counted as this Gam3ya's history (DeepSeek P-09 round 4). The accounts must be untouched.
+    require(events.none { e -> e.legs.any { it.accountId == claimAccountId || it.accountId == obligationAccountId } }) {
+        "the Gam3ya accounts must be new accounts with no history"
     }
     val g = Gam3ya(newId(), claimAccountId, obligationAccountId, members, monthly, turnMonth)
     bindEntityAccount(g.claimKey(), claimAccountId, g.fingerprint)
