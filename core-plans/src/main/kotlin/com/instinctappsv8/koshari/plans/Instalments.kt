@@ -92,6 +92,9 @@ fun Ledger.createInstalmentPlan(
         is FeeMode.Fixed -> feeMode.fee
     }
     require(fee.currency == price.currency) { "fixed fee currency must match the price currency" }
+    require(fee >= Money.zero(price.currency)) {
+        "a finance charge cannot be negative, got ${fee.format()}"
+    }
     postExpense(paylaterAccountId, purchaseCategoryId, price, purchaseDate, createdAt,
         note = "Instalment purchase", source = EventSource.MANUAL)
 
@@ -108,6 +111,7 @@ fun Ledger.createInstalmentPlan(
         )
     }
     val plan = InstalmentPlan(newId(), paylaterAccountId, financeChargeCategoryId, price, fee, rows)
+    recordSnapshot(plan.id, plan.rows.hashCode())
 
     if (!downPayment.isZero()) {
         // The schedule already excludes the down payment (principal parts are
@@ -132,16 +136,22 @@ fun Ledger.recogniseInstalmentFee(
 ): InstalmentPlan {
     val row = plan.rows.first { it.id == rowId }
     require(!row.feeRecognised) { "row fee already recognised" }
+    requireCurrentSnapshot(plan.id, plan.rows.hashCode())
     if (!row.feeDue.isZero()) {
-        postExpense(
+        val posted = postExpense(
             plan.paylaterAccountId, plan.financeChargeCategoryId, row.feeDue,
             row.dueDate, createdAt,
             note = "Instalment finance charge", source = EventSource.RECURRING,
         )
+        // Reversing the expense would leave the row claiming a recognised fee
+        // the ledger no longer owes; correct with a new entry instead.
+        protectFromReversal(posted.id)
     }
-    return plan.copy(rows = plan.rows.map {
+    val updated = plan.copy(rows = plan.rows.map {
         if (it.id == rowId) it.copy(feeRecognised = true) else it
     })
+    recordSnapshot(plan.id, updated.rows.hashCode())
+    return updated
 }
 
 /** Outstanding liability of the plan as posted on the ledger (account-wide:
@@ -175,6 +185,7 @@ fun Ledger.payInstalment(
     createdAt: Instant,
 ): InstalmentPlan {
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
+    requireCurrentSnapshot(plan.id, plan.rows.hashCode())
     // The limit is this plan's own rows, not the shared account balance:
     // two plans on one pay-later account cannot spend each other's liability.
     val outstanding = plan.payableOutstanding()
@@ -203,5 +214,7 @@ fun Ledger.payInstalment(
     // Reversing the transfer would restore the balance while the rows keep
     // the payment; a mistaken payment gets a correcting entry instead.
     protectFromReversal(posted[0].id)
-    return plan.copy(rows = rows)
+    val updated = plan.copy(rows = rows)
+    recordSnapshot(plan.id, updated.rows.hashCode())
+    return updated
 }

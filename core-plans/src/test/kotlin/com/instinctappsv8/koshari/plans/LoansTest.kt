@@ -259,3 +259,114 @@ class LoansTest {
         assertTrue(ledger.integrityCheck().isEmpty())
     }
 }
+
+class LoansGuardTest {
+
+    private val bank = Account("acc-bank", "CIB", AccountKind.BANK)
+    private val loanAcc = Account("acc-loan", "Personal loan", AccountKind.PAYLATER)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val interest = Category("cat-int", "Loan interest", CategoryKind.EXPENSE)
+    private val ledger = Ledger(
+        accounts = listOf(bank, loanAcc).associateBy { it.id },
+        categories = listOf(opening, interest).associateBy { it.id },
+    )
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun funded() {
+        ledger.postOpeningBalance(bank.id, egp("5000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+    }
+
+    private fun smallLoan(): Loan {
+        funded()
+        return ledger.disburseLoan(
+            loanAccountId = loanAcc.id,
+            fundingAccountId = bank.id,
+            interestCategoryId = interest.id,
+            principal = egp("100.00"),
+            interest = LoanInterest.Fixed(egp("10.00")),
+            timing = InterestTiming.SPREAD_EVENLY,
+            count = 2,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 10),
+            createdAt = tick(1),
+        )
+    }
+
+    @Test
+    fun `negative fixed interest is rejected before disbursement`() {
+        funded()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(loanAcc.id, bank.id, interest.id, egp("100.00"),
+                LoanInterest.Fixed(egp("-10.00")), InterestTiming.SPREAD_EVENLY, 2,
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 1, 10), tick(1))
+        }
+        assertEquals(egp("5000.00"), ledger.balanceOf(bank.id))
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `negative flat rate interest is rejected before disbursement`() {
+        funded()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(loanAcc.id, bank.id, interest.id, egp("100.00"),
+                LoanInterest.FlatRate(BigDecimal("-0.10"), BigDecimal("1")), InterestTiming.SPREAD_EVENLY, 2,
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 1, 10), tick(1))
+        }
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `a negative payoff quote is rejected and the loan stays open`() {
+        val loan = smallLoan()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(loan, egp("-10.00"), bank.id, LocalDate.of(2026, 1, 20), tick(5))
+        }
+        assertFalse(loan.closed)
+        assertEquals(egp("5100.00"), ledger.balanceOf(bank.id))
+        assertEquals(egp("-100.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `a stale loan snapshot cannot post a second payment`() {
+        var loan = smallLoan()
+        val stale = loan
+        loan = ledger.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(10))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(stale, egp("10.00"), bank.id, LocalDate.of(2026, 2, 2), tick(11))
+        }
+        assertEquals(egp("5000.00"), ledger.balanceOf(bank.id))
+        assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `a stale loan snapshot cannot post a second payoff`() {
+        var loan = smallLoan()
+        val stale = loan
+        loan = ledger.payoffLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 1, 20), tick(5))
+        assertTrue(loan.closed)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(stale, egp("100.00"), bank.id, LocalDate.of(2026, 1, 21), tick(6))
+        }
+    }
+
+    @Test
+    fun `a disbursement cannot be reversed`() {
+        smallLoan()
+        val disbursement = ledger.events.first { it.note == "Loan disbursement" }
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(disbursement.id, LocalDate.of(2026, 1, 12), tick(9)) }
+        assertEquals(egp("-100.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `an interest recognition cannot be reversed`() {
+        var loan = smallLoan()
+        loan = ledger.recogniseLoanInterest(loan, loan.rows[0].id, tick(10))
+        val recognition = ledger.events.first { it.note == "Loan interest" }
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(recognition.id, LocalDate.of(2026, 2, 1), tick(11)) }
+        assertEquals(egp("-105.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(egp("105.00"), ledger.loanOutstanding(loan))
+    }
+}

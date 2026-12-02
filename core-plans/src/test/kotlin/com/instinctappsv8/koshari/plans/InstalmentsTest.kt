@@ -282,3 +282,59 @@ class InstalmentsTest {
         assertTrue(ledger.integrityCheck().isEmpty())
     }
 }
+
+class InstalmentsGuardTest {
+
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val plan = Account("acc-plan", "Phone plan", AccountKind.PAYLATER)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val electronics = Category("cat-elec", "Electronics", CategoryKind.EXPENSE)
+    private val finance = Category("cat-fin", "Finance charges", CategoryKind.EXPENSE)
+    private val ledger = Ledger(
+        accounts = listOf(cash, plan).associateBy { it.id },
+        categories = listOf(opening, electronics, finance).associateBy { it.id },
+    )
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun smallPlan(): InstalmentPlan {
+        ledger.postOpeningBalance(cash.id, egp("5000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+        return ledger.createInstalmentPlan(
+            paylaterAccountId = plan.id,
+            purchaseCategoryId = electronics.id,
+            financeChargeCategoryId = finance.id,
+            price = egp("100.00"),
+            feeMode = FeeMode.Fixed(egp("10.00")),
+            count = 2,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 15),
+            createdAt = tick(1),
+        )
+    }
+
+    @Test
+    fun `a negative fixed finance charge is rejected before posting`() {
+        ledger.postOpeningBalance(cash.id, egp("5000.00"), opening.id,
+            LocalDate.of(2026, 1, 1), t0)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.createInstalmentPlan(plan.id, electronics.id, finance.id, egp("100.00"),
+                FeeMode.Fixed(egp("-10.00")), 2, LocalDate.of(2026, 2, 1),
+                LocalDate.of(2026, 1, 15), tick(1))
+        }
+        assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
+    }
+
+    @Test
+    fun `a stale plan snapshot cannot post a second payment`() {
+        var p = smallPlan()
+        val stale = p
+        p = ledger.payInstalment(p, egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(10))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payInstalment(stale, egp("10.00"), cash.id, LocalDate.of(2026, 2, 2), tick(11))
+        }
+        assertEquals(egp("4900.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("0.00"), ledger.balanceOf(plan.id))
+    }
+}
