@@ -54,16 +54,28 @@ class Ledger(
      * account or invent terms. The data layer persists and restores these.
      */
     private val entityFingerprints = mutableMapOf<String, String>()
+    private val entityBoundAt = mutableMapOf<String, Int>()
     private val accountOwners = mutableMapOf<String, String>()
 
     fun isAccountBound(accountId: String): Boolean = accountId in accountOwners
 
-    fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
+    private var boundPostingAllowed = false
+
+    /** Only the audited debt operations (same module) may post on a debt's tracking account. */
+    internal fun <T> allowBoundPosting(block: () -> T): T {
+        val before = boundPostingAllowed
+        boundPostingAllowed = true
+        try { return block() } finally { boundPostingAllowed = before }
+    }
+
+    internal fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
+        require(entityId.isNotBlank() && fingerprint.isNotBlank()) { "entity id and fingerprint are required" }
         require(entityId !in entityFingerprints) { "entity $entityId is already bound" }
         require(accountId !in accountOwners) { "account $accountId already belongs to another debt" }
         require(accountId in accounts) { "unknown account $accountId" }
         entityFingerprints[entityId] = fingerprint
         accountOwners[accountId] = entityId
+        entityBoundAt[entityId] = _events.size
     }
 
     fun requireEntityBinding(entityId: String, accountId: String, fingerprint: String) {
@@ -148,9 +160,102 @@ class Ledger(
      * reversal carries negated legs and links back with reversesEventId.
      * Reversing twice is rejected.
      */
-    fun reverse(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent {
+    fun reverse(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String? = null): LedgerEvent =
+        reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = false)
+
+    /**
+     * Child events of an issued entity (a debt's settlements and write-offs):
+     * the ledger, not the caller's object, decides which event belongs to which
+     * child. Only these events can be reversed through [correctChildEvent]; a
+     * protected event outside this registry (a loan principal, a plan payment)
+     * can never be reversed by a correction.
+     */
+    private val childEvents = mutableMapOf<Pair<String, String>, Pair<String, String>>()
+    private val correctedChildren = mutableSetOf<Pair<String, String>>()
+    private val confirmations = mutableMapOf<Pair<String, String>, String>()
+
+    /**
+     * Register the event a debt's settlement posted. Only an event posted AFTER
+     * the entity was bound, touching its bound account, and not a reversal can
+     * be registered: a loan principal, a plan payment or a reversal cannot.
+     * [meta] (kind, amount, date) is compared on every later posting.
+     */
+    internal fun registerChildEvent(entityId: String, childId: String, eventId: String, meta: String) {
+        require(entityId in entityFingerprints) { "entity $entityId is not bound" }
+        val index = _events.indexOfFirst { it.id == eventId }
+        require(index >= 0 && eventId in nonReversibleEventIds) { "unknown or unprotected event $eventId" }
+        val event = _events[index]
+        require(index >= entityBoundAt.getValue(entityId)) { "event $eventId predates the entity" }
+        require(event.kind != EventKind.REVERSAL) { "a reversal cannot be a child event" }
+        val account = accountOwners.entries.first { it.value == entityId }.key
+        require(event.legs.any { it.accountId == account }) { "event $eventId does not touch the entity's account" }
+        // The ledger checks the claimed amount and date against the event itself (DeepSeek17r4), never the caller's word.
+        val parts = meta.split("|")
+        require(parts.size == 3) { "settlement meta must be kind|amount|date" }
+        val movedOnAccount = event.legs.filter { it.accountId == account }.sumOf { it.amount.minor }
+        require(parts[1].toLongOrNull() == kotlin.math.abs(movedOnAccount)) {
+            "settlement amount does not match what the event moved on the account"
+        }
+        require(parts[2] == event.effectiveDate.toString()) { "settlement date does not match the event's date" }
+        require(childId.isNotBlank() && (entityId to childId) !in childEvents) { "child $childId is already registered" }
+        require(childEvents.values.none { it.first == eventId }) { "event $eventId already belongs to a child" }
+        childEvents[entityId to childId] = eventId to meta
+    }
+
+    fun childEventId(entityId: String, childId: String): String? = childEvents[entityId to childId]?.first
+
+    fun childMeta(entityId: String, childId: String): String? = childEvents[entityId to childId]?.second
+
+    fun childIds(entityId: String): Set<String> = childEvents.keys.filter { it.first == entityId }.map { it.second }.toSet()
+
+    fun isChildCorrected(entityId: String, childId: String): Boolean = (entityId to childId) in correctedChildren
+
+    /** Record what the user was shown; a correction needs this exact token (latest preview wins). */
+    internal fun issueConfirmation(entityId: String, childId: String, token: String) {
+        require(childId.isNotBlank() && token.isNotBlank()) { "confirmation needs a child and a token" }
+        confirmations[entityId to childId] = token
+    }
+
+    /**
+     * Audited correction of one registered child event (A-01). Needs the token
+     * from [issueConfirmation]; reverses the event (the original stays, the
+     * reversal is protected) and marks the child corrected. The owning record
+     * must record the correction in the same step.
+     */
+    internal fun correctChildEvent(
+        entityId: String,
+        childId: String,
+        effectiveDate: LocalDate,
+        createdAt: Instant,
+        note: String,
+        confirmationToken: String,
+    ): LedgerEvent {
+        val key = entityId to childId
+        val eventId = requireNotNull(childEvents[key]?.first) { "no registered event for $childId" }
+        require(key !in correctedChildren) { "$childId is already corrected" }
+        require(confirmations[key] == confirmationToken) { "the correction was not confirmed as shown" }
+        require(effectiveDate >= eventById.getValue(eventId).effectiveDate) {
+            "a correction cannot be dated before the event it corrects"
+        }
+        val reversal = allowBoundPosting { reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true) }
+        nonReversibleEventIds += reversal.id
+        correctedChildren += key
+        confirmations.remove(key)
+        return reversal
+    }
+
+    val persistedChildEvents: Map<Pair<String, String>, Pair<String, String>> get() = childEvents.toMap()
+    val persistedCorrectedChildren: Set<Pair<String, String>> get() = correctedChildren.toSet()
+
+    private fun reverseEvent(
+        eventId: String,
+        effectiveDate: LocalDate,
+        createdAt: Instant,
+        note: String?,
+        allowProtected: Boolean,
+    ): LedgerEvent {
         val original = eventById[eventId] ?: throw IllegalArgumentException("unknown event $eventId")
-        require(eventId !in nonReversibleEventIds) {
+        require(allowProtected || eventId !in nonReversibleEventIds) {
             "event $eventId cannot be reversed; post a correcting entry instead"
         }
         require(eventId !in reversedIds) { "event $eventId is already reversed" }
@@ -230,6 +335,11 @@ class Ledger(
             "only a REVERSAL carries reversesEventId; reversals go through reverse()"
         }
         validateLegs(replacement)
+        // A replacement on a debt-bound account would be refused at post time, AFTER the original was
+        // reversed: refuse it up front so a rejected edit leaves the original active (CodeRabbit17).
+        require(boundPostingAllowed || replacement.legs.none { it.accountId != null && it.accountId in accountOwners }) {
+            "a debt's tracking account can only be changed through the debt operations"
+        }
         // Validate the COMPLETE edit before committing either event: reversal
         // legs plus replacement legs against the current balances. A rejected
         // replacement leaves the original active.
@@ -347,6 +457,9 @@ class Ledger(
      * the same ids can be retried.
      */
     private fun recordAll(events: List<LedgerEvent>) {
+        require(boundPostingAllowed || events.none { e -> e.legs.any { it.accountId != null && it.accountId in accountOwners } }) {
+            "a debt's tracking account can only be changed through the debt operations"
+        }
         val deltasPerEvent = events.map { event ->
             val deltas = mutableMapOf<String, Money>()
             for (leg in event.legs) {
