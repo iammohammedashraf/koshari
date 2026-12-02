@@ -335,6 +335,11 @@ class Ledger(
             "only a REVERSAL carries reversesEventId; reversals go through reverse()"
         }
         validateLegs(replacement)
+        // A replacement on a debt-bound account would be refused at post time, AFTER the original was
+        // reversed: refuse it up front so a rejected edit leaves the original active (CodeRabbit17).
+        require(boundPostingAllowed || replacement.legs.none { it.accountId != null && it.accountId in accountOwners }) {
+            "a debt's tracking account can only be changed through the debt operations"
+        }
         // Validate the COMPLETE edit before committing either event: reversal
         // legs plus replacement legs against the current balances. A rejected
         // replacement leaves the original active.

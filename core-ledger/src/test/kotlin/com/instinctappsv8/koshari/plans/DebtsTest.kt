@@ -5,6 +5,7 @@ import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
@@ -539,5 +540,27 @@ class DebtsTest {
         val used = ledger.accounts.values.first { it.id == cash.id }
         assertFailsWith<IllegalArgumentException> { ledger.lend("Ahmed", cash.id, recv.id, egp("10.00"), d(2), tick(1)) }
         assertTrue(used.id == cash.id)
+    }
+
+    @Test
+    fun `CodeRabbit17 a rejected edit onto a debt account leaves the original active`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        val ordinary = ledger.postExpense(cash.id, writtenOff.id, egp("5.00"), d(3), tick(2))
+        val before = ledger.events.size
+        val cashBefore = ledger.balanceOf(cash.id)
+        val bad = ordinary.copy(id = "replacement-x", legs = ordinary.legs.map { it.copy(id = it.id + "x", accountId = if (it.accountId == cash.id) debt.trackingAccountId else it.accountId) })
+        assertFailsWith<IllegalArgumentException> { ledger.edit(ordinary.id, bad, tick(3)) }
+        assertTrue(ledger.events.size == before)
+        assertTrue(ledger.balanceOf(cash.id) == cashBefore)
+    }
+
+    @Test
+    fun `CodeRabbit17 a settlement with a changed creation time is rejected`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("100.00"), cash.id, d(3), tick(2))
+        val forged = debt.copy(settlements = listOf(debt.settlements.single().copy(createdAt = tick(50))))
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("1.00"), cash.id, d(4), tick(3)) }
     }
 }

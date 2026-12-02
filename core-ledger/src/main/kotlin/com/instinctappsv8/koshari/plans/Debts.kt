@@ -164,6 +164,9 @@ private fun Ledger.requireTrackingMatches(debt: Debt) {
         require(childEventId(debt.id, st.id) == st.eventId && childMeta(debt.id, st.id) == st.meta) {
             "settlement ${st.id} does not match the ledger"
         }
+        require(events.firstOrNull { it.id == st.eventId }?.createdAt == st.createdAt) {
+            "settlement ${st.id} time does not match the ledger event"
+        }
         require(isChildCorrected(debt.id, st.id) == debt.isCorrected(st.id)) {
             "settlement ${st.id} correction state does not match the ledger"
         }
