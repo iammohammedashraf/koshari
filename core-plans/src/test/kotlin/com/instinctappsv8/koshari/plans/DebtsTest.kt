@@ -6,6 +6,7 @@ import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -136,5 +137,109 @@ class DebtsTest {
         }
         assertEquals(egp("400.00"), ledger.balanceOf(cash.id) - egp("9000.00"))
         assertFalse(debt.closed)
+    }
+
+    @Test
+    fun `DeepSeek 2 a forged debt state cannot over-collect`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("500.00"), cash.id, d(3), tick(2))
+        val forged = debt.copy(settlements = emptyList())
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(forged, egp("1000.00"), cash.id, d(4), tick(3))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.writeOffDebt(forged, egp("1000.00"), writtenOff.id, d(4), tick(3))
+        }
+        assertEquals(egp("500.00"), ledger.balanceOf(recv.id))
+        assertEquals(egp("9500.00"), ledger.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `DeepSeek 4 a tracking account is dedicated and of the right kind`() {
+        start()
+        ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.lend("Omar", recv.id, cash.id, egp("10.00"), d(3), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.lend("Omar", payable.id, cash.id, egp("10.00"), d(3), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.borrow("Sara", cash.id, cash.id, egp("10.00"), d(3), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.borrow("Sara", recv.id, cash.id, egp("10.00"), d(3), tick(2))
+        }
+    }
+
+    @Test
+    fun `DeepSeek 5 settlements are stored in date order and carry their ledger event`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("3000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("500.00"), cash.id, d(10), tick(2))
+        debt = ledger.settleDebt(debt, egp("700.00"), cash.id, d(4), tick(3))
+        assertEquals(listOf(d(4), d(10)), debt.settlements.map { it.date })
+        val ids = ledger.events.map { it.id }.toSet()
+        assertTrue(debt.settlements.all { it.eventId in ids })
+    }
+
+    @Test
+    fun `Gemini LOW debt and settlement constructors validate`() {
+        val s = Settlement("s", d(3), tick(1), SettlementKind.PAYMENT, egp("1.00"), "e")
+        assertFailsWith<IllegalArgumentException> { Debt("a", DebtDirection.LENT, " ", "t", egp("10.00"), d(2)) }
+        assertFailsWith<IllegalArgumentException> { Debt("a", DebtDirection.LENT, "A", "t", egp("0.00"), d(2)) }
+        assertFailsWith<IllegalArgumentException> { Debt("a", DebtDirection.LENT, "A", "t", egp("10.00"), d(5), listOf(s)) }
+        assertFailsWith<IllegalArgumentException> { Debt("a", DebtDirection.LENT, "A", "t", egp("0.50"), d(2), listOf(s)) }
+        assertFailsWith<IllegalArgumentException> { Settlement("s", d(3), tick(1), SettlementKind.PAYMENT, egp("0.00"), "e") }
+        assertFailsWith<IllegalArgumentException> { Settlement("s", d(3), tick(1), SettlementKind.PAYMENT, egp("1.00"), " ") }
+    }
+
+    @Test
+    fun `DeepSeek 4 other money in the tracking account fails the debt closed`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        ledger.postTransfer(cash.id, recv.id, egp("50.00"), d(3), tick(2))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.settleDebt(debt, egp("100.00"), cash.id, d(4), tick(3))
+        }
+    }
+
+    @Test
+    fun `DeepSeek16 F1 a forged debt on another account cannot drain it`() {
+        start()
+        val forged = Debt("fake", DebtDirection.LENT, "X", cash.id, egp("10000.00"), d(1))
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("10000.00"), recv.id, d(2), tick(1)) }
+        assertFailsWith<IllegalArgumentException> { ledger.writeOffDebt(forged, egp("10000.00"), writtenOff.id, d(2), tick(1)) }
+        assertEquals(egp("10000.00"), ledger.balanceOf(cash.id))
+        // a real id pointed at a different account is also rejected
+        val real = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(2))
+        val redirected = real.copy(trackingAccountId = cash.id)
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(redirected, egp("1.00"), recv.id, d(3), tick(3)) }
+    }
+
+    @Test
+    fun `DeepSeek16 F2 forged principal and settlements with the right outstanding fail`() {
+        start()
+        val real = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        val paid = ledger.settleDebt(real, egp("500.00"), cash.id, d(3), tick(2))
+        val s = Settlement("s9", d(3), tick(1), SettlementKind.PAYMENT, egp("1000.00"), "x")
+        val forged = paid.copy(principal = egp("1500.00"), settlements = listOf(s))
+        assertEquals(paid.outstanding, forged.outstanding)
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("500.00"), cash.id, d(4), tick(3)) }
+    }
+
+    @Test
+    fun `DeepSeek16 F6 a settled debt's account cannot be reused`() {
+        start()
+        val real = ledger.lend("Ahmed", recv.id, cash.id, egp("100.00"), d(2), tick(1))
+        ledger.settleDebt(real, egp("100.00"), cash.id, d(3), tick(2))
+        assertFailsWith<IllegalArgumentException> { ledger.lend("Omar", recv.id, cash.id, egp("50.00"), d(4), tick(3)) }
+    }
+
+    @Test
+    fun `DeepSeek16 F8 blank ids are rejected`() {
+        assertFailsWith<IllegalArgumentException> { Debt(" ", DebtDirection.LENT, "A", "t", egp("10.00"), d(2)) }
+        assertFailsWith<IllegalArgumentException> { Settlement(" ", d(3), tick(1), SettlementKind.PAYMENT, egp("1.00"), "e") }
     }
 }

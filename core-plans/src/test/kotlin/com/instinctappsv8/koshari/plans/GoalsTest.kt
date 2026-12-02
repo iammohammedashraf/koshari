@@ -126,4 +126,24 @@ class GoalsTest {
         val book = l.earmarkGoal(GoalBook().withGoal(small), "s", "cash", egp("1500"))
         assertEquals(egp("0"), book.remaining("s"))
     }
+
+    @Test fun `CodeRabbit trivial goal map cannot be mutated through a cast`() {
+        val book = GoalBook().withGoal(car)
+        @Suppress("UNCHECKED_CAST")
+        val leaked = book.goals as? MutableMap<String, Goal>
+        runCatching { leaked?.clear() }
+        val other = book.withGoal(Goal("trip", "Trip"))
+        runCatching { (other.goals as? MutableMap<String, Goal>)?.remove("car") }
+        assertTrue("car" in book.goals)
+    }
+
+    @Test
+    fun `DeepSeek16 GoalBook exposed map cannot be mutated by a cast`() {
+        val book = GoalBook().withGoal(car)
+        @Suppress("UNCHECKED_CAST")
+        assertFailsWith<UnsupportedOperationException> {
+            (book.goals as MutableMap<String, Goal>)["x"] = Goal("x", "X")
+        }
+        assertEquals(setOf("car"), book.goals.keys)
+    }
 }
