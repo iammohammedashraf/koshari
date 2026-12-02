@@ -37,6 +37,9 @@ data class Settlement(
     /** The ledger event this settlement posted, for traceability and P-18 audit. */
     val eventId: String,
 ) {
+    /** Kind, amount and date as the ledger registered them. */
+    val meta: String get() = "$kind|${amount.minor}|$date"
+
     init {
         require(id.isNotBlank()) { "settlement id is required" }
         Koshari10.requireEgp(amount)
@@ -57,6 +60,7 @@ data class Correction(
 ) {
     init {
         require(id.isNotBlank() && settlementId.isNotBlank()) { "correction ids are required" }
+        require(reason.isNotBlank()) { "a correction needs a reason" }
         require(reversalEventId.isNotBlank()) { "a correction must reference its ledger reversal" }
     }
 }
@@ -97,8 +101,8 @@ data class Debt(
         require(trackingAccountId.isNotBlank()) { "tracking account id is required" }
         require(settlements.map { it.id }.toSet().size == settlements.size) { "duplicate settlement id" }
         require(corrections.map { it.settlementId }.toSet().size == corrections.size) { "a settlement is corrected once" }
-        require(corrections.all { c -> settlements.any { it.id == c.settlementId } }) {
-            "a correction must refer to a settlement of this debt"
+        require(corrections.all { c -> settlements.any { it.id == c.settlementId && c.date >= it.date } }) {
+            "a correction must refer to a settlement of this debt and not predate it"
         }
         require(active.fold(Money.zero(principal.currency)) { a, x -> a + x.amount } <= principal) {
             "settlements exceed the principal"
@@ -122,6 +126,16 @@ data class Debt(
 
     val closed: Boolean get() = outstanding.isZero()
 
+    /**
+     * The lowest outstanding this debt shows on [from] or any later settlement or
+     * correction date. A new settlement dated [from] must fit under it, so no
+     * dated report ever shows a negative outstanding.
+     */
+    fun minOutstandingFrom(from: LocalDate): Money {
+        val dates = (listOf(from) + settlements.map { it.date } + corrections.map { it.date }).filter { it >= from }
+        return dates.map { outstandingOn(it) }.minByOrNull { it.minor } ?: outstanding
+    }
+
     /** The terms a ledger binds at issue time; a forged copy cannot match them. */
     val fingerprint: String get() = "$direction|$counterparty|${principal.minor}|$date|$trackingAccountId"
 
@@ -144,8 +158,11 @@ data class Debt(
 private fun Ledger.requireTrackingMatches(debt: Debt) {
     requireEntityBinding(debt.id, debt.trackingAccountId, debt.fingerprint)
     // The ledger's own record of which event is which settlement must match the object we were handed.
+    require(childIds(debt.id) == debt.settlements.map { it.id }.toSet()) { "the debt's settlements do not match the ledger" }
     debt.settlements.forEach { st ->
-        require(childEventId(debt.id, st.id) == st.eventId) { "settlement ${st.id} does not match the ledger" }
+        require(childEventId(debt.id, st.id) == st.eventId && childMeta(debt.id, st.id) == st.meta) {
+            "settlement ${st.id} does not match the ledger"
+        }
         require(isChildCorrected(debt.id, st.id) == debt.isCorrected(st.id)) {
             "settlement ${st.id} correction state does not match the ledger"
         }
@@ -233,8 +250,8 @@ fun Ledger.settleDebt(
     requireCurrentSnapshot(debt.id, debt.snapshotVersion)
     require(!debt.closed) { "debt with ${debt.counterparty} is already settled" }
     require(date >= debt.date) { "a payment cannot be dated before the debt (${debt.date})" }
-    require(amount <= debt.outstanding) {
-        "payment ${amount.format()} exceeds the outstanding ${debt.outstanding.format()}"
+    require(amount <= debt.outstanding && amount <= debt.minOutstandingFrom(date)) {
+        "payment ${amount.format()} exceeds the outstanding ${debt.minOutstandingFrom(date).format()}"
     }
     requireTrackingMatches(debt)
     val (from, to) = when (debt.direction) {
@@ -246,7 +263,7 @@ fun Ledger.settleDebt(
     check(posted.size == 1) { "a debt payment must post exactly one event" }
     posted.forEach { protectFromReversal(it.id) }
     val s = Settlement(newId(), date, createdAt, SettlementKind.PAYMENT, amount, posted.single().id)
-    registerChildEvent(debt.id, s.id, s.eventId)
+    registerChildEvent(debt.id, s.id, s.eventId, s.meta)
     return debt.withSettlement(s, nextSnapshotVersion(debt.id))
 }
 
@@ -266,8 +283,8 @@ fun Ledger.writeOffDebt(
     requireCurrentSnapshot(debt.id, debt.snapshotVersion)
     require(!debt.closed) { "debt with ${debt.counterparty} is already settled" }
     require(date >= debt.date) { "a write-off cannot be dated before the debt (${debt.date})" }
-    require(amount <= debt.outstanding) {
-        "write-off ${amount.format()} exceeds the outstanding ${debt.outstanding.format()}"
+    require(amount <= debt.outstanding && amount <= debt.minOutstandingFrom(date)) {
+        "write-off ${amount.format()} exceeds the outstanding ${debt.minOutstandingFrom(date).format()}"
     }
     require(categories[writeOffCategoryId]?.kind == CategoryKind.EXPENSE) {
         "a write-off needs an expense category"
@@ -277,12 +294,18 @@ fun Ledger.writeOffDebt(
         note = "Written off: ${debt.counterparty}")
     protectFromReversal(posted.id)
     val s = Settlement(newId(), date, createdAt, SettlementKind.WRITE_OFF, amount, posted.id)
-    registerChildEvent(debt.id, s.id, s.eventId)
+    registerChildEvent(debt.id, s.id, s.eventId, s.meta)
     return debt.withSettlement(s, nextSnapshotVersion(debt.id))
 }
 
 /** Show the user what a correction would do. Posts nothing. The date and reason are part of what is confirmed. */
 fun Ledger.previewCorrection(debt: Debt, settlementId: String, date: LocalDate, reason: String): CorrectionPreview {
+    val preview = buildCorrectionPreview(debt, settlementId, date, reason)
+    issueConfirmation(debt.id, settlementId, preview.toString())
+    return preview
+}
+
+private fun Ledger.buildCorrectionPreview(debt: Debt, settlementId: String, date: LocalDate, reason: String): CorrectionPreview {
     require(reason.isNotBlank()) { "a correction needs a reason" }
     requireTrackingMatches(debt)
     requireCurrentSnapshot(debt.id, debt.snapshotVersion)
@@ -291,7 +314,7 @@ fun Ledger.previewCorrection(debt: Debt, settlementId: String, date: LocalDate, 
     require(date >= s.date) { "a correction cannot be dated before the settlement (${s.date})" }
     val order = debt.ordered.filter { !debt.isCorrected(it.id) }
     val later = order.size - 1 - order.indexOfFirst { it.id == s.id }
-    return CorrectionPreview(
+    val preview = CorrectionPreview(
         debtId = debt.id,
         settlementId = s.id,
         kind = s.kind,
@@ -303,6 +326,7 @@ fun Ledger.previewCorrection(debt: Debt, settlementId: String, date: LocalDate, 
         date = date,
         reason = reason,
     )
+    return preview
 }
 
 /**
@@ -315,12 +339,13 @@ fun Ledger.previewCorrection(debt: Debt, settlementId: String, date: LocalDate, 
  * untouched. If the ledger refuses the reversal nothing changes.
  */
 fun Ledger.correctSettlement(debt: Debt, confirmation: CorrectionPreview, createdAt: Instant): Debt {
-    val fresh = previewCorrection(debt, confirmation.settlementId, confirmation.date, confirmation.reason)
+    val fresh = buildCorrectionPreview(debt, confirmation.settlementId, confirmation.date, confirmation.reason)
     require(fresh == confirmation) { "the confirmation does not match this correction; show the preview again" }
     val s = debt.settlements.first { it.id == confirmation.settlementId }
     val reversal = correctChildEvent(
         debt.id, s.id, confirmation.date, createdAt,
         note = "Correction of ${debt.counterparty}: ${confirmation.reason}",
+        confirmationToken = confirmation.toString(),
     )
     val c = Correction(newId(), s.id, confirmation.date, createdAt, confirmation.reason, reversal.id)
     return debt.copy(corrections = debt.corrections + c, snapshotVersion = nextSnapshotVersion(debt.id))

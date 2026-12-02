@@ -340,7 +340,7 @@ class DebtsTest {
         debt = ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
         val principalEvent = ledger.events.first { it.note == "Lent to Ahmed" }
         assertFailsWith<IllegalArgumentException> { ledger.reverse(principalEvent.id, d(4), tick(3)) }
-        assertFailsWith<IllegalArgumentException> { ledger.correctChildEvent(debt.id, "not-a-settlement", d(4), tick(3), "x") }
+        assertFailsWith<IllegalArgumentException> { ledger.correctChildEvent(debt.id, "not-a-settlement", d(4), tick(3), "x", "t") }
         assertEquals(egp("600.00"), ledger.balanceOf(recv.id))
     }
 
@@ -403,5 +403,42 @@ class DebtsTest {
         val a = Debt("a", DebtDirection.LENT, "A", "t", egp("10.00"), d(2))
         assertTrue(a.fingerprint != a.copy(counterparty = "B").fingerprint)
         assertFailsWith<IllegalArgumentException> { ledger.bindEntityAccount(" ", recv.id, "f") }
+    }
+
+    @Test
+    fun `DeepSeek17r2 registry and confirmation cannot be bypassed`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        val principal = ledger.events.first { it.note == "Lent to Ahmed" }
+        // B1: the principal predates the binding; arbitrary registration is refused
+        assertFailsWith<IllegalArgumentException> { ledger.registerChildEvent(debt.id, "evil", principal.id, "PAYMENT|1|d") }
+        debt = ledger.settleDebt(debt, egp("400.00"), cash.id, d(3), tick(2))
+        val sid = debt.settlements.single().id
+        // H2: a changed date/reason is not what the user was shown
+        val shown = confirm(debt, sid, d(4), "wrong amount")
+        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, shown.copy(date = d(5)), tick(3)) }
+        assertFailsWith<IllegalArgumentException> { ledger.correctSettlement(debt, shown.copy(reason = "other"), tick(3)) }
+        // H4: a direct ledger call without the shown token is refused
+        assertFailsWith<IllegalArgumentException> { ledger.correctChildEvent(debt.id, sid, d(4), tick(3), "x", "guess") }
+        // H3: swapped amount in a forged settlement does not match the ledger's record
+        val forged = debt.copy(settlements = listOf(debt.settlements.single().copy(amount = egp("300.00"))), principal = egp("1000.00"))
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("1.00"), cash.id, d(5), tick(3)) }
+        assertEquals(egp("600.00"), ledger.balanceOf(recv.id))
+        // the genuine confirmation still works
+        ledger.correctSettlement(debt, shown, tick(3))
+        assertEquals(egp("1000.00"), ledger.balanceOf(recv.id))
+    }
+
+    @Test
+    fun `DeepSeek17r2 H6 a backdated re-settle cannot make a dated outstanding negative`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(3), tick(2))
+        debt = ledger.correctSettlement(debt, confirm(debt, debt.settlements.single().id, d(6), "dup"), tick(3))
+        // outstanding is 1000 now, but on d5 the corrected payment still counts: a d4 payment of 1000 would go negative
+        assertFailsWith<IllegalArgumentException> { ledger.settleDebt(debt, egp("1000.00"), cash.id, d(4), tick(4)) }
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(7), tick(5))
+        assertTrue(debt.closed)
+        for (day in 1..9) assertTrue(debt.outstandingOn(d(day)).minor >= 0)
     }
 }
