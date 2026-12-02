@@ -226,4 +226,19 @@ class Gam3yaTest {
         assertFailsWith<IllegalArgumentException> { l.startGam3ya("claim", "owed", 2, egp("100"), 1) }
         assertTrue(!l.isAccountBound("claim") && !l.isAccountBound("owed"))
     }
+
+    // DeepSeek P-09 round 5 (refuted against code): Ledger.edit already refuses protected events and
+    // replacements that touch a bound account. This test pins that behaviour.
+    @Test fun protected_gam3ya_events_cannot_be_edited() {
+        val l = ledger()
+        var g = l.startGam3ya("claim", "owed", 2, egp("100"), 1)
+        g = l.payGam3yaContribution(g, "cash", d(1), t0)
+        val contribution = l.events.last()
+        val replacement = contribution.copy(id = "r1", legs = contribution.legs.map { it.copy(id = "r1" + it.id, amount = egp("0")) })
+        assertFailsWith<IllegalArgumentException> { l.edit(contribution.id, replacement, t0) }
+        l.receiveGam3yaPot(g, "cash", d(1), t0)
+        val payout = l.events.last()
+        assertFailsWith<IllegalArgumentException> { l.edit(payout.id, payout.copy(id = "r2", note = "x"), t0) }
+        assertEquals(egp("100"), l.balanceOf("owed").let { -it })
+    }
 }
