@@ -136,6 +136,15 @@ class OutlookTest {
         assertFailsWith<IllegalArgumentException> {
             ledger.confirmExpectedIncome(done, "bank", "sal", egp("1"), day(20), Instant.parse("2027-03-21T09:00:00Z"))
         }
+        // CodeRabbit: reusing the ORIGINAL instance must not credit twice
+        assertFailsWith<IllegalArgumentException> {
+            ledger.confirmExpectedIncome(exp, "bank", "sal", egp("11800"), day(20), Instant.parse("2027-03-21T10:00:00Z"))
+        }
+        assertEquals(egp("11800"), ledger.balanceOf("bank"))
+        // a different expected row stays confirmable
+        val other = ExpectedIncome("j", day(25), egp("500"), "Bonus")
+        ledger.confirmExpectedIncome(other, "bank", "sal", egp("500"), day(25), Instant.parse("2027-03-26T10:00:00Z"))
+        assertEquals(egp("12300"), ledger.balanceOf("bank"))
         val o = OutlookEngine.project(Scenario.EXPECTED, today, day(30), ledger.balanceOf("bank"), egp("0"), emptyList(), listOf(done))
         assertTrue(o.timeline.isEmpty())
     }

@@ -27,6 +27,8 @@ data class ExpectedIncome(
     val irregular: Boolean = false,
     val confidencePercent: Int = 100,
     val receivedEventId: String? = null,
+    /** Ledger-owned row-state version, same convention as loans and instalment plans. */
+    val snapshotVersion: Int = 0,
 ) {
     init {
         require(amount.minor > 0) { "expected income must be positive" }
@@ -51,6 +53,9 @@ fun Ledger.confirmExpectedIncome(
     createdAt: Instant,
 ): Pair<LedgerEvent, ExpectedIncome> {
     require(!expected.isReceived) { "expected income ${expected.id} is already confirmed" }
+    // A caller holding the pre-confirmation instance cannot confirm twice: the ledger
+    // advanced this row's version on the first confirmation.
+    requireCurrentSnapshot(expected.id, expected.snapshotVersion)
     val event = postIncome(
         accountId = accountId,
         categoryId = categoryId,
@@ -60,7 +65,7 @@ fun Ledger.confirmExpectedIncome(
         note = expected.label,
         source = EventSource.RECURRING,
     )
-    return event to expected.copy(receivedEventId = event.id)
+    return event to expected.copy(receivedEventId = event.id, snapshotVersion = nextSnapshotVersion(expected.id))
 }
 
 /** A dated known outflow: a bill, a commitment, a loan instalment, a rent payment. */
