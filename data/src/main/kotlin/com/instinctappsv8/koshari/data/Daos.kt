@@ -5,10 +5,13 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 
 @Dao
 interface AccountDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // @Upsert updates in place where REPLACE would delete + re-insert the row,
+    // which would cascade away children if foreign keys are added later.
+    @Upsert
     fun upsertAll(accounts: List<AccountEntity>)
 
     @Query("SELECT * FROM account ORDER BY rowid")
@@ -20,7 +23,7 @@ interface AccountDao {
 
 @Dao
 interface CategoryDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun upsertAll(categories: List<CategoryEntity>)
 
     @Query("SELECT * FROM category ORDER BY rowid")
@@ -41,7 +44,9 @@ interface EventDao {
     @Query("SELECT * FROM ledger_event ORDER BY seq")
     fun allEvents(): List<LedgerEventEntity>
 
-    @Query("SELECT * FROM ledger_leg")
+    // rowid keeps the insertion order stable across VACUUM and index scans,
+    // so a restored event's legs come back in the order they were posted.
+    @Query("SELECT * FROM ledger_leg ORDER BY rowid")
     fun allLegs(): List<LedgerLegEntity>
 
     /** Reversal/protection flags change on existing rows when a reversal posts. */

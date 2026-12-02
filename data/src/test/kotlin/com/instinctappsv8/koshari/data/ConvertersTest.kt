@@ -14,6 +14,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -77,6 +78,32 @@ class ConvertersTest {
         assertEquals("EGP", legRows[0].currency)
         val back = row.toModel(legRows)
         assertEquals(event, back)
+    }
+
+    @Test
+    fun `a non-EGP account row fails loudly instead of loading as EGP`() {
+        val row = Account(
+            "acc-3", "Card", AccountKind.CARD, creditLimit = egp("1000.00"),
+        ).toEntity().copy(currency = "USD")
+        assertFailsWith<IllegalArgumentException> { row.toModel() }
+    }
+
+    @Test
+    fun `a non-EGP leg row fails loudly instead of loading as EGP`() {
+        val (row, legRows) = LedgerEvent(
+            id = "ev-9",
+            effectiveDate = LocalDate.of(2026, 1, 15),
+            createdAt = t0,
+            kind = EventKind.EXPENSE,
+            groupId = "g-9",
+            source = EventSource.MANUAL,
+            legs = listOf(
+                LedgerLeg(id = "l-9", accountId = "acc-3", amount = -egp("10.00")),
+                LedgerLeg(id = "l-10", categoryId = "cat-p", amount = egp("10.00")),
+            ),
+        ).toEntities(seq = 1, reversed = false, nonReversible = false)
+        val tampered = legRows.map { it.copy(currency = "USD") }
+        assertFailsWith<IllegalArgumentException> { row.toModel(tampered) }
     }
 
     @Test

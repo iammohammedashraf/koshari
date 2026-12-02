@@ -354,30 +354,34 @@ class Ledger(
             val ledger = Ledger(accounts, categories)
             for (event in events) {
                 require(event.id !in ledger.eventById) { "duplicate event id ${event.id} in restore" }
-                ledger._events += event
-                ledger.eventById[event.id] = event
-                for (leg in event.legs) {
+                require(event.legs.isNotEmpty()) { "restore: event ${event.id} has no legs" }
+                // Same immutability as postAll: a restored event's legs must not
+                // be mutable through a cast, or balances and guards drift.
+                val safe = event.copy(legs = java.util.Collections.unmodifiableList(event.legs.toList()))
+                // Re-validate every posting invariant against the trusted load
+                // (P-12 EGP, known account/category, zero-sum legs). validateLegs
+                // exempts REVERSAL from the category-kind rule, matching postAll.
+                ledger.validateLegs(safe)
+                // Reversal linkage is bidirectional: only a REVERSAL carries a
+                // target, and every REVERSAL carries one.
+                require((safe.kind == EventKind.REVERSAL) == (safe.reversesEventId != null)) {
+                    "restore: ${safe.id} kind ${safe.kind} inconsistent with reversesEventId ${safe.reversesEventId}"
+                }
+                ledger._events += safe
+                ledger.eventById[safe.id] = safe
+                for (leg in safe.legs) {
                     leg.accountId?.let { accountId ->
-                        require(accountId in ledger.accounts) { "restore: unknown account $accountId" }
                         ledger.cachedBalances[accountId] =
                             ledger.cachedBalances.getValue(accountId) + leg.amount
                     }
-                    leg.categoryId?.let { categoryId ->
-                        require(categoryId in ledger.categories) { "restore: unknown category $categoryId" }
-                    }
                 }
             }
-            // Reversal bookkeeping must reference real events, and a reversal's
-            // target must itself be marked reversed, or the guards would allow
-            // a double reversal after an app restart.
-            for (event in ledger._events) {
-                event.reversesEventId?.let { target ->
-                    require(target in reversedEventIds) {
-                        "restore: reversal ${event.id} targets $target but that event is not marked reversed"
-                    }
-                }
+            // Reversal bookkeeping must be exactly the set of reversal targets:
+            // a missing flag would allow a double reversal after an app restart,
+            // and a stray flag would block reversing an event never reversed.
+            require(reversedEventIds == ledger._events.mapNotNull { it.reversesEventId }.toSet()) {
+                "restore: reversed flags do not match the reversal events in the trail"
             }
-            require(reversedEventIds.all { it in ledger.eventById }) { "restore: reversed id with no event" }
             require(protectedEventIds.all { it in ledger.eventById }) { "restore: protected id with no event" }
             ledger.reversedIds += reversedEventIds
             ledger.nonReversibleEventIds += protectedEventIds

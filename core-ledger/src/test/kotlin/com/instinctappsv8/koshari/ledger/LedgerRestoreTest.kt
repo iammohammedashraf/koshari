@@ -90,6 +90,72 @@ class LedgerRestoreTest {
     }
 
     @Test
+    fun `restored event legs are immutable like posted ones`() {
+        val restored = populated().restored()
+        @Suppress("UNCHECKED_CAST")
+        val mutableLegs = restored.events.first().legs as MutableList<LedgerLeg>
+        assertFailsWith<UnsupportedOperationException> { mutableLegs.clear() }
+    }
+
+    @Test
+    fun `restore rejects an event whose legs do not sum to zero`() {
+        val ledger = Ledger(accounts, categories)
+        ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        // Drop the category leg: the remaining account leg cannot balance.
+        val lopsided = ledger.events.single().let { it.copy(legs = it.legs.take(1)) }
+        assertFailsWith<IllegalArgumentException> {
+            Ledger.restore(accounts, categories, listOf(lopsided), emptySet(), emptySet(), emptyMap())
+        }
+    }
+
+    @Test
+    fun `restore rejects a non-EGP leg`() {
+        val ledger = Ledger(accounts, categories)
+        ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        val tampered = ledger.events.single().let { event ->
+            event.copy(legs = event.legs.map { leg ->
+                leg.copy(amount = Money(10000L, Currency.JPY))
+            })
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Ledger.restore(accounts, categories, listOf(tampered), emptySet(), emptySet(), emptyMap())
+        }
+    }
+
+    @Test
+    fun `restore rejects an event with no legs`() {
+        val ledger = Ledger(accounts, categories)
+        ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        val empty = ledger.events.single().copy(legs = emptyList())
+        assertFailsWith<IllegalArgumentException> {
+            Ledger.restore(accounts, categories, listOf(empty), emptySet(), emptySet(), emptyMap())
+        }
+    }
+
+    @Test
+    fun `restore rejects reversed flags with no matching reversal event`() {
+        val ledger = Ledger(accounts, categories)
+        ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        val meal = ledger.postExpense(cash.id, food.id, egp("50.00"), LocalDate.of(2026, 1, 2), tick(1))
+        // The flag says reversed, but the trail holds no REVERSAL event.
+        assertFailsWith<IllegalArgumentException> {
+            Ledger.restore(accounts, categories, ledger.events, setOf(meal.id), emptySet(), emptyMap())
+        }
+    }
+
+    @Test
+    fun `restore rejects a reversal link on a non-reversal event`() {
+        val ledger = Ledger(accounts, categories)
+        ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        val meal = ledger.postExpense(cash.id, food.id, egp("50.00"), LocalDate.of(2026, 1, 2), tick(1))
+        val tampered = meal.copy(reversesEventId = meal.id)
+        val events = ledger.events.map { if (it.id == meal.id) tampered else it }
+        assertFailsWith<IllegalArgumentException> {
+            Ledger.restore(accounts, categories, events, setOf(meal.id), emptySet(), emptyMap())
+        }
+    }
+
+    @Test
     fun `restore rejects reversed or protected ids with no matching event`() {
         val ledger = Ledger(accounts, categories)
         ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)

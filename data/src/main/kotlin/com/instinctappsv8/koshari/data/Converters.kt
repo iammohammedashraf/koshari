@@ -27,12 +27,18 @@ fun Account.toEntity(openingEventId: String? = null): AccountEntity = AccountEnt
     openingEventId = openingEventId,
 )
 
-fun AccountEntity.toModel(): Account = Account(
-    id = id,
-    name = name,
-    kind = AccountKind.valueOf(kind),
-    creditLimit = creditLimitMinor?.let { Money(it, Currency.EGP) },
-)
+fun AccountEntity.toModel(): Account {
+    // P-12: a stored non-EGP row must fail loudly, not load as EGP.
+    require(currency == Currency.EGP.code) {
+        "Koshari 1.0 is EGP only; account $id stores $currency"
+    }
+    return Account(
+        id = id,
+        name = name,
+        kind = AccountKind.valueOf(kind),
+        creditLimit = creditLimitMinor?.let { Money(it, Currency.EGP) },
+    )
+}
 
 fun Category.toEntity(): CategoryEntity = CategoryEntity(
     id = id,
@@ -89,11 +95,15 @@ fun LedgerEventEntity.toModel(legs: List<LedgerLegEntity>): LedgerEvent = Ledger
     note = note,
     source = EventSource.valueOf(source),
     legs = legs.map { leg ->
+        // P-12: same loud failure for leg currencies as for accounts.
+        require(leg.currency == Currency.EGP.code) {
+            "Koshari 1.0 is EGP only; leg ${leg.id} stores ${leg.currency}"
+        }
         LedgerLeg(
             id = leg.id,
             accountId = leg.accountId,
             categoryId = leg.categoryId,
-            amount = Money(leg.amountMinor, Currency.valueOf(leg.currency)),
+            amount = Money(leg.amountMinor, Currency.EGP),
         )
     },
 )

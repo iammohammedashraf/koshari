@@ -16,11 +16,16 @@ import com.instinctappsv8.koshari.ledger.Ledger
 class LedgerStore(private val db: KoshariDatabase) {
 
     /**
-     * Persist freshly posted events. [events] are the LedgerEvent rows in
-     * trail order (new postings only); the caller updates accounts/categories
-     * with [saveAccounts]/[saveCategories] when those change. Everything here
-     * runs inside a single transaction, so a failed save leaves the database
-     * exactly as it was.
+     * Persist freshly posted events. [fromSeqExclusive] is the caller's high-
+     * water mark: the seq of the last event already persisted (-1 when the
+     * trail was never saved, matching [EventDao.maxSeq] on an empty table).
+     * The save re-derives the mark from the database inside the transaction and
+     * refuses a mismatch, then inserts only rows strictly above it, so a stale
+     * or off-by-one caller can never re-insert an old row. The caller updates
+     * accounts/categories with [saveAccounts]/[saveCategories] when those
+     * change; [load] needs them present before events reference them.
+     * Everything here runs inside a single transaction, so a failed save
+     * leaves the database exactly as it was.
      */
     fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
         val events = ledger.events
@@ -31,13 +36,21 @@ class LedgerStore(private val db: KoshariDatabase) {
             event.toEntities(seq = index, reversed = event.id in reversed,
                 nonReversible = event.id in nonReversible)
         }
-        val newRows = rows.filter { it.first.seq >= fromSeqExclusive }
         db.runInTransaction {
+            // The database is the source of truth for what is already stored.
+            val persistedMax = db.eventDao().maxSeq()
+            require(fromSeqExclusive == persistedMax) {
+                "caller watermark fromSeqExclusive=$fromSeqExclusive does not match persisted maxSeq=$persistedMax"
+            }
+            val newRows = rows.filter { it.first.seq > persistedMax }
             db.eventDao().insertPosting(
                 newRows.map { it.first },
                 newRows.flatMap { it.second },
-                // Flags of earlier rows can change when a reversal posts.
-                flags = rows.map { it.first },
+                // Reversal/protection flags only ever flip false -> true, so a
+                // save touches flagged rows and the rows it just inserted
+                // instead of rewriting every historical event.
+                flags = rows.filter { it.first.reversed || it.first.nonReversible || it.first.seq > persistedMax }
+                    .map { it.first },
             )
             db.versionDao().upsertAll(
                 ledger.persistedSnapshotVersions.map { (id, v) -> EntityVersionEntity(id, v) },
