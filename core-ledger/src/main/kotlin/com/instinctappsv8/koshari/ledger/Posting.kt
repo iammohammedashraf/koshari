@@ -94,6 +94,14 @@ fun Ledger.postTransfer(
     feeCategoryId: String? = null,
     note: String? = null,
 ): List<LedgerEvent> {
+    // Validate everything before recording anything: a fee problem must not
+    // leave the transfer half-posted (P-03/P-18 atomic group).
+    if (fee != null) {
+        requireNotNull(feeAccountId) { "a fee needs the account it is paid from" }
+        requireNotNull(feeCategoryId) { "a fee needs an expense category" }
+        require(feeAccountId in accounts) { "unknown fee account $feeAccountId" }
+        require(feeCategoryId in categories) { "unknown fee category $feeCategoryId" }
+    }
     val groupId = newId()
     val transfer = post(
         LedgerEvent(
@@ -110,8 +118,6 @@ fun Ledger.postTransfer(
         ),
     )
     if (fee == null) return listOf(transfer)
-    requireNotNull(feeAccountId) { "a fee needs the account it is paid from" }
-    requireNotNull(feeCategoryId) { "a fee needs an expense category" }
     val feeEvent = post(
         LedgerEvent(
             id = newId(),

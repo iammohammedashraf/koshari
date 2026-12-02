@@ -27,7 +27,7 @@ for section in cloud-backup device-transfer; do
     exit 1
   fi
   for domain in root file database sharedpref external; do
-    if ! grep -q "exclude domain=\"$domain\" path=\".\"" <<<"$block"; then
+    if ! grep -Fq "exclude domain=\"$domain\" path=\".\"" <<<"$block"; then
       echo "FAIL: <$section> must exclude the whole $domain domain" >&2
       exit 1
     fi

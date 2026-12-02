@@ -16,11 +16,16 @@ import java.time.LocalDate
  * runs in one database transaction.
  */
 class Ledger(
-    val accounts: Map<String, Account>,
-    val categories: Map<String, Category>,
+    accounts: Map<String, Account>,
+    categories: Map<String, Category>,
 ) {
+    // Owned snapshots: a caller-held MutableMap must not change membership after
+    // construction, or balances and validation would diverge mid-posting.
+    val accounts: Map<String, Account> = accounts.toMap()
+    val categories: Map<String, Category> = categories.toMap()
+
     private val _events = mutableListOf<LedgerEvent>()
-    val events: List<LedgerEvent> get() = _events
+    val events: List<LedgerEvent> get() = _events.toList()
 
     private val eventById = mutableMapOf<String, LedgerEvent>()
     private val reversedIds = mutableSetOf<String>()
@@ -32,12 +37,14 @@ class Ledger(
 
     /** Post a new event. Validates the P-01/P-02/P-12 rules before anything is recorded. */
     fun post(event: LedgerEvent): LedgerEvent {
-        require(event.id !in eventById) { "duplicate event id ${event.id}" }
-        require(event.legs.isNotEmpty()) { "an event needs at least one leg" }
-        require(event.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
-        validateLegs(event)
-        record(event)
-        return event
+        // Owned leg snapshot: a caller-held MutableList must not change a stored event.
+        val safe = event.copy(legs = event.legs.toList())
+        require(safe.id !in eventById) { "duplicate event id ${safe.id}" }
+        require(safe.legs.isNotEmpty()) { "an event needs at least one leg" }
+        require(safe.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
+        validateLegs(safe)
+        record(safe)
+        return safe
     }
 
     /**
@@ -80,8 +87,17 @@ class Ledger(
         return members.map { reverse(it.id, effectiveDate, createdAt, note) }
     }
 
-    /** An edit is a reversal plus a new event (P-02); the original stays visible. */
+    /**
+     * An edit is a reversal plus a new event (P-02); the original stays visible.
+     * The replacement is fully validated BEFORE the original is reversed, so a
+     * bad replacement leaves events and balances untouched.
+     */
     fun edit(eventId: String, replacement: LedgerEvent, createdAt: Instant): LedgerEvent {
+        eventById[eventId] ?: throw IllegalArgumentException("unknown event $eventId")
+        require(replacement.id !in eventById) { "duplicate event id ${replacement.id}" }
+        require(replacement.legs.isNotEmpty()) { "an event needs at least one leg" }
+        require(replacement.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
+        validateLegs(replacement)
         reverse(eventId, replacement.effectiveDate, createdAt, note = "Edit of $eventId")
         return post(replacement)
     }
@@ -146,10 +162,14 @@ class Ledger(
     }
 
     private fun record(event: LedgerEvent) {
+        // Two-phase: every balance change is computed (and can throw on overflow)
+        // before the event or any balance is recorded, so a failed post is atomic.
+        val deltas = mutableMapOf<String, Money>()
+        for (leg in event.legs) {
+            leg.accountId?.let { deltas[it] = (deltas[it] ?: Money.zero(Currency.EGP)) + leg.amount }
+        }
         _events += event
         eventById[event.id] = event
-        for (leg in event.legs) {
-            leg.accountId?.let { cachedBalances[it] = cachedBalances.getValue(it) + leg.amount }
-        }
+        deltas.forEach { (id, delta) -> cachedBalances[id] = cachedBalances.getValue(id) + delta }
     }
 }

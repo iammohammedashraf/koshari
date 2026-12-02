@@ -235,3 +235,95 @@ class LedgerTest {
 
     private fun egp(amount: String): Money = Money.ofMajor(amount, Currency.EGP)
 }
+
+class LedgerRobustnessTest {
+
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val bank = Account("acc-bank", "CIB", AccountKind.BANK)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val fees = Category("cat-fees", "Transfer fees", CategoryKind.EXPENSE)
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+
+    private fun newLedger(): Ledger {
+        val l = Ledger(
+            accounts = listOf(cash, bank).associateBy { it.id },
+            categories = listOf(opening, fees).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        l.postOpeningBalance(bank.id, egp("2000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        return l
+    }
+
+    @Test
+    fun `caller-held mutable maps cannot change membership after construction`() {
+        val accounts = mutableMapOf(cash.id to cash)
+        val categories = mutableMapOf(opening.id to opening)
+        val l = Ledger(accounts, categories)
+        accounts[bank.id] = bank
+        assertFailsWith<IllegalArgumentException> { l.balanceOf(bank.id) }
+    }
+
+    @Test
+    fun `caller-held mutable leg list cannot change a stored event`() {
+        val l = newLedger()
+        val legs = mutableListOf(
+            LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-10.00")),
+            LedgerLeg(id = newId(), categoryId = fees.id, amount = egp("10.00")),
+        )
+        l.post(
+            LedgerEvent(newId(), LocalDate.of(2026, 1, 2), t0, EventKind.EXPENSE, newId(), legs = legs)
+        )
+        legs.clear()
+        assertTrue(l.integrityCheck().isEmpty())
+        assertEquals(egp("990.00"), l.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `a bad replacement leaves the original event and balances untouched`() {
+        val l = newLedger()
+        val original = l.postExpense(cash.id, fees.id, egp("50.00"), LocalDate.of(2026, 1, 2), t0)
+        val bad = LedgerEvent(
+            original.id, LocalDate.of(2026, 1, 3), t0, EventKind.EXPENSE, newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-60.00")),
+                LedgerLeg(id = newId(), categoryId = fees.id, amount = egp("60.00")),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> { l.edit(original.id, bad, t0) }
+        assertEquals(egp("950.00"), l.balanceOf(cash.id))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `a bad fee leaves the transfer unposted`() {
+        val l = newLedger()
+        assertFailsWith<IllegalArgumentException> {
+            l.postTransfer(cash.id, bank.id, egp("100.00"), LocalDate.of(2026, 1, 2), t0,
+                fee = egp("5.00"), feeAccountId = cash.id, feeCategoryId = "no-such-category")
+        }
+        assertEquals(egp("1000.00"), l.balanceOf(cash.id))
+        assertEquals(egp("2000.00"), l.balanceOf(bank.id))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `an overflowing conservation sum rejects the event without recording it`() {
+        val l = newLedger()
+        val half = Money(Long.MAX_VALUE / 2 + 2, Currency.EGP)
+        val negHalf = Money(-(Long.MAX_VALUE / 2 + 2), Currency.EGP)
+        val overflowing = LedgerEvent(
+            newId(), LocalDate.of(2026, 1, 2), t0, EventKind.EXPENSE, newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = cash.id, amount = half),
+                LedgerLeg(id = newId(), accountId = bank.id, amount = half),
+                LedgerLeg(id = newId(), categoryId = fees.id, amount = negHalf),
+                LedgerLeg(id = newId(), categoryId = fees.id, amount = negHalf),
+            ),
+        )
+        assertFailsWith<ArithmeticException> { l.post(overflowing) }
+        assertEquals(egp("1000.00"), l.balanceOf(cash.id))
+        assertEquals(egp("2000.00"), l.balanceOf(bank.id))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
+}
