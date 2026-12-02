@@ -102,6 +102,11 @@ class Ledger(
             "event $eventId cannot be reversed; post a correcting entry instead"
         }
         require(eventId !in reversedIds) { "event $eventId is already reversed" }
+        // A reversal cannot itself be reversed; undoing one would silently
+        // resurrect the original amounts outside the audit trail's meaning.
+        require(original.kind != EventKind.REVERSAL) {
+            "event $eventId is a reversal and cannot itself be reversed"
+        }
         val reversal = buildReversal(original, effectiveDate, createdAt, note)
         // Only mark the original reversed once the reversal is actually recorded:
         // a failed record must not consume reversal eligibility.
@@ -237,10 +242,38 @@ class Ledger(
         spendingByCategory().values.fold(Money.zero(Currency.EGP)) { a, b -> a + b }
 
     private fun validateLegs(event: LedgerEvent) {
+        // P-15/P-20 (BUG-4): a misposted event must not silently vanish from
+        // spending or income reports, so a categorized leg's category kind must
+        // match the event kind. REVERSAL is exempt: it mirrors the original
+        // event's legs, which were validated when the original was posted.
+        val allowedKinds: Set<CategoryKind>? = when (event.kind) {
+            EventKind.OPENING_BALANCE -> setOf(CategoryKind.OPENING_BALANCE)
+            EventKind.EXPENSE -> setOf(CategoryKind.EXPENSE)
+            EventKind.INCOME -> setOf(CategoryKind.INCOME)
+            EventKind.TRANSFER_FEE -> setOf(CategoryKind.EXPENSE)
+            // A reconciliation may point at a real expense category or the
+            // dedicated adjustment category; never income or opening balance.
+            EventKind.ADJUSTMENT -> setOf(CategoryKind.ADJUSTMENT, CategoryKind.EXPENSE)
+            EventKind.TRANSFER, EventKind.REVERSAL -> null
+        }
         for (leg in event.legs) {
             Koshari10.requireEgp(leg.amount)
             leg.accountId?.let { require(it in accounts) { "unknown account $it" } }
-            leg.categoryId?.let { require(it in categories) { "unknown category $it" } }
+            leg.categoryId?.let { catId ->
+                require(catId in categories) { "unknown category $catId" }
+                if (allowedKinds != null) {
+                    require(categories.getValue(catId).kind in allowedKinds) {
+                        "category $catId (${categories.getValue(catId).kind}) is incompatible with ${event.kind}"
+                    }
+                }
+            }
+            // A transfer is neither income nor expense (P-03): a categorized
+            // transfer leg would move balances while hiding from every report.
+            if (event.kind == EventKind.TRANSFER) {
+                require(leg.categoryId == null) {
+                    "TRANSFER legs must not carry a category, got ${leg.categoryId}"
+                }
+            }
         }
         val sum = event.legs.fold(Money.zero(Currency.EGP)) { acc, leg -> acc + leg.amount }
         require(sum.isZero()) {

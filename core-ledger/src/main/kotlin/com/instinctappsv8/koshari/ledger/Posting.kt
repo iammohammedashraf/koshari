@@ -40,7 +40,10 @@ fun Ledger.postExpense(
     createdAt: Instant,
     note: String? = null,
     source: EventSource = EventSource.MANUAL,
-): LedgerEvent = post(
+): LedgerEvent {
+    Koshari10.requireEgp(amount)
+    require(amount > Money.zero(Currency.EGP)) { "expense amount must be positive, got ${amount.format()}" }
+    return post(
     LedgerEvent(
         id = newId(),
         effectiveDate = date,
@@ -54,7 +57,8 @@ fun Ledger.postExpense(
             LedgerLeg(id = newId(), categoryId = categoryId, amount = amount),
         ),
     ),
-)
+    )
+}
 
 fun Ledger.postIncome(
     accountId: String,
@@ -64,7 +68,10 @@ fun Ledger.postIncome(
     createdAt: Instant,
     note: String? = null,
     source: EventSource = EventSource.MANUAL,
-): LedgerEvent = post(
+): LedgerEvent {
+    Koshari10.requireEgp(amount)
+    require(amount > Money.zero(Currency.EGP)) { "income amount must be positive, got ${amount.format()}" }
+    return post(
     LedgerEvent(
         id = newId(),
         effectiveDate = date,
@@ -78,7 +85,8 @@ fun Ledger.postIncome(
             LedgerLeg(id = newId(), categoryId = categoryId, amount = -amount),
         ),
     ),
-)
+    )
+}
 
 /**
  * P-03: a transfer moves value between your own accounts. It is not income and
@@ -99,6 +107,8 @@ fun Ledger.postTransfer(
     // Validate everything before recording anything: a fee problem must not
     // leave the transfer half-posted (P-03/P-18 atomic group).
     require(fromAccountId != toAccountId) { "a transfer needs two different accounts" }
+    Koshari10.requireEgp(amount)
+    require(amount > Money.zero(Currency.EGP)) { "transfer amount must be positive, got ${amount.format()}" }
     if (fee != null) {
         requireNotNull(feeAccountId) { "a fee needs the account it is paid from" }
         requireNotNull(feeCategoryId) { "a fee needs an expense category" }
@@ -153,7 +163,8 @@ fun Ledger.postCardPurchase(
     createdAt: Instant,
     note: String? = null,
 ): LedgerEvent {
-    val account = accounts.getValue(cardAccountId)
+    val account = accounts[cardAccountId]
+        ?: throw IllegalArgumentException("unknown account $cardAccountId")
     require(account.isLiability) { "${account.name} is not a card or pay-later account" }
     return postExpense(cardAccountId, categoryId, amount, date, createdAt, note)
 }
@@ -171,8 +182,11 @@ fun Ledger.postAdjustment(
     date: LocalDate,
     createdAt: Instant,
     reason: String,
-): LedgerEvent {
+): LedgerEvent? {
     val difference = realBalance - balanceOf(accountId)
+    // P-19 records the DIFFERENCE as the event; a zero difference is a
+    // confirmation, not a transaction, so no event is posted (S-8).
+    if (difference.isZero()) return null
     return post(
         LedgerEvent(
             id = newId(),

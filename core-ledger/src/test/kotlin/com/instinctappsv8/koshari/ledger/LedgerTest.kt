@@ -76,6 +76,16 @@ class LedgerTest {
         assertFailsWith<IllegalArgumentException> { ledger.reverse(expense.id, day2, tLater()) }
     }
 
+    @Test
+    fun `P-02 a reversal cannot itself be reversed`() {
+        open(cash, "100.00")
+        val expense = ledger.postExpense(cash.id, groceries.id, egp("10.00"), day1, tLater())
+        val reversal = ledger.reverse(expense.id, day2, tLater())
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(reversal.id, day2, tLater()) }
+        assertEquals(egp("100.00"), ledger.balanceOf(cash.id))
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
     // P-03 -----------------------------------------------------------------
 
     @Test
@@ -143,6 +153,77 @@ class LedgerTest {
         assertTrue(ledger.integrityCheck().isEmpty())
     }
 
+    // Category/event-kind compatibility (BUG-4) and amount sign (S-round) -----
+
+    @Test
+    fun `BUG-4 expense event with income category is rejected`() {
+        open(cash, "100.00")
+        assertFailsWith<IllegalArgumentException> {
+            ledger.postExpense(cash.id, salary.id, egp("10.00"), day1, tLater())
+        }
+        assertEquals(egp("0.00"), ledger.totalSpending())
+        assertEquals(egp("100.00"), ledger.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `BUG-4 income event with expense category is rejected`() {
+        open(cash, "100.00")
+        assertFailsWith<IllegalArgumentException> {
+            ledger.postIncome(cash.id, groceries.id, egp("10.00"), day1, tLater())
+        }
+        assertEquals(egp("100.00"), ledger.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `BUG-4 transfer legs must not carry a category`() {
+        open(cash, "100.00")
+        open(cib, "0.00")
+        assertFailsWith<IllegalArgumentException> {
+            ledger.post(
+                LedgerEvent(
+                    id = "bad-transfer", effectiveDate = day1, createdAt = tLater(),
+                    kind = EventKind.TRANSFER, groupId = "bad-transfer",
+                    legs = listOf(
+                        LedgerLeg(id = "l1", accountId = cash.id, amount = egp("-10.00")),
+                        LedgerLeg(id = "l2", categoryId = groceries.id, amount = egp("10.00")),
+                    ),
+                ),
+            )
+        }
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `sign guard negative expense income and transfer amounts are rejected`() {
+        open(cash, "100.00")
+        open(cib, "0.00")
+        assertFailsWith<IllegalArgumentException> {
+            ledger.postExpense(cash.id, groceries.id, egp("-10.00"), day1, tLater())
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.postIncome(cash.id, salary.id, egp("-10.00"), day1, tLater())
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.postTransfer(cash.id, cib.id, egp("-10.00"), day1, tLater())
+        }
+        assertEquals(egp("100.00"), ledger.balanceOf(cash.id))
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `S-8 zero-difference adjustment posts no event`() {
+        open(cash, "10200.00")
+        val result = ledger.postAdjustment(
+            accountId = cash.id, realBalance = egp("10200.00"),
+            reasonCategoryId = reconciliation.id, date = day1, createdAt = tLater(),
+            reason = "Bank statement matches",
+        )
+        assertEquals(null, result)
+        assertEquals(egp("10200.00"), ledger.balanceOf(cash.id))
+        assertTrue(ledger.events.none { it.kind == EventKind.ADJUSTMENT })
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
     // P-19 -----------------------------------------------------------------
 
     @Test
@@ -154,7 +235,7 @@ class LedgerTest {
             reason = "Bank statement 2026-12-01",
         )
         assertEquals(egp("10200.00"), ledger.balanceOf(cash.id))
-        assertEquals(egp("-30.00"), adjustment.legs.first { it.accountId == cash.id }.amount)
+        assertEquals(egp("-30.00"), adjustment!!.legs.first { it.accountId == cash.id }.amount)
         // Counted in cash flow, not as spending (P-19/P-20).
         assertEquals(egp("0.00"), ledger.totalSpending())
         assertTrue(ledger.integrityCheck().isEmpty())
