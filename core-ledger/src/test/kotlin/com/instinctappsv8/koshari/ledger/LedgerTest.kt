@@ -575,6 +575,42 @@ class LedgerRobustnessTest {
         assertEquals(egp("900.00"), l.balanceOf(cash.id))
         assertTrue(l.integrityCheck().isEmpty())
     }
+
+    @Test
+    fun `postAll rejects a non-reversal event carrying a reversal link`() {
+        val l = newLedger()
+        val linked = LedgerEvent(
+            newId(), LocalDate.of(2026, 1, 2), t0, EventKind.EXPENSE, newId(),
+            reversesEventId = "some-target",
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-10.00")),
+                LedgerLeg(id = newId(), categoryId = fees.id, amount = egp("10.00")),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> { l.postAll(listOf(linked)) }
+        assertEquals(egp("1000.00"), l.balanceOf(cash.id))
+    }
+
+    @Test
+    fun `edit rejects a replacement carrying a reversal link`() {
+        val l = newLedger()
+        val posted = l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 1, 2), t0, EventKind.EXPENSE, newId(),
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = egp("-10.00")),
+                    LedgerLeg(id = newId(), categoryId = fees.id, amount = egp("10.00")),
+                ),
+            )
+        )
+        val replacement = posted.copy(id = newId(), reversesEventId = "some-target")
+        assertFailsWith<IllegalArgumentException> {
+            l.edit(posted.id, replacement, t0.plusSeconds(60))
+        }
+        // A rejected edit leaves the original active, not reversed.
+        assertEquals(egp("990.00"), l.balanceOf(cash.id))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
 }
 
 class TransferGuardTest {

@@ -66,14 +66,19 @@ class LedgerStore(private val db: KoshariDatabase) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })
     }
 
-    /** Rebuild the full ledger from the trail. Balances are derived, never stored. */
-    fun load(): Ledger {
+    /**
+     * Rebuild the full ledger from the trail. Balances are derived, never
+     * stored. All reads share one transaction snapshot: a save committing
+     * between the leg and event queries could otherwise pair new events with
+     * no legs.
+     */
+    fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
         val accounts = db.accountDao().all().map { it.toModel() }.associateBy { it.id }
         val categories = db.categoryDao().all().map { it.toModel() }.associateBy { it.id }
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }
         val eventRows = db.eventDao().allEvents()
         val events = eventRows.map { row -> row.toModel(legsByEvent[row.id] ?: emptyList()) }
-        return Ledger.restore(
+        Ledger.restore(
             accounts = accounts,
             categories = categories,
             events = events,
@@ -81,5 +86,5 @@ class LedgerStore(private val db: KoshariDatabase) {
             protectedEventIds = eventRows.filter { it.nonReversible }.map { it.id }.toSet(),
             snapshotVersions = db.versionDao().all().associate { it.entityId to it.version },
         )
-    }
+    })
 }

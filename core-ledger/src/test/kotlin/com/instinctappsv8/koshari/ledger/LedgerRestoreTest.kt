@@ -156,6 +156,39 @@ class LedgerRestoreTest {
     }
 
     @Test
+    fun `restore aggregates an event's account deltas before applying them`() {
+        // A +1/-1 pair on one account nets to zero: it must restore even when
+        // the balance sits at Long.MAX_VALUE, exactly as recordAll posts it.
+        val big = Money(Long.MAX_VALUE, Currency.EGP)
+        val openingEvent = LedgerEvent(
+            id = "ev-big",
+            effectiveDate = LocalDate.of(2026, 1, 1),
+            createdAt = t0,
+            kind = EventKind.OPENING_BALANCE,
+            groupId = "g-big",
+            legs = listOf(
+                LedgerLeg(id = "l-big-1", accountId = cash.id, amount = big),
+                LedgerLeg(id = "l-big-2", categoryId = opening.id, amount = -big),
+            ),
+        )
+        val wash = LedgerEvent(
+            id = "ev-wash",
+            effectiveDate = LocalDate.of(2026, 1, 2),
+            createdAt = tick(1),
+            kind = EventKind.ADJUSTMENT,
+            groupId = "g-wash",
+            legs = listOf(
+                LedgerLeg(id = "l-wash-1", accountId = cash.id, amount = Money(1, Currency.EGP)),
+                LedgerLeg(id = "l-wash-2", accountId = cash.id, amount = Money(-1, Currency.EGP)),
+            ),
+        )
+        val restored = Ledger.restore(
+            accounts, categories, listOf(openingEvent, wash), emptySet(), emptySet(), emptyMap(),
+        )
+        assertEquals(big, restored.balanceOf(cash.id))
+    }
+
+    @Test
     fun `restore rejects reversed or protected ids with no matching event`() {
         val ledger = Ledger(accounts, categories)
         ledger.postOpeningBalance(cash.id, egp("100.00"), opening.id, LocalDate.of(2026, 1, 1), t0)

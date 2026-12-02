@@ -93,6 +93,11 @@ class Ledger(
             require(event.id !in eventById) { "duplicate event id ${event.id}" }
             require(event.legs.isNotEmpty()) { "an event needs at least one leg" }
             require(event.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
+            // Only a REVERSAL carries a target; a link on an ordinary posting
+            // would persist but then fail Ledger.restore's consistency check.
+            require(event.reversesEventId == null) {
+                "only a REVERSAL carries reversesEventId; reversals go through reverse()"
+            }
             validateLegs(event)
         }
         recordAll(safe)
@@ -193,6 +198,9 @@ class Ledger(
         require(replacement.id !in eventById) { "duplicate event id ${replacement.id}" }
         require(replacement.legs.isNotEmpty()) { "an event needs at least one leg" }
         require(replacement.kind != EventKind.REVERSAL) { "reversals go through reverse()" }
+        require(replacement.reversesEventId == null) {
+            "only a REVERSAL carries reversesEventId; reversals go through reverse()"
+        }
         validateLegs(replacement)
         // Validate the COMPLETE edit before committing either event: reversal
         // legs plus replacement legs against the current balances. A rejected
@@ -369,11 +377,16 @@ class Ledger(
                 }
                 ledger._events += safe
                 ledger.eventById[safe.id] = safe
+                // Aggregate per event before touching balances, as recordAll
+                // does: a +1/-1 pair on one account nets to zero and must not
+                // overflow a balance sitting at Long.MAX_VALUE.
+                val deltas = mutableMapOf<String, Money>()
                 for (leg in safe.legs) {
-                    leg.accountId?.let { accountId ->
-                        ledger.cachedBalances[accountId] =
-                            ledger.cachedBalances.getValue(accountId) + leg.amount
-                    }
+                    leg.accountId?.let { deltas[it] = (deltas[it] ?: Money.zero(Currency.EGP)) + leg.amount }
+                }
+                deltas.forEach { (accountId, delta) ->
+                    ledger.cachedBalances[accountId] =
+                        ledger.cachedBalances.getValue(accountId) + delta
                 }
             }
             // Reversal bookkeeping must be exactly the set of reversal targets:
