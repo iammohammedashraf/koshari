@@ -91,6 +91,7 @@ object KoshariBackup {
         createdAtUtcMs: Long,
         passphrase: CharArray? = null,
     ): String {
+        require(passphrase == null || passphrase.isNotEmpty()) { "passphrase must not be empty" }
         // One read transaction: every table comes from the SAME ledger state,
         // so a posting that lands mid-export cannot orphan legs in the backup.
         val payload = db.runInTransaction(java.util.concurrent.Callable {
@@ -157,6 +158,9 @@ object KoshariBackup {
         } catch (e: Exception) {
             throw BackupException("unreadable backup file: not a Koshari backup container", e)
         }
+        if (container.format < 1 || container.dbVersion < 1) {
+            throw BackupException("invalid backup header: format and database versions start at 1")
+        }
         if (container.format > FORMAT_VERSION) {
             throw BackupException(
                 "backup format ${container.format} is newer than supported $FORMAT_VERSION",
@@ -176,6 +180,9 @@ object KoshariBackup {
             val enc = container.encryption
             if (passphrase == null) throw BackupException("backup is encrypted: passphrase required")
             if (enc.kdf != KDF) throw BackupException("unsupported key derivation ${enc.kdf}")
+            if (enc.cipher != "AES-256-GCM") {
+                throw BackupException("unsupported cipher ${enc.cipher}")
+            }
             if (enc.iterations <= 0 || enc.iterations > MAX_KDF_ITERATIONS) {
                 throw BackupException(
                     "unsupported iteration count ${enc.iterations} " +
@@ -215,10 +222,15 @@ object KoshariBackup {
             throw BackupException("payload is not a valid Koshari data dump", e)
         }
 
-        // ONE transaction: a mid-restore failure (e.g. a row Room rejects)
-        // rolls everything back, so an interrupted restore never leaves a
-        // half-written database behind.
+        // ONE transaction holding the empty-target guard, every row write AND
+        // the validation: any failure rolls everything back, so a rejected
+        // restore never leaves rows behind in the target database.
         db.runInTransaction {
+            if (db.accountDao().count() != 0 || db.categoryDao().count() != 0 ||
+                db.eventDao().count() != 0
+            ) {
+                throw BackupException("restore target database must be empty")
+            }
             db.accountDao().upsertAll(payload.accounts)
             db.categoryDao().upsertAll(payload.categories)
             db.eventDao().insertEvents(payload.events)
@@ -228,32 +240,43 @@ object KoshariBackup {
             db.planDao().upsertLoanRows(payload.loanRows)
             db.planDao().upsertInstalmentPlans(payload.instalmentPlans)
             db.planDao().upsertInstalmentRows(payload.instalmentRows)
-        }
 
-        // The restored data must pass the same integrity check the app runs:
-        // a backup that rebuilds to broken balances (or cannot even rebuild)
-        // is rejected, never swapped in.
-        val problems = try {
-            val store = LedgerStore(db)
-            // The same loaders the app uses: a schedule row that cannot parse
-            // (e.g. a non-ISO due date) must fail HERE, never after the swap.
-            store.loadLoans()
-            store.loadInstalmentPlans()
-            store.load().integrityCheck()
-        } catch (e: Exception) {
-            throw BackupException("restored data failed the ledger integrity check: ${e.message}", e)
-        }
-        if (problems.isNotEmpty()) {
-            throw BackupException(
-                "restored data failed the ledger integrity check: ${problems.first()}",
-            )
+            // The restored data must pass the same integrity check the app
+            // runs: a backup that rebuilds to broken balances (or cannot even
+            // rebuild) is rejected, never swapped in. Runs inside the
+            // transaction, so the reads see the uncommitted rows and a failure
+            // rolls them back (Room runs nested runInTransaction blocks inline).
+            val problems = try {
+                val store = LedgerStore(db)
+                // The same loaders the app uses: a schedule row that cannot
+                // parse (e.g. a non-ISO due date) must fail HERE, never after
+                // the swap.
+                store.loadLoans()
+                store.loadInstalmentPlans()
+                store.load().integrityCheck()
+            } catch (e: BackupException) {
+                throw e
+            } catch (e: Exception) {
+                throw BackupException(
+                    "restored data failed the ledger integrity check: ${e.message}", e,
+                )
+            }
+            if (problems.isNotEmpty()) {
+                throw BackupException(
+                    "restored data failed the ledger integrity check: ${problems.first()}",
+                )
+            }
         }
     }
 
     private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(passphrase, salt, iterations, KEY_BITS)
-        val bytes = SecretKeyFactory.getInstance(KDF).generateSecret(spec).encoded
-        return SecretKeySpec(bytes, "AES")
+        try {
+            val bytes = SecretKeyFactory.getInstance(KDF).generateSecret(spec).encoded
+            return SecretKeySpec(bytes, "AES")
+        } finally {
+            spec.clearPassword()
+        }
     }
 
     private fun randomBytes(count: Int): ByteArray = ByteArray(count).also { SecureRandom().nextBytes(it) }

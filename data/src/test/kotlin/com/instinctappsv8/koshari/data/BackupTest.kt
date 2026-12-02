@@ -310,6 +310,70 @@ class BackupTest {
             )
         }
         assertTrue(e.message!!.contains("integrity check"))
+        // The validation runs inside the write transaction: a rejected
+        // restore leaves NOTHING committed in the target.
+        assertEquals(0, target.accountDao().count())
+        assertEquals(0, target.eventDao().count())
+        assertEquals(-1, target.eventDao().maxSeq())
+        source.close(); target.close()
+    }
+
+    /** FINDING-11.1: plan rows are validated as strictly as ledger legs. */
+    @Test
+    fun `a non-EGP loan in the payload is rejected and leaves the target empty`() {
+        val source = seeded()
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val json = Json { explicitNulls = false }
+        val container = json.parseToJsonElement(backup).jsonObject
+        val payload = container.getValue("payload").jsonObject
+        val loans = payload.getValue("loans").jsonArray
+        val first = loans.first().jsonObject
+        val broken = JsonObject(first + ("currency" to JsonPrimitive("USD")))
+        val badPayload = JsonObject(payload + ("loans" to JsonArray(listOf(broken))))
+        val badText = json.encodeToString(JsonObject.serializer(), badPayload)
+        val badSha = MessageDigest.getInstance("SHA-256").digest(badText.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val badContainer = JsonObject(
+            container + ("payload" to badPayload) + ("payloadSha256" to JsonPrimitive(badSha)),
+        )
+        val target = newDb()
+        assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(
+                json.encodeToString(JsonObject.serializer(), badContainer), null, target,
+            )
+        }
+        assertEquals(0, target.accountDao().count())
+        assertEquals(0, target.eventDao().count())
+        source.close(); target.close()
+    }
+
+    /** FINDING-11.3: the encryption header is validated before any key derivation. */
+    @Test
+    fun `an unsupported cipher in the header is rejected`() {
+        val source = seeded()
+        val backup =
+            KoshariBackup.export(source, "0.1.0-phase1", 1L, passphrase = "right horse".toCharArray())
+        val crafted = backup.replace("AES-256-GCM", "AES-256-CBC")
+        assertTrue(crafted != backup)
+        val target = newDb()
+        val e = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(crafted, "right horse".toCharArray(), target)
+        }
+        assertTrue(e.message!!.contains("unsupported cipher"))
+        assertEquals(0, target.accountDao().count())
+        source.close(); target.close()
+    }
+
+    /** FINDING-11.1: restore never merges into a non-empty database. */
+    @Test
+    fun `a non-empty restore target is rejected`() {
+        val source = seeded()
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val target = seeded()
+        val e = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(backup, null, target)
+        }
+        assertTrue(e.message!!.contains("must be empty"))
         source.close(); target.close()
     }
 }
