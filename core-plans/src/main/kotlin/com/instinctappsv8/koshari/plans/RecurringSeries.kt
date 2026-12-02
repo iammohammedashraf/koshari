@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.plans
 
+import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.LocalDate
 import java.time.YearMonth
@@ -30,7 +31,8 @@ data class RecurringSeries(
     private val revisions: Map<YearMonth, Money>,
     private val overrides: Map<YearMonth, Money> = emptyMap(),
     private val posted: Map<YearMonth, Money> = emptyMap(),
-    private val skipped: Set<YearMonth> = emptySet(),
+    /** Skipped months keep the amount they carried when skipped; later edits never change them. */
+    private val skipped: Map<YearMonth, Money> = emptyMap(),
 ) {
     init {
         require(dayOfMonth in 1..31) { "day of month must be 1..31" }
@@ -38,11 +40,14 @@ data class RecurringSeries(
         require(firstMonth in revisions.keys) { "series needs an amount for its first month" }
         require(revisions.values.all { it.minor > 0 }) { "amount must be positive" }
         require(overrides.values.all { it.minor > 0 }) { "amount must be positive" }
-        require(revisions.values.map { it.currency }.toSet().size == 1) { "one currency per series" }
-        require(posted.keys.all { inRange(it) } && skipped.all { inRange(it) } && overrides.keys.all { inRange(it) }) {
+        require(posted.values.all { it.minor > 0 } && skipped.values.all { it.minor > 0 }) { "amount must be positive" }
+        require((revisions.values + overrides.values + posted.values + skipped.values).all { it.currency == Currency.EGP }) {
+            "EGP only in 1.0"
+        }
+        require(posted.keys.all { inRange(it) } && skipped.keys.all { inRange(it) } && overrides.keys.all { inRange(it) }) {
             "month outside the series"
         }
-        require(posted.keys.intersect(skipped).isEmpty()) { "an occurrence cannot be both posted and skipped" }
+        require(posted.keys.intersect(skipped.keys).isEmpty()) { "an occurrence cannot be both posted and skipped" }
     }
 
     private val lastMonth: YearMonth get() = firstMonth.plusMonths((count - 1).toLong())
@@ -63,7 +68,7 @@ data class RecurringSeries(
         val date = CardCycle.clampDay(dayOfMonth, m)
         when {
             m in posted -> Occurrence(date, posted.getValue(m), OccurrenceState.POSTED)
-            m in skipped -> Occurrence(date, scheduledAmount(m), OccurrenceState.SKIPPED)
+            m in skipped -> Occurrence(date, skipped.getValue(m), OccurrenceState.SKIPPED)
             else -> Occurrence(date, scheduledAmount(m), OccurrenceState.SCHEDULED)
         }
     }
@@ -71,14 +76,14 @@ data class RecurringSeries(
     /** Record an occurrence as posted at the amount it carries now. Posting twice is refused. */
     fun post(date: LocalDate): RecurringSeries {
         val m = monthOf(date)
-        require(m !in posted && m !in skipped) { "occurrence already settled" }
+        require(m !in posted && m !in skipped.keys) { "occurrence already settled" }
         return copy(posted = posted + (m to scheduledAmount(m)))
     }
 
     fun skip(date: LocalDate): RecurringSeries {
         val m = monthOf(date)
-        require(m !in posted && m !in skipped) { "occurrence already settled" }
-        return copy(skipped = skipped + m)
+        require(m !in posted && m !in skipped.keys) { "occurrence already settled" }
+        return copy(skipped = skipped + (m to scheduledAmount(m)))
     }
 
     /** Occurrences that count as paid progress: posted ones, plus skipped ones for instalments and loans. */
@@ -86,8 +91,7 @@ data class RecurringSeries(
 
     /**
      * Change the amount. [from] is the occurrence the user is editing.
-     * Posted occurrences are never touched. Settled (posted or skipped) occurrences
-     * are not edit targets for [EditScope.THIS_OCCURRENCE].
+     * Posted and skipped occurrences are never touched and are not edit targets.
      */
     fun edit(scope: EditScope, from: LocalDate, newAmount: Money): RecurringSeries {
         require(newAmount.minor > 0) { "amount must be positive" }
@@ -95,11 +99,11 @@ data class RecurringSeries(
         val m = monthOf(from)
         return when (scope) {
             EditScope.THIS_OCCURRENCE -> {
-                require(m !in posted && m !in skipped) { "occurrence already settled" }
+                require(m !in posted && m !in skipped.keys) { "occurrence already settled" }
                 copy(overrides = overrides + (m to newAmount))
             }
             EditScope.THIS_AND_FUTURE -> {
-                require(m !in posted) { "a posted occurrence never changes" }
+                require(m !in posted && m !in skipped.keys) { "a settled occurrence never changes" }
                 copy(
                     revisions = revisions.filterKeys { it < m } + (m to newAmount),
                     overrides = overrides.filterKeys { it < m },
@@ -107,7 +111,7 @@ data class RecurringSeries(
             }
             EditScope.WHOLE_SERIES -> {
                 val firstOpen = (0 until count).map { firstMonth.plusMonths(it.toLong()) }
-                    .firstOrNull { it !in posted }
+                    .firstOrNull { it !in posted && it !in skipped.keys }
                     ?: return this
                 copy(
                     revisions = revisions.filterKeys { it < firstOpen } + (firstOpen to newAmount),
