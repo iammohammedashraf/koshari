@@ -34,6 +34,9 @@ object KoshariBackup {
 
     private const val KDF = "PBKDF2WithHmacSHA256"
     private const val KDF_ITERATIONS = 210_000
+    /** Bound on an imported iteration count: above this a crafted file would
+     * keep the device in PBKDF2 for a very long time (CodeRabbit PR #11). */
+    private const val MAX_KDF_ITERATIONS = 1_000_000
     private const val KEY_BITS = 256
     private const val GCM_TAG_BITS = 128
     private const val SALT_BYTES = 16
@@ -88,17 +91,21 @@ object KoshariBackup {
         createdAtUtcMs: Long,
         passphrase: CharArray? = null,
     ): String {
-        val payload = Payload(
-            accounts = db.accountDao().all(),
-            categories = db.categoryDao().all(),
-            events = db.eventDao().allEvents(),
-            legs = db.eventDao().allLegs(),
-            entityVersions = db.versionDao().all(),
-            loans = db.planDao().allLoans(),
-            loanRows = db.planDao().allLoanRows(),
-            instalmentPlans = db.planDao().allInstalmentPlans(),
-            instalmentRows = db.planDao().allInstalmentRows(),
-        )
+        // One read transaction: every table comes from the SAME ledger state,
+        // so a posting that lands mid-export cannot orphan legs in the backup.
+        val payload = db.runInTransaction(java.util.concurrent.Callable {
+            Payload(
+                accounts = db.accountDao().all(),
+                categories = db.categoryDao().all(),
+                events = db.eventDao().allEvents(),
+                legs = db.eventDao().allLegs(),
+                entityVersions = db.versionDao().all(),
+                loans = db.planDao().allLoans(),
+                loanRows = db.planDao().allLoanRows(),
+                instalmentPlans = db.planDao().allInstalmentPlans(),
+                instalmentRows = db.planDao().allInstalmentRows(),
+            )
+        })
         // The payload string is hashed and embedded verbatim (or encrypted),
         // so what restore re-encodes is byte-identical: same Json settings,
         // declaration-ordered fields.
@@ -169,6 +176,12 @@ object KoshariBackup {
             val enc = container.encryption
             if (passphrase == null) throw BackupException("backup is encrypted: passphrase required")
             if (enc.kdf != KDF) throw BackupException("unsupported key derivation ${enc.kdf}")
+            if (enc.iterations <= 0 || enc.iterations > MAX_KDF_ITERATIONS) {
+                throw BackupException(
+                    "unsupported iteration count ${enc.iterations} " +
+                        "(must be between 1 and $MAX_KDF_ITERATIONS)",
+                )
+            }
             val ciphertext = container.payloadEncrypted
                 ?: throw BackupException("encrypted backup without a payload")
             try {
@@ -221,7 +234,12 @@ object KoshariBackup {
         // a backup that rebuilds to broken balances (or cannot even rebuild)
         // is rejected, never swapped in.
         val problems = try {
-            LedgerStore(db).load().integrityCheck()
+            val store = LedgerStore(db)
+            // The same loaders the app uses: a schedule row that cannot parse
+            // (e.g. a non-ISO due date) must fail HERE, never after the swap.
+            store.loadLoans()
+            store.loadInstalmentPlans()
+            store.load().integrityCheck()
         } catch (e: Exception) {
             throw BackupException("restored data failed the ledger integrity check: ${e.message}", e)
         }

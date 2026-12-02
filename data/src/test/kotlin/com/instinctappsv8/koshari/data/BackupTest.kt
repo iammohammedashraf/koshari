@@ -237,6 +237,51 @@ class BackupTest {
         source.close(); target.close()
     }
 
+    /** CodeRabbit PR #11: a schedule row that cannot parse must fail the restore, not the app later. */
+    @Test
+    fun `a non-ISO due date in a schedule row is rejected at restore`() {
+        val source = seeded()
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val json = Json { explicitNulls = false }
+        val container = json.parseToJsonElement(backup).jsonObject
+        val payload = container.getValue("payload").jsonObject
+        val rows = payload.getValue("loanRows").jsonArray
+        val first = rows.first().jsonObject
+        val broken = JsonObject(first + ("dueDate" to JsonPrimitive("not-a-date")))
+        val badPayload = JsonObject(payload + ("loanRows" to JsonArray(listOf(broken) + rows.drop(1))))
+        val badText = json.encodeToString(JsonObject.serializer(), badPayload)
+        val badSha = MessageDigest.getInstance("SHA-256").digest(badText.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val badContainer = JsonObject(
+            container + ("payload" to badPayload) + ("payloadSha256" to JsonPrimitive(badSha)),
+        )
+        val target = newDb()
+        val e = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(
+                json.encodeToString(JsonObject.serializer(), badContainer), null, target,
+            )
+        }
+        assertTrue(e.message!!.contains("integrity check"))
+        source.close(); target.close()
+    }
+
+    /** CodeRabbit PR #11: a crafted iteration count must be rejected before PBKDF2 runs. */
+    @Test
+    fun `an excessive imported kdf iteration count is rejected`() {
+        val source = seeded()
+        val backup =
+            KoshariBackup.export(source, "0.1.0-phase1", 1L, passphrase = "right horse".toCharArray())
+        val crafted = backup.replace("\"iterations\":210000", "\"iterations\":2000000000")
+        assertTrue(crafted != backup)
+        val target = newDb()
+        val e = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(crafted, "right horse".toCharArray(), target)
+        }
+        assertTrue(e.message!!.contains("iteration count"))
+        assertEquals(0, target.accountDao().count())
+        source.close(); target.close()
+    }
+
     @Test
     fun `restored data that fails the integrity check is rejected`() {
         val source = seeded()
