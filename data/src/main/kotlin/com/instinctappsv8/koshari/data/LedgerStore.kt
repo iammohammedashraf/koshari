@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.data
 
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Ledger
 
 /**
@@ -13,7 +14,7 @@ import com.instinctappsv8.koshari.ledger.Ledger
  * Synchronous on purpose: threading belongs to the domain layer (docs/03 3.2,
  * layer 4), which will call this off the main thread.
  */
-class LedgerStore(private val db: KoshariDatabase) {
+class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     /**
      * Persist freshly posted events. [fromSeqExclusive] is the caller's high-
@@ -27,7 +28,7 @@ class LedgerStore(private val db: KoshariDatabase) {
      * Everything here runs inside a single transaction, so a failed save
      * leaves the database exactly as it was.
      */
-    fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
+    override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
         val events = ledger.events
         val reversed = ledger.persistedReversedEventIds
         val nonReversible = ledger.persistedProtectedEventIds
@@ -58,11 +59,11 @@ class LedgerStore(private val db: KoshariDatabase) {
         }
     }
 
-    fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap()) {
+    override fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String>) {
         db.accountDao().upsertAll(accounts.map { it.toEntity(openingEventIds[it.id]) })
     }
 
-    fun saveCategories(categories: Collection<Category>) {
+    override fun saveCategories(categories: Collection<Category>) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })
     }
 
@@ -72,7 +73,7 @@ class LedgerStore(private val db: KoshariDatabase) {
      * between the leg and event queries could otherwise pair new events with
      * no legs.
      */
-    fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
+    override fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
         val accounts = db.accountDao().all().map { it.toModel() }.associateBy { it.id }
         val categories = db.categoryDao().all().map { it.toModel() }.associateBy { it.id }
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }
