@@ -7,6 +7,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -36,9 +37,18 @@ private class FakeLedgerRepository : LedgerRepository {
     var lastWatermark: Int? = null
         private set
 
-    override fun load(): Ledger = Ledger.restore(
-        accounts, categories, events.toList(), reversed.toSet(), protectedIds.toSet(), emptyMap(),
-    )
+    /** One-shot test hook: runs after the next load, before the caller saves. */
+    var afterLoadHook: (() -> Unit)? = null
+
+    override fun load(): Ledger {
+        val hook = afterLoadHook
+        afterLoadHook = null
+        val ledger = Ledger.restore(
+            accounts, categories, events.toList(), reversed.toSet(), protectedIds.toSet(), emptyMap(),
+        )
+        hook?.invoke()
+        return ledger
+    }
 
     override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
         lastWatermark = fromSeqExclusive
@@ -60,8 +70,9 @@ private class FakeLedgerRepository : LedgerRepository {
         ledger: Ledger,
         fromSeqExclusive: Int,
     ) {
-        // In-memory the whole block is trivially atomic; enforce the same
-        // watermark contract so a stale caller still fails before any change.
+        // Mirrors LedgerStore rollback semantics: a watermark mismatch must
+        // leave the store untouched (Room rolls the account insert back with
+        // the transaction; here the check simply runs before any mutation).
         require(fromSeqExclusive == events.size - 1) {
             "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
         }
@@ -294,5 +305,132 @@ class UseCasesTest {
         assertEquals(egp(0), ledger.balanceOf(cash.id))
         assertEquals(egp(0), ledger.balanceOf(bank.id))
         assertTrue(events.all { repo.isReversed(it.id) })
+    }
+
+    @Test
+    fun `reversing via the fee event reverses the whole transfer group`() {
+        val repo = FakeLedgerRepository()
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        val bank = Account("acc-bank", "Bank", AccountKind.BANK)
+        repo.saveAccounts(listOf(cash, bank))
+        repo.saveCategories(listOf(Category("cat-fees", "Fees", CategoryKind.EXPENSE)))
+        val events = AddTransfer(repo)(
+            cash.id, bank.id, egp(1000), date, now,
+            fee = egp(10), feeAccountId = cash.id, feeCategoryId = "cat-fees",
+        )
+
+        val reversals = ReverseTransaction(repo)(events[1].id, date, now, "wrong fee")
+
+        assertEquals(2, reversals.size)
+        assertTrue(events.all { repo.isReversed(it.id) })
+        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+    }
+
+    @Test
+    fun `edit rejects a transfer event`() {
+        val repo = FakeLedgerRepository()
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        val bank = Account("acc-bank", "Bank", AccountKind.BANK)
+        repo.saveAccounts(listOf(cash, bank))
+        val transfer = AddTransfer(repo)(cash.id, bank.id, egp(100), date, now).single()
+
+        assertFailsWith<IllegalArgumentException> {
+            EditTransaction(repo)(transfer.id, egp(50), date, "cat-food", now)
+        }
+    }
+
+    @Test
+    fun `edit rejects a multi-leg event`() {
+        val (repo, pair) = seededRepo()
+        val (cash, food) = pair
+        val bank = Account("acc-bank", "Bank", AccountKind.BANK)
+        repo.saveAccounts(listOf(bank))
+        // A valid but multi-account-leg expense, posted straight through the ledger.
+        val ledger = repo.load()
+        val split = ledger.post(
+            com.instinctappsv8.koshari.ledger.LedgerEvent(
+                id = "evt-split",
+                effectiveDate = date,
+                createdAt = now,
+                kind = EventKind.EXPENSE,
+                groupId = "grp-split",
+                legs = listOf(
+                    com.instinctappsv8.koshari.ledger.LedgerLeg(id = "l1", accountId = cash.id, amount = egp(-30)),
+                    com.instinctappsv8.koshari.ledger.LedgerLeg(id = "l2", accountId = bank.id, amount = egp(-20)),
+                    com.instinctappsv8.koshari.ledger.LedgerLeg(id = "l3", categoryId = food.id, amount = egp(50)),
+                ),
+            ),
+        )
+        repo.savePosting(ledger, -1)
+
+        assertFailsWith<IllegalArgumentException> {
+            EditTransaction(repo)(split.id, egp(50), date, food.id, now)
+        }
+    }
+
+    @Test
+    fun `edit rejects an income category on an expense`() {
+        val (repo, pair) = seededRepo()
+        val (cash, food) = pair
+        val original = AddExpense(repo)(cash.id, food.id, egp(25), date, now)
+
+        assertFailsWith<IllegalArgumentException> {
+            EditTransaction(repo)(original.id, egp(25), date, "cat-salary", now)
+        }
+        // The edit validated the replacement before reversing: original stays active.
+        assertEquals(egp(-25), repo.load().balanceOf(cash.id))
+    }
+
+    @Test
+    fun `add account with a stale watermark leaves the store untouched`() {
+        val repo = FakeLedgerRepository()
+        val opening = Category("cat-opening", "Opening", CategoryKind.OPENING_BALANCE)
+        val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        repo.saveCategories(listOf(opening, food))
+        repo.saveAccounts(listOf(cash))
+        val accountsBefore = repo.load().accounts.keys
+        // Simulate a concurrent writer committing between load and save.
+        repo.afterLoadHook = {
+            val l = repo.load()
+            l.postExpense(cash.id, food.id, egp(5), date, now)
+            repo.savePosting(l, -1)
+        }
+
+        assertFailsWith<IllegalArgumentException> {
+            AddAccount(repo)("Wallet", AccountKind.CASH, egp(500), opening.id, date, now)
+        }
+
+        assertEquals(accountsBefore, repo.load().accounts.keys)
+        assertTrue(repo.openingEventIds.isEmpty())
+    }
+
+    @Test
+    fun `add account rejects non-EGP opening balance even at zero`() {
+        val repo = FakeLedgerRepository()
+        repo.saveCategories(listOf(Category("cat-opening", "Opening", CategoryKind.OPENING_BALANCE)))
+
+        assertFailsWith<IllegalArgumentException> {
+            AddAccount(repo)("Wallet", AccountKind.CASH, Money(0, Currency.JPY), "cat-opening", date, now)
+        }
+        assertTrue(repo.load().accounts.isEmpty())
+    }
+
+    @Test
+    fun `add category validates the parent`() {
+        val (repo, _) = seededRepo()
+
+        assertFailsWith<IllegalArgumentException> {
+            AddCategory(repo)("Ghost", CategoryKind.EXPENSE, parentId = "cat-missing")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            AddCategory(repo)("Bad child", CategoryKind.EXPENSE, parentId = "cat-salary")
+        }
+        val before = repo.load().categories.size
+
+        val child = AddCategory(repo)("Eating out", CategoryKind.EXPENSE, parentId = "cat-food")
+
+        assertEquals(child, repo.load().categories[child.id])
+        assertEquals(before + 1, repo.load().categories.size)
     }
 }

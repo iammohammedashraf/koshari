@@ -16,6 +16,7 @@ import com.instinctappsv8.koshari.ledger.postIncome
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
@@ -100,9 +101,10 @@ class AddTransfer(private val repo: LedgerRepository) {
 /**
  * Creates an account and, when [openingBalance] is non-zero, posts its opening
  * balance (P-02: opening balances are events too). The category must be an
- * OPENING_BALANCE category. The account row and the event commit in order:
- * account first (saveAccounts), then the posting, so the event never
- * references an unknown account.
+ * OPENING_BALANCE category. The account row, the opening posting and the
+ * opening-event link commit in ONE transaction
+ * ([LedgerRepository.saveAccountWithOpening]), so a rejected watermark cannot
+ * leave the account persisted without its opening balance.
  */
 class AddAccount(private val repo: LedgerRepository) {
     operator fun invoke(
@@ -115,6 +117,9 @@ class AddAccount(private val repo: LedgerRepository) {
         creditLimit: Money? = null,
     ): Account {
         require(name.isNotBlank()) { "account name must not be blank" }
+        // P-12: reject non-EGP input even on the zero-balance fast path.
+        Koshari10.requireEgp(openingBalance)
+        creditLimit?.let { Koshari10.requireEgp(it) }
         val account = Account(id = newId(), name = name.trim(), kind = kind, creditLimit = creditLimit)
         if (openingBalance.isZero()) {
             repo.saveAccounts(listOf(account))
@@ -149,6 +154,15 @@ class AddCategory(private val repo: LedgerRepository) {
         countsAsSpending: Boolean = true,
     ): Category {
         require(name.isNotBlank()) { "category name must not be blank" }
+        if (parentId != null) {
+            // F-040/P-15: a sub-category needs an existing parent of the same
+            // kind, or the tree and its rollups corrupt.
+            val parent = repo.load().categories[parentId]
+                ?: throw IllegalArgumentException("unknown parent category $parentId")
+            require(parent.kind == kind) {
+                "sub-category kind $kind must match parent kind ${parent.kind}"
+            }
+        }
         val category = Category(
             id = newId(), name = name.trim(), kind = kind,
             parentId = parentId, countsAsSpending = countsAsSpending,
