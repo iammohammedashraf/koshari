@@ -1,0 +1,303 @@
+package com.instinctappsv8.koshari.domain
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.FeeMode
+import com.instinctappsv8.koshari.plans.InstalmentPlan
+import com.instinctappsv8.koshari.plans.InterestTiming
+import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.LoanInterest
+import com.instinctappsv8.koshari.plans.payLoan
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/**
+ * The plan-twin of UseCasesTest's fake: an in-memory LedgerRepository that
+ * mirrors LedgerStore's plan contract. load() restores through Ledger.restore
+ * WITH the persisted snapshot versions, the plan saves enforce the caller
+ * watermark, and a save that fails before its commit point leaves the store
+ * untouched. Records calls so tests can prove failure atomicity.
+ */
+private class FakePlanRepository : LedgerRepository {
+    val accounts = mutableMapOf<String, Account>()
+    val categories = mutableMapOf<String, Category>()
+    private val events = mutableListOf<LedgerEvent>()
+    private val reversed = mutableSetOf<String>()
+    private val protectedIds = mutableSetOf<String>()
+    private val loans = mutableMapOf<String, Loan>()
+    private val plans = mutableMapOf<String, InstalmentPlan>()
+    private val snapshotVersions = mutableMapOf<String, Int>()
+    val openingEventIds = mutableMapOf<String, String>()
+    var saveWithLoanCalls = 0
+        private set
+    var saveWithPlanCalls = 0
+        private set
+    var lastWatermark: Int? = null
+        private set
+
+    /** One-shot test hook: the next plan save throws after the watermark
+     * check, before the commit point (Room would roll the transaction back). */
+    var failNextPlanSave = false
+
+    override fun load(): Ledger = Ledger.restore(
+        accounts, categories, events.toList(), reversed.toSet(), protectedIds.toSet(),
+        snapshotVersions.toMap(),
+    )
+
+    override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
+        lastWatermark = fromSeqExclusive
+        require(fromSeqExclusive == events.size - 1) {
+            "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
+        }
+        commit(ledger)
+    }
+
+    override fun saveAccountWithOpening(
+        account: Account,
+        openingEventId: String?,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+    ) {
+        accounts[account.id] = account
+        if (openingEventId != null) openingEventIds[account.id] = openingEventId
+        savePosting(ledger, fromSeqExclusive)
+    }
+
+    override fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String>) {
+        accounts.forEach { this.accounts[it.id] = it }
+        this.openingEventIds.putAll(openingEventIds)
+    }
+
+    override fun saveCategories(categories: Collection<Category>) {
+        categories.forEach { this.categories[it.id] = it }
+    }
+
+    override fun loadLoans(): List<Loan> = loans.values.toList()
+
+    override fun loadInstalmentPlans(): List<InstalmentPlan> = plans.values.toList()
+
+    override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) {
+        lastWatermark = fromSeqExclusive
+        require(fromSeqExclusive == events.size - 1) {
+            "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
+        }
+        if (failNextPlanSave) {
+            failNextPlanSave = false
+            throw IllegalStateException("simulated mid-transaction failure")
+        }
+        commit(ledger)
+        loans[loan.id] = loan
+        snapshotVersions[loan.id] = loan.snapshotVersion
+        saveWithLoanCalls++
+    }
+
+    override fun savePostingWithInstalmentPlan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        plan: InstalmentPlan,
+    ) {
+        lastWatermark = fromSeqExclusive
+        require(fromSeqExclusive == events.size - 1) {
+            "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
+        }
+        if (failNextPlanSave) {
+            failNextPlanSave = false
+            throw IllegalStateException("simulated mid-transaction failure")
+        }
+        commit(ledger)
+        plans[plan.id] = plan
+        snapshotVersions[plan.id] = plan.snapshotVersion
+        saveWithPlanCalls++
+    }
+
+    /** The commit point: everything before this line is rolled back by a failure. */
+    private fun commit(ledger: Ledger) {
+        events.clear()
+        events.addAll(ledger.events)
+        reversed.clear()
+        reversed.addAll(ledger.persistedReversedEventIds)
+        protectedIds.clear()
+        protectedIds.addAll(ledger.persistedProtectedEventIds)
+    }
+
+    fun eventCount(): Int = events.size
+}
+
+class PlanUseCasesTest {
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val card = Account("acc-card", "Card", AccountKind.CARD)
+    private val valu = Account("acc-valu", "ValU", AccountKind.PAYLATER)
+    private val interest = Category("cat-int", "Loan interest", CategoryKind.EXPENSE)
+    private val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
+
+    private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
+    private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    private fun seededRepo(): FakePlanRepository {
+        val repo = FakePlanRepository()
+        repo.saveAccounts(listOf(cash, card, valu))
+        repo.saveCategories(listOf(interest, food))
+        return repo
+    }
+
+    /** The P-06 loan through the use case: 12,000.00, 12 months, fixed 1,200.00 spread evenly. */
+    private fun disburseStandardLoan(repo: FakePlanRepository): Loan = DisburseLoan(repo)(
+        loanAccountId = card.id,
+        fundingAccountId = cash.id,
+        interestCategoryId = interest.id,
+        principal = egp("12000.00"),
+        interest = LoanInterest.Fixed(egp("1200.00")),
+        timing = InterestTiming.SPREAD_EVENLY,
+        count = 12,
+        firstDueDate = LocalDate.of(2026, 2, 1),
+        date = LocalDate.of(2026, 1, 10),
+        createdAt = tick(1),
+    )
+
+    @Test
+    fun `disburse recognise and pay a loan through the use cases`() {
+        val repo = seededRepo()
+
+        val loan = disburseStandardLoan(repo)
+        assertEquals(1, repo.saveWithLoanCalls)
+        assertEquals(1, repo.loadLoans().single().snapshotVersion)
+        assertEquals(12, loan.rows.size)
+        assertEquals(egp("1000.00"), loan.rows[0].principalDue)
+
+        RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
+        val paid = PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11))
+
+        assertEquals(3, repo.saveWithLoanCalls)
+        val persisted = repo.loadLoans().single()
+        assertEquals(paid.snapshotVersion, persisted.snapshotVersion)
+        assertEquals(egp("100.00"), persisted.rows[0].paidInterest)
+        assertEquals(egp("1000.00"), persisted.rows[0].paidPrincipal)
+        assertTrue(persisted.rows[0].complete)
+        val ledger = repo.load()
+        assertEquals(egp("12000.00") - egp("1100.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("100.00"), ledger.spendingByCategory()[interest.id])
+    }
+
+    @Test
+    fun `P-07 payoff quote through the use cases expenses the difference and closes the loan`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+
+        // Pay rows 1-3 in full (recognise + pay 1,100.00 each).
+        var minute = 10L
+        var current = loan
+        repeat(3) { i ->
+            RecogniseLoanInterest(repo)(current.id, current.rows[i].id, tick(minute++))
+            current = PayLoan(repo)(
+                current.id, egp("1100.00"), cash.id, current.rows[i].dueDate, tick(minute++),
+            )
+        }
+        assertEquals(egp("-9000.00"), repo.load().balanceOf(card.id))
+
+        // Lender quotes 9,300.00 to close: interest expense 300.00 on top of the 300.00 recognised.
+        val closed = PayoffLoan(repo)(current.id, egp("9300.00"), cash.id, LocalDate.of(2026, 5, 1), tick(minute))
+
+        assertTrue(closed.closed)
+        assertTrue(repo.loadLoans().single().closed)
+        val ledger = repo.load()
+        assertEquals(egp("0.00"), ledger.balanceOf(card.id))
+        assertEquals(egp("600.00"), ledger.spendingByCategory()[interest.id])
+        assertTrue(ledger.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `create recognise and pay an instalment plan through the use cases`() {
+        val repo = seededRepo()
+
+        val plan = CreateInstalmentPlan(repo)(
+            paylaterAccountId = valu.id,
+            purchaseCategoryId = food.id,
+            financeChargeCategoryId = interest.id,
+            price = egp("6000.00"),
+            feeMode = FeeMode.Fixed(egp("600.00")),
+            count = 6,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            purchaseDate = LocalDate.of(2026, 1, 1),
+            createdAt = t0,
+        )
+        assertEquals(1, repo.saveWithPlanCalls)
+        assertEquals(6, plan.rows.size)
+
+        RecogniseInstalmentFee(repo)(plan.id, plan.rows[0].id, tick(1))
+        val paid = PayInstalment(repo)(
+            plan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(2),
+        )
+
+        assertEquals(3, repo.saveWithPlanCalls)
+        val persisted = repo.loadInstalmentPlans().single()
+        assertEquals(paid.snapshotVersion, persisted.snapshotVersion)
+        assertTrue(persisted.rows[0].feeRecognised)
+        assertEquals(egp("100.00"), persisted.rows[0].paidFee)
+        assertEquals(egp("1000.00"), persisted.rows[0].paidPrincipal)
+        assertTrue(persisted.rows[0].settled)
+        val ledger = repo.load()
+        assertEquals(egp("6000.00") + egp("100.00"), ledger.spendingByCategory().values.fold(Money.zero(Currency.EGP)) { acc, m -> acc + m })
+        assertEquals(egp("-5000.00"), ledger.balanceOf(valu.id))
+    }
+
+    @Test
+    fun `a stale plan copy cannot pay after a reload through the repository`() {
+        val repo = seededRepo()
+        val stale = disburseStandardLoan(repo)
+
+        // The restart scenario: the use case always works from a fresh read.
+        val paid = PayLoan(repo)(stale.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
+        assertEquals(egp("1000.00"), repo.loadLoans().single().rows[0].paidPrincipal)
+
+        // The pre-payment copy is now stale: posting from it is rejected.
+        val ledger = repo.load()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(stale, egp("100.00"), cash.id, LocalDate.of(2026, 3, 1), tick(2))
+        }
+        assertEquals(paid.snapshotVersion, repo.loadLoans().single().snapshotVersion)
+    }
+
+    @Test
+    fun `a failing plan save leaves the store untouched`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+        val eventsBefore = repo.eventCount()
+        val savesBefore = repo.saveWithLoanCalls
+
+        repo.failNextPlanSave = true
+        assertFailsWith<IllegalStateException> {
+            PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
+        }
+
+        assertEquals(eventsBefore, repo.eventCount())
+        assertEquals(savesBefore, repo.saveWithLoanCalls)
+        assertEquals(egp("0.00"), repo.loadLoans().single().rows[0].paidPrincipal)
+        assertEquals(egp("-12000.00"), repo.load().balanceOf(card.id))
+    }
+
+    /** FINDING-10.2: unknown ids fail with the ledger's error contract, not NoSuchElementException. */
+    @Test
+    fun `unknown loan or plan id throws IllegalArgumentException`() {
+        val repo = seededRepo()
+
+        val loanError = assertFailsWith<IllegalArgumentException> {
+            PayLoan(repo)("loan-nope", egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
+        }
+        assertTrue(loanError.message!!.contains("unknown loan loan-nope"))
+        val planError = assertFailsWith<IllegalArgumentException> {
+            PayInstalment(repo)("plan-nope", egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertTrue(planError.message!!.contains("unknown instalment plan plan-nope"))
+    }
+}
