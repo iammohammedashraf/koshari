@@ -313,4 +313,69 @@ class LedgerStoreTest {
         assertEquals(plan.snapshotVersion, loaded.snapshotVersion)
         db.close()
     }
+    /** FINDING-9.2 deferred: fresh reads through the store, then pay. */
+    @Test
+    fun `reload then pay loan hydrates the snapshot version and rejects stale copies`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val stale = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(stale)
+
+        // The restart scenario: brand-new reads through the store.
+        val ledger2 = store.load()
+        val loan2 = store.loadLoans().single()
+        val paid = ledger2.payLoan(loan2, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
+        store.savePostingWithLoan(ledger2, fromSeqExclusive = 0, paid)
+
+        assertEquals(egp("1000.00"), store.loadLoans().single().rows[0].paidPrincipal)
+        assertFailsWith<IllegalArgumentException> {
+            ledger2.payLoan(stale, egp("100.00"), cash.id, LocalDate.of(2026, 3, 1), tick(2))
+        }
+        db.close()
+    }
+
+    /** docs/05 5.1(3): a late failure rolls the posting back with the plan save. */
+    @Test
+    fun `a failing plan save rolls back the posting in the same transaction`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        var loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(loan)
+
+        loan = ledger.payLoan(loan, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
+        // P-12 fires inside the transaction (after the event rows are written),
+        // so Room must roll the whole commit back.
+        val badLoan = loan.copy(principal = Money(loan.principal.minor, Currency.JPY))
+        assertFailsWith<IllegalArgumentException> {
+            store.savePostingWithLoan(ledger, fromSeqExclusive = 0, badLoan)
+        }
+        assertEquals(0, db.eventDao().maxSeq())
+        assertEquals(
+            listOf(egp("0.00"), egp("0.00")),
+            store.loadLoans().single().rows.take(2).map { it.paidPrincipal },
+        )
+        db.close()
+    }
 }

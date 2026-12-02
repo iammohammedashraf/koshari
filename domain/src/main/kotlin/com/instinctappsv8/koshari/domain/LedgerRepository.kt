@@ -3,6 +3,8 @@ package com.instinctappsv8.koshari.domain
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.plans.InstalmentPlan
+import com.instinctappsv8.koshari.plans.Loan
 
 /**
  * Persistence port for the use cases (docs/03, layer 4). :data's LedgerStore
@@ -41,4 +43,21 @@ interface LedgerRepository {
     )
 
     fun saveCategories(categories: Collection<Category>)
+
+    /** Loads every loan with its rows in schedule order (snapshot versions included). */
+    fun loadLoans(): List<Loan>
+
+    /** Loads every instalment plan with its rows in schedule order. */
+    fun loadInstalmentPlans(): List<InstalmentPlan>
+
+    /**
+     * Commits a posting tail and the updated loan in ONE transaction, with
+     * the same watermark check as [savePosting]. A plan use case must never
+     * persist ledger events without the plan rows they came from, or the
+     * reverse: a mid-flight failure leaves the store untouched.
+     */
+    fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan)
+
+    /** The instalment-plan twin of [savePostingWithLoan]. */
+    fun savePostingWithInstalmentPlan(ledger: Ledger, fromSeqExclusive: Int, plan: InstalmentPlan)
 }

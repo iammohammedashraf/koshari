@@ -16,6 +16,7 @@ kotlin {
 dependencies {
     // Use cases speak in core-ledger types; core-money comes with it (api).
     api(project(":core-ledger"))
+    api(project(":core-plans"))
     testImplementation(kotlin("test"))
 }
 
