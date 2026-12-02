@@ -61,6 +61,7 @@ class RecurringSeries private constructor(
         require(posted.keys.all { inRange(it) } && skipped.keys.all { inRange(it) } && overrides.keys.all { inRange(it) }) {
             "month outside the series"
         }
+        require(overrides.keys.none { it in posted.keys || it in skipped.keys }) { "override on a settled month" }
         require(posted.keys.intersect(skipped.keys).isEmpty()) { "an occurrence cannot be both posted and skipped" }
     }
 
@@ -91,13 +92,13 @@ class RecurringSeries private constructor(
     fun post(date: LocalDate): RecurringSeries {
         val m = monthOf(date)
         require(m !in posted && m !in skipped.keys) { "occurrence already settled" }
-        return copy(posted = posted + (m to scheduledAmount(m)))
+        return copy(posted = posted + (m to scheduledAmount(m)), overrides = overrides - m)
     }
 
     fun skip(date: LocalDate): RecurringSeries {
         val m = monthOf(date)
         require(m !in posted && m !in skipped.keys) { "occurrence already settled" }
-        return copy(skipped = skipped + (m to scheduledAmount(m)))
+        return copy(skipped = skipped + (m to scheduledAmount(m)), overrides = overrides - m)
     }
 
     /** Occurrences that count as paid progress: posted ones, plus skipped ones for instalments and loans. */
@@ -126,7 +127,7 @@ class RecurringSeries private constructor(
             EditScope.WHOLE_SERIES -> {
                 val firstOpen = (0 until count).map { firstMonth.plusMonths(it.toLong()) }
                     .firstOrNull { it !in posted && it !in skipped.keys }
-                    ?: return this
+                    ?: return this // every occurrence is settled: nothing left to change
                 copy(
                     revisions = revisions.filterKeys { it < firstOpen } + (firstOpen to newAmount),
                     overrides = overrides.filterKeys { it < firstOpen },

@@ -149,4 +149,19 @@ class RecurringSeriesTest {
             .edit(EditScope.THIS_AND_FUTURE, d("2027-02-01"), egp("5000"))
         assertEquals(listOf(6200L, 5000, 6200, 5000, 5000, 5000), amounts(s))
     }
+
+    @Test fun override_then_post_keeps_posted_amount_and_restore_rejects_overlap() {
+        val s = rent().edit(EditScope.THIS_OCCURRENCE, d("2027-03-01"), egp("7000")).post(d("2027-03-01"))
+        assertEquals(7000L, s.occurrences()[2].amount.minor / 100)
+        val m = YearMonth.of(2027, 3)
+        assertFailsWith<IllegalArgumentException> {
+            restore(posted = mapOf(m to egp("7000")), overrides = mapOf(m to egp("7000")))
+        }
+    }
+
+    @Test fun whole_series_on_fully_settled_series_changes_nothing() {
+        var s = rent()
+        for (i in 1..6) s = s.post(d("2027-0$i-01"))
+        assertEquals(s, s.edit(EditScope.WHOLE_SERIES, d("2027-06-01"), egp("1")))
+    }
 }
