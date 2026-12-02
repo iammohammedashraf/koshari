@@ -34,7 +34,15 @@ data class Settlement(
     val createdAt: Instant,
     val kind: SettlementKind,
     val amount: Money,
-)
+    /** The ledger event this settlement posted, for traceability and P-18 audit. */
+    val eventId: String,
+) {
+    init {
+        Koshari10.requireEgp(amount)
+        require(amount.minor > 0) { "settlement amount must be positive, got ${amount.format()}" }
+        require(eventId.isNotBlank()) { "a settlement must reference its ledger event" }
+    }
+}
 
 data class Debt(
     val id: String,
@@ -47,6 +55,16 @@ data class Debt(
     val settlements: List<Settlement> = emptyList(),
     val snapshotVersion: Int = 0,
 ) {
+    init {
+        require(counterparty.isNotBlank()) { "counterparty is required" }
+        Koshari10.requireEgp(principal)
+        require(principal.minor > 0) { "debt principal must be positive" }
+        require(settlements.all { it.date >= date }) { "a settlement cannot be dated before the debt" }
+        require(settlements.fold(Money.zero(principal.currency)) { a, x -> a + x.amount } <= principal) {
+            "settlements exceed the principal"
+        }
+    }
+
     /** Settlements in date order (ties by creation time, then id). */
     val ordered: List<Settlement> get() =
         settlements.sortedWith(compareBy({ it.date }, { it.createdAt }, { it.id }))
@@ -65,6 +83,36 @@ data class Debt(
     }
 }
 
+/**
+ * Fail closed: the debt's tracking account must hold exactly its outstanding
+ * (receivable positive, liability negative). A Debt whose numbers do not match
+ * the ledger (forged, stale content, or an account shared with other money)
+ * cannot post anything.
+ */
+private fun Ledger.requireTrackingMatches(debt: Debt) {
+    val expected = if (debt.direction == DebtDirection.LENT) debt.outstanding else -debt.outstanding
+    val actual = balanceOf(debt.trackingAccountId)
+    require(actual == expected) {
+        "debt with ${debt.counterparty} does not match its account: ledger ${actual.format()}, debt says ${expected.format()}"
+    }
+}
+
+/** A debt's tracking account is dedicated to it: it starts at zero and has the right nature. */
+private fun Ledger.requireFreshTrackingAccount(accountId: String, direction: DebtDirection) {
+    val account = requireNotNull(accounts[accountId]) { "unknown account $accountId" }
+    when (direction) {
+        DebtDirection.LENT -> require(!account.isLiability) { "a receivable cannot sit on a card or pay-later account" }
+        DebtDirection.BORROWED -> require(account.isLiability) { "borrowed money needs a liability account" }
+    }
+    require(balanceOf(accountId).isZero()) {
+        "account ${account.name} already holds money; each debt needs its own tracking account"
+    }
+}
+
+private fun Debt.withSettlement(s: Settlement, version: Int): Debt =
+    copy(settlements = (settlements + s).sortedWith(compareBy({ it.date }, { it.createdAt }, { it.id })),
+        snapshotVersion = version)
+
 private fun requirePositiveEgp(amount: Money, what: String) {
     Koshari10.requireEgp(amount)
     require(amount.minor > 0) { "$what must be positive, got ${amount.format()}" }
@@ -81,6 +129,7 @@ fun Ledger.lend(
 ): Debt {
     require(counterparty.isNotBlank()) { "counterparty is required" }
     requirePositiveEgp(amount, "loan amount")
+    requireFreshTrackingAccount(receivableAccountId, DebtDirection.LENT)
     postTransfer(fundingAccountId, receivableAccountId, amount, date, createdAt, note = "Lent to $counterparty")
         .forEach { protectFromReversal(it.id) }
     val debt = Debt(newId(), DebtDirection.LENT, counterparty, receivableAccountId, amount, date)
@@ -98,6 +147,7 @@ fun Ledger.borrow(
 ): Debt {
     require(counterparty.isNotBlank()) { "counterparty is required" }
     requirePositiveEgp(amount, "borrowed amount")
+    requireFreshTrackingAccount(liabilityAccountId, DebtDirection.BORROWED)
     postTransfer(liabilityAccountId, receivingAccountId, amount, date, createdAt, note = "Borrowed from $counterparty")
         .forEach { protectFromReversal(it.id) }
     val debt = Debt(newId(), DebtDirection.BORROWED, counterparty, liabilityAccountId, amount, date)
@@ -123,15 +173,16 @@ fun Ledger.settleDebt(
     require(amount <= debt.outstanding) {
         "payment ${amount.format()} exceeds the outstanding ${debt.outstanding.format()}"
     }
+    requireTrackingMatches(debt)
     val (from, to) = when (debt.direction) {
         DebtDirection.LENT -> debt.trackingAccountId to cashAccountId
         DebtDirection.BORROWED -> cashAccountId to debt.trackingAccountId
     }
     // Validate and post before touching the snapshot: a failed post leaves it untouched.
-    postTransfer(from, to, amount, date, createdAt, note = "Debt payment: ${debt.counterparty}")
-        .forEach { protectFromReversal(it.id) }
-    val s = Settlement(newId(), date, createdAt, SettlementKind.PAYMENT, amount)
-    return debt.copy(settlements = debt.settlements + s, snapshotVersion = nextSnapshotVersion(debt.id))
+    val posted = postTransfer(from, to, amount, date, createdAt, note = "Debt payment: ${debt.counterparty}")
+    posted.forEach { protectFromReversal(it.id) }
+    val s = Settlement(newId(), date, createdAt, SettlementKind.PAYMENT, amount, posted.first().id)
+    return debt.withSettlement(s, nextSnapshotVersion(debt.id))
 }
 
 /**
@@ -156,9 +207,10 @@ fun Ledger.writeOffDebt(
     require(categories[writeOffCategoryId]?.kind == CategoryKind.EXPENSE) {
         "a write-off needs an expense category"
     }
+    requireTrackingMatches(debt)
     val posted = postExpense(debt.trackingAccountId, writeOffCategoryId, amount, date, createdAt,
         note = "Written off: ${debt.counterparty}")
     protectFromReversal(posted.id)
-    val s = Settlement(newId(), date, createdAt, SettlementKind.WRITE_OFF, amount)
-    return debt.copy(settlements = debt.settlements + s, snapshotVersion = nextSnapshotVersion(debt.id))
+    val s = Settlement(newId(), date, createdAt, SettlementKind.WRITE_OFF, amount, posted.id)
+    return debt.withSettlement(s, nextSnapshotVersion(debt.id))
 }

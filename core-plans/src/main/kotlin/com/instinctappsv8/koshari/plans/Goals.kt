@@ -35,9 +35,13 @@ data class Earmark(val goalId: String, val accountId: String, val amount: Money)
 
 /** Immutable earmark state. Every change returns a new book; the old one stays valid as a snapshot. */
 class GoalBook private constructor(
-    val goals: Map<String, Goal>,
-    private val earmarks: Map<Pair<String, String>, Money>,
+    goals: Map<String, Goal>,
+    earmarks: Map<Pair<String, String>, Money>,
 ) {
+    /** Defensive copies: a caller that casts the exposed map cannot change another snapshot. */
+    val goals: Map<String, Goal> = goals.toMap()
+    private val earmarks: Map<Pair<String, String>, Money> = earmarks.toMap()
+
     constructor() : this(emptyMap(), emptyMap())
 
     private val zero = Money.zero(Currency.EGP)
