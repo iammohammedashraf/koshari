@@ -21,6 +21,8 @@ class Gam3yaTest {
     private val cash = Account("cash", "Cash", AccountKind.CASH)
     private val claim = Account("claim", "Gam3ya paid in", AccountKind.SAVINGS)
     private val owed = Account("owed", "Gam3ya owed", AccountKind.PAYLATER)
+    private val claim2 = Account("claim2", "Gam3ya 2 paid in", AccountKind.SAVINGS)
+    private val owed2 = Account("owed2", "Gam3ya 2 owed", AccountKind.PAYLATER)
     private val card = Account("card", "Card", AccountKind.CARD)
     private val open = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
     private val fee = Category("fee", "Gam3ya fee", CategoryKind.EXPENSE)
@@ -28,7 +30,7 @@ class Gam3yaTest {
     private fun d(m: Int) = LocalDate.parse("2027-01-01").plusMonths(m.toLong() - 1)
 
     private fun ledger(): Ledger {
-        val l = Ledger(listOf(cash, claim, owed, card).associateBy { it.id }, listOf(open, fee).associateBy { it.id })
+        val l = Ledger(listOf(cash, claim, owed, card, claim2, owed2).associateBy { it.id }, listOf(open, fee).associateBy { it.id })
         l.postOpeningBalance("cash", egp("50000"), "open", d(1), t0)
         return l
     }
@@ -180,5 +182,29 @@ class Gam3yaTest {
         assertFailsWith<IllegalArgumentException> {
             l.postTransfer("cash", "claim", egp("5"), d(1), t0)
         }
+    }
+
+    // DeepSeek P-09 round 2.
+    @Test fun another_gam3yas_bound_accounts_cannot_fund_or_receive() {
+        val l = ledger()
+        val g1 = l.payGam3yaContribution(l.startGam3ya("claim", "owed", 10, egp("1000"), 4), "cash", d(1), t0)
+        val g2 = l.startGam3ya("claim2", "owed2", 2, egp("100"), 1)
+        assertFailsWith<IllegalArgumentException> { l.payGam3yaContribution(g2, "claim", d(1), t0) }
+        assertFailsWith<IllegalArgumentException> { l.postGam3yaFee(g2, "claim", "fee", egp("5"), d(1), t0) }
+        val paid2 = l.payGam3yaContribution(g2, "cash", d(1), t0)
+        assertFailsWith<IllegalArgumentException> { l.receiveGam3yaPot(paid2, "claim", d(1), t0) }
+        assertEquals(egp("1000"), l.balanceOf("claim"))
+        l.payGam3yaContribution(g1, "cash", d(2), t0)
+    }
+
+    @Test fun finished_gam3ya_cannot_be_reset_by_a_copy() {
+        val l = ledger()
+        var g = l.startGam3ya("claim", "owed", 3, egp("100"), 3)
+        repeat(3) { g = l.payGam3yaContribution(g, "cash", d(it + 1), t0) }
+        g = l.receiveGam3yaPot(g, "cash", d(3), t0)
+        val reset = g.copy(received = false, contributionsPaid = 0)
+        assertFailsWith<IllegalArgumentException> { l.payGam3yaContribution(reset, "cash", d(4), t0) }
+        assertFailsWith<IllegalArgumentException> { l.receiveGam3yaPot(reset.copy(contributionsPaid = 3), "cash", d(4), t0) }
+        assertEquals(egp("50000"), l.balanceOf("cash"))
     }
 }

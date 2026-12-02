@@ -52,6 +52,9 @@ data class Gam3ya(
     val fingerprint: String get() = "$members|${monthly.minor}|$turnMonth|$claimAccountId|$obligationAccountId"
 }
 
+private const val CONTRIBUTION_NOTE = "Gam3ya contribution"
+private const val PAYOUT_NOTE = "Gam3ya payout"
+
 private fun Gam3ya.claimKey() = "$id:claim"
 private fun Gam3ya.owedKey() = "$id:owed"
 
@@ -61,6 +64,15 @@ private fun Ledger.requireGenuine(g: Gam3ya) {
     requireEntityBinding(g.owedKey(), g.obligationAccountId, g.fingerprint)
     requireCurrentSnapshot(g.id, g.snapshotVersion)
     require(g.contributionsPaid in 0..g.members) { "contributions paid must be between 0 and ${g.members}" }
+    // The counters must equal what the ledger itself recorded on the bound
+    // accounts (only this module can post there), so a copy cannot be reset
+    // even when both balances are zero (DeepSeek P-09 round 2).
+    val mine = setOf(g.claimAccountId, g.obligationAccountId)
+    val contributions = events.count { e -> e.note == CONTRIBUTION_NOTE && e.legs.any { it.accountId in mine } }
+    val paidOut = events.any { e -> e.note == PAYOUT_NOTE && e.legs.any { it.accountId == g.claimAccountId } }
+    require(contributions == g.contributionsPaid && paidOut == g.received) {
+        "this Gam3ya state does not match the ledger history: reload it"
+    }
     require(balanceOf(g.claimAccountId) == g.claim) {
         "the claim account does not match this Gam3ya (${balanceOf(g.claimAccountId).format()} vs ${g.claim.format()})"
     }
@@ -71,8 +83,9 @@ private fun Ledger.requireGenuine(g: Gam3ya) {
 
 private fun Ledger.requireSpendable(accountId: String, g: Gam3ya) {
     val a = accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
-    require(accountId != g.claimAccountId && accountId != g.obligationAccountId) {
-        "use your own cash or bank account, not the Gam3ya accounts"
+    // Any account bound to a Gam3ya or a debt is closed, not only this one's.
+    require(!isAccountBound(accountId)) {
+        "use your own cash or bank account, not an account bound to a Gam3ya or debt"
     }
     require(!a.isLiability) { "use a cash, bank or wallet account, not ${a.kind}" }
 }
@@ -122,7 +135,7 @@ fun Ledger.payGam3yaContribution(
     requireSpendable(fundingAccountId, g)
     val to = if (g.received) g.obligationAccountId else g.claimAccountId
     val events = allowBoundPosting {
-        postTransfer(fundingAccountId, to, g.monthly, date, createdAt, note = "Gam3ya contribution")
+        postTransfer(fundingAccountId, to, g.monthly, date, createdAt, note = CONTRIBUTION_NOTE)
     }
     // A reversal would leave the counters claiming a payment the ledger undid.
     events.forEach { protectFromReversal(it.id) }
@@ -157,7 +170,7 @@ fun Ledger.receiveGam3yaPot(
         post(
             LedgerEvent(
                 id = newId(), effectiveDate = date, createdAt = createdAt, kind = EventKind.TRANSFER,
-                groupId = newId(), note = "Gam3ya payout", source = EventSource.MANUAL, legs = legs,
+                groupId = newId(), note = PAYOUT_NOTE, source = EventSource.MANUAL, legs = legs,
             ),
         )
     }
