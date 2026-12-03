@@ -31,6 +31,7 @@ internal fun verifyExpectedIncomeIntegrity(
         throw LedgerIntegrityException("integrity: id $it belongs to more than one record kind")
     }
 
+    val expectedById = expectedRows.associateBy { it.id }
     for (owner in ownerRows) {
         val event = eventsById[owner.eventId]
             ?: throw LedgerIntegrityException("integrity: owner binding names missing event ${owner.eventId}")
@@ -40,6 +41,11 @@ internal fun verifyExpectedIncomeIntegrity(
         }
         if (owner.entityId !in expectedIds) {
             throw LedgerIntegrityException("integrity: owner of event ${owner.eventId} names unknown entity ${owner.entityId}")
+        }
+        // I4 converse: an unreversed confirmation must be its owner's active receipt,
+        // else the row would show as expected while its income is posted (double post).
+        if (!event.reversed && expectedById[owner.entityId]?.receivedEventId != owner.eventId) {
+            throw LedgerIntegrityException("integrity: unreversed confirmation ${owner.eventId} is not the active receipt of ${owner.entityId}")
         }
     }
 

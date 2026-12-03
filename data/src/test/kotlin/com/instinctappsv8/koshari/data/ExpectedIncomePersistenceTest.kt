@@ -181,8 +181,19 @@ class ExpectedIncomePersistenceTest {
         assertEquals(1, d.eventDao().count())
         assertEquals(0, d.expectedIncomeDao().allOwners().size)
         assertFalse(store.loadExpectedIncomes().single().isReceived)
-        // Pre-existing owner row for the same event: insert aborts, row/events roll back.
-        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+        // Pre-planted conflicting event + owner for the new event id: the save aborts and rolls everything back.
+        val eventId = updated.receivedEventId!!
+        d.expectedIncomeDao().let {
+            d.openHelper.writableDatabase.execSQL(
+                "INSERT INTO ledger_event (id, effective_date, created_at, kind, group_id, source, seq, reversed, non_reversible) VALUES ('$eventId','2026-03-09',1,'INCOME','gx','MANUAL',77,0,1)",
+            )
+            d.expectedIncomeDao().insertOwners(listOf(ProtectedEventOwnerEntity(eventId, "ei-1")))
+        }
+        val eventsBefore = d.eventDao().count()
+        assertFailsWith<Exception> { store.savePostingWithExpectedIncome(ledger, 0, updated) }
+        assertEquals(eventsBefore, d.eventDao().count())
+        assertFalse(d.expectedIncomeDao().allRows().single().receivedEventId != null)
+        assertEquals(1, d.expectedIncomeDao().allOwners().size) // only the pre-planted binding
     }
 
     // ---- integrity: every violation fails the load closed ----
@@ -202,6 +213,42 @@ class ExpectedIncomePersistenceTest {
         d.openHelper.writableDatabase.execSQL("DELETE FROM protected_event_owner")
         val e = assertFailsWith<LedgerIntegrityException> { store.load() }
         assertTrue(e.message!!.contains("no owner"))
+    }
+
+    @Test fun i4_converse_unreversed_confirmation_not_active_receipt_fails_load() {
+        val (d, store) = confirmedStore()
+        d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = NULL")
+        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertTrue(e.message!!.contains("active receipt"))
+    }
+
+    @Test fun non_positive_stored_version_fails_load() {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        d.versionDao().upsertAll(listOf(EntityVersionEntity("ei-1", 0)))
+        assertFailsWith<LedgerIntegrityException> { store.load() }
+    }
+
+    @Test fun registering_over_an_existing_row_never_overwrites() {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val ledger = store.load()
+        assertFailsWith<IllegalArgumentException> {
+            store.saveExpectedIncome(ledger, row().copy(amount = egp("1.00"), snapshotVersion = 1))
+        }
+        assertEquals(egp("500.00"), store.loadExpectedIncomes().single().amount)
+    }
+
+    @Test fun cairo_midnight_uses_cairo_date_not_clock_zone() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        // 22:30Z on Mar 10 is already Mar 11 in Cairo (UTC+2).
+        val late = Clock.fixed(Instant.parse("2026-03-10T22:30:00Z"), ZoneOffset.UTC)
+        ConfirmExpectedIncome(store, late)("ei-1", cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 11))
+        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
     }
 
     @Test fun i4_confirmed_row_pointing_nowhere_fails_load() {

@@ -123,6 +123,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             // Registration persists only a fresh, unconfirmed row: a confirmed
             // row must arrive with its events through savePostingWithExpectedIncome.
             require(!row.isReceived) { "register persists an unconfirmed row only" }
+            // Registration never overwrites: an existing row id, or a loan/plan with the same id, is refused.
+            require(db.expectedIncomeDao().allRows().none { it.id == row.id } &&
+                db.planDao().allLoans().none { it.id == row.id } &&
+                db.planDao().allInstalmentPlans().none { it.id == row.id }) { "id ${row.id} already exists" }
             db.expectedIncomeDao().upsertRows(listOf(row.toEntity()))
             db.versionDao().upsertAll(listOf(EntityVersionEntity(row.id, version)))
         }
@@ -199,8 +203,8 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         )
         // I5: an expected row with no stored version would stay unissued and
         // could never be confirmed; a missing version is corruption, not a default.
-        expectedRows.firstOrNull { it.id !in persistedVersions }?.let {
-            throw LedgerIntegrityException("integrity: expected income ${it.id} has no snapshot version")
+        expectedRows.firstOrNull { (persistedVersions[it.id] ?: 0) <= 0 }?.let {
+            throw LedgerIntegrityException("integrity: expected income ${it.id} has no valid snapshot version")
         }
         val expectedStates = expectedRows.map { r ->
             val model = r.toModel(persistedVersions.getValue(r.id))
