@@ -264,6 +264,34 @@ class OutlookTest {
         assertEquals(egp("0"), ledger.balanceOf("bank"))
     }
 
+    // DS-B7 (CodeRabbit PR #22 Major): a row registered as already received could name
+    // another row's confirmation event; unconfirm would reverse that row's income.
+    @Test fun registration_rejects_already_received_rows() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (event, _) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        // a new row carrying another row's confirmation event is refused
+        assertFailsWith<IllegalArgumentException> {
+            ledger.registerExpectedIncome(ExpectedIncome("j", day(22), egp("500"), "X", receivedEventId = event.id))
+        }
+        // and a self-received look-alike of a fresh id is refused too
+        assertFailsWith<IllegalArgumentException> {
+            ledger.registerExpectedIncome(ExpectedIncome("k", day(22), egp("500"), "Y", receivedEventId = "some-event"))
+        }
+        // the other row's income is untouched
+        assertEquals(egp("12000"), ledger.balanceOf("bank"))
+    }
+
+    // DS-B8 (CodeRabbit PR #22 Major): the same expected row listed twice must not add twice.
+    @Test fun duplicate_expected_income_ids_are_rejected() {
+        val ledger = newLedger()
+        val row = ledger.registerExpectedIncome(ExpectedIncome("i", day(5), egp("100"), "Salary"))
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(10), egp("500"), egp("0"),
+                listOf(Commitment("c", day(6), egp("200"), "Bill")), listOf(row, row))
+        }
+    }
+
     // DS-B6 (pass B Medium): the same commitment id cannot be subtracted twice.
     @Test fun duplicate_commitment_ids_are_rejected() {
         val ledger = newLedger()

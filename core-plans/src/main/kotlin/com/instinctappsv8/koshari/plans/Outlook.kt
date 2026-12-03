@@ -50,6 +50,10 @@ data class ExpectedIncome(
  */
 fun Ledger.registerExpectedIncome(expected: ExpectedIncome): ExpectedIncome {
     require(expected.snapshotVersion == 0) { "expected income ${expected.id} is already registered" }
+    // A row registered as already received could name another row's confirmation
+    // event; unconfirm would then reverse that row's income while it still points
+    // to it. Received rows only ever come from confirmExpectedIncome.
+    require(!expected.isReceived) { "expected income ${expected.id} is already confirmed; only confirmExpectedIncome marks a row received" }
     require(expected.id !in persistedSnapshotVersions) { "id ${expected.id} already belongs to another ledger record" }
     return expected.copy(snapshotVersion = issueSnapshot(expected.id, expected.copy(snapshotVersion = 0)))
 }
@@ -189,6 +193,10 @@ object OutlookEngine {
         // own repayment, or a caller bug) would subtract the same money twice.
         require(commitments.distinctBy { it.id }.size == commitments.size) {
             "duplicate commitment ids: ${commitments.map { it.id }}"
+        }
+        // The same expected row listed twice would add its income twice.
+        require(expectedIncome.distinctBy { it.id }.size == expectedIncome.size) {
+            "duplicate expected income ids: ${expectedIncome.map { it.id }}"
         }
         // Expected income is projected only from the exact row state this ledger
         // issued: a stale or forged row (old amount, old version, unknown id)
