@@ -170,3 +170,45 @@ data class InstalmentRowEntity(
     @ColumnInfo(name = "paid_fee_minor") val paidFeeMinor: Long,
     @ColumnInfo(name = "paid_principal_minor") val paidPrincipalMinor: Long,
 )
+
+/**
+ * Expected income rows (P-16/P-17). The snapshot version lives in
+ * entity_version, not here, same convention as loans and plans. A row's
+ * received_event_id names the confirmation event once confirmed; the owner
+ * binding for that event is in protected_event_owner.
+ */
+@Entity(tableName = "expected_income")
+@Serializable
+data class ExpectedIncomeEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "expected_date") val expectedDate: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    val currency: String,
+    val label: String,
+    val irregular: Boolean,
+    @ColumnInfo(name = "confidence_percent") val confidencePercent: Int,
+    @ColumnInfo(name = "received_event_id") val receivedEventId: String?,
+)
+
+/**
+ * Which entity owns a protected ledger event (the ledger's
+ * protectedEventOwners map). RESTRICT: an owned event can never be deleted
+ * out from under its owner binding.
+ */
+@Entity(
+    tableName = "protected_event_owner",
+    foreignKeys = [
+        ForeignKey(
+            entity = LedgerEventEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["event_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+    indices = [Index("entity_id")],
+)
+@Serializable
+data class ProtectedEventOwnerEntity(
+    @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    @ColumnInfo(name = "entity_id") val entityId: String,
+)

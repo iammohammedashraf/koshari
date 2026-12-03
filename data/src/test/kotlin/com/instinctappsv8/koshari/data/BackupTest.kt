@@ -165,7 +165,7 @@ class BackupTest {
         }
         assertTrue(e1.message!!.contains("newer"))
         val e2 = assertFailsWith<KoshariBackup.BackupException> {
-            KoshariBackup.restore(backup.replace("\"dbVersion\":2", "\"dbVersion\":99"), null, target)
+            KoshariBackup.restore(backup.replace("\"dbVersion\":${KoshariDatabase.DB_VERSION}", "\"dbVersion\":99"), null, target)
         }
         assertTrue(e2.message!!.contains("newer"))
         assertEquals(0, target.accountDao().count())
