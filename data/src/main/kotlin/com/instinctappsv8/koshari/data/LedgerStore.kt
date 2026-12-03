@@ -5,6 +5,7 @@ package com.instinctappsv8.koshari.data
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
@@ -53,7 +54,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     }
 
     /** Caller must already be inside a Room transaction. */
-    private fun savePostingInside(ledger: Ledger, fromSeqExclusive: Int) {
+    private fun savePostingInside(ledger: Ledger, fromSeqExclusive: Int, checkOwnership: Boolean = true) {
         val events = ledger.events
         val reversed = ledger.persistedReversedEventIds
         val nonReversible = ledger.persistedProtectedEventIds
@@ -80,6 +81,13 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.versionDao().upsertAll(
             ledger.persistedSnapshotVersions.map { (id, v) -> EntityVersionEntity(id, v) },
         )
+        // A protected INCOME event is only valid with its owner binding, which only the
+        // expected-income path writes (it passes checkOwnership = false and verifies after
+        // the owner insert). Any other path posting one rolls back here instead of
+        // leaving a ledger that fails to load.
+        if (checkOwnership && newRows.any { it.first.nonReversible && it.first.kind == EventKind.INCOME.name }) {
+            verifyStoredIntegrity()
+        }
     }
 
     override fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String>) {
@@ -126,6 +134,12 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         )
     }
 
+    private fun requireIssuedRow(ledger: Ledger, row: ExpectedIncome) {
+        require(ledger.persistedEntityStates[row.id] == IssuedState(row.snapshotVersion, row.copy(snapshotVersion = 0))) {
+            "expected income ${row.id} is not the state the ledger issued"
+        }
+    }
+
     /** I6 on the loan and plan write paths: their ids must not collide with an expected-income row. */
     private fun requireIdNotExpectedIncome(id: String) {
         require(db.expectedIncomeDao().allRows().none { it.id == id }) { "id $id already belongs to an expected income" }
@@ -133,6 +147,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     override fun saveExpectedIncome(ledger: Ledger, row: ExpectedIncome) {
         db.runInTransaction {
+            requireIssuedRow(ledger, row)
             val version = requireNotNull(ledger.persistedSnapshotVersions[row.id]) {
                 "expected income ${row.id} was not registered with the ledger"
             }
@@ -153,13 +168,22 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.runInTransaction {
             // Confirm and unconfirm only update a registered row; registration is saveExpectedIncome.
             require(db.expectedIncomeDao().allRows().any { it.id == row.id }) { "expected income ${row.id} is not registered" }
-            savePostingInside(ledger, fromSeqExclusive)
+            // The stored row must be exactly the state the ledger issued; a forged row is never
+            // stored under a legitimate version.
+            requireIssuedRow(ledger, row)
+            savePostingInside(ledger, fromSeqExclusive, checkOwnership = false)
             db.expectedIncomeDao().upsertRows(listOf(row.toEntity()))
             // Owner inserts only for bindings not stored yet (ABORT strategy:
             // a duplicate owner must fail the whole transaction, never overwrite).
-            val stored = db.expectedIncomeDao().allOwners().mapTo(HashSet()) { it.eventId }
-            val fresh = ledger.persistedProtectedEventOwners
-                .filterKeys { it !in stored }
+            val storedOwners = db.expectedIncomeDao().allOwners().associate { it.eventId to it.entityId }
+            val bound = ledger.persistedProtectedEventOwners
+            bound.forEach { (eventId, entityId) ->
+                require(storedOwners[eventId] == null || storedOwners[eventId] == entityId) {
+                    "event $eventId is already bound to another owner"
+                }
+            }
+            val fresh = bound
+                .filterKeys { it !in storedOwners }
                 .map { (eventId, entityId) -> ProtectedEventOwnerEntity(eventId, entityId) }
             db.expectedIncomeDao().insertOwners(fresh)
             verifyStoredIntegrity()
@@ -170,21 +194,31 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     // caught by the snapshot check and the watermark, never silently accepted.
     override fun loadExpectedIncomes(): List<ExpectedIncome> = db.runInTransaction(java.util.concurrent.Callable {
         val versions = db.versionDao().all().associate { it.entityId to it.version }
-        db.expectedIncomeDao().allRows().map { it.toModel(versions[it.id] ?: 0) }
+        db.expectedIncomeDao().allRows().map {
+            try {
+                it.toModel(versions[it.id] ?: 0)
+            } catch (e: RuntimeException) {
+                throw LedgerIntegrityException("integrity: expected income ${it.id} cannot be read")
+            }
+        }
     })
 
     /** Persists a loan and its fixed schedule in one transaction. */
     fun saveLoan(loan: Loan) {
-        requireIdNotExpectedIncome(loan.id)
-        val (entity, rows) = loan.toEntities()
-        db.planDao().upsertLoanWithRows(entity, rows)
+        db.runInTransaction {
+            requireIdNotExpectedIncome(loan.id)
+            val (entity, rows) = loan.toEntities()
+            db.planDao().upsertLoanWithRows(entity, rows)
+        }
     }
 
     /** Persists an instalment plan and its rows in one transaction. */
     fun saveInstalmentPlan(plan: InstalmentPlan) {
-        requireIdNotExpectedIncome(plan.id)
-        val (entity, rows) = plan.toEntities()
-        db.planDao().upsertInstalmentPlanWithRows(entity, rows)
+        db.runInTransaction {
+            requireIdNotExpectedIncome(plan.id)
+            val (entity, rows) = plan.toEntities()
+            db.planDao().upsertInstalmentPlanWithRows(entity, rows)
+        }
     }
 
     /**

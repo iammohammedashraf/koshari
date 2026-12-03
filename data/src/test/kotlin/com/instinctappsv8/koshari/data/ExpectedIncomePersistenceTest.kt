@@ -359,8 +359,41 @@ class ExpectedIncomePersistenceTest {
     @Test fun protected_reversal_of_unowned_income_fails_load() {
         val (d, store) = confirmedStore()
         UnconfirmExpectedIncome(store, clock)("ei-1")
+        // Isolate the reversal branch: no owner and the income event not protected,
+        // so only the protected reversal of unowned income is left to trip.
         d.openHelper.writableDatabase.execSQL("DELETE FROM protected_event_owner")
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET non_reversible = 0 WHERE kind = 'INCOME'")
+        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertTrue(e.message!!.contains("does not reverse an owned confirmation"), e.message)
+    }
+
+    @Test fun plain_save_posting_of_a_confirmed_ledger_is_rolled_back() {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val ledger = store.load()
+        val r = store.loadExpectedIncomes().single()
+        ledger.confirmExpectedIncome(r, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
+        assertFailsWith<LedgerIntegrityException> { store.savePosting(ledger, 0) }
+        assertEquals(1, d.eventDao().count())
+        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+    }
+
+    @Test fun forged_row_content_is_never_stored_under_an_issued_version() {
+        val (d, store) = open()
+        seed(store)
+        val ledger = store.load()
+        val reg = ledger.registerExpectedIncome(row())
+        assertFailsWith<IllegalArgumentException> { store.saveExpectedIncome(ledger, reg.copy(amount = egp("9999.00"))) }
+        assertEquals(0, d.expectedIncomeDao().allRows().size)
+        store.saveExpectedIncome(ledger, reg)
+        val l2 = store.load()
+        val r2 = store.loadExpectedIncomes().single()
+        val (_, upd) = l2.confirmExpectedIncome(r2, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
+        assertFailsWith<IllegalArgumentException> {
+            store.savePostingWithExpectedIncome(l2, 0, upd.copy(label = "forged"))
+        }
+        assertEquals(1, d.eventDao().count())
     }
 
     @Test fun unprotected_reversal_of_an_owned_confirmation_fails_load() {
