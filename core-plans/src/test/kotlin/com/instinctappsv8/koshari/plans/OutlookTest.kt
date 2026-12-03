@@ -290,6 +290,39 @@ class OutlookTest {
         assertTrue(eventA.id.isNotBlank())
     }
 
+    // DS-B10 (CodeRabbit PR #22 Major): a restored ledger must bring back the
+    // protected-event owners, or a confirmation made before the restart can
+    // never be unconfirmed (fails closed, but the row is stuck).
+    @Test fun restore_brings_back_protected_event_owners() {
+        val bank = Account("bank", "Bank", AccountKind.BANK)
+        val open = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
+        val sal = Category("sal", "Salary", CategoryKind.INCOME)
+        val accounts = listOf(bank).associateBy { it.id }
+        val categories = listOf(open, sal).associateBy { it.id }
+        val ledger = Ledger(accounts, categories)
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (_, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+
+        // with the owner bindings, unconfirm works after a restart
+        val restored = Ledger.restoreWithIssuedStates(
+            accounts, categories, ledger.events, ledger.persistedReversedEventIds,
+            ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions,
+            ledger.persistedEntityStates, ledger.persistedProtectedEventOwners)
+        val (_, back) = restored.unconfirmExpectedIncome(done, day(21), tick(2))
+        assertTrue(!back.isReceived)
+        assertEquals(egp("0"), restored.balanceOf("bank"))
+
+        // without them, unconfirm fails closed and nothing changes
+        val restoredNoOwners = Ledger.restoreWithIssuedStates(
+            accounts, categories, ledger.events, ledger.persistedReversedEventIds,
+            ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions,
+            ledger.persistedEntityStates)
+        assertFailsWith<IllegalArgumentException> {
+            restoredNoOwners.unconfirmExpectedIncome(done, day(21), tick(3))
+        }
+        assertEquals(egp("12000"), restoredNoOwners.balanceOf("bank"))
+    }
+
     // DS-B7 (CodeRabbit PR #22 Major): a row registered as already received could name
     // another row's confirmation event; unconfirm would reverse that row's income.
     @Test fun registration_rejects_already_received_rows() {

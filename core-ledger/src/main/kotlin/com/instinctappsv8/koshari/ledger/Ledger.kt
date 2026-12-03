@@ -566,7 +566,7 @@ class Ledger(
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
         ): Ledger = restoreInternal(accounts, categories, events, reversedEventIds, protectedEventIds,
-            snapshotVersions, emptyMap())
+            snapshotVersions, emptyMap(), emptyMap())
 
         /** Trusted restore that also brings back the issued row states (data layer only). */
         @LedgerInternalApi
@@ -578,8 +578,9 @@ class Ledger(
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
             entityStates: Map<String, IssuedState>,
+            protectedEventOwners: Map<String, String> = emptyMap(),
         ): Ledger = restoreInternal(accounts, categories, events, reversedEventIds, protectedEventIds,
-            snapshotVersions, entityStates)
+            snapshotVersions, entityStates, protectedEventOwners)
 
         private fun restoreInternal(
             accounts: Map<String, Account>,
@@ -589,6 +590,7 @@ class Ledger(
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
             entityStates: Map<String, IssuedState>,
+            protectedEventOwners: Map<String, String>,
         ): Ledger {
             val ledger = Ledger(accounts, categories)
             for (event in events) {
@@ -639,6 +641,14 @@ class Ledger(
                 "restore: issued state does not match the persisted version"
             }
             ledger.entityStates.putAll(entityStates)
+            // Protected-event owners come back too: without them a restored
+            // confirmation event has no owner and can never be unconfirmed.
+            // Every owned event must be protected, and owners are restored
+            // before the ledger is exposed to callers.
+            require(protectedEventOwners.keys.all { it in protectedEventIds }) {
+                "restore: protected-event owner for an event that is not protected"
+            }
+            ledger.protectedEventOwners.putAll(protectedEventOwners)
             return ledger
         }
     }
