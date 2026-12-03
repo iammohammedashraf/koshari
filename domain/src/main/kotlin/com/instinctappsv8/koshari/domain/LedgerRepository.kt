@@ -3,6 +3,7 @@ package com.instinctappsv8.koshari.domain
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
 
@@ -60,4 +61,24 @@ interface LedgerRepository {
 
     /** The instalment-plan twin of [savePostingWithLoan]. */
     fun savePostingWithInstalmentPlan(ledger: Ledger, fromSeqExclusive: Int, plan: InstalmentPlan)
+
+    /** Loads every expected-income row with its ledger-issued snapshot version. */
+    fun loadExpectedIncomes(): List<ExpectedIncome> =
+        throw UnsupportedOperationException("expected income is not supported by this repository")
+
+    /**
+     * Registers an expected income: the row and its snapshot version commit in
+     * ONE transaction (a failure leaves neither behind).
+     */
+    fun saveExpectedIncome(ledger: Ledger, row: ExpectedIncome): Unit =
+        throw UnsupportedOperationException("expected income is not supported by this repository")
+
+    /**
+     * Commits a confirm or unconfirm in ONE transaction: the new events and
+     * legs, flags, the updated row, its version and any NEW protected-event
+     * owner bindings, with the same watermark check as [savePosting]. A
+     * rejected watermark or a failing step rolls everything back.
+     */
+    fun savePostingWithExpectedIncome(ledger: Ledger, fromSeqExclusive: Int, row: ExpectedIncome): Unit =
+        throw UnsupportedOperationException("expected income is not supported by this repository")
 }

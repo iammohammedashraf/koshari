@@ -14,7 +14,7 @@ import org.junit.Test
  * body fails loudly if someone removes @Ignore without implementing the step,
  * so an ignored test cannot silently turn into a vacuous green one.
  *
- * T4 is not in this file: it is an active test that already passes
+ * T1 and T2 are active in ExpectedIncomePersistenceTest (PR 1b). T4 is not in this file: it is an active test that already passes
  * (core-plans ProtectedEventBoundAccountTest). T8 comes from the
  * Director's Step 1 conditions (backup/restore). T9 (migration) is active in
  * MigrationV3Test as of PR 1a.
@@ -23,20 +23,6 @@ class DataLayerAcceptanceTest {
 
     private fun pending(id: String): Nothing =
         fail("$id is an acceptance test for an unbuilt data-layer step; implement the step before removing @Ignore")
-
-    @Ignore(
-        "T1 CRITERION: confirm expected income, close and reopen the store, unconfirm succeeds and the account balance returns to its pre-confirm value; " +
-            "REASON: LedgerStore.load passes emptyMap() for protected-event owners and expected-income rows are not persisted; " +
-            "PASSES WHEN: Step 1 persists rows, snapshot versions and owner bindings in one transaction and load restores them (Step 1)",
-    )
-    @Test fun t1_unconfirm_works_after_close_and_reopen() { pending("T1") }
-
-    @Ignore(
-        "T2 CRITERION: confirming expected income with a received date after today is rejected by the domain use case, no event posted; " +
-            "REASON: core has no clock and no confirm use case exists in the domain module yet; " +
-            "PASSES WHEN: Step 1 adds the confirm use case taking an injected clock and the test asserts a rejection with zero new events (Step 1)",
-    )
-    @Test fun t2_future_dated_confirmation_is_rejected() { pending("T2") }
 
     @Ignore(
         "T3 CRITERION: restoring a confirm or unconfirm event from trash is refused or routed through the bound path, and net income is counted exactly once; " +

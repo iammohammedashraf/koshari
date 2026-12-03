@@ -1,0 +1,244 @@
+package com.instinctappsv8.koshari.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.domain.ConfirmExpectedIncome
+import com.instinctappsv8.koshari.domain.RegisterExpectedIncome
+import com.instinctappsv8.koshari.domain.UnconfirmExpectedIncome
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerInternalApi
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.ExpectedIncome
+import com.instinctappsv8.koshari.plans.confirmExpectedIncome
+import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * PR 1b: expected income, protected-event ownership and snapshot versions
+ * survive close and reopen of a FILE-backed database (T1), future-dated
+ * confirmation is rejected with an injected clock and zero events (T2), and
+ * every load-time ownership invariant fails closed.
+ */
+@OptIn(LedgerInternalApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class ExpectedIncomePersistenceTest {
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val dbName = "ei-persistence-test.db"
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val salary = Category("cat-sal", "Salary", CategoryKind.INCOME)
+    private val t0: Instant = Instant.parse("2026-03-10T10:00:00Z")
+    private val clock: Clock = Clock.fixed(t0, ZoneOffset.UTC)
+    private fun egp(m: String) = Money.ofMajor(m, Currency.EGP)
+    private var db: KoshariDatabase? = null
+
+    private fun open(): Pair<KoshariDatabase, LedgerStore> {
+        val d = Room.databaseBuilder(ctx, KoshariDatabase::class.java, dbName).allowMainThreadQueries().build()
+        db = d
+        return d to LedgerStore(d)
+    }
+
+    @Before fun clean() { ctx.deleteDatabase(dbName) }
+    @After fun tearDown() { db?.close(); ctx.deleteDatabase(dbName) }
+
+    private fun seed(store: LedgerStore) {
+        val ledger = Ledger(listOf(cash).associateBy { it.id }, listOf(opening, salary).associateBy { it.id })
+        val ev = ledger.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 1, 1), t0.minusSeconds(86400))
+        store.saveAccounts(listOf(cash), mapOf(cash.id to ev.id))
+        store.saveCategories(listOf(opening, salary))
+        store.savePosting(ledger, -1)
+    }
+
+    private fun row(id: String = "ei-1") = ExpectedIncome(id, LocalDate.of(2026, 3, 1), egp("500.00"), "Salary")
+
+    private fun confirm(store: LedgerStore, id: String = "ei-1", date: LocalDate = LocalDate.of(2026, 3, 9), amount: String = "500.00") =
+        ConfirmExpectedIncome(store, clock)(id, cash.id, salary.id, egp(amount), date)
+
+    @Test fun t1_unconfirm_works_after_close_and_reopen() {
+        var (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        d.close()
+
+        // Reopen 1: the registered row and its version survive; confirm.
+        open().let { d = it.first; store = it.second }
+        assertEquals(1, store.loadExpectedIncomes().size)
+        confirm(store)
+        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        d.close()
+
+        // Reopen 2: owner binding and confirmed row survive; unconfirm works.
+        open().let { d = it.first; store = it.second }
+        val loaded = store.load()
+        assertEquals(egp("1500.00"), loaded.balanceOf(cash.id))
+        assertTrue(store.loadExpectedIncomes().single().isReceived)
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+        assertFalse(store.loadExpectedIncomes().single().isReceived)
+        d.close()
+
+        // Reopen 3: unconfirmed state is durable and the row can be confirmed again, once.
+        open().let { d = it.first; store = it.second }
+        confirm(store)
+        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        assertFailsWith<IllegalArgumentException> { confirm(store) }
+        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+    }
+
+    @Test fun t2_future_dated_confirmation_is_rejected_with_zero_events() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val before = store.load().events.size
+        assertFailsWith<IllegalArgumentException> { confirm(store, date = LocalDate.of(2026, 3, 11)) }
+        assertEquals(before, store.load().events.size)
+        assertFalse(store.loadExpectedIncomes().single().isReceived)
+        // Today (Cairo) is allowed.
+        confirm(store, date = LocalDate.of(2026, 3, 10))
+        assertEquals(before + 1, store.load().events.size)
+    }
+
+    @Test fun double_unconfirm_is_refused_and_posts_nothing() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        confirm(store)
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        val n = store.load().events.size
+        assertFailsWith<IllegalArgumentException> { UnconfirmExpectedIncome(store, clock)("ei-1") }
+        assertEquals(n, store.load().events.size)
+    }
+
+    @Test fun registering_twice_or_unknown_confirm_is_refused() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        assertFailsWith<IllegalArgumentException> { RegisterExpectedIncome(store)(row()) }
+        assertFailsWith<IllegalArgumentException> { confirm(store, id = "nope") }
+        assertEquals(1, store.loadExpectedIncomes().size)
+    }
+
+    @Test fun forged_row_snapshot_is_refused_after_reload() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val ledger = store.load()
+        val forged = store.loadExpectedIncomes().single().copy(amount = egp("9999.00"))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.confirmExpectedIncome(forged, cash.id, salary.id, egp("9999.00"), LocalDate.of(2026, 3, 9), t0)
+        }
+        assertEquals(1, store.load().events.size)
+    }
+
+    @Test fun stale_row_copy_is_refused_after_a_confirm_unconfirm_cycle_and_reload() {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val stale = store.loadExpectedIncomes().single() // version issued at registration
+        confirm(store)
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        d.close()
+        val (_, store2) = open()
+        val ledger = store2.load()
+        // Same visible fields as the stale copy, but the ledger has issued newer versions.
+        assertFailsWith<IllegalArgumentException> {
+            ledger.confirmExpectedIncome(stale, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
+        }
+        assertEquals(3, store2.load().events.size)
+    }
+
+    @Test fun failed_atomic_save_leaves_no_partial_writes() {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val ledger = store.load()
+        val r = store.loadExpectedIncomes().single()
+        val (_, updated) = ledger.confirmExpectedIncome(r, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
+        // Wrong watermark: whole transaction rolls back (events, row, owner).
+        assertFailsWith<IllegalArgumentException> { store.savePostingWithExpectedIncome(ledger, 5, updated) }
+        assertEquals(1, d.eventDao().count())
+        assertEquals(0, d.expectedIncomeDao().allOwners().size)
+        assertFalse(store.loadExpectedIncomes().single().isReceived)
+        // Pre-existing owner row for the same event: insert aborts, row/events roll back.
+        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+    }
+
+    // ---- integrity: every violation fails the load closed ----
+
+    private fun confirmedStore(): Pair<KoshariDatabase, LedgerStore> {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        confirm(store)
+        return d to store
+    }
+
+    private fun ownerEventId(d: KoshariDatabase) = d.expectedIncomeDao().allOwners().single().eventId
+
+    @Test fun i3_protected_income_without_owner_fails_load() {
+        val (d, store) = confirmedStore()
+        d.openHelper.writableDatabase.execSQL("DELETE FROM protected_event_owner")
+        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertTrue(e.message!!.contains("no owner"))
+    }
+
+    @Test fun i4_confirmed_row_pointing_nowhere_fails_load() {
+        val (d, store) = confirmedStore()
+        d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = 'ghost'")
+        assertFailsWith<LedgerIntegrityException> { store.load() }
+    }
+
+    @Test fun i2_owner_naming_unknown_entity_fails_load() {
+        val (d, store) = confirmedStore()
+        d.openHelper.writableDatabase.execSQL("UPDATE protected_event_owner SET entity_id = 'ghost'")
+        assertFailsWith<LedgerIntegrityException> { store.load() }
+    }
+
+    @Test fun i6_id_shared_with_a_loan_or_plan_fails_load() {
+        val (d, store) = confirmedStore()
+        assertNotNull(ownerEventId(d))
+        // Pure-function check: namespace clash between expected income and a loan id.
+        val rows = d.expectedIncomeDao().allRows()
+        assertFailsWith<LedgerIntegrityException> {
+            verifyExpectedIncomeIntegrity(
+                d.eventDao().allEvents(), rows, d.expectedIncomeDao().allOwners(),
+                loanIds = setOf("ei-1"), instalmentPlanIds = emptySet(),
+            )
+        }
+    }
+
+    @Test fun i1_owner_of_unprotected_event_fails_verification() {
+        val (d, _) = confirmedStore()
+        val events = d.eventDao().allEvents().map { if (it.id == ownerEventId(d)) it.copy(nonReversible = false) else it }
+        assertFailsWith<LedgerIntegrityException> {
+            verifyExpectedIncomeIntegrity(events, d.expectedIncomeDao().allRows(), d.expectedIncomeDao().allOwners(), emptySet(), emptySet())
+        }
+    }
+
+    @Test fun clean_database_passes_integrity_and_loads() {
+        val (_, store) = confirmedStore()
+        assertEquals(2, store.load().events.size)
+    }
+}

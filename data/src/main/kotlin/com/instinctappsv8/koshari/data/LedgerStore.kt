@@ -5,6 +5,7 @@ package com.instinctappsv8.koshari.data
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.ledger.IssuedState
@@ -114,6 +115,38 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    override fun saveExpectedIncome(ledger: Ledger, row: ExpectedIncome) {
+        db.runInTransaction {
+            val version = requireNotNull(ledger.persistedSnapshotVersions[row.id]) {
+                "expected income ${row.id} was not registered with the ledger"
+            }
+            // Registration persists only a fresh, unconfirmed row: a confirmed
+            // row must arrive with its events through savePostingWithExpectedIncome.
+            require(!row.isReceived) { "register persists an unconfirmed row only" }
+            db.expectedIncomeDao().upsertRows(listOf(row.toEntity()))
+            db.versionDao().upsertAll(listOf(EntityVersionEntity(row.id, version)))
+        }
+    }
+
+    override fun savePostingWithExpectedIncome(ledger: Ledger, fromSeqExclusive: Int, row: ExpectedIncome) {
+        db.runInTransaction {
+            savePostingInside(ledger, fromSeqExclusive)
+            db.expectedIncomeDao().upsertRows(listOf(row.toEntity()))
+            // Owner inserts only for bindings not stored yet (ABORT strategy:
+            // a duplicate owner must fail the whole transaction, never overwrite).
+            val stored = db.expectedIncomeDao().allOwners().mapTo(HashSet()) { it.eventId }
+            val fresh = ledger.persistedProtectedEventOwners
+                .filterKeys { it !in stored }
+                .map { (eventId, entityId) -> ProtectedEventOwnerEntity(eventId, entityId) }
+            db.expectedIncomeDao().insertOwners(fresh)
+        }
+    }
+
+    override fun loadExpectedIncomes(): List<ExpectedIncome> = db.runInTransaction(java.util.concurrent.Callable {
+        val versions = db.versionDao().all().associate { it.entityId to it.version }
+        db.expectedIncomeDao().allRows().map { it.toModel(versions[it.id] ?: 0) }
+    })
+
     /** Persists a loan and its fixed schedule in one transaction. */
     fun saveLoan(loan: Loan) {
         val (entity, rows) = loan.toEntities()
@@ -156,6 +189,23 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         val eventRows = db.eventDao().allEvents()
         val events = eventRows.map { row -> row.toModel(legsByEvent[row.id] ?: emptyList()) }
         val persistedVersions = db.versionDao().all().associate { it.entityId to it.version }
+        val expectedRows = db.expectedIncomeDao().allRows()
+        val ownerRows = db.expectedIncomeDao().allOwners()
+        // Fail closed BEFORE a writable ledger exists (Director ruling 55964039).
+        verifyExpectedIncomeIntegrity(
+            eventRows, expectedRows, ownerRows,
+            loanIds = db.planDao().allLoans().mapTo(HashSet()) { it.id },
+            instalmentPlanIds = db.planDao().allInstalmentPlans().mapTo(HashSet()) { it.id },
+        )
+        // I5: an expected row with no stored version would stay unissued and
+        // could never be confirmed; a missing version is corruption, not a default.
+        expectedRows.firstOrNull { it.id !in persistedVersions }?.let {
+            throw LedgerIntegrityException("integrity: expected income ${it.id} has no snapshot version")
+        }
+        val expectedStates = expectedRows.map { r ->
+            val model = r.toModel(persistedVersions.getValue(r.id))
+            r.id to IssuedState(model.snapshotVersion, model.copy(snapshotVersion = 0))
+        }
         Ledger.restoreWithIssuedStates(
             accounts = accounts,
             categories = categories,
@@ -170,11 +220,8 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             // restoring it would throw and block the whole ledger load.
             entityStates = (loadLoans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) } +
                 loadInstalmentPlans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) })
-                .filter { (id, st) -> persistedVersions[id] == st.version }.toMap(),
-            // Owner persistence lands with the expected-income data-layer task;
-            // until then a reload drops owners and unconfirm of expected income
-            // fails closed (tracked in the data-layer persistence plan).
-            protectedEventOwners = emptyMap(),
+                .filter { (id, st) -> persistedVersions[id] == st.version }.toMap() + expectedStates,
+            protectedEventOwners = ownerRows.associate { it.eventId to it.entityId },
         )
     })
 }
