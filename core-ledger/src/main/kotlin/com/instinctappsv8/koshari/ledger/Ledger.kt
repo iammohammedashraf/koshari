@@ -73,6 +73,7 @@ class Ledger(
     internal fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
         require(entityId.isNotBlank() && fingerprint.isNotBlank()) { "entity id and fingerprint are required" }
         require(entityId !in entityFingerprints) { "entity $entityId is already bound" }
+        require(entityId !in entitySnapshotVersions) { "id $entityId already belongs to another ledger record" }
         require(accountId !in accountOwners) { "account $accountId already belongs to another debt" }
         require(accountId in accounts) { "unknown account $accountId" }
         entityFingerprints[entityId] = fingerprint
@@ -272,6 +273,51 @@ class Ledger(
         nonReversibleEventIds += reversal.id
         correctedChildren += key
         confirmations.remove(key)
+        return reversal
+    }
+
+    /** Which entity protected which event through [protectFromReversalFor]. */
+    private val protectedEventOwners = mutableMapOf<String, String>()
+
+    /**
+     * Protect an event and record the entity that owns its lifecycle. Only the
+     * owner can later reverse it through [reverseProtectedEvent]; events
+     * protected with plain [protectFromReversal] (loan principal, plan
+     * payments) have no owner and can never pass that check.
+     */
+    @LedgerInternalApi
+    fun protectFromReversalFor(entityId: String, eventId: String) {
+        // Ownership is fixed at first protection: an event already protected by
+        // another lifecycle (a loan payment, a plan payment) must never gain an
+        // owner, or that owner could reverse it outside its record's correction
+        // path. Freshly posted events are never protected yet.
+        require(eventId !in nonReversibleEventIds) { "event $eventId is already protected" }
+        protectFromReversal(eventId)
+        protectedEventOwners[eventId] = entityId
+    }
+
+    /** Persisted view for the data layer: copy, so a caller cannot mutate state. */
+    @LedgerInternalApi
+    val persistedProtectedEventOwners: Map<String, String> get() = protectedEventOwners.toMap()
+
+    /**
+     * Bound reversal of a protected event, for plan code that owns the event's
+     * lifecycle (unconfirming expected income): the public [reverse] refuses
+     * protected events, so this is the only way the owning record undoes its own
+     * event, in the same step it updates its row state. The reversal is itself
+     * protected. An event owned by another entity (or by no entity) is rejected,
+     * so this capability cannot touch loan, plan or debt events.
+     */
+    @LedgerInternalApi
+    fun reverseProtectedEvent(entityId: String, eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String?): LedgerEvent {
+        require(protectedEventOwners[eventId] == entityId) { "event $eventId is not owned by $entityId" }
+        // Same guard as correctChildEvent: undoing income before the income's
+        // own date would drag an earlier month's report negative.
+        require(effectiveDate >= eventById.getValue(eventId).effectiveDate) {
+            "an unconfirm cannot be dated before the event it undoes"
+        }
+        val reversal = allowBoundPosting { reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true) }
+        nonReversibleEventIds += reversal.id
         return reversal
     }
 
@@ -531,7 +577,7 @@ class Ledger(
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
         ): Ledger = restoreInternal(accounts, categories, events, reversedEventIds, protectedEventIds,
-            snapshotVersions, emptyMap())
+            snapshotVersions, emptyMap(), emptyMap())
 
         /** Trusted restore that also brings back the issued row states (data layer only). */
         @LedgerInternalApi
@@ -543,8 +589,12 @@ class Ledger(
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
             entityStates: Map<String, IssuedState>,
+            // Required, never defaulted: silently dropping the owners would
+            // strand every restored confirmation event (unconfirm fails with
+            // "not owned"), so every caller must state the map it means.
+            protectedEventOwners: Map<String, String>,
         ): Ledger = restoreInternal(accounts, categories, events, reversedEventIds, protectedEventIds,
-            snapshotVersions, entityStates)
+            snapshotVersions, entityStates, protectedEventOwners)
 
         private fun restoreInternal(
             accounts: Map<String, Account>,
@@ -554,6 +604,7 @@ class Ledger(
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
             entityStates: Map<String, IssuedState>,
+            protectedEventOwners: Map<String, String>,
         ): Ledger {
             val ledger = Ledger(accounts, categories)
             for (event in events) {
@@ -604,6 +655,14 @@ class Ledger(
                 "restore: issued state does not match the persisted version"
             }
             ledger.entityStates.putAll(entityStates)
+            // Protected-event owners come back too: without them a restored
+            // confirmation event has no owner and can never be unconfirmed.
+            // Every owned event must be protected, and owners are restored
+            // before the ledger is exposed to callers.
+            require(protectedEventOwners.keys.all { it in protectedEventIds }) {
+                "restore: protected-event owner for an event that is not protected"
+            }
+            ledger.protectedEventOwners.putAll(protectedEventOwners)
             return ledger
         }
     }

@@ -133,12 +133,15 @@ fun Ledger.disburseLoan(
             paidFees = zero,
         )
     }
+    val loanId = newId()
+    // checked before anything posts, so a refused id leaves the ledger untouched
+    require(loanId !in persistedSnapshotVersions) { "id $loanId already belongs to another ledger record" }
     val disbursed = postTransfer(loanAccountId, fundingAccountId, principal, date, createdAt,
         note = "Loan disbursement")
     // Reversing a disbursement would restore the funding account while the
     // loan rows keep the principal, drifting the rows from the ledger.
     disbursed.forEach { protectFromReversal(it.id) }
-    val loan = Loan(newId(), loanAccountId, interestCategoryId, principal, interestTotal, rows)
+    val loan = Loan(loanId, loanAccountId, interestCategoryId, principal, interestTotal, rows)
     return loan.copy(snapshotVersion = issueSnapshot(loan.id, loan.copy(snapshotVersion = 0, rows = loan.rows.toList())))
 }
 

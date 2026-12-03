@@ -1,11 +1,15 @@
+@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.EventSource
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.ledger.postIncome
+import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 
@@ -31,6 +35,7 @@ data class ExpectedIncome(
     val snapshotVersion: Int = 0,
 ) {
     init {
+        Koshari10.requireEgp(amount)
         require(amount.minor > 0) { "expected income must be positive" }
         require(confidencePercent in 1..100) { "confidence must be 1..100, got $confidencePercent" }
     }
@@ -40,9 +45,36 @@ data class ExpectedIncome(
 }
 
 /**
+ * Registers a new expected income with the ledger: the ledger records the exact
+ * row state it issued, the same convention as loans and instalment plans.
+ * Only a registered row can be confirmed or projected.
+ */
+fun Ledger.registerExpectedIncome(expected: ExpectedIncome): ExpectedIncome {
+    require(expected.snapshotVersion == 0) { "expected income ${expected.id} is already registered" }
+    // A row registered as already received could name another row's confirmation
+    // event; unconfirm would then reverse that row's income while it still points
+    // to it. Received rows only ever come from confirmExpectedIncome.
+    require(!expected.isReceived) { "expected income ${expected.id} is already confirmed; only confirmExpectedIncome marks a row received" }
+    require(expected.id.isNotBlank()) { "expected income id must not be blank" }
+    require(expected.id !in persistedSnapshotVersions) { "id ${expected.id} already belongs to another ledger record" }
+    // Expected rows share the ledger's id namespace with bound debts: a debt's
+    // id lives in the binding map before any snapshot exists, and registering a
+    // row under it would corrupt both records' snapshot checks, so it is
+    // rejected here too.
+    require(expected.id !in persistedEntityBindings) { "id ${expected.id} already belongs to a bound debt" }
+    return expected.copy(snapshotVersion = issueSnapshot(expected.id, expected.copy(snapshotVersion = 0)))
+}
+
+/**
  * Confirms receipt: the only place expected income turns into posted income
  * (P-17). Returns the posted event and the expected row marked received.
  * The actual amount may differ from the expected one.
+ *
+ * Only the exact row state this ledger issued can be confirmed: a copied or
+ * edited object (a cleared receivedEventId, a changed amount) fails closed, so
+ * one expected row can never post two incomes. The posted event is protected
+ * from plain reversal; undoing a confirmation goes through
+ * [unconfirmExpectedIncome], which restores the expected line in the same step.
  */
 fun Ledger.confirmExpectedIncome(
     expected: ExpectedIncome,
@@ -53,9 +85,7 @@ fun Ledger.confirmExpectedIncome(
     createdAt: Instant,
 ): Pair<LedgerEvent, ExpectedIncome> {
     require(!expected.isReceived) { "expected income ${expected.id} is already confirmed" }
-    // A caller holding the pre-confirmation instance cannot confirm twice: the ledger
-    // advanced this row's version on the first confirmation.
-    requireCurrentSnapshot(expected.id, expected.snapshotVersion)
+    requireIssuedSnapshot(expected.id, expected.snapshotVersion, expected.copy(snapshotVersion = 0))
     val event = postIncome(
         accountId = accountId,
         categoryId = categoryId,
@@ -65,12 +95,41 @@ fun Ledger.confirmExpectedIncome(
         note = expected.label,
         source = EventSource.RECURRING,
     )
-    return event to expected.copy(receivedEventId = event.id, snapshotVersion = nextSnapshotVersion(expected.id))
+    protectFromReversalFor(expected.id, event.id)
+    val updated = expected.copy(receivedEventId = event.id)
+    return event to updated.copy(snapshotVersion = issueSnapshot(updated.id, updated.copy(snapshotVersion = 0)))
+}
+
+/**
+ * Undoes a confirmation: reverses the protected income event (the only way that
+ * event can be reversed) and returns the expected row unreceived, so the
+ * Outlook shows the line as expected again. A mistaken confirmation is never
+ * corrected by reversing the income directly (it is protected) or by editing
+ * the row (a forged row fails the issued-state check).
+ */
+fun Ledger.unconfirmExpectedIncome(
+    expected: ExpectedIncome,
+    effectiveDate: LocalDate,
+    createdAt: Instant,
+    note: String? = null,
+): Pair<LedgerEvent, ExpectedIncome> {
+    require(expected.isReceived) { "expected income ${expected.id} is not confirmed" }
+    requireIssuedSnapshot(expected.id, expected.snapshotVersion, expected.copy(snapshotVersion = 0))
+    val reversal = reverseProtectedEvent(
+        expected.id,
+        expected.receivedEventId!!,
+        effectiveDate,
+        createdAt,
+        note ?: "unconfirm expected income ${expected.id}",
+    )
+    val updated = expected.copy(receivedEventId = null)
+    return reversal to updated.copy(snapshotVersion = issueSnapshot(updated.id, updated.copy(snapshotVersion = 0)))
 }
 
 /** A dated known outflow: a bill, a commitment, a loan instalment, a rent payment. */
 data class Commitment(val id: String, val date: LocalDate, val amount: Money, val label: String) {
     init {
+        Koshari10.requireEgp(amount)
         require(amount.minor > 0) { "a commitment amount is positive; it is subtracted" }
     }
 }
@@ -123,6 +182,7 @@ object OutlookEngine {
      *   negative are outflows).
      */
     fun project(
+        ledger: Ledger,
         scenario: Scenario,
         today: LocalDate,
         horizon: LocalDate,
@@ -133,24 +193,48 @@ object OutlookEngine {
         whatIf: List<Pair<LocalDate, Money>> = emptyList(),
     ): Outlook {
         require(horizon >= today) { "horizon $horizon is before today $today" }
+        Koshari10.requireEgp(startingLiquidCash)
+        Koshari10.requireEgp(reserve)
         require(reserve.minor >= 0) { "reserve cannot be negative" }
+        whatIf.forEach { Koshari10.requireEgp(it.second) }
+        // One commitment counts once: a repeated id (a card due listed next to its
+        // own repayment, or a caller bug) would subtract the same money twice.
+        require(commitments.distinctBy { it.id }.size == commitments.size) {
+            "duplicate commitment ids: ${commitments.map { it.id }}"
+        }
+        // The same expected row listed twice would add its income twice.
+        require(expectedIncome.distinctBy { it.id }.size == expectedIncome.size) {
+            "duplicate expected income ids: ${expectedIncome.map { it.id }}"
+        }
+        // Expected income is projected only from the exact row state this ledger
+        // issued: a stale or forged row (old amount, old version, unknown id)
+        // would overstate safe-to-spend, so it fails closed instead.
+        expectedIncome.forEach {
+            ledger.requireIssuedSnapshot(it.id, it.snapshotVersion, it.copy(snapshotVersion = 0))
+        }
         val zero = Money.zero(startingLiquidCash.currency)
 
         data class Item(val date: LocalDate, val label: String, val delta: Money, val income: Boolean)
 
         val items = ArrayList<Item>()
-        commitments.forEach { items += Item(it.date, it.label, -it.amount, false) }
+        // An overdue commitment is still owed: it counts as due today instead of
+        // vanishing from the projection and overstating safe-to-spend.
+        commitments.forEach { items += Item(if (it.date < today) today else it.date, it.label, -it.amount, false) }
         expectedIncome.filter { !it.isReceived }.forEach {
             val include = scenario != Scenario.CONSERVATIVE || !it.isUncertain
             if (include) {
+                // The haircut rounds down: a projection must never overstate
+                // money that has not arrived (1 piastre at 50% projects as 0).
                 val amt = if (scenario == Scenario.CONSERVATIVE || it.confidencePercent == 100) it.amount
-                else it.amount.times(BigDecimal(it.confidencePercent).movePointLeft(2))
+                else it.amount.times(BigDecimal(it.confidencePercent).movePointLeft(2), RoundingMode.FLOOR)
                 items += Item(it.date, it.label, amt, true)
             }
         }
         if (scenario == Scenario.WHAT_IF) {
             whatIf.forEach { (d, m) -> items += Item(d, "What-if", m, m.minor > 0) }
         }
+        // Past-dated expected income stays excluded (money that has not arrived
+        // is never counted); the clamp above already lifted overdue commitments.
         val ordered = items
             .filter { it.date >= today && it.date <= horizon }
             .sortedWith(compareBy<Item> { it.date }.thenBy { it.delta.minor >= 0 })

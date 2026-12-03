@@ -48,6 +48,17 @@ data class Money(val minor: Long, val currency: Currency) : Comparable<Money> {
     }
 
     /**
+     * Multiply with an explicit rounding mode, for projections that must not
+     * overstate: an expected-income haircut rounds down (FLOOR), so a piastre
+     * at 50% confidence projects as 0, not 1 (P-01's single rounding still
+     * happens once, on the result).
+     */
+    fun times(rate: BigDecimal, rounding: RoundingMode): Money {
+        val scaled = BigDecimal(minor).multiply(rate).setScale(0, rounding)
+        return Money(scaled.longValueExact(), currency)
+    }
+
+    /**
      * Split into [parts] equal parts in whole minor units. Leftover minor units go
      * to the first parts, so the parts always add back to the total exactly (P-01).
      * Example: 1,000.00 into 3 = 333.34 + 333.33 + 333.33.

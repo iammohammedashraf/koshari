@@ -681,4 +681,29 @@ class TransferGuardTest {
         assertEquals(egp("0.00"), l.balanceOf("acc-cash"))
         assertTrue(l.integrityCheck().isEmpty())
     }
+
+    // Claude specialist review 2026-12-03, LOW: a bad card limit fails at
+    // creation, not at statement-display time.
+    @Test fun account_rejects_bad_credit_limit() {
+        assertFailsWith<IllegalArgumentException> {
+            Account("card", "Card", AccountKind.CARD, creditLimit = egp("-1"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Account("card2", "Card", AccountKind.CARD,
+                creditLimit = Money.ofMajor("100", Currency.JPY))
+        }
+        // a valid limit still builds
+        Account("card3", "Card", AccountKind.CARD, creditLimit = egp("5000"))
+    }
+
+    // Claude MEDIUM 4, reverse direction: an id that already holds a snapshot
+    // cannot be bound as a debt entity.
+    @Test fun bind_rejects_id_with_existing_snapshot() {
+        val l = Ledger(mapOf("a" to Account("a", "A", AccountKind.BANK)), emptyMap())
+        val v = l.nextSnapshotVersion("same-id")
+        assertEquals(1, v)
+        assertFailsWith<IllegalArgumentException> {
+            l.bindEntityAccount("same-id", "a", "fp")
+        }
+    }
 }

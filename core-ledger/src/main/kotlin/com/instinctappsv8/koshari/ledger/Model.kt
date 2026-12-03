@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ledger
 
+import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
@@ -16,6 +17,14 @@ data class Account(
     val kind: AccountKind,
     val creditLimit: Money? = null,
 ) {
+    init {
+        // A bad limit must fail at creation, not at statement-display time.
+        creditLimit?.let {
+            Koshari10.requireEgp(it)
+            require(it.minor >= 0) { "card limit cannot be negative, got ${it.format()}" }
+        }
+    }
+
     /** Card and pay-later accounts hold liabilities: their balance is <= 0 (P-04). */
     val isLiability: Boolean get() = kind == AccountKind.CARD || kind == AccountKind.PAYLATER
 }

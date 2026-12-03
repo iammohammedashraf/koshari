@@ -171,6 +171,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             entityStates = (loadLoans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) } +
                 loadInstalmentPlans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) })
                 .filter { (id, st) -> persistedVersions[id] == st.version }.toMap(),
+            // Owner persistence lands with the expected-income data-layer task;
+            // until then a reload drops owners and unconfirm of expected income
+            // fails closed (tracked in the data-layer persistence plan).
+            protectedEventOwners = emptyMap(),
         )
     })
 }

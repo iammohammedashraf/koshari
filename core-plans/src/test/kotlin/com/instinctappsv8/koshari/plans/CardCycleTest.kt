@@ -85,4 +85,21 @@ class CardCycleTest {
         assertFailsWith<IllegalArgumentException> { CardCycle.clampDay(0, YearMonth.of(2027, 1)) }
         assertFailsWith<IllegalArgumentException> { CardCycle.clampDay(32, YearMonth.of(2027, 1)) }
     }
+
+    // DS-B5 (pass B Medium): a negative card limit must never produce negative available credit.
+    @Test fun available_rejects_negative_limit() {
+        assertFailsWith<IllegalArgumentException> { CardCycle.available(egp("-100"), egp("200")) }
+        val limit = egp("10000")
+        assertEquals(egp("0"), CardCycle.available(limit, egp("-12000")))
+        assertEquals(limit, CardCycle.available(limit, egp("500")))
+        assertEquals(egp("7000"), CardCycle.available(limit, egp("-3000")))
+    }
+
+    // Pass B policy test: a clamped due day equal to the closing date moves to next month.
+    @Test fun due_date_clamp_equal_to_closing_goes_to_next_month() {
+        // closing day 28, due day 31: February's clamped due date (28 Feb) is not after the
+        // closing (28 Feb), so the due date is 31 March.
+        assertEquals(d("2027-03-31"), CardCycle.dueDateFor(d("2027-02-28"), 31))
+        assertEquals(d("2027-02-28"), CardCycle.dueDateFor(d("2027-02-27"), 31))
+    }
 }

@@ -137,6 +137,7 @@ fun Ledger.createInstalmentPlan(
         )
     }
     val plan = InstalmentPlan(newId(), paylaterAccountId, financeChargeCategoryId, price, fee, rows)
+    require(plan.id !in persistedSnapshotVersions) { "id ${plan.id} already belongs to another ledger record" }
 
     // Commit the purchase expense and the down payment as one atomic unit
     // (P-18): postAll validates every event before any is recorded, so a
