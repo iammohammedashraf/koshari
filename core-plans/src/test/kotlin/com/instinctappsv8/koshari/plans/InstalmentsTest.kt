@@ -281,6 +281,43 @@ class InstalmentsTest {
         assertEquals(egp("-12000.00") + egp("1100.00"), ledger.balanceOf(plan.id))
         assertTrue(ledger.integrityCheck().isEmpty())
     }
+
+    @Test
+    fun `DS-A1 a forged copy of an instalment plan is rejected at the current version`() {
+        val p = phonePlan()
+        val forged = p.copy(rows = p.rows.map { it.copy(feeDue = egp("1000000.00")) })
+        assertFailsWith<IllegalArgumentException> {
+            ledger.recogniseInstalmentFee(forged, forged.rows[0].id, tick(2))
+        }
+        val forgedPay = p.copy(rows = p.rows.map { it.copy(principalDue = egp("999999.00")) })
+        assertFailsWith<IllegalArgumentException> {
+            forgedPay.pay("50000.00", LocalDate.of(2026, 2, 1), 3)
+        }
+        assertEquals(emptyList(), ledger.integrityCheck())
+        p.recogniseRow(0, 4)
+    }
+
+    @Test
+    fun `DS-A3 purchase category must exist and be an expense`() {
+        funded()
+        for (bad in listOf(opening.id, "nope")) {
+            assertFailsWith<IllegalArgumentException> {
+                ledger.createInstalmentPlan(plan.id, bad, finance.id, egp("1200.00"),
+                    FeeMode.Percent(BigDecimal("0.10")), 3, LocalDate.of(2026, 2, 1),
+                    LocalDate.of(2026, 1, 15), tick(1))
+            }
+        }
+    }
+
+    @Test
+    fun `DS-A6 instalment count is capped`() {
+        funded()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.createInstalmentPlan(plan.id, electronics.id, finance.id, egp("1200.00"),
+                FeeMode.Percent(BigDecimal("0.10")), Int.MAX_VALUE, LocalDate.of(2026, 2, 1),
+                LocalDate.of(2026, 1, 15), tick(1))
+        }
+    }
 }
 
 class InstalmentsGuardTest {
@@ -430,4 +467,5 @@ class InstalmentsCreationAtomicityTest {
         assertEquals(egp("-10000.00"), ledger.balanceOf(plan.id))
         assertEquals(12, p.rows.size)
     }
+
 }

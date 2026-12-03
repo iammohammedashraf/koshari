@@ -487,4 +487,62 @@ class LoansPayoffEdgeCasesTest {
         assertEquals(egp("-13200.00"), ledger.balanceOf(loanAcc.id))
         assertEquals(emptyList(), ledger.integrityCheck())
     }
+
+    @Test
+    fun `DS-A1 a forged copy of a loan with edited rows is rejected at the current version`() {
+        val loan = disburse()
+        val forged = loan.copy(rows = loan.rows.map { it.copy(interestDue = egp("1000000.00")) })
+        assertFailsWith<IllegalArgumentException> {
+            ledger.recogniseLoanInterest(forged, forged.rows[0].id, tick(2))
+        }
+        val forgedPrincipal = loan.copy(rows = loan.rows.map { it.copy(principalDue = egp("999999.00")) })
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(forgedPrincipal, egp("5000.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(forgedPrincipal, egp("5000.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(Money.zero(Currency.EGP), ledger.spendingByCategory()[interest.id] ?: Money.zero(Currency.EGP))
+        assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(emptyList(), ledger.integrityCheck())
+        // the genuine object still works
+        ledger.recogniseLoanInterest(loan, loan.rows[0].id, tick(3))
+    }
+
+    @Test
+    fun `DS-A2 non EGP principal payment and payoff quote are rejected`() {
+        fund()
+        val usd = Money.ofMajor("1000", Currency.KWD)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(loanAcc.id, bank.id, interest.id, usd,
+                LoanInterest.Fixed(Money.zero(Currency.KWD)), InterestTiming.SPREAD_EVENLY, 2,
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 1, 10), tick(1))
+        }
+        val loan = disburse()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(loan, usd, bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(loan, usd, bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+    }
+
+    @Test
+    fun `DS-A4 a zero payoff quote is rejected instead of forgiving the loan`() {
+        val loan = disburse()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(loan, egp("0.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `DS-A6 schedule row count is capped`() {
+        fund()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(loanAcc.id, bank.id, interest.id, egp("1000.00"),
+                LoanInterest.Fixed(egp("0.00")), InterestTiming.SPREAD_EVENLY, Int.MAX_VALUE,
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 1, 10), tick(1))
+        }
+    }
 }
