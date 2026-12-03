@@ -7,7 +7,7 @@ import com.instinctappsv8.koshari.ledger.EventKind
  * ruling, Step 1). Thrown by LedgerStore.load before the ledger is exposed.
  * Messages carry only random ids, never amounts, labels or dates.
  */
-class LedgerIntegrityException(message: String) : IllegalStateException(message)
+class LedgerIntegrityException(message: String) : RuntimeException(message)
 
 /**
  * Expected-income ownership invariants checked on every load:

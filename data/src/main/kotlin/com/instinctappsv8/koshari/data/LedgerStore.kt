@@ -98,6 +98,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) {
         db.runInTransaction {
             savePostingInside(ledger, fromSeqExclusive)
+            requireIdNotExpectedIncome(loan.id)
             val (entity, rows) = loan.toEntities()
             db.planDao().upsertLoanWithRows(entity, rows)
         }
@@ -110,9 +111,24 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     ) {
         db.runInTransaction {
             savePostingInside(ledger, fromSeqExclusive)
+            requireIdNotExpectedIncome(plan.id)
             val (entity, rows) = plan.toEntities()
             db.planDao().upsertInstalmentPlanWithRows(entity, rows)
         }
+    }
+
+    /** Re-verifies the stored ownership invariants; inside a transaction a violation rolls the write back. */
+    private fun verifyStoredIntegrity() {
+        verifyExpectedIncomeIntegrity(
+            db.eventDao().allEvents(), db.expectedIncomeDao().allRows(), db.expectedIncomeDao().allOwners(),
+            loanIds = db.planDao().allLoans().mapTo(HashSet()) { it.id },
+            instalmentPlanIds = db.planDao().allInstalmentPlans().mapTo(HashSet()) { it.id },
+        )
+    }
+
+    /** I6 on the loan and plan write paths: their ids must not collide with an expected-income row. */
+    private fun requireIdNotExpectedIncome(id: String) {
+        require(db.expectedIncomeDao().allRows().none { it.id == id }) { "id $id already belongs to an expected income" }
     }
 
     override fun saveExpectedIncome(ledger: Ledger, row: ExpectedIncome) {
@@ -129,11 +145,14 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 db.planDao().allInstalmentPlans().none { it.id == row.id }) { "id ${row.id} already exists" }
             db.expectedIncomeDao().upsertRows(listOf(row.toEntity()))
             db.versionDao().upsertAll(listOf(EntityVersionEntity(row.id, version)))
+            verifyStoredIntegrity()
         }
     }
 
     override fun savePostingWithExpectedIncome(ledger: Ledger, fromSeqExclusive: Int, row: ExpectedIncome) {
         db.runInTransaction {
+            // Confirm and unconfirm only update a registered row; registration is saveExpectedIncome.
+            require(db.expectedIncomeDao().allRows().any { it.id == row.id }) { "expected income ${row.id} is not registered" }
             savePostingInside(ledger, fromSeqExclusive)
             db.expectedIncomeDao().upsertRows(listOf(row.toEntity()))
             // Owner inserts only for bindings not stored yet (ABORT strategy:
@@ -143,9 +162,12 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 .filterKeys { it !in stored }
                 .map { (eventId, entityId) -> ProtectedEventOwnerEntity(eventId, entityId) }
             db.expectedIncomeDao().insertOwners(fresh)
+            verifyStoredIntegrity()
         }
     }
 
+    // Callers load the ledger and the rows in two reads; a change between them is
+    // caught by the snapshot check and the watermark, never silently accepted.
     override fun loadExpectedIncomes(): List<ExpectedIncome> = db.runInTransaction(java.util.concurrent.Callable {
         val versions = db.versionDao().all().associate { it.entityId to it.version }
         db.expectedIncomeDao().allRows().map { it.toModel(versions[it.id] ?: 0) }
@@ -153,12 +175,14 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     /** Persists a loan and its fixed schedule in one transaction. */
     fun saveLoan(loan: Loan) {
+        requireIdNotExpectedIncome(loan.id)
         val (entity, rows) = loan.toEntities()
         db.planDao().upsertLoanWithRows(entity, rows)
     }
 
     /** Persists an instalment plan and its rows in one transaction. */
     fun saveInstalmentPlan(plan: InstalmentPlan) {
+        requireIdNotExpectedIncome(plan.id)
         val (entity, rows) = plan.toEntities()
         db.planDao().upsertInstalmentPlanWithRows(entity, rows)
     }
@@ -207,7 +231,11 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             throw LedgerIntegrityException("integrity: expected income ${it.id} has no valid snapshot version")
         }
         val expectedStates = expectedRows.map { r ->
-            val model = r.toModel(persistedVersions.getValue(r.id))
+            val model = try {
+                r.toModel(persistedVersions.getValue(r.id))
+            } catch (e: RuntimeException) {
+                throw LedgerIntegrityException("integrity: expected income ${r.id} cannot be read")
+            }
             r.id to IssuedState(model.snapshotVersion, model.copy(snapshotVersion = 0))
         }
         Ledger.restoreWithIssuedStates(

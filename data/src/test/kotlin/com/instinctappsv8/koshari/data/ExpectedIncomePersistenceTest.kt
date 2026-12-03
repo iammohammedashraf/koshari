@@ -17,6 +17,7 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.confirmExpectedIncome
+import com.instinctappsv8.koshari.plans.registerExpectedIncome
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -26,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
@@ -181,19 +183,69 @@ class ExpectedIncomePersistenceTest {
         assertEquals(1, d.eventDao().count())
         assertEquals(0, d.expectedIncomeDao().allOwners().size)
         assertFalse(store.loadExpectedIncomes().single().isReceived)
-        // Pre-planted conflicting event + owner for the new event id: the save aborts and rolls everything back.
-        val eventId = updated.receivedEventId!!
-        d.expectedIncomeDao().let {
-            d.openHelper.writableDatabase.execSQL(
-                "INSERT INTO ledger_event (id, effective_date, created_at, kind, group_id, source, seq, reversed, non_reversible) VALUES ('$eventId','2026-03-09',1,'INCOME','gx','MANUAL',77,0,1)",
-            )
-            d.expectedIncomeDao().insertOwners(listOf(ProtectedEventOwnerEntity(eventId, "ei-1")))
+        // Mid-transaction failure: a trigger aborts the owner insert AFTER events, legs,
+        // flags, versions and the row upsert already ran in this transaction.
+        val versionsBefore = d.versionDao().all()
+        d.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER boom BEFORE INSERT ON protected_event_owner BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )
+        assertFailsWith<android.database.sqlite.SQLiteException> { store.savePostingWithExpectedIncome(ledger, 0, updated) }
+        d.openHelper.writableDatabase.execSQL("DROP TRIGGER boom")
+        assertEquals(1, d.eventDao().count())
+        assertEquals(0, d.eventDao().allLegs().count { it.eventId == updated.receivedEventId })
+        assertEquals(0, d.expectedIncomeDao().allOwners().size)
+        assertNull(d.expectedIncomeDao().allRows().single().receivedEventId)
+        assertEquals(versionsBefore, d.versionDao().all())
+        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+    }
+
+    @Test fun entity_version_is_persisted_by_confirm_and_unconfirm() {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val v1 = d.versionDao().all().single { it.entityId == "ei-1" }.version
+        confirm(store)
+        val v2 = d.versionDao().all().single { it.entityId == "ei-1" }.version
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        val v3 = d.versionDao().all().single { it.entityId == "ei-1" }.version
+        assertTrue(v1 < v2 && v2 < v3)
+        assertEquals(v3, store.loadExpectedIncomes().single().snapshotVersion)
+    }
+
+    @Test fun confirming_an_unregistered_row_through_the_store_is_refused() {
+        val (d, store) = open()
+        seed(store)
+        val ledger = store.load()
+        val reg = ledger.registerExpectedIncome(row())
+        val (_, updated) = ledger.confirmExpectedIncome(reg, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
+        assertFailsWith<IllegalArgumentException> { store.savePostingWithExpectedIncome(ledger, 0, updated) }
+        assertEquals(1, d.eventDao().count())
+    }
+
+    @Test fun loan_or_plan_save_with_an_expected_income_id_is_refused() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        val loan = com.instinctappsv8.koshari.plans.Loan(
+            id = "ei-1", loanAccountId = cash.id, interestCategoryId = salary.id,
+            principal = egp("100.00"), interestTotal = egp("0.00"), rows = emptyList(),
+        )
+        assertFailsWith<IllegalArgumentException> { store.saveLoan(loan) }
+    }
+
+    @Test fun summer_time_uses_cairo_utc_plus_3() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        // 21:30Z on Jul 10 is Jul 11 in Cairo (UTC+3 in summer); Jul 12 is still the future.
+        val late = Clock.fixed(Instant.parse("2026-07-10T21:30:00Z"), ZoneOffset.UTC)
+        val before = store.load().events.size
+        assertFailsWith<IllegalArgumentException> {
+            ConfirmExpectedIncome(store, late)("ei-1", cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 7, 12))
         }
-        val eventsBefore = d.eventDao().count()
-        assertFailsWith<Exception> { store.savePostingWithExpectedIncome(ledger, 0, updated) }
-        assertEquals(eventsBefore, d.eventDao().count())
-        assertFalse(d.expectedIncomeDao().allRows().single().receivedEventId != null)
-        assertEquals(1, d.expectedIncomeDao().allOwners().size) // only the pre-planted binding
+        assertEquals(before, store.load().events.size)
+        ConfirmExpectedIncome(store, late)("ei-1", cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 7, 11))
+        assertEquals(before + 1, store.load().events.size)
     }
 
     // ---- integrity: every violation fails the load closed ----
@@ -282,6 +334,40 @@ class ExpectedIncomePersistenceTest {
         assertFailsWith<LedgerIntegrityException> {
             verifyExpectedIncomeIntegrity(events, d.expectedIncomeDao().allRows(), d.expectedIncomeDao().allOwners(), emptySet(), emptySet())
         }
+    }
+
+    @Test fun owner_on_a_non_income_event_fails_load() {
+        val (d, store) = confirmedStore()
+        d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET kind = 'EXPENSE' WHERE id = '${ownerEventId(d)}'")
+        assertFailsWith<LedgerIntegrityException> { store.load() }
+    }
+
+    @Test fun owned_event_that_is_not_protected_fails_load() {
+        val (d, store) = confirmedStore()
+        d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET non_reversible = 0 WHERE id = '${ownerEventId(d)}'")
+        assertFailsWith<LedgerIntegrityException> { store.load() }
+    }
+
+    @Test fun row_naming_an_already_reversed_confirmation_fails_load() {
+        val (d, store) = confirmedStore()
+        val eventId = ownerEventId(d)
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = '$eventId'")
+        assertFailsWith<LedgerIntegrityException> { store.load() }
+    }
+
+    @Test fun protected_reversal_of_unowned_income_fails_load() {
+        val (d, store) = confirmedStore()
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        d.openHelper.writableDatabase.execSQL("DELETE FROM protected_event_owner")
+        assertFailsWith<LedgerIntegrityException> { store.load() }
+    }
+
+    @Test fun unprotected_reversal_of_an_owned_confirmation_fails_load() {
+        val (d, store) = confirmedStore()
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET non_reversible = 0 WHERE kind = 'REVERSAL'")
+        assertFailsWith<LedgerIntegrityException> { store.load() }
     }
 
     @Test fun clean_database_passes_integrity_and_loads() {
