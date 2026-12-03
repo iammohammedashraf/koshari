@@ -1,0 +1,90 @@
+package com.instinctappsv8.koshari.data
+
+import com.instinctappsv8.koshari.ledger.EventKind
+
+/**
+ * Fail-closed load error for persisted ledger integrity violations (Director
+ * ruling, Step 1). Thrown by LedgerStore.load before the ledger is exposed.
+ * Messages carry only random ids, never amounts, labels or dates.
+ */
+class LedgerIntegrityException(message: String) : RuntimeException(message)
+
+/**
+ * Expected-income ownership invariants checked on every load:
+ * I1 owner binding -> existing protected event; I2 binding entity -> existing
+ * expected_income row; I3 protected INCOME event must be owned, protected
+ * reversals must undo an owned confirmation; I4 a confirmed row owns an
+ * unreversed INCOME event; I6 one id namespace across loans, plans, expected income.
+ */
+internal fun verifyExpectedIncomeIntegrity(
+    eventRows: List<LedgerEventEntity>,
+    expectedRows: List<ExpectedIncomeEntity>,
+    ownerRows: List<ProtectedEventOwnerEntity>,
+    loanIds: Set<String>,
+    instalmentPlanIds: Set<String>,
+) {
+    val eventsById = eventRows.associateBy { it.id }
+    val expectedIds = expectedRows.mapTo(HashSet()) { it.id }
+    val ownerByEvent = ownerRows.associate { it.eventId to it.entityId }
+
+    expectedIds.firstOrNull { it in loanIds || it in instalmentPlanIds }?.let {
+        throw LedgerIntegrityException("integrity: id $it belongs to more than one record kind")
+    }
+
+    val expectedById = expectedRows.associateBy { it.id }
+    for (owner in ownerRows) {
+        val event = eventsById[owner.eventId]
+            ?: throw LedgerIntegrityException("integrity: owner binding names missing event ${owner.eventId}")
+        if (!event.nonReversible) throw LedgerIntegrityException("integrity: owned event ${owner.eventId} is not protected")
+        if (event.kind != EventKind.INCOME.name) {
+            throw LedgerIntegrityException("integrity: owned event ${owner.eventId} is not an income confirmation")
+        }
+        if (owner.entityId !in expectedIds) {
+            throw LedgerIntegrityException("integrity: owner of event ${owner.eventId} names unknown entity ${owner.entityId}")
+        }
+        // The reversed flag and the REVERSAL trail must agree for an owned confirmation.
+        val reversals = eventRows.count { it.kind == EventKind.REVERSAL.name && it.reversesEventId == owner.eventId }
+        if (event.reversed != (reversals == 1) || reversals > 1) {
+            throw LedgerIntegrityException("integrity: reversed flag of confirmation ${owner.eventId} disagrees with its reversal events")
+        }
+        // I4 converse: an unreversed confirmation must be its owner's active receipt,
+        // else the row would show as expected while its income is posted (double post).
+        if (!event.reversed && expectedById[owner.entityId]?.receivedEventId != owner.eventId) {
+            throw LedgerIntegrityException("integrity: unreversed confirmation ${owner.eventId} is not the active receipt of ${owner.entityId}")
+        }
+    }
+
+    for (event in eventRows) {
+        if (event.nonReversible && event.kind == EventKind.INCOME.name && event.id !in ownerByEvent) {
+            throw LedgerIntegrityException("integrity: protected income event ${event.id} has no owner")
+        }
+        if (event.kind == EventKind.REVERSAL.name) {
+            val target = event.reversesEventId
+            if (target != null && target in ownerByEvent && !event.nonReversible) {
+                throw LedgerIntegrityException("integrity: reversal ${event.id} of an owned confirmation is not protected")
+            }
+            // A protected reversal is legitimate for other kinds (a reversal is
+            // itself non-reversible); only a protected reversal of an INCOME
+            // event must undo an owned confirmation.
+            val targetKind = target?.let { eventsById[it]?.kind }
+            if (event.nonReversible && targetKind == EventKind.INCOME.name && target !in ownerByEvent) {
+                throw LedgerIntegrityException("integrity: protected reversal ${event.id} does not reverse an owned confirmation")
+            }
+        }
+    }
+
+    for (row in expectedRows) {
+        val receivedId = row.receivedEventId ?: continue
+        val event = eventsById[receivedId]
+            ?: throw LedgerIntegrityException("integrity: expected income ${row.id} names missing event $receivedId")
+        if (event.kind != EventKind.INCOME.name) {
+            throw LedgerIntegrityException("integrity: expected income ${row.id} names non-income event $receivedId")
+        }
+        if (ownerByEvent[receivedId] != row.id) {
+            throw LedgerIntegrityException("integrity: expected income ${row.id} does not own its confirmation $receivedId")
+        }
+        if (event.reversed) {
+            throw LedgerIntegrityException("integrity: expected income ${row.id} names an already-reversed confirmation $receivedId")
+        }
+    }
+}

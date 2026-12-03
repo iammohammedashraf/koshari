@@ -240,3 +240,36 @@ fun InstalmentPlanEntity.toModel(rows: List<InstalmentRowEntity>, snapshotVersio
         snapshotVersion = snapshotVersion,
     )
 }
+
+/** Expected income (P-16/P-17): the row mirrors what the ledger issued; the
+ * snapshot version stays in entity_version, same convention as loans and plans. */
+fun com.instinctappsv8.koshari.plans.ExpectedIncome.toEntity(): ExpectedIncomeEntity {
+    requireEgpMoney(amount, "expected income amount", id)
+    return ExpectedIncomeEntity(
+        id = id,
+        expectedDate = date.toString(),
+        amountMinor = amount.minor,
+        currency = amount.currency.code,
+        label = label,
+        irregular = irregular,
+        confidencePercent = confidencePercent,
+        receivedEventId = receivedEventId,
+    )
+}
+
+fun ExpectedIncomeEntity.toModel(snapshotVersion: Int): com.instinctappsv8.koshari.plans.ExpectedIncome {
+    requireEgp(currency, "expected income", id)
+    // received_event_id carries no FK (the confirmation event may be checked
+    // later than the row is read); LedgerStore.load verifies the link against
+    // the event and owner tables (invariant I4) before the ledger is exposed.
+    return com.instinctappsv8.koshari.plans.ExpectedIncome(
+        id = id,
+        date = LocalDate.parse(expectedDate),
+        amount = Money(amountMinor, Currency.EGP),
+        label = label,
+        irregular = irregular,
+        confidencePercent = confidencePercent,
+        receivedEventId = receivedEventId,
+        snapshotVersion = snapshotVersion,
+    )
+}
