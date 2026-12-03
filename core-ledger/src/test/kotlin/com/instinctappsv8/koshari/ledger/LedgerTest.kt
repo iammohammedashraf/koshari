@@ -681,4 +681,18 @@ class TransferGuardTest {
         assertEquals(egp("0.00"), l.balanceOf("acc-cash"))
         assertTrue(l.integrityCheck().isEmpty())
     }
+
+    // Claude specialist review 2026-12-03, LOW: a bad card limit fails at
+    // creation, not at statement-display time.
+    @Test fun account_rejects_bad_credit_limit() {
+        assertFailsWith<IllegalArgumentException> {
+            Account("card", "Card", AccountKind.CARD, creditLimit = egp("-1"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Account("card2", "Card", AccountKind.CARD,
+                creditLimit = Money.ofMajor("100", Currency.JPY))
+        }
+        // a valid limit still builds
+        Account("card3", "Card", AccountKind.CARD, creditLimit = egp("5000"))
+    }
 }

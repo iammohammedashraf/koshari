@@ -129,14 +129,18 @@ class OutlookTest {
         assertEquals(egp("2200"), o.shortfall)
     }
 
-    @Test fun items_before_today_and_received_income_are_ignored() {
+    @Test fun items_before_today_and_received_income_are_handled() {
         val ledger = moneyLedger()
         val past = listOf(Commitment("p", today.minusDays(1), egp("999"), "Old"))
         val exp = ledger.registerExpectedIncome(ExpectedIncome("r", day(2), egp("5000"), "Done"))
         val (_, received) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("5000"), day(2), tick(1))
         val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(10), egp("1000"), egp("0"), past, listOf(received))
-        assertTrue(o.timeline.isEmpty())
-        assertEquals(egp("1000"), o.lowestBalance)
+        // the overdue commitment is still owed: it lands on today, not dropped
+        assertEquals(1, o.timeline.size)
+        assertEquals(today, o.timeline[0].date)
+        assertEquals(egp("1"), o.lowestBalance)
+        // received income never projects
+        assertTrue(o.timeline.none { it.isExpectedIncome })
     }
 
     @Test fun rejects_bad_inputs() {
@@ -332,7 +336,7 @@ class OutlookTest {
         val restoredNoOwners = Ledger.restoreWithIssuedStates(
             accounts, categories, ledger.events, ledger.persistedReversedEventIds,
             ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions,
-            ledger.persistedEntityStates)
+            ledger.persistedEntityStates, emptyMap())
         assertFailsWith<IllegalArgumentException> {
             restoredNoOwners.unconfirmExpectedIncome(done, day(21), tick(3))
         }
@@ -377,5 +381,111 @@ class OutlookTest {
         assertFailsWith<IllegalArgumentException> {
             OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("10000"), egp("0"), dup, emptyList())
         }
+    }
+
+    // Claude specialist review 2026-12-03, MEDIUM 1: an overdue unpaid commitment
+    // counts as due today instead of vanishing and overstating safe-to-spend.
+    @Test fun overdue_commitment_counts_as_due_today() {
+        val ledger = newLedger()
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(10), egp("5000"), egp("500"),
+            listOf(Commitment("rent", today.minusDays(1), egp("4200"), "Rent")), emptyList())
+        assertEquals(egp("300"), o.safeToSpendNow)
+        assertEquals(today, o.timeline[0].date)
+        assertEquals(egp("800"), o.timeline[0].balanceAfter)
+    }
+
+    // Past-dated expected income stays excluded: money that has not arrived is
+    // never counted (the conservative side of the same rule).
+    @Test fun past_dated_expected_income_stays_excluded() {
+        val ledger = newLedger()
+        val row = ledger.registerExpectedIncome(ExpectedIncome("i", today.minusDays(1), egp("12000"), "Salary"))
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(10), egp("5000"), egp("500"),
+            emptyList(), listOf(row))
+        assertEquals(egp("4500"), o.safeToSpendNow)
+        assertTrue(o.timeline.isEmpty())
+    }
+
+    // Claude MEDIUM 3: an unconfirm dated before the income it undoes is refused,
+    // the same guard correctChildEvent already had.
+    @Test fun unconfirm_cannot_predate_the_income() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (_, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.unconfirmExpectedIncome(done, day(19), tick(2))
+        }
+        assertEquals(egp("12000"), ledger.balanceOf("bank"))
+    }
+
+    // Claude MEDIUM 4: expected rows share the ledger id namespace with bound
+    // debts and other records; blank and foreign ids are refused.
+    @Test fun registration_rejects_blank_and_foreign_ids() {
+        val bank = Account("bank", "Bank", AccountKind.BANK)
+        val recv = Account("recv", "Owed by Karim", AccountKind.BANK)
+        val open = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
+        val sal = Category("sal", "Salary", CategoryKind.INCOME)
+        val ledger = Ledger(listOf(bank, recv).associateBy { it.id }, listOf(open, sal).associateBy { it.id })
+        assertFailsWith<IllegalArgumentException> {
+            ledger.registerExpectedIncome(ExpectedIncome("  ", day(20), egp("100"), "X"))
+        }
+        val debt = ledger.lend("Karim", "recv", "bank", egp("1000"), day(1), tick(1))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.registerExpectedIncome(ExpectedIncome(debt.id, day(20), egp("100"), "X"))
+        }
+    }
+
+    // Claude LOW (haircut): the confidence haircut rounds down, never up.
+    @Test fun haircut_rounds_down_never_up() {
+        val ledger = newLedger()
+        val rows = ledger.registered(listOf(
+            ExpectedIncome("a", day(1), egp("0.01"), "piastre", confidencePercent = 50),
+            ExpectedIncome("b", day(2), egp("1.99"), "x", confidencePercent = 33),
+            ExpectedIncome("c", day(3), egp("1.99"), "y", confidencePercent = 99),
+        ))
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(10), egp("0"), egp("0"), emptyList(), rows)
+        assertEquals(egp("0.00"), o.timeline[0].change)
+        assertEquals(egp("0.65"), o.timeline[1].change)
+        assertEquals(egp("1.97"), o.timeline[2].change)
+    }
+
+    // Claude missing tests: confirm, unconfirm, confirm again posts three events
+    // and nets exactly one income.
+    @Test fun confirm_unconfirm_confirm_nets_one_income() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (_, done1) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        val (_, back) = ledger.unconfirmExpectedIncome(done1, day(21), tick(2))
+        val (_, done2) = ledger.confirmExpectedIncome(back, "bank", "sal", egp("12000"), day(22), tick(3))
+        assertTrue(done2.isReceived)
+        assertEquals(3, ledger.events.size)
+        assertEquals(egp("12000"), ledger.balanceOf("bank"))
+    }
+
+    // Claude missing tests: a row copy from before the confirm (old version) is
+    // stale and fails closed on both confirm and unconfirm.
+    @Test fun stale_row_copy_fails_closed_after_confirm() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (_, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(2))
+        }
+        val stale = done.copy(snapshotVersion = done.snapshotVersion - 1)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.unconfirmExpectedIncome(stale, day(21), tick(3))
+        }
+        assertEquals(egp("12000"), ledger.balanceOf("bank"))
+    }
+
+    // Claude missing tests: reverse, reverseGroup and edit all refuse a
+    // confirmation event; unconfirm is the only undo path.
+    @Test fun confirmation_event_refuses_plain_reversal_paths() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (event, _) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(event.id, day(21), tick(2)) }
+        assertFailsWith<IllegalArgumentException> { ledger.reverseGroup(event.groupId, day(21), tick(3)) }
+        assertFailsWith<IllegalArgumentException> { ledger.edit(event.id, event.copy(note = "forged"), tick(4)) }
+        assertEquals(egp("12000"), ledger.balanceOf("bank"))
     }
 }

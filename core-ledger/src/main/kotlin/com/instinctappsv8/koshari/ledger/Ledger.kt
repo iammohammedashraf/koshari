@@ -310,6 +310,11 @@ class Ledger(
     @LedgerInternalApi
     fun reverseProtectedEvent(entityId: String, eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String?): LedgerEvent {
         require(protectedEventOwners[eventId] == entityId) { "event $eventId is not owned by $entityId" }
+        // Same guard as correctChildEvent: undoing income before the income's
+        // own date would drag an earlier month's report negative.
+        require(effectiveDate >= eventById.getValue(eventId).effectiveDate) {
+            "an unconfirm cannot be dated before the event it undoes"
+        }
         val reversal = allowBoundPosting { reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true) }
         nonReversibleEventIds += reversal.id
         return reversal
@@ -583,7 +588,10 @@ class Ledger(
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
             entityStates: Map<String, IssuedState>,
-            protectedEventOwners: Map<String, String> = emptyMap(),
+            // Required, never defaulted: silently dropping the owners would
+            // strand every restored confirmation event (unconfirm fails with
+            // "not owned"), so every caller must state the map it means.
+            protectedEventOwners: Map<String, String>,
         ): Ledger = restoreInternal(accounts, categories, events, reversedEventIds, protectedEventIds,
             snapshotVersions, entityStates, protectedEventOwners)
 

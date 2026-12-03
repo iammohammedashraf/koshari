@@ -9,6 +9,7 @@ import com.instinctappsv8.koshari.ledger.postIncome
 import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 
@@ -54,7 +55,13 @@ fun Ledger.registerExpectedIncome(expected: ExpectedIncome): ExpectedIncome {
     // event; unconfirm would then reverse that row's income while it still points
     // to it. Received rows only ever come from confirmExpectedIncome.
     require(!expected.isReceived) { "expected income ${expected.id} is already confirmed; only confirmExpectedIncome marks a row received" }
+    require(expected.id.isNotBlank()) { "expected income id must not be blank" }
     require(expected.id !in persistedSnapshotVersions) { "id ${expected.id} already belongs to another ledger record" }
+    // Expected rows share the ledger's id namespace with bound debts: a debt's
+    // id lives in the binding map before any snapshot exists, and registering a
+    // row under it would corrupt both records' snapshot checks, so it is
+    // rejected here too.
+    require(expected.id !in persistedEntityBindings) { "id ${expected.id} already belongs to a bound debt" }
     return expected.copy(snapshotVersion = issueSnapshot(expected.id, expected.copy(snapshotVersion = 0)))
 }
 
@@ -210,18 +217,24 @@ object OutlookEngine {
         data class Item(val date: LocalDate, val label: String, val delta: Money, val income: Boolean)
 
         val items = ArrayList<Item>()
-        commitments.forEach { items += Item(it.date, it.label, -it.amount, false) }
+        // An overdue commitment is still owed: it counts as due today instead of
+        // vanishing from the projection and overstating safe-to-spend.
+        commitments.forEach { items += Item(if (it.date < today) today else it.date, it.label, -it.amount, false) }
         expectedIncome.filter { !it.isReceived }.forEach {
             val include = scenario != Scenario.CONSERVATIVE || !it.isUncertain
             if (include) {
+                // The haircut rounds down: a projection must never overstate
+                // money that has not arrived (1 piastre at 50% projects as 0).
                 val amt = if (scenario == Scenario.CONSERVATIVE || it.confidencePercent == 100) it.amount
-                else it.amount.times(BigDecimal(it.confidencePercent).movePointLeft(2))
+                else it.amount.times(BigDecimal(it.confidencePercent).movePointLeft(2), RoundingMode.FLOOR)
                 items += Item(it.date, it.label, amt, true)
             }
         }
         if (scenario == Scenario.WHAT_IF) {
             whatIf.forEach { (d, m) -> items += Item(d, "What-if", m, m.minor > 0) }
         }
+        // Past-dated expected income stays excluded (money that has not arrived
+        // is never counted); the clamp above already lifted overdue commitments.
         val ordered = items
             .filter { it.date >= today && it.date <= horizon }
             .sortedWith(compareBy<Item> { it.date }.thenBy { it.delta.minor >= 0 })

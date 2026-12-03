@@ -58,6 +58,7 @@ private class FakePlanRepository : LedgerRepository {
         // Mirrors LedgerStore.load: the stored loan/plan rows are the issued state.
         (loans.values.map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) } +
             plans.values.map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) }).toMap(),
+        emptyMap(),
     )
 
     override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {

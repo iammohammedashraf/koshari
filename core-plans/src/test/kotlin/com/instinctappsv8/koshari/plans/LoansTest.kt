@@ -587,7 +587,7 @@ class LoansPayoffEdgeCasesTest {
         val with = com.instinctappsv8.koshari.ledger.Ledger.restoreWithIssuedStates(
             ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
             ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions,
-            ledger.persistedEntityStates)
+            ledger.persistedEntityStates, emptyMap())
         with.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
     }
 
@@ -602,7 +602,7 @@ class LoansPayoffEdgeCasesTest {
         assertFailsWith<IllegalArgumentException> {
             com.instinctappsv8.koshari.ledger.Ledger.restoreWithIssuedStates(
                 ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
-                ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions, skewed)
+                ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions, skewed, emptyMap())
         }
     }
 
