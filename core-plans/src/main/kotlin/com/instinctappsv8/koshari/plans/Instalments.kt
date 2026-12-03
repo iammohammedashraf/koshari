@@ -186,7 +186,8 @@ fun Ledger.recogniseInstalmentFee(
     rowId: String,
     createdAt: Instant,
 ): InstalmentPlan {
-    val row = plan.rows.first { it.id == rowId }
+    val row = plan.rows.firstOrNull { it.id == rowId }
+        ?: throw IllegalArgumentException("unknown instalment row $rowId")
     require(!row.feeRecognised) { "row fee already recognised" }
     requireIssuedSnapshot(plan.id, plan.snapshotVersion, plan.copy(snapshotVersion = 0))
     if (!row.feeDue.isZero()) {

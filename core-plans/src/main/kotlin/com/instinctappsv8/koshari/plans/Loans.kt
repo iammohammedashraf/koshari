@@ -145,7 +145,8 @@ fun Ledger.disburseLoan(
 /** A row's interest becomes an expense on its due date (P-06/P-20). */
 fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant): Loan {
     require(!loan.closed) { "loan ${loan.id} is paid off; no more interest can be recognised" }
-    val row = loan.rows.first { it.id == rowId }
+    val row = loan.rows.firstOrNull { it.id == rowId }
+        ?: throw IllegalArgumentException("unknown loan row $rowId")
     require(!row.interestRecognised) { "row interest already recognised" }
     requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
     if (!row.interestDue.isZero()) {

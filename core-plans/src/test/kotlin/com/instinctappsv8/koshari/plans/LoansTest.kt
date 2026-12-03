@@ -615,4 +615,10 @@ class LoansPayoffEdgeCasesTest {
                 LocalDate.of(2026, 2, 1), tick(2))
         }
     }
+
+    @Test
+    fun `DS-A10 an unknown loan row id is an IllegalArgumentException`() {
+        val loan = disburse()
+        assertFailsWith<IllegalArgumentException> { ledger.recogniseLoanInterest(loan, "nope", tick(2)) }
+    }
 }
