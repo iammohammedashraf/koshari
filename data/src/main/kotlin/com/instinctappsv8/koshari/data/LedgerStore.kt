@@ -155,18 +155,22 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }
         val eventRows = db.eventDao().allEvents()
         val events = eventRows.map { row -> row.toModel(legsByEvent[row.id] ?: emptyList()) }
+        val persistedVersions = db.versionDao().all().associate { it.entityId to it.version }
         Ledger.restoreWithIssuedStates(
             accounts = accounts,
             categories = categories,
             events = events,
             reversedEventIds = eventRows.filter { it.reversed }.map { it.id }.toSet(),
             protectedEventIds = eventRows.filter { it.nonReversible }.map { it.id }.toSet(),
-            snapshotVersions = db.versionDao().all().associate { it.entityId to it.version },
+            snapshotVersions = persistedVersions,
             // The persisted loan/plan rows ARE the issued row state: the same
             // transaction reads them, so the restored ledger can verify later
             // copies against what was stored (version-neutral, as issued).
+            // A row with no persisted version stays unissued (fails closed later);
+            // restoring it would throw and block the whole ledger load.
             entityStates = (loadLoans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) } +
-                loadInstalmentPlans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) }).toMap(),
+                loadInstalmentPlans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) })
+                .filter { (id, st) -> persistedVersions[id] == st.version }.toMap(),
         )
     })
 }

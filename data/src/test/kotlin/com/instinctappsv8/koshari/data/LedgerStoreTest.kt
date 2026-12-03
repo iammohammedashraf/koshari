@@ -378,4 +378,31 @@ class LedgerStoreTest {
         )
         db.close()
     }
+
+    /** CodeRabbit PR #21: an unversioned loan row must not block the whole ledger load. */
+    @Test
+    fun `a loan row without a persisted version does not block loading and stays unissued`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        // Rows saved, but the posting (and its version row) never was.
+        store.saveLoan(loan)
+        val loaded = store.load()
+        val row = store.loadLoans().single()
+        assertFailsWith<IllegalArgumentException> {
+            loaded.payLoan(row, egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), t0.plusSeconds(60))
+        }
+        db.close()
+    }
+
 }

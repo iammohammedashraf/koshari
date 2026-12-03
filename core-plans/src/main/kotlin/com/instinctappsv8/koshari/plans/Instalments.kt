@@ -173,7 +173,7 @@ fun Ledger.createInstalmentPlan(
     // Plan-owned events: reversing or editing them would drift the ledger
     // from the schedule rows, so both are protected, not only the payment.
     posted.forEach { protectFromReversal(it.id) }
-    return plan.copy(snapshotVersion = issueSnapshot(plan.id, plan.copy(snapshotVersion = 0)))
+    return plan.copy(snapshotVersion = issueSnapshot(plan.id, plan.copy(snapshotVersion = 0, rows = plan.rows.toList())))
 }
 
 /**

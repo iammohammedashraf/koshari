@@ -139,7 +139,7 @@ fun Ledger.disburseLoan(
     // loan rows keep the principal, drifting the rows from the ledger.
     disbursed.forEach { protectFromReversal(it.id) }
     val loan = Loan(newId(), loanAccountId, interestCategoryId, principal, interestTotal, rows)
-    return loan.copy(snapshotVersion = issueSnapshot(loan.id, loan.copy(snapshotVersion = 0)))
+    return loan.copy(snapshotVersion = issueSnapshot(loan.id, loan.copy(snapshotVersion = 0, rows = loan.rows.toList())))
 }
 
 /** A row's interest becomes an expense on its due date (P-06/P-20). */
