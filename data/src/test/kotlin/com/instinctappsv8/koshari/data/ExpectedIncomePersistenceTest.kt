@@ -17,6 +17,7 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.confirmExpectedIncome
+import com.instinctappsv8.koshari.plans.unconfirmExpectedIncome
 import com.instinctappsv8.koshari.plans.registerExpectedIncome
 import java.io.File
 import java.time.Clock
@@ -377,6 +378,41 @@ class ExpectedIncomePersistenceTest {
         assertFailsWith<LedgerIntegrityException> { store.savePosting(ledger, 0) }
         assertEquals(1, d.eventDao().count())
         assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+    }
+
+    @Test fun plain_save_posting_after_a_core_unconfirm_is_rolled_back() {
+        val (d, store) = confirmedStore()
+        val ledger = store.load()
+        val r = store.loadExpectedIncomes().single()
+        ledger.unconfirmExpectedIncome(r, LocalDate.of(2026, 3, 10), t0)
+        assertFailsWith<LedgerIntegrityException> { store.savePosting(ledger, 1) }
+        assertEquals(2, d.eventDao().count())
+        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+    }
+
+    @Test fun reversed_flag_without_a_reversal_event_fails_load() {
+        val (d, store) = confirmedStore()
+        d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET reversed = 1 WHERE id = '${ownerEventId(d)}'")
+        d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = NULL")
+        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertTrue(e.message!!.contains("disagrees"), e.message)
+    }
+
+    @Test fun reversal_event_without_the_reversed_flag_fails_load() {
+        val (d, store) = confirmedStore()
+        UnconfirmExpectedIncome(store, clock)("ei-1")
+        d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET reversed = 0 WHERE id = '${ownerEventId(d)}'")
+        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertTrue(e.message!!.contains("disagrees"), e.message)
+    }
+
+    @Test fun corrupt_stored_row_surfaces_as_integrity_exception_not_a_parse_error() {
+        val (d, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET expected_date = 'not-a-date'")
+        assertFailsWith<LedgerIntegrityException> { store.loadExpectedIncomes() }
+        assertFailsWith<LedgerIntegrityException> { store.load() }
     }
 
     @Test fun forged_row_content_is_never_stored_under_an_issued_version() {

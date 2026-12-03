@@ -81,11 +81,16 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.versionDao().upsertAll(
             ledger.persistedSnapshotVersions.map { (id, v) -> EntityVersionEntity(id, v) },
         )
+        // Verified whenever a protected INCOME event is posted or any owner exists (an unconfirm
+        // through a plain path would otherwise leave a reversed confirmation the row still names).
         // A protected INCOME event is only valid with its owner binding, which only the
         // expected-income path writes (it passes checkOwnership = false and verifies after
         // the owner insert). Any other path posting one rolls back here instead of
         // leaving a ledger that fails to load.
-        if (checkOwnership && newRows.any { it.first.nonReversible && it.first.kind == EventKind.INCOME.name }) {
+        if (checkOwnership &&
+            (newRows.any { it.first.nonReversible && it.first.kind == EventKind.INCOME.name } ||
+                db.expectedIncomeDao().allOwners().isNotEmpty())
+        ) {
             verifyStoredIntegrity()
         }
     }

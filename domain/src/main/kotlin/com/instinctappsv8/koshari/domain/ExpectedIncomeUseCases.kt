@@ -39,9 +39,7 @@ class ConfirmExpectedIncome(private val repo: LedgerRepository, private val cloc
         val now = clock.instant()
         // T2: income cannot be received in the future. Checked before anything
         // is loaded or posted, so a rejection leaves zero new events.
-        require(receivedDate <= localDate(now)) {
-            "received date $receivedDate is after today ${localDate(now)}"
-        }
+        require(receivedDate <= localDate(now)) { "received date is in the future" }
         val ledger = repo.load()
         val row = repo.loadExpectedIncomes().firstOrNull { it.id == expectedIncomeId }
             ?: throw IllegalArgumentException("unknown expected income $expectedIncomeId")

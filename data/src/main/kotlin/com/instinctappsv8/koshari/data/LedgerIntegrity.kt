@@ -42,6 +42,11 @@ internal fun verifyExpectedIncomeIntegrity(
         if (owner.entityId !in expectedIds) {
             throw LedgerIntegrityException("integrity: owner of event ${owner.eventId} names unknown entity ${owner.entityId}")
         }
+        // The reversed flag and the REVERSAL trail must agree for an owned confirmation.
+        val reversals = eventRows.count { it.kind == EventKind.REVERSAL.name && it.reversesEventId == owner.eventId }
+        if (event.reversed != (reversals == 1) || reversals > 1) {
+            throw LedgerIntegrityException("integrity: reversed flag of confirmation ${owner.eventId} disagrees with its reversal events")
+        }
         // I4 converse: an unreversed confirmation must be its owner's active receipt,
         // else the row would show as expected while its income is posted (double post).
         if (!event.reversed && expectedById[owner.entityId]?.receivedEventId != owner.eventId) {
