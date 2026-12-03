@@ -290,6 +290,22 @@ class OutlookTest {
         assertTrue(eventA.id.isNotBlank())
     }
 
+    // DS-B11 (CodeRabbit PR #22 Minor): ownership is fixed at first protection; an
+    // already-protected event (a loan payment, another row's receipt) cannot gain
+    // an owner, so the bound-reversal capability can never be retargeted at it.
+    @Test fun ownership_cannot_be_assigned_to_an_already_protected_event() {
+        val ledger = moneyLedger()
+        val plain = ledger.postIncome("bank", "sal", egp("50"), day(22), tick(1))
+        ledger.protectFromReversal(plain.id)
+        assertFailsWith<IllegalArgumentException> { ledger.protectFromReversalFor("i", plain.id) }
+        // an owned event cannot be re-owned either
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (event, _) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(2))
+        assertFailsWith<IllegalArgumentException> { ledger.protectFromReversalFor("other", event.id) }
+        assertFailsWith<IllegalArgumentException> { ledger.reverseProtectedEvent("other", event.id, day(23), tick(3), "x") }
+        assertEquals(egp("12050"), ledger.balanceOf("bank"))
+    }
+
     // DS-B10 (CodeRabbit PR #22 Major): a restored ledger must bring back the
     // protected-event owners, or a confirmation made before the restart can
     // never be unconfirmed (fails closed, but the row is stuck).

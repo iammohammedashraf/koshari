@@ -286,6 +286,11 @@ class Ledger(
      */
     @LedgerInternalApi
     fun protectFromReversalFor(entityId: String, eventId: String) {
+        // Ownership is fixed at first protection: an event already protected by
+        // another lifecycle (a loan payment, a plan payment) must never gain an
+        // owner, or that owner could reverse it outside its record's correction
+        // path. Freshly posted events are never protected yet.
+        require(eventId !in nonReversibleEventIds) { "event $eventId is already protected" }
         protectFromReversal(eventId)
         protectedEventOwners[eventId] = entityId
     }
