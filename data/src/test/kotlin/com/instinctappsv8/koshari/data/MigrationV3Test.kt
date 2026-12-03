@@ -32,10 +32,10 @@ import org.robolectric.annotation.Config
 class MigrationV3Test {
 
     private val dbName = "migration-v2-to-v3-test.db"
-    private val v2Tables = listOf(
-        "account", "category", "ledger_event", "ledger_leg", "entity_version",
-        "loan", "loan_schedule_row", "instalment_plan", "instalment_row",
-    )
+    /** Derived from the exported 2.json, so a table can never be left out of the comparison. */
+    private val v2Tables: List<String> by lazy {
+        schemaJson(2).getValue("entities").jsonArray.map { it.jsonObject.getValue("tableName").jsonPrimitive.content }
+    }
 
     private fun schemaJson(version: Int): JsonObject {
         val f = File("schemas/com.instinctappsv8.koshari.data.KoshariDatabase/$version.json")
@@ -43,25 +43,44 @@ class MigrationV3Test {
         return Json.parseToJsonElement(f.readText()).jsonObject.getValue("database").jsonObject
     }
 
+    /**
+     * Every column rendered with SQLite quote(): NULL, the text 'null', integer 1
+     * and text '1' all differ, so a type or null change cannot hide.
+     */
+    private fun dumpSql(table: String, columns: List<String>): String =
+        "SELECT " + columns.joinToString(", ") { "quote(`$it`)" } + " FROM `$table` ORDER BY " +
+            columns.joinToString(", ") { "quote(`$it`)" }
+
+    private fun columnsOf(db: SQLiteDatabase, table: String): List<String> {
+        val cols = mutableListOf<String>()
+        db.rawQuery("PRAGMA table_info(`$table`)", null).use { c -> while (c.moveToNext()) cols += c.getString(1) }
+        return cols
+    }
+
     private fun dump(db: SQLiteDatabase, table: String): List<String> {
         val out = mutableListOf<String>()
-        db.rawQuery("SELECT * FROM `$table` ORDER BY 1, 2", null).use { c ->
-            while (c.moveToNext()) {
-                out += (0 until c.columnCount).joinToString("|") { i -> c.getColumnName(i) + "=" + c.getString(i) }
-            }
+        val cols = columnsOf(db, table)
+        db.rawQuery(dumpSql(table, cols), null).use { c ->
+            while (c.moveToNext()) out += (0 until c.columnCount).joinToString("|") { i -> cols[i] + "=" + c.getString(i) }
         }
         return out
     }
 
     private fun dumpRoom(db: KoshariDatabase, table: String): List<String> {
         val out = mutableListOf<String>()
-        db.openHelper.readableDatabase.query("SELECT * FROM `$table` ORDER BY 1, 2").use { c ->
-            while (c.moveToNext()) {
-                out += (0 until c.columnCount).joinToString("|") { i -> c.getColumnName(i) + "=" + c.getString(i) }
-            }
+        val h = db.openHelper.readableDatabase
+        val cols = mutableListOf<String>()
+        h.query("PRAGMA table_info(`$table`)").use { c -> while (c.moveToNext()) cols += c.getString(1) }
+        h.query(dumpSql(table, cols)).use { c ->
+            while (c.moveToNext()) out += (0 until c.columnCount).joinToString("|") { i -> cols[i] + "=" + c.getString(i) }
         }
         return out
     }
+
+    /** Table and index definitions exactly as stored (sqlite_master), for the given tables. */
+    private fun definitions(query: (String) -> List<String>): List<String> =
+        query("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE tbl_name IN (" +
+            v2Tables.joinToString(",") { "'$it'" } + ") AND name NOT LIKE 'sqlite_%' ORDER BY type, name")
 
     @Test
     fun `v2 database migrates to v3 with every existing row unchanged and new tables empty`() {
@@ -116,6 +135,12 @@ class MigrationV3Test {
         raw.execSQL("INSERT INTO instalment_plan VALUES ('plan-1','acc-bank','cat-food',300000,30000,'EGP')")
         raw.execSQL("INSERT INTO instalment_row VALUES ('irow-1','plan-1',0,'2026-02-01',300000,30000,0,0,0)")
         val before = v2Tables.associateWith { dump(raw, it) }
+        val definitionsBefore = definitions { q ->
+            val out = mutableListOf<String>()
+            raw.rawQuery(q, null).use { c -> while (c.moveToNext()) out += (0 until 4).joinToString("|") { c.getString(it) ?: "NULL" } }
+            out
+        }
+        assertEquals(9, v2Tables.size, "2.json is expected to define the nine v2 tables")
         assertTrue(before.values.all { it.isNotEmpty() }, "every v2 table must be populated before migrating")
         raw.version = 2
         raw.close()
@@ -130,6 +155,14 @@ class MigrationV3Test {
             for (table in v2Tables) {
                 assertEquals(before.getValue(table), dumpRoom(db, table), "table $table must be unchanged")
             }
+            // Existing table and index definitions are untouched (sqlite_master text identical).
+            val definitionsAfter = definitions { q ->
+                val out = mutableListOf<String>()
+                db.openHelper.readableDatabase.query(q).use { c -> while (c.moveToNext()) out += (0 until 4).joinToString("|") { c.getString(it) ?: "NULL" } }
+                out
+            }
+            assertEquals(definitionsBefore, definitionsAfter, "v2 table and index definitions must be unchanged")
+            assertTrue(definitionsAfter.isNotEmpty())
             // New tables exist, are empty, and the DAOs read them.
             assertEquals(emptyList(), db.expectedIncomeDao().allRows())
             assertEquals(emptyList(), db.expectedIncomeDao().allOwners())

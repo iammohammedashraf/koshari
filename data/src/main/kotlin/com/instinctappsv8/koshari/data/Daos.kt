@@ -133,7 +133,7 @@ interface ExpectedIncomeDao {
     @Insert
     fun insertOwners(owners: List<ProtectedEventOwnerEntity>)
 
-    @Query("SELECT * FROM expected_income ORDER BY rowid")
+    @Query("SELECT * FROM expected_income ORDER BY expected_date, id")
     fun allRows(): List<ExpectedIncomeEntity>
 
     @Query("SELECT * FROM protected_event_owner ORDER BY event_id")
