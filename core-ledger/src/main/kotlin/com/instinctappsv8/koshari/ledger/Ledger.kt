@@ -73,6 +73,7 @@ class Ledger(
     internal fun bindEntityAccount(entityId: String, accountId: String, fingerprint: String) {
         require(entityId.isNotBlank() && fingerprint.isNotBlank()) { "entity id and fingerprint are required" }
         require(entityId !in entityFingerprints) { "entity $entityId is already bound" }
+        require(entityId !in entitySnapshotVersions) { "id $entityId already belongs to another ledger record" }
         require(accountId !in accountOwners) { "account $accountId already belongs to another debt" }
         require(accountId in accounts) { "unknown account $accountId" }
         entityFingerprints[entityId] = fingerprint

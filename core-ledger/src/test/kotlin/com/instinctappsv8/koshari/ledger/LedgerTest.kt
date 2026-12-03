@@ -695,4 +695,15 @@ class TransferGuardTest {
         // a valid limit still builds
         Account("card3", "Card", AccountKind.CARD, creditLimit = egp("5000"))
     }
+
+    // Claude MEDIUM 4, reverse direction: an id that already holds a snapshot
+    // cannot be bound as a debt entity.
+    @Test fun bind_rejects_id_with_existing_snapshot() {
+        val l = Ledger(mapOf("a" to Account("a", "A", AccountKind.BANK)), emptyMap())
+        val v = l.nextSnapshotVersion("same-id")
+        assertEquals(1, v)
+        assertFailsWith<IllegalArgumentException> {
+            l.bindEntityAccount("same-id", "a", "fp")
+        }
+    }
 }
