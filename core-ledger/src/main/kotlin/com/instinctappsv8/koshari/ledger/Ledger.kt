@@ -275,15 +275,36 @@ class Ledger(
         return reversal
     }
 
+    /** Which entity protected which event through [protectFromReversalFor]. */
+    private val protectedEventOwners = mutableMapOf<String, String>()
+
+    /**
+     * Protect an event and record the entity that owns its lifecycle. Only the
+     * owner can later reverse it through [reverseProtectedEvent]; events
+     * protected with plain [protectFromReversal] (loan principal, plan
+     * payments) have no owner and can never pass that check.
+     */
+    @LedgerInternalApi
+    fun protectFromReversalFor(entityId: String, eventId: String) {
+        protectFromReversal(eventId)
+        protectedEventOwners[eventId] = entityId
+    }
+
+    /** Persisted view for the data layer: copy, so a caller cannot mutate state. */
+    @LedgerInternalApi
+    val persistedProtectedEventOwners: Map<String, String> get() = protectedEventOwners.toMap()
+
     /**
      * Bound reversal of a protected event, for plan code that owns the event's
      * lifecycle (unconfirming expected income): the public [reverse] refuses
      * protected events, so this is the only way the owning record undoes its own
      * event, in the same step it updates its row state. The reversal is itself
-     * protected.
+     * protected. An event owned by another entity (or by no entity) is rejected,
+     * so this capability cannot touch loan, plan or debt events.
      */
     @LedgerInternalApi
-    fun reverseProtectedEvent(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String?): LedgerEvent {
+    fun reverseProtectedEvent(entityId: String, eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String?): LedgerEvent {
+        require(protectedEventOwners[eventId] == entityId) { "event $eventId is not owned by $entityId" }
         val reversal = allowBoundPosting { reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true) }
         nonReversibleEventIds += reversal.id
         return reversal

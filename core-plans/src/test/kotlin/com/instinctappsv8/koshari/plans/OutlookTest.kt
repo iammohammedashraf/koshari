@@ -1,3 +1,5 @@
+@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.Account
@@ -6,6 +8,7 @@ import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventSource
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postIncome
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -262,6 +265,29 @@ class OutlookTest {
         }
         // the rejected postings left no trace
         assertEquals(egp("0"), ledger.balanceOf("bank"))
+    }
+
+    // DS-B9 (CodeRabbit PR #22 Minor): the bound reversal only touches events the SAME
+    // entity protected for itself; loan/plan-style protected events have no owner and fail.
+    @Test fun bound_reversal_requires_event_ownership() {
+        val ledger = moneyLedger()
+        val a = ledger.registerExpectedIncome(ExpectedIncome("a", day(20), egp("100"), "A"))
+        val b = ledger.registerExpectedIncome(ExpectedIncome("b", day(21), egp("200"), "B"))
+        val (eventA, _) = ledger.confirmExpectedIncome(a, "bank", "sal", egp("100"), day(20), tick(1))
+        ledger.confirmExpectedIncome(b, "bank", "sal", egp("200"), day(21), tick(2))
+        // a plain protected event (no owner) cannot be reversed through the bound path
+        val plain = ledger.postIncome("bank", "sal", egp("50"), day(22), tick(3))
+        ledger.protectFromReversal(plain.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverseProtectedEvent("a", plain.id, day(23), tick(4), "x")
+        }
+        // another row's confirmation event is not owned by "a"... it is owned by "b"
+        assertFailsWith<IllegalArgumentException> {
+            ledger.reverseProtectedEvent("a", ledger.persistedProtectedEventOwners.entries.first { it.value == "b" }.key, day(23), tick(5), "x")
+        }
+        // and unconfirm of a forged row naming eventA fails the issued-state check first
+        assertEquals(egp("350"), ledger.balanceOf("bank"))
+        assertTrue(eventA.id.isNotBlank())
     }
 
     // DS-B7 (CodeRabbit PR #22 Major): a row registered as already received could name

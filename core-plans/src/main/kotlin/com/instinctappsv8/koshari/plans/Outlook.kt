@@ -88,7 +88,7 @@ fun Ledger.confirmExpectedIncome(
         note = expected.label,
         source = EventSource.RECURRING,
     )
-    protectFromReversal(event.id)
+    protectFromReversalFor(expected.id, event.id)
     val updated = expected.copy(receivedEventId = event.id)
     return event to updated.copy(snapshotVersion = issueSnapshot(updated.id, updated.copy(snapshotVersion = 0)))
 }
@@ -109,6 +109,7 @@ fun Ledger.unconfirmExpectedIncome(
     require(expected.isReceived) { "expected income ${expected.id} is not confirmed" }
     requireIssuedSnapshot(expected.id, expected.snapshotVersion, expected.copy(snapshotVersion = 0))
     val reversal = reverseProtectedEvent(
+        expected.id,
         expected.receivedEventId!!,
         effectiveDate,
         createdAt,
