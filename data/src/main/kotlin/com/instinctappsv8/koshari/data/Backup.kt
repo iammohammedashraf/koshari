@@ -80,6 +80,14 @@ object KoshariBackup {
         val loanRows: List<LoanRowEntity>,
         val instalmentPlans: List<InstalmentPlanEntity>,
         val instalmentRows: List<InstalmentRowEntity>,
+        /**
+         * Added with database schema 3 (PR 1c). Defaulted to empty so a payload
+         * written before schema 3 (no such keys) still decodes; kotlinx omits
+         * empty defaults on export, so a ledger without expected income keeps the
+         * exact pre-1c payload shape.
+         */
+        val expectedIncomes: List<ExpectedIncomeEntity> = emptyList(),
+        val protectedEventOwners: List<ProtectedEventOwnerEntity> = emptyList(),
     )
 
     private val json = Json { explicitNulls = false }
@@ -105,6 +113,8 @@ object KoshariBackup {
                 loanRows = db.planDao().allLoanRows(),
                 instalmentPlans = db.planDao().allInstalmentPlans(),
                 instalmentRows = db.planDao().allInstalmentRows(),
+                expectedIncomes = db.expectedIncomeDao().allRows(),
+                protectedEventOwners = db.expectedIncomeDao().allOwners(),
             )
         })
         // The payload string is hashed and embedded verbatim (or encrypted),
@@ -222,6 +232,12 @@ object KoshariBackup {
             throw BackupException("payload is not a valid Koshari data dump", e)
         }
 
+        // A backup from before schema 3 cannot carry expected income or owner
+        // bindings: such a file is inconsistent and is rejected, never reinterpreted.
+        if (container.dbVersion < 3 && (payload.expectedIncomes.isNotEmpty() || payload.protectedEventOwners.isNotEmpty())) {
+            throw BackupException("backup claims database schema ${container.dbVersion} but carries expected-income data")
+        }
+
         // ONE transaction holding the empty-target guard, every row write AND
         // the validation: any failure rolls everything back, so a rejected
         // restore never leaves rows behind in the target database.
@@ -240,6 +256,14 @@ object KoshariBackup {
             db.planDao().upsertLoanRows(payload.loanRows)
             db.planDao().upsertInstalmentPlans(payload.instalmentPlans)
             db.planDao().upsertInstalmentRows(payload.instalmentRows)
+            // Rows first, then owner bindings (the owner FK needs its event, inserted above).
+            // Owners use the ABORT insert: a duplicate binding fails the whole restore.
+            try {
+                db.expectedIncomeDao().upsertRows(payload.expectedIncomes)
+                db.expectedIncomeDao().insertOwners(payload.protectedEventOwners)
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                throw BackupException("restored data failed the ledger integrity check: expected-income binding violates a constraint", e)
+            }
 
             // The restored data must pass the same integrity check the app
             // runs: a backup that rebuilds to broken balances (or cannot even
@@ -253,6 +277,9 @@ object KoshariBackup {
                 // the swap.
                 store.loadLoans()
                 store.loadInstalmentPlans()
+                store.loadExpectedIncomes()
+                // load() also runs the ownership integrity check (I1-I4, I6): a restored
+                // protected income without its owner, or any broken binding, is rejected here.
                 store.load().integrityCheck()
             } catch (e: BackupException) {
                 throw e
