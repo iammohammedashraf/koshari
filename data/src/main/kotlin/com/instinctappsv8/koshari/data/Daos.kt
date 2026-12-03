@@ -123,3 +123,19 @@ interface PlanDao {
         upsertInstalmentRows(rows)
     }
 }
+
+/** Expected-income rows and protected-event owner bindings (data-layer Step 1). */
+@Dao
+interface ExpectedIncomeDao {
+    @Upsert
+    fun upsertRows(rows: List<ExpectedIncomeEntity>)
+
+    @Insert
+    fun insertOwners(owners: List<ProtectedEventOwnerEntity>)
+
+    @Query("SELECT * FROM expected_income ORDER BY rowid")
+    fun allRows(): List<ExpectedIncomeEntity>
+
+    @Query("SELECT * FROM protected_event_owner ORDER BY event_id")
+    fun allOwners(): List<ProtectedEventOwnerEntity>
+}

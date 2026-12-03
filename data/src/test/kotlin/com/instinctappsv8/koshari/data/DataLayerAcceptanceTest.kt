@@ -15,8 +15,9 @@ import org.junit.Test
  * so an ignored test cannot silently turn into a vacuous green one.
  *
  * T4 is not in this file: it is an active test that already passes
- * (core-plans ProtectedEventBoundAccountTest). T8 and T9 come from the
- * Director's Step 1 conditions (migration safety and backup/restore).
+ * (core-plans ProtectedEventBoundAccountTest). T8 comes from the
+ * Director's Step 1 conditions (backup/restore). T9 (migration) is active in
+ * MigrationV3Test as of PR 1a.
  */
 class DataLayerAcceptanceTest {
 
@@ -71,11 +72,4 @@ class DataLayerAcceptanceTest {
             "PASSES WHEN: Step 1 extends the backup format compatibly and an old-format backup still restores (Step 1)",
     )
     @Test fun t8_backup_restore_preserves_protected_event_ownership() { pending("T8") }
-
-    @Ignore(
-        "T9 CRITERION: opening a database created by the current schema through the new Room migration keeps every account, event, leg, loan, plan and version row byte-for-byte equal in value, and integrityCheck() is empty; " +
-            "REASON: the new schema version does not exist yet; " +
-            "PASSES WHEN: Step 1 adds the migration and MigrationTest-style verification against a populated v-current database (Step 1)",
-    )
-    @Test fun t9_migration_preserves_existing_data() { pending("T9") }
 }

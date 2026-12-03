@@ -1,0 +1,149 @@
+package com.instinctappsv8.koshari.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * T9 (data-layer acceptance, Director's Step 1 condition): the 2 to 3
+ * migration keeps every existing row unchanged. The v2 database is built from
+ * the exported 2.json DDL and identity hash (no hand-copied SQL that could
+ * drift), populated across every v2 table, migrated by MIGRATION_2_3 alone,
+ * and compared table by table, row by row, before and after.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class MigrationV3Test {
+
+    private val dbName = "migration-v2-to-v3-test.db"
+    private val v2Tables = listOf(
+        "account", "category", "ledger_event", "ledger_leg", "entity_version",
+        "loan", "loan_schedule_row", "instalment_plan", "instalment_row",
+    )
+
+    private fun schemaJson(version: Int): JsonObject {
+        val f = File("schemas/com.instinctappsv8.koshari.data.KoshariDatabase/$version.json")
+        assertTrue(f.exists(), "exported schema $version.json must exist at ${f.absolutePath}")
+        return Json.parseToJsonElement(f.readText()).jsonObject.getValue("database").jsonObject
+    }
+
+    private fun dump(db: SQLiteDatabase, table: String): List<String> {
+        val out = mutableListOf<String>()
+        db.rawQuery("SELECT * FROM `$table` ORDER BY 1, 2", null).use { c ->
+            while (c.moveToNext()) {
+                out += (0 until c.columnCount).joinToString("|") { i -> c.getColumnName(i) + "=" + c.getString(i) }
+            }
+        }
+        return out
+    }
+
+    private fun dumpRoom(db: KoshariDatabase, table: String): List<String> {
+        val out = mutableListOf<String>()
+        db.openHelper.readableDatabase.query("SELECT * FROM `$table` ORDER BY 1, 2").use { c ->
+            while (c.moveToNext()) {
+                out += (0 until c.columnCount).joinToString("|") { i -> c.getColumnName(i) + "=" + c.getString(i) }
+            }
+        }
+        return out
+    }
+
+    @Test
+    fun `v2 database migrates to v3 with every existing row unchanged and new tables empty`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val path = context.getDatabasePath(dbName)
+        path.parentFile?.mkdirs()
+        path.delete()
+
+        val v2 = schemaJson(2)
+        val raw = SQLiteDatabase.openOrCreateDatabase(path, null)
+        for (entity in v2.getValue("entities").jsonArray) {
+            val e = entity.jsonObject
+            val table = e.getValue("tableName").jsonPrimitive.content
+            raw.execSQL(e.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            for (idx in (e["indices"] as? JsonArray) ?: JsonArray(emptyList())) {
+                raw.execSQL(idx.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            }
+        }
+        raw.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+        raw.execSQL(
+            "INSERT INTO room_master_table (id, identity_hash) VALUES (42, '${v2.getValue("identityHash").jsonPrimitive.content}')",
+        )
+
+        // Populate every v2 table. One opening balance, a reversed pair, a protected flag,
+        // a loan with a row, an instalment plan with a row, and version rows.
+        raw.execSQL("INSERT INTO account VALUES ('acc-cash','Cash','CASH','EGP',NULL,'ev-open',0)")
+        raw.execSQL("INSERT INTO account VALUES ('acc-bank','CIB','BANK','EGP',NULL,NULL,1)")
+        raw.execSQL("INSERT INTO category VALUES ('cat-open','Opening balance','OPENING_BALANCE',NULL,0)")
+        raw.execSQL("INSERT INTO category VALUES ('cat-food','Food','EXPENSE',NULL,1)")
+        raw.execSQL(
+            "INSERT INTO ledger_event VALUES ('ev-open','2026-01-01',1767225600000,'OPENING_BALANCE'," +
+                "'grp-open',NULL,NULL,'MANUAL',0,0,0)",
+        )
+        raw.execSQL(
+            "INSERT INTO ledger_event VALUES ('ev-food','2026-01-02',1767312000000,'EXPENSE'," +
+                "'grp-food',NULL,'lunch','MANUAL',1,1,1)",
+        )
+        raw.execSQL(
+            "INSERT INTO ledger_event VALUES ('ev-food-rev','2026-01-03',1767398400000,'REVERSAL'," +
+                "'grp-rev','ev-food','undo','MANUAL',2,0,1)",
+        )
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-1','ev-open','acc-cash',NULL,500000,'EGP')")
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-2','ev-open',NULL,'cat-open',-500000,'EGP')")
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-3','ev-food','acc-cash',NULL,-10000,'EGP')")
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-4','ev-food',NULL,'cat-food',10000,'EGP')")
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-5','ev-food-rev','acc-cash',NULL,10000,'EGP')")
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-6','ev-food-rev',NULL,'cat-food',-10000,'EGP')")
+        raw.execSQL("INSERT INTO entity_version VALUES ('acc-cash',3)")
+        raw.execSQL("INSERT INTO entity_version VALUES ('loan-1',1)")
+        raw.execSQL("INSERT INTO loan VALUES ('loan-1','acc-bank','cat-food',600000,60000,'EGP',0)")
+        raw.execSQL("INSERT INTO loan_schedule_row VALUES ('lrow-1','loan-1',0,'2026-02-01',600000,60000,0,0,0,0,0)")
+        raw.execSQL("INSERT INTO instalment_plan VALUES ('plan-1','acc-bank','cat-food',300000,30000,'EGP')")
+        raw.execSQL("INSERT INTO instalment_row VALUES ('irow-1','plan-1',0,'2026-02-01',300000,30000,0,0,0)")
+        val before = v2Tables.associateWith { dump(raw, it) }
+        assertTrue(before.values.all { it.isNotEmpty() }, "every v2 table must be populated before migrating")
+        raw.version = 2
+        raw.close()
+
+        val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
+            .addMigrations(MIGRATION_2_3) // only the step under test, not the chain
+            .allowMainThreadQueries()
+            .build()
+        try {
+            // Opening validates Room's expected schema (identity hash 3.json) against the migrated file.
+            db.openHelper.writableDatabase
+            for (table in v2Tables) {
+                assertEquals(before.getValue(table), dumpRoom(db, table), "table $table must be unchanged")
+            }
+            // New tables exist, are empty, and the DAOs read them.
+            assertEquals(emptyList(), db.expectedIncomeDao().allRows())
+            assertEquals(emptyList(), db.expectedIncomeDao().allOwners())
+            // Referential integrity holds for the whole migrated database.
+            db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            // The ledger still loads and its own integrity check is clean.
+            val ledger = LedgerStore(db).load()
+            assertEquals(Money(500_000, Currency.EGP), ledger.balanceOf("acc-cash"))
+            assertEquals(emptyList(), ledger.integrityCheck())
+            assertEquals(1, LedgerStore(db).loadLoans().size)
+            assertEquals(1, LedgerStore(db).loadInstalmentPlans().size)
+        } finally {
+            db.close()
+            path.delete()
+        }
+    }
+}

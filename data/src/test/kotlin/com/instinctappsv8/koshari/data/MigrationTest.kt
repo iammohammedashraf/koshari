@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 /**
  * docs/05 5.1(3): migrations from every schema version. Builds a real v1
  * SQLite file from 1.json's DDL (with its identity hash), seeds v1 data,
- * opens Room at v2 through MIGRATION_1_2, and proves the v1 ledger survives
+ * opens Room at the current version through the full migration chain, and proves the v1 ledger survives
  * intact and the new plan tables accept writes.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -95,7 +95,7 @@ class MigrationTest {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(*KOSHARI_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {
