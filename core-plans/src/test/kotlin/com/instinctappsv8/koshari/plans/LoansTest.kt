@@ -574,6 +574,7 @@ class LoansPayoffEdgeCasesTest {
         assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
     }
 
+    @OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
     @Test
     fun `DS-A7 a restored ledger without the issued state fails closed and with it works`() {
         val loan = disburse()
@@ -583,10 +584,35 @@ class LoansPayoffEdgeCasesTest {
         assertFailsWith<IllegalArgumentException> {
             without.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
         }
-        val with = com.instinctappsv8.koshari.ledger.Ledger.restore(
+        val with = com.instinctappsv8.koshari.ledger.Ledger.restoreWithIssuedStates(
             ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
             ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions,
             ledger.persistedEntityStates)
         with.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+    }
+
+    @OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+    @Test
+    fun `DS-A8 restore rejects an issued state paired with a different version`() {
+        disburse()
+        val states = ledger.persistedEntityStates
+        val skewed = states.mapValues { (_, st) ->
+            com.instinctappsv8.koshari.ledger.IssuedState(st.version + 1, st.state)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            com.instinctappsv8.koshari.ledger.Ledger.restoreWithIssuedStates(
+                ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
+                ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions, skewed)
+        }
+    }
+
+    @Test
+    fun `DS-A9 a bare version bump leaves the loan unusable instead of re-pairing state`() {
+        val loan = disburse()
+        val v = ledger.nextSnapshotVersion(loan.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(loan.copy(snapshotVersion = v), egp("100.00"), bank.id,
+                LocalDate.of(2026, 2, 1), tick(2))
+        }
     }
 }

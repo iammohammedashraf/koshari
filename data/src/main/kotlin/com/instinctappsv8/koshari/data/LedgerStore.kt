@@ -1,3 +1,5 @@
+@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+
 package com.instinctappsv8.koshari.data
 
 import com.instinctappsv8.koshari.ledger.Account
@@ -5,6 +7,7 @@ import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.ledger.IssuedState
 import com.instinctappsv8.koshari.ledger.Ledger
 
 /**
@@ -152,7 +155,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }
         val eventRows = db.eventDao().allEvents()
         val events = eventRows.map { row -> row.toModel(legsByEvent[row.id] ?: emptyList()) }
-        Ledger.restore(
+        Ledger.restoreWithIssuedStates(
             accounts = accounts,
             categories = categories,
             events = events,
@@ -162,8 +165,8 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             // The persisted loan/plan rows ARE the issued row state: the same
             // transaction reads them, so the restored ledger can verify later
             // copies against what was stored (version-neutral, as issued).
-            entityStates = (loadLoans().map { it.id to (it.copy(snapshotVersion = 0) as Any) } +
-                loadInstalmentPlans().map { it.id to (it.copy(snapshotVersion = 0) as Any) }).toMap(),
+            entityStates = (loadLoans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) } +
+                loadInstalmentPlans().map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) }).toMap(),
         )
     })
 }

@@ -158,7 +158,7 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
     val updated = loan.copy(rows = loan.rows.map {
         if (it.id == rowId) it.copy(interestRecognised = true) else it
     })
-    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0, rows = updated.rows.toList())))
 }
 
 /**
@@ -225,7 +225,7 @@ fun Ledger.payLoan(
     // never disagree; a mistaken payment gets a correcting entry instead.
     posted.forEach { protectFromReversal(it.id) }
     val updated = loan.copy(rows = rows)
-    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0, rows = updated.rows.toList())))
 }
 
 /**
@@ -281,5 +281,5 @@ fun Ledger.payoffLoan(
     )
     protectFromReversal(payoff.id)
     val updated = loan.copy(closed = true)
-    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0, rows = updated.rows.toList())))
 }

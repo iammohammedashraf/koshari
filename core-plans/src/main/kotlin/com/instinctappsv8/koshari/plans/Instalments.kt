@@ -202,7 +202,7 @@ fun Ledger.recogniseInstalmentFee(
     val updated = plan.copy(rows = plan.rows.map {
         if (it.id == rowId) it.copy(feeRecognised = true) else it
     })
-    return updated.copy(snapshotVersion = issueSnapshot(plan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(plan.id, updated.copy(snapshotVersion = 0, rows = updated.rows.toList())))
 }
 
 /** Outstanding liability posted on a pay-later ACCOUNT (account-wide: every
@@ -267,5 +267,5 @@ fun Ledger.payInstalment(
     // the payment; a mistaken payment gets a correcting entry instead.
     posted.forEach { protectFromReversal(it.id) }
     val updated = plan.copy(rows = rows)
-    return updated.copy(snapshotVersion = issueSnapshot(plan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(plan.id, updated.copy(snapshotVersion = 0, rows = updated.rows.toList())))
 }
