@@ -545,4 +545,48 @@ class LoansPayoffEdgeCasesTest {
                 LocalDate.of(2026, 2, 1), LocalDate.of(2026, 1, 10), tick(1))
         }
     }
+
+    @Test
+    fun `DS-A5 a loan with an id the ledger never issued is rejected`() {
+        fund()
+        val evil = Loan(
+            id = "evil", loanAccountId = loanAcc.id, interestCategoryId = interest.id,
+            principal = egp("1.00"), interestTotal = egp("0.00"),
+            rows = listOf(LoanRow("r", LocalDate.of(2026, 2, 1), egp("0.00"), egp("1000000.00"),
+                egp("0.00"), false, egp("0.00"), egp("0.00"), egp("0.00"))),
+        )
+        assertFailsWith<IllegalArgumentException> { ledger.recogniseLoanInterest(evil, "r", tick(2)) }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(evil, egp("1.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(Money.zero(Currency.EGP), ledger.spendingByCategory()[interest.id] ?: Money.zero(Currency.EGP))
+    }
+
+    @Test
+    fun `DS-A6b the public version bump cannot launder a forged loan`() {
+        val loan = disburse()
+        val forged = loan.copy(rows = loan.rows.map { it.copy(principalDue = egp("999999.00")) })
+        val v = ledger.nextSnapshotVersion(loan.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(forged.copy(snapshotVersion = v), egp("50000.00"), bank.id,
+                LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `DS-A7 a restored ledger without the issued state fails closed and with it works`() {
+        val loan = disburse()
+        val without = com.instinctappsv8.koshari.ledger.Ledger.restore(
+            ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
+            ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions)
+        assertFailsWith<IllegalArgumentException> {
+            without.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        val with = com.instinctappsv8.koshari.ledger.Ledger.restore(
+            ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
+            ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions,
+            ledger.persistedEntityStates)
+        with.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+    }
 }

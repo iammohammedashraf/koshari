@@ -159,6 +159,11 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             reversedEventIds = eventRows.filter { it.reversed }.map { it.id }.toSet(),
             protectedEventIds = eventRows.filter { it.nonReversible }.map { it.id }.toSet(),
             snapshotVersions = db.versionDao().all().associate { it.entityId to it.version },
+            // The persisted loan/plan rows ARE the issued row state: the same
+            // transaction reads them, so the restored ledger can verify later
+            // copies against what was stored (version-neutral, as issued).
+            entityStates = (loadLoans().map { it.id to (it.copy(snapshotVersion = 0) as Any) } +
+                loadInstalmentPlans().map { it.id to (it.copy(snapshotVersion = 0) as Any) }).toMap(),
         )
     })
 }

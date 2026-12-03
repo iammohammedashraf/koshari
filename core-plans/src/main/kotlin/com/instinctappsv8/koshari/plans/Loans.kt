@@ -1,3 +1,5 @@
+@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -137,7 +139,7 @@ fun Ledger.disburseLoan(
     // loan rows keep the principal, drifting the rows from the ledger.
     disbursed.forEach { protectFromReversal(it.id) }
     val loan = Loan(newId(), loanAccountId, interestCategoryId, principal, interestTotal, rows)
-    return loan.copy(snapshotVersion = nextSnapshotVersion(loan.id, loan.copy(snapshotVersion = 0)))
+    return loan.copy(snapshotVersion = issueSnapshot(loan.id, loan.copy(snapshotVersion = 0)))
 }
 
 /** A row's interest becomes an expense on its due date (P-06/P-20). */
@@ -145,7 +147,7 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
     require(!loan.closed) { "loan ${loan.id} is paid off; no more interest can be recognised" }
     val row = loan.rows.first { it.id == rowId }
     require(!row.interestRecognised) { "row interest already recognised" }
-    requireCurrentSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
+    requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
     if (!row.interestDue.isZero()) {
         val posted = postExpense(loan.loanAccountId, loan.interestCategoryId, row.interestDue,
             row.dueDate, createdAt, note = "Loan interest", source = EventSource.RECURRING)
@@ -156,7 +158,7 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
     val updated = loan.copy(rows = loan.rows.map {
         if (it.id == rowId) it.copy(interestRecognised = true) else it
     })
-    return updated.copy(snapshotVersion = nextSnapshotVersion(loan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0)))
 }
 
 /**
@@ -190,7 +192,7 @@ fun Ledger.payLoan(
     require(!loan.closed) { "loan is closed" }
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
     Koshari10.requireEgp(amount)
-    requireCurrentSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
+    requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
     val remaining = loanOutstanding(loan)
     require(amount <= remaining) {
         "payment ${amount.format()} exceeds the remaining ${remaining.format()}"
@@ -223,7 +225,7 @@ fun Ledger.payLoan(
     // never disagree; a mistaken payment gets a correcting entry instead.
     posted.forEach { protectFromReversal(it.id) }
     val updated = loan.copy(rows = rows)
-    return updated.copy(snapshotVersion = nextSnapshotVersion(loan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0)))
 }
 
 /**
@@ -240,7 +242,7 @@ fun Ledger.payoffLoan(
     createdAt: Instant,
 ): Loan {
     require(!loan.closed) { "loan is closed" }
-    requireCurrentSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
+    requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
     require(fundingAccountId != loan.loanAccountId) {
         "payoff must be funded from another account"
     }
@@ -279,5 +281,5 @@ fun Ledger.payoffLoan(
     )
     protectFromReversal(payoff.id)
     val updated = loan.copy(closed = true)
-    return updated.copy(snapshotVersion = nextSnapshotVersion(loan.id, updated.copy(snapshotVersion = 0)))
+    return updated.copy(snapshotVersion = issueSnapshot(loan.id, updated.copy(snapshotVersion = 0)))
 }
