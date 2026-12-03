@@ -1,9 +1,12 @@
+@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+
 package com.instinctappsv8.koshari.domain
 
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.IssuedState
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.money.Currency
@@ -49,9 +52,12 @@ private class FakePlanRepository : LedgerRepository {
      * check, before the commit point (Room would roll the transaction back). */
     var failNextPlanSave = false
 
-    override fun load(): Ledger = Ledger.restore(
+    override fun load(): Ledger = Ledger.restoreWithIssuedStates(
         accounts, categories, events.toList(), reversed.toSet(), protectedIds.toSet(),
         snapshotVersions.toMap(),
+        // Mirrors LedgerStore.load: the stored loan/plan rows are the issued state.
+        (loans.values.map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) } +
+            plans.values.map { it.id to IssuedState(it.snapshotVersion, it.copy(snapshotVersion = 0)) }).toMap(),
     )
 
     override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {

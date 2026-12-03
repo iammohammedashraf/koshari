@@ -1,3 +1,5 @@
+@file:OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -83,8 +85,13 @@ fun Ledger.createInstalmentPlan(
     downPayment: Money = Money.zero(price.currency),
     downPaymentAccountId: String? = null,
 ): InstalmentPlan {
-    require(count > 0) { "an instalment plan needs at least one row" }
+    require(count in 1..MAX_SCHEDULE_ROWS) { "an instalment plan needs 1..$MAX_SCHEDULE_ROWS rows, got $count" }
     Koshari10.requireEgp(price)
+    val purchaseCategory = categories[purchaseCategoryId]
+        ?: throw IllegalArgumentException("unknown category $purchaseCategoryId")
+    require(purchaseCategory.kind == CategoryKind.EXPENSE) {
+        "the purchase category must be an expense category"
+    }
     require(price > Money.zero(price.currency)) { "price must be positive, got ${price.format()}" }
     require(downPayment >= Money.zero(price.currency) && downPayment <= price) {
         "down payment must be between zero and the price"
@@ -166,7 +173,7 @@ fun Ledger.createInstalmentPlan(
     // Plan-owned events: reversing or editing them would drift the ledger
     // from the schedule rows, so both are protected, not only the payment.
     posted.forEach { protectFromReversal(it.id) }
-    return plan.copy(snapshotVersion = nextSnapshotVersion(plan.id))
+    return plan.copy(snapshotVersion = issueSnapshot(plan.id, plan.copy(snapshotVersion = 0, rows = plan.rows.toList())))
 }
 
 /**
@@ -179,9 +186,10 @@ fun Ledger.recogniseInstalmentFee(
     rowId: String,
     createdAt: Instant,
 ): InstalmentPlan {
-    val row = plan.rows.first { it.id == rowId }
+    val row = plan.rows.firstOrNull { it.id == rowId }
+        ?: throw IllegalArgumentException("unknown instalment row $rowId")
     require(!row.feeRecognised) { "row fee already recognised" }
-    requireCurrentSnapshot(plan.id, plan.snapshotVersion)
+    requireIssuedSnapshot(plan.id, plan.snapshotVersion, plan.copy(snapshotVersion = 0))
     if (!row.feeDue.isZero()) {
         val posted = postExpense(
             plan.paylaterAccountId, plan.financeChargeCategoryId, row.feeDue,
@@ -195,7 +203,7 @@ fun Ledger.recogniseInstalmentFee(
     val updated = plan.copy(rows = plan.rows.map {
         if (it.id == rowId) it.copy(feeRecognised = true) else it
     })
-    return updated.copy(snapshotVersion = nextSnapshotVersion(plan.id))
+    return updated.copy(snapshotVersion = issueSnapshot(plan.id, updated.copy(snapshotVersion = 0, rows = updated.rows.toList())))
 }
 
 /** Outstanding liability posted on a pay-later ACCOUNT (account-wide: every
@@ -230,7 +238,7 @@ fun Ledger.payInstalment(
     createdAt: Instant,
 ): InstalmentPlan {
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
-    requireCurrentSnapshot(plan.id, plan.snapshotVersion)
+    requireIssuedSnapshot(plan.id, plan.snapshotVersion, plan.copy(snapshotVersion = 0))
     // The limit is this plan's own rows, not the shared account balance:
     // two plans on one pay-later account cannot spend each other's liability.
     val outstanding = plan.payableOutstanding()
@@ -258,7 +266,7 @@ fun Ledger.payInstalment(
         note = "Instalment payment")
     // Reversing the transfer would restore the balance while the rows keep
     // the payment; a mistaken payment gets a correcting entry instead.
-    protectFromReversal(posted[0].id)
+    posted.forEach { protectFromReversal(it.id) }
     val updated = plan.copy(rows = rows)
-    return updated.copy(snapshotVersion = nextSnapshotVersion(plan.id))
+    return updated.copy(snapshotVersion = issueSnapshot(plan.id, updated.copy(snapshotVersion = 0, rows = updated.rows.toList())))
 }

@@ -46,6 +46,8 @@ class Ledger(
      * counter maps directly onto a persisted version column in the data layer.
      */
     private val entitySnapshotVersions = mutableMapOf<String, Int>()
+    /** Last ledger-issued row state per entity (version-neutral), to reject forged copies. */
+    private val entityStates = mutableMapOf<String, IssuedState>()
 
     /**
      * Entity bindings: which account an issued entity (a debt) owns, and a
@@ -91,12 +93,33 @@ class Ledger(
     val persistedReversedEventIds: Set<String> get() = reversedIds.toSet()
     val persistedProtectedEventIds: Set<String> get() = nonReversibleEventIds.toSet()
     val persistedSnapshotVersions: Map<String, Int> get() = entitySnapshotVersions.toMap()
+    /** Issued row states (version-neutral); the data layer persists and restores these with the versions. */
+    @LedgerInternalApi
+    val persistedEntityStates: Map<String, IssuedState> get() = entityStates.toMap()
 
     /** Reject a stale plan/loan snapshot before any posting happens. */
     fun requireCurrentSnapshot(entityId: String, version: Int) {
         val recorded = entitySnapshotVersions[entityId]
         require(recorded == null || recorded == version) {
             "stale snapshot for $entityId: reload the latest state before posting"
+        }
+    }
+
+    /**
+     * Stricter check for entities whose row state the ledger issued
+     * ([issueSnapshot]): the entity must have been issued by THIS ledger, the
+     * version must be current, and [state] (the caller's copy, version-neutral)
+     * must equal what the ledger issued. Unknown ids, restored entities with no
+     * persisted state and edited copies all fail closed.
+     */
+    @LedgerInternalApi
+    fun requireIssuedSnapshot(entityId: String, version: Int, state: Any) {
+        val recorded = entitySnapshotVersions[entityId]
+        require(recorded != null && recorded == version) {
+            "stale or unknown snapshot for $entityId: reload the latest state before posting"
+        }
+        require(entityStates[entityId] == IssuedState(version, state)) {
+            "row state for $entityId does not match what the ledger issued; reload it"
         }
     }
 
@@ -109,6 +132,14 @@ class Ledger(
     fun nextSnapshotVersion(entityId: String): Int {
         val next = (entitySnapshotVersions[entityId] ?: 0) + 1
         entitySnapshotVersions[entityId] = next
+        return next
+    }
+
+    /** Advance the version AND record the exact version-neutral row state issued with it. */
+    @LedgerInternalApi
+    fun issueSnapshot(entityId: String, state: Any): Int {
+        val next = nextSnapshotVersion(entityId)
+        entityStates[entityId] = IssuedState(next, state)
         return next
     }
 
@@ -499,6 +530,30 @@ class Ledger(
             reversedEventIds: Set<String>,
             protectedEventIds: Set<String>,
             snapshotVersions: Map<String, Int>,
+        ): Ledger = restoreInternal(accounts, categories, events, reversedEventIds, protectedEventIds,
+            snapshotVersions, emptyMap())
+
+        /** Trusted restore that also brings back the issued row states (data layer only). */
+        @LedgerInternalApi
+        fun restoreWithIssuedStates(
+            accounts: Map<String, Account>,
+            categories: Map<String, Category>,
+            events: List<LedgerEvent>,
+            reversedEventIds: Set<String>,
+            protectedEventIds: Set<String>,
+            snapshotVersions: Map<String, Int>,
+            entityStates: Map<String, IssuedState>,
+        ): Ledger = restoreInternal(accounts, categories, events, reversedEventIds, protectedEventIds,
+            snapshotVersions, entityStates)
+
+        private fun restoreInternal(
+            accounts: Map<String, Account>,
+            categories: Map<String, Category>,
+            events: List<LedgerEvent>,
+            reversedEventIds: Set<String>,
+            protectedEventIds: Set<String>,
+            snapshotVersions: Map<String, Int>,
+            entityStates: Map<String, IssuedState>,
         ): Ledger {
             val ledger = Ledger(accounts, categories)
             for (event in events) {
@@ -545,7 +600,14 @@ class Ledger(
             ledger.reversedIds += reversedEventIds
             ledger.nonReversibleEventIds += protectedEventIds
             ledger.entitySnapshotVersions.putAll(snapshotVersions)
+            require(entityStates.all { (id, st) -> snapshotVersions[id] == st.version }) {
+                "restore: issued state does not match the persisted version"
+            }
+            ledger.entityStates.putAll(entityStates)
             return ledger
         }
     }
 }
+
+/** The row state the ledger issued at [version] (state is version-neutral). */
+data class IssuedState(val version: Int, val state: Any)

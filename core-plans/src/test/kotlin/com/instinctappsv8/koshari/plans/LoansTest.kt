@@ -487,4 +487,138 @@ class LoansPayoffEdgeCasesTest {
         assertEquals(egp("-13200.00"), ledger.balanceOf(loanAcc.id))
         assertEquals(emptyList(), ledger.integrityCheck())
     }
+
+    @Test
+    fun `DS-A1 a forged copy of a loan with edited rows is rejected at the current version`() {
+        val loan = disburse()
+        val forged = loan.copy(rows = loan.rows.map { it.copy(interestDue = egp("1000000.00")) })
+        assertFailsWith<IllegalArgumentException> {
+            ledger.recogniseLoanInterest(forged, forged.rows[0].id, tick(2))
+        }
+        val forgedPrincipal = loan.copy(rows = loan.rows.map { it.copy(principalDue = egp("999999.00")) })
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(forgedPrincipal, egp("5000.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(forgedPrincipal, egp("5000.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(Money.zero(Currency.EGP), ledger.spendingByCategory()[interest.id] ?: Money.zero(Currency.EGP))
+        assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
+        assertEquals(emptyList(), ledger.integrityCheck())
+        // the genuine object still works
+        ledger.recogniseLoanInterest(loan, loan.rows[0].id, tick(3))
+    }
+
+    @Test
+    fun `DS-A2 non EGP principal payment and payoff quote are rejected`() {
+        fund()
+        val usd = Money.ofMajor("1000", Currency.KWD)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(loanAcc.id, bank.id, interest.id, usd,
+                LoanInterest.Fixed(Money.zero(Currency.KWD)), InterestTiming.SPREAD_EVENLY, 2,
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 1, 10), tick(1))
+        }
+        val loan = disburse()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(loan, usd, bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(loan, usd, bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+    }
+
+    @Test
+    fun `DS-A4 a zero payoff quote is rejected instead of forgiving the loan`() {
+        val loan = disburse()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(loan, egp("0.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @Test
+    fun `DS-A6 schedule row count is capped`() {
+        fund()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.disburseLoan(loanAcc.id, bank.id, interest.id, egp("1000.00"),
+                LoanInterest.Fixed(egp("0.00")), InterestTiming.SPREAD_EVENLY, Int.MAX_VALUE,
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 1, 10), tick(1))
+        }
+    }
+
+    @Test
+    fun `DS-A5 a loan with an id the ledger never issued is rejected`() {
+        fund()
+        val evil = Loan(
+            id = "evil", loanAccountId = loanAcc.id, interestCategoryId = interest.id,
+            principal = egp("1.00"), interestTotal = egp("0.00"),
+            rows = listOf(LoanRow("r", LocalDate.of(2026, 2, 1), egp("0.00"), egp("1000000.00"),
+                egp("0.00"), false, egp("0.00"), egp("0.00"), egp("0.00"))),
+        )
+        assertFailsWith<IllegalArgumentException> { ledger.recogniseLoanInterest(evil, "r", tick(2)) }
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(evil, egp("1.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(Money.zero(Currency.EGP), ledger.spendingByCategory()[interest.id] ?: Money.zero(Currency.EGP))
+    }
+
+    @Test
+    fun `DS-A6b the public version bump cannot launder a forged loan`() {
+        val loan = disburse()
+        val forged = loan.copy(rows = loan.rows.map { it.copy(principalDue = egp("999999.00")) })
+        val v = ledger.nextSnapshotVersion(loan.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(forged.copy(snapshotVersion = v), egp("50000.00"), bank.id,
+                LocalDate.of(2026, 2, 1), tick(2))
+        }
+        assertEquals(egp("-12000.00"), ledger.balanceOf(loanAcc.id))
+    }
+
+    @OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+    @Test
+    fun `DS-A7 a restored ledger without the issued state fails closed and with it works`() {
+        val loan = disburse()
+        val without = com.instinctappsv8.koshari.ledger.Ledger.restore(
+            ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
+            ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions)
+        assertFailsWith<IllegalArgumentException> {
+            without.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        val with = com.instinctappsv8.koshari.ledger.Ledger.restoreWithIssuedStates(
+            ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
+            ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions,
+            ledger.persistedEntityStates)
+        with.payLoan(loan, egp("100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+    }
+
+    @OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
+    @Test
+    fun `DS-A8 restore rejects an issued state paired with a different version`() {
+        disburse()
+        val states = ledger.persistedEntityStates
+        val skewed = states.mapValues { (_, st) ->
+            com.instinctappsv8.koshari.ledger.IssuedState(st.version + 1, st.state)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            com.instinctappsv8.koshari.ledger.Ledger.restoreWithIssuedStates(
+                ledger.accounts, ledger.categories, ledger.events, ledger.persistedReversedEventIds,
+                ledger.persistedProtectedEventIds, ledger.persistedSnapshotVersions, skewed)
+        }
+    }
+
+    @Test
+    fun `DS-A9 a bare version bump leaves the loan unusable instead of re-pairing state`() {
+        val loan = disburse()
+        val v = ledger.nextSnapshotVersion(loan.id)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payLoan(loan.copy(snapshotVersion = v), egp("100.00"), bank.id,
+                LocalDate.of(2026, 2, 1), tick(2))
+        }
+    }
+
+    @Test
+    fun `DS-A10 an unknown loan row id is an IllegalArgumentException`() {
+        val loan = disburse()
+        assertFailsWith<IllegalArgumentException> { ledger.recogniseLoanInterest(loan, "nope", tick(2)) }
+    }
 }
