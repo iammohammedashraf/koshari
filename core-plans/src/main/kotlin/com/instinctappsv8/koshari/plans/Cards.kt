@@ -72,6 +72,7 @@ object CardCycle {
      * above the limit, and a balance beyond the limit shows zero, never negative.
      */
     fun available(limit: Money, balance: Money): Money {
+        require(limit.minor >= 0) { "card limit cannot be negative, got ${limit.format()}" }
         val raw = limit + balance
         return when {
             raw > limit -> limit

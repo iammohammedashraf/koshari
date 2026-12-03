@@ -18,8 +18,24 @@ import kotlin.test.assertTrue
 
 class OutlookTest {
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+    private fun jpy(s: String) = Money.ofMajor(s, Currency.JPY)
     private val today = LocalDate.parse("2027-03-01")
     private fun day(n: Int) = today.plusDays(n.toLong())
+    private fun tick(n: Int) = Instant.parse("2027-03-21T08:00:00Z").plusSeconds(n.toLong())
+
+    /** A ledger with no accounts: enough to register expected rows and project. */
+    private fun newLedger(): Ledger = Ledger(emptyMap(), emptyMap())
+
+    /** A ledger with a bank account and an income category for posting. */
+    private fun moneyLedger(): Ledger {
+        val bank = Account("bank", "Bank", AccountKind.BANK)
+        val open = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
+        val sal = Category("sal", "Salary", CategoryKind.INCOME)
+        return Ledger(listOf(bank).associateBy { it.id }, listOf(open, sal).associateBy { it.id })
+    }
+
+    private fun Ledger.registered(rows: List<ExpectedIncome>): List<ExpectedIncome> =
+        rows.map { registerExpectedIncome(it) }
 
     // P-16 worked example: cash 5,000, reserve 500. Day 3 bill -3,000, day 10 salary share +2,500,
     // day 12 rent -4,200, day 20 salary +12,000, day 25 bill -800.
@@ -34,7 +50,8 @@ class OutlookTest {
     )
 
     @Test fun worked_example_lowest_balance_beats_old_formula() {
-        val o = OutlookEngine.project(Scenario.EXPECTED, today, day(25), egp("5000"), egp("500"), bills, income)
+        val ledger = newLedger()
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(25), egp("5000"), egp("500"), bills, ledger.registered(income))
         assertEquals(egp("300"), o.lowestBalance)
         assertEquals(day(12), o.lowestDate)
         assertEquals("Rent", o.lowestCause)
@@ -49,13 +66,15 @@ class OutlookTest {
     }
 
     @Test fun horizon_stops_at_next_payday() {
-        val o = OutlookEngine.project(Scenario.EXPECTED, today, day(20), egp("5000"), egp("500"), bills, income)
+        val ledger = newLedger()
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(20), egp("5000"), egp("500"), bills, ledger.registered(income))
         assertEquals(4, o.timeline.size)
         assertEquals(egp("300"), o.lowestBalance)
     }
 
     @Test fun low_point_after_horizon_is_not_counted() {
-        val o = OutlookEngine.project(Scenario.EXPECTED, today, day(10), egp("5000"), egp("500"), bills, income)
+        val ledger = newLedger()
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(10), egp("5000"), egp("500"), bills, ledger.registered(income))
         assertEquals(egp("2000"), o.lowestBalance)
         assertEquals(egp("1500"), o.safeToSpendNow)
         assertEquals(egp("0"), o.shortfall)
@@ -63,7 +82,8 @@ class OutlookTest {
     }
 
     @Test fun safe_to_spend_when_balance_never_dips_below_start() {
-        val o = OutlookEngine.project(Scenario.EXPECTED, today, day(30), egp("20000"), egp("500"), emptyList(), income)
+        val ledger = newLedger()
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("20000"), egp("500"), emptyList(), ledger.registered(income))
         assertEquals(egp("20000"), o.lowestBalance)
         assertNull(o.lowestCause)
         assertEquals(today, o.lowestDate)
@@ -71,31 +91,34 @@ class OutlookTest {
     }
 
     @Test fun same_day_outflow_applies_before_inflow() {
+        val ledger = newLedger()
         val c = listOf(Commitment("c", day(5), egp("4000"), "Rent"))
-        val i = listOf(ExpectedIncome("i", day(5), egp("4000"), "Salary"))
-        val o = OutlookEngine.project(Scenario.EXPECTED, today, day(5), egp("1000"), egp("0"), c, i)
+        val i = ledger.registered(listOf(ExpectedIncome("i", day(5), egp("4000"), "Salary")))
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(5), egp("1000"), egp("0"), c, i)
         assertEquals(egp("-3000"), o.lowestBalance)
         assertEquals(egp("0"), o.safeToSpendNow)
         assertEquals(egp("3000"), o.shortfall)
     }
 
     @Test fun conservative_excludes_irregular_and_haircut_income() {
-        val inc = listOf(
+        val ledger = newLedger()
+        val inc = ledger.registered(listOf(
             ExpectedIncome("s", day(8), egp("10000"), "Salary"),
             ExpectedIncome("f", day(9), egp("5000"), "Freelance", irregular = true),
             ExpectedIncome("h", day(9), egp("2000"), "Maybe", confidencePercent = 50),
-        )
-        val cons = OutlookEngine.project(Scenario.CONSERVATIVE, today, day(30), egp("0"), egp("0"), emptyList(), inc)
+        ))
+        val cons = OutlookEngine.project(ledger, Scenario.CONSERVATIVE, today, day(30), egp("0"), egp("0"), emptyList(), inc)
         assertEquals(1, cons.timeline.size)
         assertEquals(egp("10000"), cons.timeline.last().balanceAfter)
-        val exp = OutlookEngine.project(Scenario.EXPECTED, today, day(30), egp("0"), egp("0"), emptyList(), inc)
+        val exp = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("0"), egp("0"), emptyList(), inc)
         // irregular at full amount (confidence 100), haircut 50% of 2,000 = 1,000
         assertEquals(egp("16000"), exp.timeline.last().balanceAfter)
     }
 
     @Test fun what_if_adds_user_items_to_expected() {
+        val ledger = newLedger()
         val o = OutlookEngine.project(
-            Scenario.WHAT_IF, today, day(25), egp("5000"), egp("500"), bills, income,
+            ledger, Scenario.WHAT_IF, today, day(25), egp("5000"), egp("500"), bills, ledger.registered(income),
             whatIf = listOf(day(11) to egp("-2000")),
         )
         assertEquals(egp("-1700"), o.lowestBalance)
@@ -104,16 +127,19 @@ class OutlookTest {
     }
 
     @Test fun items_before_today_and_received_income_are_ignored() {
+        val ledger = moneyLedger()
         val past = listOf(Commitment("p", today.minusDays(1), egp("999"), "Old"))
-        val received = listOf(ExpectedIncome("r", day(2), egp("5000"), "Done", receivedEventId = "evt"))
-        val o = OutlookEngine.project(Scenario.EXPECTED, today, day(10), egp("1000"), egp("0"), past, received)
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("r", day(2), egp("5000"), "Done"))
+        val (_, received) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("5000"), day(2), tick(1))
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(10), egp("1000"), egp("0"), past, listOf(received))
         assertTrue(o.timeline.isEmpty())
         assertEquals(egp("1000"), o.lowestBalance)
     }
 
     @Test fun rejects_bad_inputs() {
+        val ledger = newLedger()
         assertFailsWith<IllegalArgumentException> {
-            OutlookEngine.project(Scenario.EXPECTED, today, today.minusDays(1), egp("1"), egp("0"), emptyList(), emptyList())
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, today.minusDays(1), egp("1"), egp("0"), emptyList(), emptyList())
         }
         assertFailsWith<IllegalArgumentException> { ExpectedIncome("x", today, egp("0"), "x") }
         assertFailsWith<IllegalArgumentException> { ExpectedIncome("x", today, egp("1"), "x", confidencePercent = 0) }
@@ -122,30 +148,131 @@ class OutlookTest {
 
     // P-17: expected income becomes income only on confirmation.
     @Test fun expected_income_posts_nothing_until_confirmed() {
-        val bank = Account("bank", "Bank", AccountKind.BANK)
-        val open = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
-        val sal = Category("sal", "Salary", CategoryKind.INCOME)
-        val ledger = Ledger(listOf(bank).associateBy { it.id }, listOf(open, sal).associateBy { it.id })
-        val exp = ExpectedIncome("i", day(20), egp("12000"), "Salary")
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
         assertEquals(egp("0"), ledger.balanceOf("bank"))
-        val (event, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("11800"), day(20), Instant.parse("2027-03-21T08:00:00Z"))
+        val (event, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("11800"), day(20), tick(1))
         assertEquals(egp("11800"), ledger.balanceOf("bank"))
         assertEquals(event.id, done.receivedEventId)
         assertTrue(done.isReceived)
         assertEquals(EventSource.RECURRING, event.source)
         assertFailsWith<IllegalArgumentException> {
-            ledger.confirmExpectedIncome(done, "bank", "sal", egp("1"), day(20), Instant.parse("2027-03-21T09:00:00Z"))
+            ledger.confirmExpectedIncome(done, "bank", "sal", egp("1"), day(20), tick(2))
         }
         // CodeRabbit: reusing the ORIGINAL instance must not credit twice
         assertFailsWith<IllegalArgumentException> {
-            ledger.confirmExpectedIncome(exp, "bank", "sal", egp("11800"), day(20), Instant.parse("2027-03-21T10:00:00Z"))
+            ledger.confirmExpectedIncome(exp, "bank", "sal", egp("11800"), day(20), tick(3))
         }
         assertEquals(egp("11800"), ledger.balanceOf("bank"))
         // a different expected row stays confirmable
-        val other = ExpectedIncome("j", day(25), egp("500"), "Bonus")
-        ledger.confirmExpectedIncome(other, "bank", "sal", egp("500"), day(25), Instant.parse("2027-03-26T10:00:00Z"))
+        val other = ledger.registerExpectedIncome(ExpectedIncome("j", day(25), egp("500"), "Bonus"))
+        ledger.confirmExpectedIncome(other, "bank", "sal", egp("500"), day(25), tick(4))
         assertEquals(egp("12300"), ledger.balanceOf("bank"))
-        val o = OutlookEngine.project(Scenario.EXPECTED, today, day(30), ledger.balanceOf("bank"), egp("0"), emptyList(), listOf(done))
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), ledger.balanceOf("bank"), egp("0"), emptyList(), listOf(done))
         assertTrue(o.timeline.isEmpty())
+    }
+
+    // DS-B1 (pass B Critical): a copied or edited ExpectedIncome cannot confirm twice.
+    @Test fun forged_expected_income_cannot_confirm_twice() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (_, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        // a copy of the confirmed row with the confirmation cleared
+        assertFailsWith<IllegalArgumentException> {
+            ledger.confirmExpectedIncome(done.copy(receivedEventId = null), "bank", "sal", egp("12000"), day(20), tick(2))
+        }
+        // a forged amount at the current version
+        assertFailsWith<IllegalArgumentException> {
+            ledger.confirmExpectedIncome(done.copy(receivedEventId = null, amount = egp("999999")), "bank", "sal", egp("999999"), day(20), tick(3))
+        }
+        // an unregistered look-alike row
+        assertFailsWith<IllegalArgumentException> {
+            ledger.confirmExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"), "bank", "sal", egp("12000"), day(20), tick(4))
+        }
+        // a second registration of the same id is refused
+        assertFailsWith<IllegalArgumentException> {
+            ledger.registerExpectedIncome(ExpectedIncome("i", day(21), egp("1"), "Again"))
+        }
+        // exactly one income posted
+        assertEquals(egp("12000"), ledger.balanceOf("bank"))
+    }
+
+    // DS-B2 (pass B High): the projection refuses stale, forged or unknown expected rows.
+    @Test fun project_rejects_stale_or_unknown_expected_rows() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (_, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        // the stale pre-confirmation instance (version 1, the ledger is at 2)
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("0"), egp("0"), emptyList(), listOf(exp))
+        }
+        // a forged amount at the current version
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("0"), egp("0"), emptyList(), listOf(done.copy(amount = egp("5000"))))
+        }
+        // an unknown id
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("0"), egp("0"), emptyList(), listOf(ExpectedIncome("ghost", day(20), egp("5000"), "X")))
+        }
+        // the current issued row projects fine
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("0"), egp("0"), emptyList(), listOf(done))
+        assertTrue(o.timeline.isEmpty())
+    }
+
+    // DS-B3 (pass B High): a confirmation is undone only by unconfirm, which restores the expected line.
+    @Test fun confirmed_income_is_protected_and_unconfirm_restores_the_expected_line() {
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        val (event, done) = ledger.confirmExpectedIncome(exp, "bank", "sal", egp("12000"), day(20), tick(1))
+        assertEquals(egp("12000"), ledger.balanceOf("bank"))
+        // the confirmation event cannot be reversed directly
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(event.id, day(21), tick(2)) }
+        // unconfirm reverses it and restores the expected line in the same step
+        val (reversal, back) = ledger.unconfirmExpectedIncome(done, day(21), tick(3))
+        assertEquals(egp("0"), ledger.balanceOf("bank"))
+        assertTrue(!back.isReceived)
+        val o = OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), ledger.balanceOf("bank"), egp("0"), emptyList(), listOf(back))
+        assertEquals(1, o.timeline.size)
+        assertEquals(egp("12000"), o.timeline[0].change)
+        // the reversal cannot itself be reversed, and a second unconfirm fails
+        assertFailsWith<IllegalArgumentException> { ledger.reverse(reversal.id, day(22), tick(4)) }
+        assertFailsWith<IllegalArgumentException> { ledger.unconfirmExpectedIncome(back, day(22), tick(5)) }
+        // re-confirming after unconfirm posts exactly one active income
+        val (_, done2) = ledger.confirmExpectedIncome(back, "bank", "sal", egp("11800"), day(20), tick(6))
+        assertEquals(egp("11800"), ledger.balanceOf("bank"))
+        assertTrue(done2.isReceived)
+    }
+
+    // DS-B4 (pass B Medium): non-EGP and non-positive amounts are rejected at the boundary.
+    @Test fun egp_only_and_positive_amounts_enforced() {
+        assertFailsWith<IllegalArgumentException> { ExpectedIncome("x", today, jpy("100"), "X") }
+        assertFailsWith<IllegalArgumentException> { Commitment("x", today, jpy("100"), "X") }
+        val ledger = moneyLedger()
+        val exp = ledger.registerExpectedIncome(ExpectedIncome("i", day(20), egp("12000"), "Salary"))
+        assertFailsWith<IllegalArgumentException> { ledger.confirmExpectedIncome(exp, "bank", "sal", jpy("5"), day(20), tick(1)) }
+        assertFailsWith<IllegalArgumentException> { ledger.confirmExpectedIncome(exp, "bank", "sal", egp("-100"), day(20), tick(2)) }
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), jpy("1"), egp("0"), emptyList(), emptyList())
+        }
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("0"), jpy("1"), emptyList(), emptyList())
+        }
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("0"), egp("0"), emptyList(), emptyList(), whatIf = listOf(day(3) to jpy("1")))
+        }
+        // the rejected postings left no trace
+        assertEquals(egp("0"), ledger.balanceOf("bank"))
+    }
+
+    // DS-B6 (pass B Medium): the same commitment id cannot be subtracted twice.
+    @Test fun duplicate_commitment_ids_are_rejected() {
+        val ledger = newLedger()
+        val dup = listOf(
+            Commitment("c", day(5), egp("3000"), "Card due"),
+            Commitment("c", day(5), egp("3000"), "Card repayment"),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            OutlookEngine.project(ledger, Scenario.EXPECTED, today, day(30), egp("10000"), egp("0"), dup, emptyList())
+        }
     }
 }

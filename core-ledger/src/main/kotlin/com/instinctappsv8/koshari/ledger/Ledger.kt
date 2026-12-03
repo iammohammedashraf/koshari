@@ -275,6 +275,20 @@ class Ledger(
         return reversal
     }
 
+    /**
+     * Bound reversal of a protected event, for plan code that owns the event's
+     * lifecycle (unconfirming expected income): the public [reverse] refuses
+     * protected events, so this is the only way the owning record undoes its own
+     * event, in the same step it updates its row state. The reversal is itself
+     * protected.
+     */
+    @LedgerInternalApi
+    fun reverseProtectedEvent(eventId: String, effectiveDate: LocalDate, createdAt: Instant, note: String?): LedgerEvent {
+        val reversal = allowBoundPosting { reverseEvent(eventId, effectiveDate, createdAt, note, allowProtected = true) }
+        nonReversibleEventIds += reversal.id
+        return reversal
+    }
+
     val persistedChildEvents: Map<Pair<String, String>, Pair<String, String>> get() = childEvents.toMap()
     val persistedCorrectedChildren: Set<Pair<String, String>> get() = correctedChildren.toSet()
 
