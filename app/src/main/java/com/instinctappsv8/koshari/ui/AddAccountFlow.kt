@@ -35,14 +35,19 @@ sealed interface AddAccountOutcome {
  */
 object AddAccountFlow {
 
+    /**
+     * The amount the user typed, or null when it is not one.
+     *
+     * Nothing is stripped before it is read: the whole input is checked against the accepted
+     * syntax first, and only then are the separators taken out to form the canonical number. So
+     * "1,2,3" is not the number 123, and a mistyped amount can never be saved as a different one.
+     * Accepted: 10000, 10,000, 10,000.00, 10 000.00 (space or non-breaking space), -1,250.50, and
+     * the same forms typed in Arabic-Indic digits (Director Entry 013, Entry 015).
+     */
     fun parseAmount(text: String): Money? {
-        // An amount typed on an Arabic keyboard arrives in Arabic-Indic digits with its own
-        // separators; normalise to Western digits first so one parser serves both keyboards.
-        val cleaned = toWesternDigits(text.trim())
-            .replace(",", "").replace("\u00A0", "").replace(" ", "")
-        if (cleaned.isEmpty()) return null
+        val canonical = canonicalAmount(text) ?: return null
         return try {
-            Money.ofMajor(cleaned, Currency.EGP)
+            Money.ofMajor(canonical, Currency.EGP)
         } catch (e: NumberFormatException) {
             null
         } catch (e: ArithmeticException) {
@@ -50,6 +55,32 @@ object AddAccountFlow {
         } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    /**
+     * The canonical numeric form of a typed amount, or null when its syntax is not one we accept.
+     *
+     * Both digit sets and the Arabic separators normalise to Western digits first, so one rule
+     * covers both keyboards; the grouping rule is then applied to the whole integer part before
+     * any separator is removed. Groups are exactly three digits after a first group of one to
+     * three, and the fraction, when present, is digits only.
+     */
+    private fun canonicalAmount(text: String): String? {
+        val normalised = toWesternDigits(text.trim()).replace('\u00A0', ' ')
+        if (normalised.isEmpty()) return null
+        val negative = normalised.startsWith('-') || normalised.startsWith('\u2212')
+        val unsigned = if (negative) normalised.drop(1) else normalised
+        val parts = unsigned.split('.')
+        if (parts.size > 2) return null
+        val integer = parts[0]
+        val fraction = parts.getOrNull(1)
+        val digits = when {
+            GROUPED.matches(integer) -> integer.replace(",", "").replace(" ", "")
+            PLAIN_DIGITS.matches(integer) -> integer
+            else -> return null
+        }
+        if (fraction != null && !PLAIN_DIGITS.matches(fraction)) return null
+        return (if (negative) "-" else "") + digits + (fraction?.let { ".$it" } ?: "")
     }
 
     fun submit(
@@ -97,9 +128,9 @@ object AddAccountFlow {
             }
         }
         // Every validation is done above, so the only thing left that can touch the store is the
-        // account itself. The opening-balance category is resolved only when there is an opening
-        // balance to post, so a zero balance and a refused submission write nothing.
-        val openingCategoryId = if (opening.isZero()) existingOpeningCategory(repo) else openingCategory(repo, openingCategoryName)
+        // account itself. A zero opening balance posts nothing, so it needs no category and no read
+        // of the ledger at all; a refused submission writes nothing.
+        val openingCategoryId = if (opening.isZero()) "" else openingCategory(repo, openingCategoryName)
         return try {
             AddAccountOutcome.Created(
                 AddAccount(repo)(
@@ -136,3 +167,9 @@ object AddAccountFlow {
         return AddCategory(repo)(name.trim().ifBlank { "Opening balance" }, CategoryKind.OPENING_BALANCE).id
     }
 }
+
+/** Groups of exactly three digits after a first group of one to three, comma or space separated. */
+private val GROUPED = Regex("^\\d{1,3}([, ]\\d{3})+$")
+
+/** Digits only, no separators. */
+private val PLAIN_DIGITS = Regex("^\\d+$")

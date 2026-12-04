@@ -67,8 +67,8 @@
     <string name="cycle_help">Statement day and due day go together or not at all. They are 1 to 31, and they move to the last day of shorter months.</string>
     <string name="account_add">Add</string>
     <string name="err_name_blank">Enter an account name.</string>
-    <string name="err_amount_invalid">That amount is not a number. Type it like 1250.50.</string>
-    <string name="err_limit_invalid">That limit is not a number. Type it like 20000.</string>
+    <string name="err_amount_invalid">That is not a valid amount. Type it like 10,000.00 or 1250.50.</string>
+    <string name="err_limit_invalid">That is not a valid limit. Type it like 20,000.</string>
     <string name="err_days_invalid">Statement day and due day must both be between 1 and 31.</string>
     <string name="err_account_refused">The account was not created. Nothing changed.</string>
     <string name="amount_with_currency">EGP %1$s</string>
