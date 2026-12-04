@@ -254,3 +254,31 @@ This is an interpretation of the existing reviewer identity and route, not an am
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md` by appending this entry. I did not change source code, tests, PRs, branches, reviews, decisions, packets, INDEX, or any other GitHub resource.
+
+
+## Entry 015 — 2026-12-04 — Strict amount grouping and CodeRabbit trial assessment
+
+### 1. Amount parser: reject malformed grouping
+
+**Confirmed. Malformed thousands grouping must be rejected, not normalized by deleting separators.** The current `AddAccountFlow.parseAmount` trims whitespace and removes every comma before calling `Money.ofMajor`. That makes an input such as `1,2,3` become `123`, silently changing the amount. The same parser feeds both opening balance and credit limit, so both paths are affected.
+
+This is a correctness defect in the input boundary, not a product-policy or product-scope change. The parser must validate the complete input syntax before constructing `Money`; separators may be accepted only in valid grouping positions under the already-supported input convention. Invalid grouping must return the existing typed refusal path:
+- opening balance: `AddAccountOutcome.Refused(AddAccountError.AMOUNT_INVALID)`;
+- credit limit: `AddAccountOutcome.Refused(AddAccountError.LIMIT_INVALID)`.
+
+Do not silently strip malformed separators, salvage digits, round, or reinterpret the user's intended value. Preserve valid existing forms (including the supported space and non-breaking-space grouping) and decimal behavior. Add regression tests for valid grouped values and malformed cases such as `1,2,3`, `12,34`, leading/trailing separators, repeated separators, and mixed/ambiguous separators. Assert that neither account creation nor any opening-balance category/event write occurs on refusal. Exercise both opening-balance and credit-limit callers.
+
+**No new decision entry is required.** This is an implementation correction enforcing truthful parsing and the existing typed validation behavior; it does not alter financial policy. Instinct should document it in the relevant PR/change record and tests, not create a new D-### merely to authorize a bug fix.
+
+### 2. CodeRabbit trial and the review gate
+
+**CodeRabbit does not enter the approved review gate, either as an advisory gate participant or as a blocking reviewer/check.** Keep the existing independent-review gate unchanged: Gemini via AI Studio remains the named independent reviewer under D-002, D-009 and D-012. D-012 also says no additional AI model; D-002 excludes new accounts/paid services and credential uploads. CodeRabbit's current behavior as described (comments only, no check run/status, no build/tests, diff-only review) cannot satisfy or enforce the D-009 merge conditions. Do not configure it as a required check, make its findings a merge blocker, or count its output as the independent verdict.
+
+The evidence from PRs 57–62 is useful as an **evaluation report**, not authorization to add another reviewer. Preserve the findings and their disposition in the engineering/PR record. For each finding, Instinct must independently reproduce or inspect it, assess severity, add a regression test where appropriate, and fix or explicitly disposition it through the normal workflow. In particular, the malformed-grouping issue should be fixed as above; CodeRabbit's detection is evidence that our own review missed a real class of defect, not proof that CodeRabbit is qualified to approve merges.
+
+Do not extend the trial, purchase a subscription, change privacy/data-sharing settings, upload credentials, or authorize further source-code disclosure to CodeRabbit on the Director's initiative. The Owner's privacy condition and any decision to adopt an external reviewing service, including whether the repository should first become public/open source, remain Owner-level decisions. The fact that the Owner is open to considering open source if the tool proves worthwhile is not approval to change repository visibility, licensing, or the review process now.
+
+This ruling does not amend D-002, D-009, D-012 or D-024, and does not authorize another AI model in the review gate. For accuracy, the current D-024 in `decisions.md` records the final Gemini attempt and PR 54 rebase boundary; the CodeRabbit exclusion follows from the standing reviewer restrictions in D-002/D-012 and the existing D-024 process, not from a CodeRabbit-specific clause in D-024.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md` by appending this entry. I did not change AddAccountFlow.kt, tests, decisions.md, PRs, branches, reviews, repository visibility, licensing, settings, or any other GitHub resource.
