@@ -243,7 +243,9 @@ object KoshariBackup {
         // restore never leaves rows behind in the target database.
         db.runInTransaction {
             if (db.accountDao().count() != 0 || db.categoryDao().count() != 0 ||
-                db.eventDao().count() != 0
+                db.eventDao().count() != 0 ||
+                db.expectedIncomeDao().allRows().isNotEmpty() ||
+                db.expectedIncomeDao().allOwners().isNotEmpty()
             ) {
                 throw BackupException("restore target database must be empty")
             }

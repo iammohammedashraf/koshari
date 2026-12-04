@@ -219,4 +219,16 @@ class BackupExpectedIncomeTest {
         assertEmpty(target)
         source.close(); target.close()
     }
+
+    @Test fun a_target_holding_only_a_registered_expected_income_is_not_empty() {
+        val (source, _) = seeded(confirm = true)
+        val backup = KoshariBackup.export(source, "0.1.0", 1L)
+        val target = newDb()
+        RegisterExpectedIncome(LedgerStore(target))(ExpectedIncome("ei-x", LocalDate.of(2026, 4, 1), egp("10.00"), "Gig"))
+        val e = assertFailsWith<KoshariBackup.BackupException> { KoshariBackup.restore(backup, null, target) }
+        assertTrue(e.message!!.contains("must be empty"))
+        assertEquals(1, target.expectedIncomeDao().allRows().size)
+        assertEquals(0, target.accountDao().count())
+        source.close(); target.close()
+    }
 }
