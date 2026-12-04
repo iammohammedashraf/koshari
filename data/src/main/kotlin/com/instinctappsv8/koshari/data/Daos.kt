@@ -227,3 +227,22 @@ interface StatementMinimumDao {
     @Query("SELECT COUNT(*) FROM statement_minimum")
     fun count(): Int
 }
+
+@Dao
+interface IssuedStatementDao {
+    /** ABORT on a duplicate: a statement is issued once and then frozen (D-017). */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insert(row: IssuedStatementEntity)
+
+    @Query("SELECT * FROM issued_statement WHERE account_id = :accountId AND closing_date = :closingDate")
+    fun find(accountId: String, closingDate: String): IssuedStatementEntity?
+
+    @Query("SELECT * FROM issued_statement ORDER BY account_id, closing_date")
+    fun all(): List<IssuedStatementEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertAll(rows: List<IssuedStatementEntity>)
+
+    @Query("SELECT COUNT(*) FROM issued_statement")
+    fun count(): Int
+}

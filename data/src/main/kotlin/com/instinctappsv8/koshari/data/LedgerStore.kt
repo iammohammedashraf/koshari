@@ -9,6 +9,7 @@ import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Debt
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.verifyRestoredDebt
 import com.instinctappsv8.koshari.ledger.IssuedState
@@ -124,6 +125,37 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     override fun loadStatementMinimum(accountId: String, closing: LocalDate): Money? =
         db.statementMinimumDao().find(accountId, closing.toString())?.let { Money(it.minimumMinor, Currency.EGP) }
+
+    override fun saveIssuedStatement(statement: IssuedStatement) {
+        val dao = db.issuedStatementDao()
+        // Refuse to rewrite a frozen statement: the primary key already exists, so this is a
+        // programming error, not a user action (D-017).
+        check(dao.find(statement.accountId, statement.closing.toString()) == null) {
+            "statement ${statement.closing} for ${statement.accountId} is already issued and frozen"
+        }
+        dao.insert(
+            IssuedStatementEntity(
+                accountId = statement.accountId,
+                closingDate = statement.closing.toString(),
+                statementDay = statement.statementDay,
+                dueDay = statement.dueDay,
+                dueDate = statement.dueDate.toString(),
+                issuedAt = statement.issuedAtUtcMs,
+            ),
+        )
+    }
+
+    override fun loadIssuedStatement(accountId: String, closing: LocalDate): IssuedStatement? =
+        db.issuedStatementDao().find(accountId, closing.toString())?.let {
+            IssuedStatement(
+                accountId = it.accountId,
+                closing = LocalDate.parse(it.closingDate),
+                statementDay = it.statementDay,
+                dueDay = it.dueDay,
+                dueDate = LocalDate.parse(it.dueDate),
+                issuedAtUtcMs = it.issuedAt,
+            )
+        }
 
     override fun saveCategories(categories: Collection<Category>) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })

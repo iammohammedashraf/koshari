@@ -61,10 +61,14 @@ object CardCycle {
         closing: LocalDate,
         dueDay: Int,
         weekend: Set<DayOfWeek> = DEFAULT_WEEKEND,
-    ): DueDate {
-        val d = dueDateFor(closing, dueDay)
-        return DueDate(d, d.dayOfWeek in weekend)
-    }
+    ): DueDate = noteFor(dueDateFor(closing, dueDay), weekend)
+
+    /**
+     * The weekend note for a date already fixed (D-017: an issued statement's due date is
+     * frozen, so the note is applied to the stored date instead of a recomputed one).
+     */
+    fun noteFor(date: LocalDate, weekend: Set<DayOfWeek> = DEFAULT_WEEKEND): DueDate =
+        DueDate(date, date.dayOfWeek in weekend)
 
     /**
      * A card never shows "available" above its limit. A card balance is <= 0 when

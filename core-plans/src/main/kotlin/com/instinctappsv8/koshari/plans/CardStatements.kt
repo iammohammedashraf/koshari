@@ -8,12 +8,17 @@ import com.instinctappsv8.koshari.money.Money
 import java.time.LocalDate
 
 /**
- * F-003/F-070 card statement view, built only from the ledger's own events and the
- * P-13 [CardCycle] arithmetic. Nothing is stored: a statement is a read of the trail.
+ * F-003/F-070 card statement view, built from the ledger's own events and the
+ * P-13 [CardCycle] arithmetic. The statement figures are a read of the trail; the one
+ * stored thing is the [IssuedStatement] snapshot that freezes a statement once issued.
  *
- * Forward-only cycles (D-015): the statement for a date uses the account's CURRENT
- * statement day. Changing it later does not re-assign past purchases to new periods
- * in any stored form; the view simply reads with the day in force.
+ * Forward-only cycles (D-015): a statement that has not been issued is read with the
+ * account's CURRENT statement day, and a cycle change does not re-assign past purchases
+ * to new periods in any stored form.
+ *
+ * Issued statements (D-017, DR-003): once a statement is issued its cycle basis and due
+ * date are frozen in [IssuedStatement], and later changes to the card's statement day or
+ * due day do not move it.
  *
  * Sign convention (P-04): a card balance is <= 0 when money is owed. Here [purchases]
  * is the total of money-owed legs (shown positive) and [payments] the total of
@@ -42,6 +47,20 @@ data class CardStatement(
     val enteredMinimum: Money? = null,
 )
 
+/**
+ * D-017: the cycle basis and due date of one issued statement, frozen at issue. [statementDay]
+ * fixes which period the statement covers and [dueDate] is the date worked out at issue; neither
+ * is recomputed from the card's later settings.
+ */
+data class IssuedStatement(
+    val accountId: String,
+    val closing: LocalDate,
+    val statementDay: Int,
+    val dueDay: Int,
+    val dueDate: LocalDate,
+    val issuedAtUtcMs: Long,
+)
+
 object CardStatements {
 
     /** Card and pay-later accounts that have both cycle days can produce a statement. */
@@ -58,12 +77,20 @@ object CardStatements {
         closing: LocalDate,
         asOf: LocalDate,
         enteredMinimum: Money? = null,
+        issued: IssuedStatement? = null,
     ): CardStatement {
         val account = ledger.accounts[accountId]
             ?: throw IllegalArgumentException("unknown account $accountId")
         require(hasCycle(account)) { "account $accountId has no statement day and due day set" }
-        val statementDay = account.statementDay!!
-        val dueDay = account.dueDay!!
+        if (issued != null) {
+            require(issued.accountId == accountId && issued.closing == closing) {
+                "issued statement snapshot does not belong to $accountId closing $closing"
+            }
+        }
+        // D-017: an issued statement keeps the days it was issued under. Only an unissued
+        // statement is read with the card's current settings.
+        val statementDay = issued?.statementDay ?: account.statementDay!!
+        val dueDay = issued?.dueDay ?: account.dueDay!!
         val period = CardCycle.periodOf(closing, statementDay)
         val zero = Money.zero(Currency.EGP)
 
@@ -99,7 +126,7 @@ object CardStatements {
             owedAtClosing = owed,
             paidSinceClosing = after,
             remainingDue = remaining,
-            dueDate = CardCycle.dueDateWithNote(closing, dueDay),
+            dueDate = CardCycle.noteFor(issued?.dueDate ?: CardCycle.dueDateFor(closing, dueDay)),
             enteredMinimum = enteredMinimum,
         )
     }

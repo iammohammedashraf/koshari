@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.GetCardStatement
+import com.instinctappsv8.koshari.domain.IssueStatement
 import com.instinctappsv8.koshari.domain.SetStatementMinimum
 import com.instinctappsv8.koshari.domain.SetCardCycle
 import com.instinctappsv8.koshari.domain.SettleCard
@@ -156,6 +157,71 @@ class CardCyclePersistenceTest {
         val target = newDb()
         KoshariBackup.restore(KoshariBackup.export(db, "0.1.0", 1L), null, target)
         assertEquals(egp("5000"), GetCardStatement(LedgerStore(target))(card.id, feb, feb).enteredMinimum)
+        db.close(); target.close()
+    }
+
+    /**
+     * D-017 (DR-003 option 3): an issued statement keeps its cycle basis and due date when the
+     * card's statement day and due day change afterwards; only statements issued after the change
+     * use the new settings. The freeze is stored, survives backup, and cannot be reissued.
+     */
+    @Test fun issued_statement_keeps_its_cycle_and_due_date_when_card_settings_change() {
+        val db = newDb(); val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE), Category("f", "Food", CategoryKind.EXPENSE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val card = AddAccount(store)("Visa", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), t,
+            creditLimit = egp("20000"), statementDay = 15, dueDay = 5)
+        AddExpense(store)(card.id, "f", egp("2500"), LocalDate.of(2027, 1, 10), t)
+
+        val jan = LocalDate.of(2027, 1, 15)
+        val get = GetCardStatement(store)
+        // Before issue the statement is read with the card's current cycle: closing 15 Jan, due 5 Feb.
+        assertEquals(LocalDate.of(2026, 12, 16), get(card.id, jan, jan).periodStart)
+        assertEquals(LocalDate.of(2027, 2, 5), get(card.id, jan, jan).dueDate.date)
+
+        // Issue it. The snapshot stores the days in force and the due date worked out then.
+        val issued = IssueStatement(store)(card.id, jan, LocalDate.of(2027, 1, 20), 500L)
+        assertEquals(15, issued.statementDay); assertEquals(5, issued.dueDay)
+        assertEquals(LocalDate.of(2027, 2, 5), issued.dueDate)
+
+        // Change the cycle afterwards: 20th statement day, 25th due day.
+        SetCardCycle(store)(card.id, 20, 25)
+
+        // The issued statement is unchanged: same period basis, same due date, same figures.
+        val after = get(card.id, jan, jan)
+        assertEquals(LocalDate.of(2026, 12, 16), after.periodStart)
+        assertEquals(LocalDate.of(2027, 1, 15), after.closing)
+        assertEquals(LocalDate.of(2027, 2, 5), after.dueDate.date)
+        assertEquals(egp("2500"), after.owedAtClosing)
+        // Settling still suggests the issued statement's remaining due.
+        assertEquals(egp("2500"), SettleCard(store).suggestedAmount(card.id, jan, jan))
+
+        // A statement issued AFTER the change uses the new settings (D-015 stays forward-only).
+        val feb = LocalDate.of(2027, 2, 20)
+        assertEquals(LocalDate.of(2027, 1, 21), get(card.id, feb, feb).periodStart)
+        assertEquals(LocalDate.of(2027, 2, 25), get(card.id, feb, feb).dueDate.date) // first due day strictly after the 20 Feb close
+        val febIssued = IssueStatement(store)(card.id, feb, LocalDate.of(2027, 2, 25), 501L)
+        assertEquals(20, febIssued.statementDay); assertEquals(25, febIssued.dueDay)
+
+        // Guards: reissue is refused (never a rewrite); future statement refused; non-closing date refused.
+        assertFailsWith<IllegalArgumentException> { IssueStatement(store)(card.id, jan, LocalDate.of(2027, 3, 1), 502L) }
+        assertFailsWith<IllegalArgumentException> {
+            IssueStatement(store)(card.id, LocalDate.of(2027, 3, 20), LocalDate.of(2027, 3, 1), 503L)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            IssueStatement(store)(card.id, LocalDate.of(2027, 3, 19), LocalDate.of(2027, 3, 25), 504L)
+        }
+        // Issuing posts no ledger event.
+        val eventsBefore = db.eventDao().count()
+        assertFailsWith<IllegalArgumentException> { IssueStatement(store)(card.id, feb, LocalDate.of(2027, 2, 25), 505L) }
+        assertEquals(eventsBefore, db.eventDao().count())
+
+        // The freeze survives backup and restore, and the restored statement stays frozen.
+        val target = newDb()
+        KoshariBackup.restore(KoshariBackup.export(db, "0.1.0", 1L), null, target)
+        val restored = GetCardStatement(LedgerStore(target))(card.id, jan, jan)
+        assertEquals(LocalDate.of(2027, 2, 5), restored.dueDate.date)
+        assertEquals(LocalDate.of(2026, 12, 16), restored.periodStart)
         db.close(); target.close()
     }
 }
