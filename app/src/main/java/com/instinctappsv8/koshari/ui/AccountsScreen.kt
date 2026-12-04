@@ -121,7 +121,7 @@ private fun AccountLine(row: AccountRow) {
     }
 }
 
-private fun kindLabel(kind: AccountKind): Int = when (kind) {
+internal fun kindLabel(kind: AccountKind): Int = when (kind) {
     AccountKind.CASH -> R.string.kind_cash
     AccountKind.BANK -> R.string.kind_bank
     AccountKind.WALLET -> R.string.kind_wallet

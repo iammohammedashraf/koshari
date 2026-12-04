@@ -56,4 +56,19 @@
     <string name="kind_paylater">تقسيط</string>
     <string name="default_cash_account">كاش</string>
     <string name="opening_balance_category">رصيد افتتاحي</string>
+    <string name="add_account_action">إضافة حساب</string>
+    <string name="add_account_title">حساب جديد</string>
+    <string name="account_name_label">اسم الحساب</string>
+    <string name="account_kind_label">النوع</string>
+    <string name="opening_balance_label">الرصيد الافتتاحي (جنيه)</string>
+    <string name="credit_limit_label">حد البطاقة (جنيه)</string>
+    <string name="statement_day_label">يوم كشف الحساب</string>
+    <string name="due_day_label">يوم الاستحقاق</string>
+    <string name="cycle_help">يوم كشف الحساب ويوم الاستحقاق معًا أو لا شيء. من 1 إلى 31، ويُنقلان إلى آخر يوم في الشهور الأقصر.</string>
+    <string name="account_add">إضافة</string>
+    <string name="err_name_blank">اكتب اسم الحساب.</string>
+    <string name="err_amount_invalid">هذا المبلغ ليس رقمًا. اكتبه مثل 1250.50.</string>
+    <string name="err_limit_invalid">هذا الحد ليس رقمًا. اكتبه مثل 20000.</string>
+    <string name="err_days_invalid">يوم كشف الحساب ويوم الاستحقاق يجب أن يكونا بين 1 و31.</string>
+    <string name="err_account_refused">لم يُنشأ الحساب. لم يتغير شيء.</string>
 </resources>
