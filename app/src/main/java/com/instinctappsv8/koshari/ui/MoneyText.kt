@@ -37,29 +37,6 @@ fun toArabicIndicDigits(text: String): String = buildString(text.length) {
     for (c in text) append(if (c in '0'..'9') ARABIC_INDIC_ZERO + (c - WESTERN_ZERO) else c)
 }
 
-/**
- * Western digits from either Arabic set, and the Arabic separators to their Western counterparts,
- * so a number typed on an Arabic keyboard parses the same as one typed on an English keyboard.
- * Accepted: U+0660-U+0669 and U+06F0-U+06F9 digits, U+066B decimal, U+066C thousands.
- */
-fun toWesternDigits(text: String): String = buildString(text.length) {
-    for (c in text) {
-        append(
-            when (c) {
-                in ARABIC_INDIC_ZERO..ARABIC_INDIC_NINE -> WESTERN_ZERO + (c - ARABIC_INDIC_ZERO)
-                in EASTERN_ARABIC_ZERO..EASTERN_ARABIC_NINE -> WESTERN_ZERO + (c - EASTERN_ARABIC_ZERO)
-                ARABIC_DECIMAL -> '.'
-                ARABIC_THOUSANDS -> ','
-                else -> c
-            },
-        )
-    }
-}
-
 private const val WESTERN_ZERO = '0'
 private const val ARABIC_INDIC_ZERO = '\u0660'
 private const val ARABIC_INDIC_NINE = '\u0669'
-private const val EASTERN_ARABIC_ZERO = '\u06F0'
-private const val EASTERN_ARABIC_NINE = '\u06F9'
-private const val ARABIC_DECIMAL = '\u066B'
-private const val ARABIC_THOUSANDS = '\u066C'
