@@ -3,16 +3,16 @@ package com.instinctappsv8.koshari
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.data.openKoshariDatabase
-import com.instinctappsv8.koshari.ui.CardStatementScreen
+import com.instinctappsv8.koshari.ui.KoshariApp
 
 /**
- * Phase 1 shell with the first real screen: the card statement view (F-003/F-070).
+ * Phase 1 shell: the account list and the card statements, reached from one navigation bar.
  *
  * The database is opened here with the committed migration chain, so an upgraded
  * install migrates rather than throwing. No INTERNET, no cloud backup: the store is
@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    CardStatementScreen(repo = store)
+                    KoshariApp(repo = store)
                 }
             }
         }

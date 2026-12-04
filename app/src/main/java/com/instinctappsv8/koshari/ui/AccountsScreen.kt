@@ -1,0 +1,134 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.money.Money
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * F-001 account list.
+ *
+ * Read-only in this slice: the accounts, their balances, and which of them are archived. Adding
+ * an account, recording a transaction and editing one come next; nothing on this screen writes.
+ *
+ * The ledger read happens off the main thread (Room refuses main-thread queries).
+ */
+@Composable
+fun AccountsScreen(repo: LedgerRepository) {
+    var view by remember { mutableStateOf<AccountsView?>(null) }
+    var showArchived by remember { mutableStateOf(false) }
+    var reloads by remember { mutableStateOf(0) }
+
+    LaunchedEffect(showArchived, reloads) {
+        view = withContext(Dispatchers.IO) {
+            AccountsViewBuilder.build(repo.load(), includeArchived = showArchived)
+        }
+    }
+
+    val current = view
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.accounts_title), style = MaterialTheme.typography.headlineSmall)
+
+        if (current != null && current.isEmpty && !showArchived) {
+            Text(stringResource(R.string.accounts_empty), style = MaterialTheme.typography.bodyLarge)
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = showArchived,
+                onClick = { showArchived = !showArchived },
+                label = { Text(stringResource(R.string.accounts_show_archived)) },
+            )
+        }
+
+        if (current != null) {
+            if (current.assets.isNotEmpty()) {
+                Section(stringResource(R.string.accounts_assets), current.assets)
+            }
+            if (current.liabilities.isNotEmpty()) {
+                Section(stringResource(R.string.accounts_liabilities), current.liabilities)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, rows: List<AccountRow>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider()
+                    AccountLine(row)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountLine(row: AccountRow) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(row.name, style = MaterialTheme.typography.bodyLarge)
+            val kind = stringResource(kindLabel(row.kind))
+            val tag = if (row.archived) " - " + stringResource(R.string.accounts_archived_tag) else ""
+            Text(kind + tag, style = MaterialTheme.typography.bodySmall)
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // The Latin "EGP " prefix keeps the digits in order inside an Arabic layout.
+            Text(egpAmount(row.amount), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+            if (row.kind == AccountKind.CARD || row.kind == AccountKind.PAYLATER) {
+                Text(
+                    stringResource(if (row.inCredit) R.string.accounts_credit else R.string.accounts_owed),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+private fun kindLabel(kind: AccountKind): Int = when (kind) {
+    AccountKind.CASH -> R.string.kind_cash
+    AccountKind.BANK -> R.string.kind_bank
+    AccountKind.WALLET -> R.string.kind_wallet
+    AccountKind.SAVINGS -> R.string.kind_savings
+    AccountKind.DEPOSIT -> R.string.kind_deposit
+    AccountKind.CARD -> R.string.kind_card
+    AccountKind.PAYLATER -> R.string.kind_paylater
+}
+
+private fun egpAmount(money: Money): String = "EGP " + money.format()

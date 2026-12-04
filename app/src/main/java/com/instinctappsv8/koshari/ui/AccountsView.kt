@@ -1,0 +1,66 @@
+package com.instinctappsv8.koshari.ui
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.money.Money
+
+/**
+ * F-001 account list, the read side of it: which accounts are shown, in what order, and what
+ * their balance means.
+ *
+ * Assets and liabilities are listed apart because the same number means opposite things: a bank
+ * balance is money the user has, a card balance is money the user owes (P-04 keeps a card's
+ * balance at or below zero while anything is owed). A card in credit is a real state, so it is
+ * shown as a credit rather than as a negative amount owed.
+ *
+ * Archived accounts (F-001: archive replaces delete) are out of the list unless the user asks to
+ * see them, and they are tagged when shown. Nothing here reads or writes anything else.
+ */
+data class AccountRow(
+    val id: String,
+    val name: String,
+    val kind: AccountKind,
+    /** Assets: the balance. Liabilities: what is owed, positive. */
+    val amount: Money,
+    /** True when a liability holds a credit balance instead of a debt. */
+    val inCredit: Boolean,
+    val archived: Boolean,
+)
+
+data class AccountsView(
+    val assets: List<AccountRow>,
+    val liabilities: List<AccountRow>,
+) {
+    val isEmpty: Boolean get() = assets.isEmpty() && liabilities.isEmpty()
+}
+
+object AccountsViewBuilder {
+
+    fun build(ledger: Ledger, includeArchived: Boolean = false): AccountsView {
+        val shown = ledger.accounts.values
+            .filter { includeArchived || !it.archived }
+            .sortedBy { it.name.lowercase() }
+        val assets = shown.filter { !it.isLiability }.map { row(ledger, it) }
+        val liabilities = shown.filter { it.isLiability }.map { row(ledger, it) }
+        return AccountsView(assets = assets, liabilities = liabilities)
+    }
+
+    private fun row(ledger: Ledger, account: Account): AccountRow {
+        val balance = ledger.balanceOf(account.id)
+        val inCredit = account.isLiability && balance.minor > 0
+        val amount = when {
+            !account.isLiability -> balance
+            balance.minor < 0 -> -balance
+            else -> balance
+        }
+        return AccountRow(
+            id = account.id,
+            name = account.name,
+            kind = account.kind,
+            amount = amount,
+            inCredit = inCredit,
+            archived = account.archived,
+        )
+    }
+}
