@@ -151,4 +151,68 @@ class AddAccountFlowTest {
         assertEquals(1, s.load().categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
         assertEquals("رصيد افتتاحي", s.load().categories.values.single { it.kind == CategoryKind.OPENING_BALANCE }.name)
     }
+
+    @Test
+    fun a_zero_opening_balance_creates_no_category_and_no_event() {
+        val s = store()
+        val outcome = submit(s, name = "Cash", kind = AccountKind.CASH)
+        assertTrue(outcome is AddAccountOutcome.Created)
+        val ledger = s.load()
+        assertEquals(1, ledger.accounts.size)
+        assertTrue(ledger.categories.isEmpty())
+        assertEquals(0, ledger.events.size)
+    }
+
+    @Test
+    fun a_refused_submission_leaves_the_ledger_exactly_as_it_was() {
+        val s = store()
+        val before = s.load()
+        val badDays = submit(s, name = "Visa", kind = AccountKind.CARD, statementDay = "15")
+        assertTrue(badDays is AddAccountOutcome.Refused)
+        val badLimit = submit(s, name = "Visa", kind = AccountKind.CARD, limit = "lots")
+        assertTrue(badLimit is AddAccountOutcome.Refused)
+        val after = s.load()
+        assertEquals(before.accounts, after.accounts)
+        assertEquals(before.categories, after.categories)
+        assertEquals(before.events.size, after.events.size)
+        assertTrue(after.accounts.isEmpty())
+        assertTrue(after.categories.isEmpty())
+    }
+
+    @Test
+    fun a_space_grouped_amount_is_accepted() {
+        val s = store()
+        val plain = submit(s, name = "CIB", opening = "10 000")
+        assertTrue(plain is AddAccountOutcome.Created)
+        val id = (plain as AddAccountOutcome.Created).account.id
+        assertEquals(egp("10000"), s.load().balanceOf(id))
+
+        val nbsp = submit(s, name = "Wallet", kind = AccountKind.WALLET, opening = "2\u00A0500")
+        assertTrue(nbsp is AddAccountOutcome.Created)
+        val walletId = (nbsp as AddAccountOutcome.Created).account.id
+        assertEquals(egp("2500"), s.load().balanceOf(walletId))
+    }
+
+    @Test
+    fun a_pay_later_account_keeps_its_cycle_days_and_takes_no_limit() {
+        val s = store()
+        val outcome = submit(
+            s, name = "Valu", kind = AccountKind.PAYLATER,
+            limit = "5000", statementDay = "20", dueDay = "10",
+        )
+        assertTrue(outcome is AddAccountOutcome.Created)
+        val account = (outcome as AddAccountOutcome.Created).account
+        assertEquals(20, account.statementDay)
+        assertEquals(10, account.dueDay)
+        assertNull(account.creditLimit)
+    }
+
+    @Test
+    fun a_blank_name_is_refused_before_the_amount_is_read() {
+        val s = store()
+        val outcome = submit(s, name = "   ", opening = "not a number")
+        assertTrue(outcome is AddAccountOutcome.Refused)
+        assertEquals(AddAccountError.NAME_BLANK, (outcome as AddAccountOutcome.Refused).error)
+        assertTrue(s.load().accounts.isEmpty())
+    }
 }

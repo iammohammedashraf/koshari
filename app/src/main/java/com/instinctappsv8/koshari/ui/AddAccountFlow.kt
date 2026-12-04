@@ -30,8 +30,8 @@ sealed interface AddAccountOutcome {
  *
  * An opening balance is a real event (P-02), so it posts against an opening-balance category: the
  * one the app already has is reused, and one is created only when none exists. A blank opening
- * balance means zero, which posts nothing. A card or pay-later account carries its cycle days and,
- * for a card, its limit; the two cycle days are set together or not at all (P-13).
+ * balance means zero, which posts nothing and creates no category. A card or pay-later account
+ * carries its cycle days, set together or not at all (P-13); only a card carries a limit (F-003).
  */
 object AddAccountFlow {
 
@@ -43,6 +43,8 @@ object AddAccountFlow {
         } catch (e: NumberFormatException) {
             null
         } catch (e: ArithmeticException) {
+            null
+        } catch (e: IllegalArgumentException) {
             null
         }
     }
@@ -65,15 +67,17 @@ object AddAccountFlow {
         } else {
             parseAmount(openingBalanceText) ?: return AddAccountOutcome.Refused(AddAccountError.AMOUNT_INVALID)
         }
-        val isCard = kind == AccountKind.CARD || kind == AccountKind.PAYLATER
-        val limit = if (isCard && creditLimitText.isNotBlank()) {
+        // P-13 cycle days belong to card and pay-later accounts; a limit belongs to a card (F-003).
+        val carriesCycle = kind == AccountKind.CARD || kind == AccountKind.PAYLATER
+        val takesLimit = kind == AccountKind.CARD
+        val limit = if (takesLimit && creditLimitText.isNotBlank()) {
             parseAmount(creditLimitText) ?: return AddAccountOutcome.Refused(AddAccountError.LIMIT_INVALID)
         } else {
             null
         }
         var statementDay: Int? = null
         var dueDay: Int? = null
-        if (isCard) {
+        if (carriesCycle) {
             val statementText = statementDayText.trim()
             val dueText = dueDayText.trim()
             if (statementText.isEmpty() != dueText.isEmpty()) {
@@ -89,13 +93,17 @@ object AddAccountFlow {
                 }
             }
         }
+        // Every validation is done above, so the only thing left that can touch the store is the
+        // account itself. The opening-balance category is resolved only when there is an opening
+        // balance to post, so a zero balance and a refused submission write nothing.
+        val openingCategoryId = if (opening.isZero()) existingOpeningCategory(repo) else openingCategory(repo, openingCategoryName)
         return try {
             AddAccountOutcome.Created(
                 AddAccount(repo)(
                     name = name.trim(),
                     kind = kind,
                     openingBalance = opening,
-                    openingCategoryId = openingCategory(repo, openingCategoryName),
+                    openingCategoryId = openingCategoryId,
                     date = today,
                     createdAt = createdAt,
                     creditLimit = limit,
@@ -110,14 +118,18 @@ object AddAccountFlow {
         }
     }
 
+    /** The opening-balance category already in the ledger, or "" when there is none. Reads only. */
+    private fun existingOpeningCategory(repo: LedgerRepository): String =
+        repo.load().categories.values.firstOrNull { it.kind == CategoryKind.OPENING_BALANCE }?.id ?: ""
+
     /**
      * The opening-balance category to post against: the existing one, or a new one named in the
      * user's language. A category name is shown on every posting that uses it, so it cannot be
-     * an English literal inside an Arabic ledger.
+     * an English literal inside an Arabic ledger. Called only when an opening balance will post.
      */
     private fun openingCategory(repo: LedgerRepository, name: String): String {
-        val existing = repo.load().categories.values.firstOrNull { it.kind == CategoryKind.OPENING_BALANCE }
-        if (existing != null) return existing.id
+        val existing = existingOpeningCategory(repo)
+        if (existing.isNotEmpty()) return existing
         return AddCategory(repo)(name.trim().ifBlank { "Opening balance" }, CategoryKind.OPENING_BALANCE).id
     }
 }
