@@ -194,36 +194,86 @@ class EditTransaction(private val repo: LedgerRepository) {
     ): LedgerEvent {
         val ledger = repo.load()
         val watermark = ledger.persistedWatermark
-        val original = ledger.events.firstOrNull { it.id == eventId }
-            ?: throw IllegalArgumentException("unknown event $eventId")
-        require(original.kind == EventKind.EXPENSE || original.kind == EventKind.INCOME) {
-            "only expense and income events can be edited in place, got ${original.kind}"
-        }
-        require(original.legs.count { it.accountId != null } == 1 &&
-            original.legs.count { it.categoryId != null } == 1) {
-            "only events with one account leg and one category leg can be edited in place"
-        }
-        // Creation helpers reject non-positive amounts; edits must match them.
-        require(newAmount > Money.zero(Currency.EGP)) {
-            "edited amount must be positive, got ${newAmount.format()}"
-        }
-        val accountLeg = original.legs.first { it.accountId != null }
-        // Expenses draw the account down and feed the category; income is the mirror.
-        val accountAmount = if (original.kind == EventKind.EXPENSE) -newAmount else newAmount
-        val replacement = LedgerEvent(
-            id = newId(),
-            effectiveDate = newDate,
-            createdAt = createdAt,
-            kind = original.kind,
-            groupId = original.groupId,
-            note = newNote,
-            source = original.source,
-            legs = listOf(
-                LedgerLeg(id = newId(), accountId = accountLeg.accountId, amount = accountAmount),
-                LedgerLeg(id = newId(), categoryId = newCategoryId, amount = -accountAmount),
-            ),
-        )
+        val replacement = ledger.editedReplacement(eventId, newAmount, newDate, newCategoryId, createdAt, newNote)
         val posted = ledger.edit(eventId, replacement, createdAt)
+        repo.savePosting(ledger, watermark)
+        return posted
+    }
+}
+
+/**
+ * The replacement for an in-place edit: same kind, source, group and account leg; amount, date,
+ * category and note come from the caller. Shared by single and bulk edit so both obey one rule set.
+ */
+private fun Ledger.editedReplacement(
+    eventId: String,
+    newAmount: Money,
+    newDate: LocalDate,
+    newCategoryId: String,
+    createdAt: Instant,
+    newNote: String?,
+): LedgerEvent {
+    val original = events.firstOrNull { it.id == eventId }
+        ?: throw IllegalArgumentException("unknown event $eventId")
+    require(original.kind == EventKind.EXPENSE || original.kind == EventKind.INCOME) {
+        "only expense and income events can be edited in place, got ${original.kind}"
+    }
+    require(original.legs.count { it.accountId != null } == 1 &&
+        original.legs.count { it.categoryId != null } == 1) {
+        "only events with one account leg and one category leg can be edited in place"
+    }
+    // Creation helpers reject non-positive amounts; edits must match them.
+    require(newAmount > Money.zero(Currency.EGP)) {
+        "edited amount must be positive, got ${newAmount.format()}"
+    }
+    val accountLeg = original.legs.first { it.accountId != null }
+    // Expenses draw the account down and feed the category; income is the mirror.
+    val accountAmount = if (original.kind == EventKind.EXPENSE) -newAmount else newAmount
+    return LedgerEvent(
+        id = newId(),
+        effectiveDate = newDate,
+        createdAt = createdAt,
+        kind = original.kind,
+        groupId = original.groupId,
+        note = newNote,
+        source = original.source,
+        legs = listOf(
+            LedgerLeg(id = newId(), accountId = accountLeg.accountId, amount = accountAmount),
+            LedgerLeg(id = newId(), categoryId = newCategoryId, amount = -accountAmount),
+        ),
+    )
+}
+
+/**
+ * F-027 bulk edit: change the category and/or the date of several expense/income events at once.
+ * Every event goes through the same per-event edit as [EditTransaction] (the original is reversed on
+ * its ORIGINAL date, the replacement posts on its own date, amount, account, note and source are
+ * kept), against ONE ledger read, and the whole batch is saved in ONE transaction. All or nothing:
+ * if any event is refused (unknown, already reversed, a shape that cannot be edited in place, an
+ * archived or debt-bound account, a category of the wrong kind) nothing is saved.
+ */
+class BulkEditTransactions(private val repo: LedgerRepository) {
+    operator fun invoke(
+        eventIds: List<String>,
+        newCategoryId: String? = null,
+        newDate: LocalDate? = null,
+        createdAt: Instant,
+    ): List<LedgerEvent> {
+        require(eventIds.isNotEmpty()) { "select at least one transaction" }
+        require(eventIds.toSet().size == eventIds.size) { "the same transaction was selected twice" }
+        require(newCategoryId != null || newDate != null) { "choose a new category or a new date" }
+        val ledger = repo.load()
+        val watermark = ledger.persistedWatermark
+        val posted = eventIds.map { id ->
+            val original = ledger.events.firstOrNull { it.id == id }
+                ?: throw IllegalArgumentException("unknown event $id")
+            val amount = original.legs.firstOrNull { it.categoryId != null }?.amount?.let { if (it.minor < 0) -it else it }
+                ?: throw IllegalArgumentException("only events with one account leg and one category leg can be edited in place")
+            val category = newCategoryId ?: original.legs.first { it.categoryId != null }.categoryId!!
+            val replacement = ledger.editedReplacement(id, amount, newDate ?: original.effectiveDate, category, createdAt, original.note)
+            ledger.edit(id, replacement, createdAt)
+        }
+        // Nothing is saved until every edit succeeded; a throw above discards the in-memory ledger.
         repo.savePosting(ledger, watermark)
         return posted
     }

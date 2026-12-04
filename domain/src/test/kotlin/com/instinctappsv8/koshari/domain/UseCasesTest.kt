@@ -7,6 +7,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.netWorthOn
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
@@ -555,5 +556,114 @@ class ArchiveAccountTest {
     fun `unknown account is rejected`() {
         val (repo, _) = seededRepo()
         assertFailsWith<IllegalArgumentException> { ArchiveAccount(repo)("nope") }
+    }
+}
+
+/** F-027 bulk edit: per-event edit semantics (Director ruling 57858594), atomic, all or nothing. */
+class BulkEditTest {
+    private val d2 = LocalDate.of(2026, 12, 2)
+    private val d3 = LocalDate.of(2026, 12, 3)
+    private val d5 = LocalDate.of(2026, 12, 5)
+    private val now: Instant = Instant.parse("2026-12-05T08:00:00Z")
+
+    private fun repoWith(): Triple<FakeLedgerRepository, Account, Category> {
+        val (repo, pair) = seededRepo()
+        repo.saveCategories(listOf(Category("cat-fuel", "Fuel", CategoryKind.EXPENSE)))
+        return Triple(repo, pair.first, pair.second)
+    }
+
+    @Test
+    fun `bulk category change keeps money and dates and moves spending`() {
+        val (repo, cash, food) = repoWith()
+        val a = AddExpense(repo)(cash.id, food.id, egp(25), d2, now.minusSeconds(60), "lunch")
+        val b = AddExpense(repo)(cash.id, food.id, egp(35), d3, now.minusSeconds(50))
+        val posted = BulkEditTransactions(repo)(listOf(a.id, b.id), newCategoryId = "cat-fuel", createdAt = now)
+        val l = repo.load()
+        assertEquals(2, posted.size)
+        assertEquals(egp(-60), l.balanceOf(cash.id))
+        assertEquals(egp(60), l.spendingByCategory().getValue("cat-fuel"))
+        assertEquals(setOf(d2, d3), posted.map { it.effectiveDate }.toSet())
+        assertEquals("lunch", posted.first { it.effectiveDate == d2 }.note)
+        assertTrue(l.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `bulk date move earlier and later keeps as-of net worth right on both sides`() {
+        val (repo, cash, food) = repoWith()
+        val a = AddExpense(repo)(cash.id, food.id, egp(100), d3, now.minusSeconds(60))
+        val b = AddExpense(repo)(cash.id, food.id, egp(50), d2, now.minusSeconds(50))
+        BulkEditTransactions(repo)(listOf(a.id), newDate = d2, createdAt = now) // d3 to d2 (earlier)
+        BulkEditTransactions(repo)(listOf(b.id), newDate = d5, createdAt = now.plusSeconds(1)) // d2 to d5 (later)
+        val l = repo.load()
+        val before = LocalDate.of(2026, 12, 1)
+        assertEquals(egp(0), l.netWorthOn(before))
+        assertEquals(egp(-100), l.netWorthOn(d2)) // a counts from d2, b is cancelled on its own date
+        assertEquals(egp(-100), l.netWorthOn(d3))
+        assertEquals(egp(-150), l.netWorthOn(d5))
+        assertEquals(l.netWorth(), l.netWorthOn(d5))
+        assertEquals(egp(-150), l.balanceOf(cash.id))
+        assertTrue(l.integrityCheck().isEmpty())
+    }
+
+    @Test
+    fun `bulk edit is all or nothing when one event is refused`() {
+        val (repo, cash, food) = repoWith()
+        val a = AddExpense(repo)(cash.id, food.id, egp(25), d2, now.minusSeconds(60))
+        val b = AddExpense(repo)(cash.id, food.id, egp(35), d3, now.minusSeconds(50))
+        ReverseTransaction(repo)(b.id, d3, now.minusSeconds(40))
+        val saves = repo.savePostingCalls
+        val events = repo.eventCount()
+        assertFailsWith<IllegalArgumentException> {
+            BulkEditTransactions(repo)(listOf(a.id, b.id), newCategoryId = "cat-fuel", createdAt = now)
+        }
+        assertEquals(saves, repo.savePostingCalls)
+        assertEquals(events, repo.eventCount())
+        assertEquals(false, repo.isReversed(a.id))
+        assertEquals(egp(-25), repo.load().balanceOf(cash.id))
+    }
+
+    @Test
+    fun `bulk edit refuses an empty selection a duplicate a no-op and an unknown event`() {
+        val (repo, cash, food) = repoWith()
+        val a = AddExpense(repo)(cash.id, food.id, egp(25), d2, now.minusSeconds(60))
+        val saves = repo.savePostingCalls
+        assertFailsWith<IllegalArgumentException> { BulkEditTransactions(repo)(emptyList(), newDate = d3, createdAt = now) }
+        assertFailsWith<IllegalArgumentException> { BulkEditTransactions(repo)(listOf(a.id, a.id), newDate = d3, createdAt = now) }
+        assertFailsWith<IllegalArgumentException> { BulkEditTransactions(repo)(listOf(a.id), createdAt = now) }
+        assertFailsWith<IllegalArgumentException> { BulkEditTransactions(repo)(listOf("nope"), newDate = d3, createdAt = now) }
+        assertEquals(saves, repo.savePostingCalls)
+    }
+
+    @Test
+    fun `bulk edit refuses transfers and a category of the wrong kind`() {
+        val (repo, cash, food) = repoWith()
+        val bank = Account("acc-bank", "Bank", AccountKind.BANK)
+        repo.saveAccounts(listOf(bank))
+        val transfer = AddTransfer(repo)(cash.id, bank.id, egp(10), d2, now.minusSeconds(70)).single()
+        val a = AddExpense(repo)(cash.id, food.id, egp(25), d2, now.minusSeconds(60))
+        val saves = repo.savePostingCalls
+        assertFailsWith<IllegalArgumentException> { BulkEditTransactions(repo)(listOf(transfer.id), newDate = d3, createdAt = now) }
+        assertFailsWith<IllegalArgumentException> { BulkEditTransactions(repo)(listOf(a.id), newCategoryId = "cat-salary", createdAt = now) }
+        assertEquals(saves, repo.savePostingCalls)
+    }
+
+    @Test
+    fun `bulk edit onto an archived account event is refused whole`() {
+        val (repo, cash, food) = repoWith()
+        val a = AddExpense(repo)(cash.id, food.id, egp(25), d2, now.minusSeconds(60))
+        repo.saveAccounts(listOf(cash.copy(archived = true)))
+        val saves = repo.savePostingCalls
+        assertFailsWith<IllegalArgumentException> { BulkEditTransactions(repo)(listOf(a.id), newCategoryId = "cat-fuel", createdAt = now) }
+        assertEquals(saves, repo.savePostingCalls)
+        assertEquals(false, repo.isReversed(a.id))
+    }
+
+    @Test
+    fun `an edited income keeps its sign through a bulk date change`() {
+        val (repo, cash, _) = repoWith()
+        val inc = AddIncome(repo)(cash.id, "cat-salary", egp(1000), d3, now.minusSeconds(60))
+        BulkEditTransactions(repo)(listOf(inc.id), newDate = d2, createdAt = now)
+        assertEquals(egp(1000), repo.load().balanceOf(cash.id))
+        assertEquals(egp(1000), repo.load().netWorthOn(d2))
     }
 }
