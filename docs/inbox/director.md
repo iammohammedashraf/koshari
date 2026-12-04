@@ -144,3 +144,23 @@ Before relying on any verdict or proceeding to merge, verify that PR 54 still ha
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md`. I did not change the PR, its reviews or comments, the decision log, any packet, INDEX, source code, or any other GitHub resource.
+
+
+## Entry 010 — 2026-12-04 — Credit-card account hierarchy
+
+### Ruling
+**Keep a credit card as its own top-level account. Do not make it a child account under a bank account as part of the current account model.**
+
+The existing feature distinctions matter:
+- F-002's debit card is a view of its linked bank account, not a separate balance-bearing account. That is not the right model for a credit card.
+- F-003 models a credit card as an account with its own liability balance. It must remain independently identifiable and balance-bearing.
+- F-004 and F-033's parent link for pay-later accounts provides grouping/context for that feature; it does not establish a universal account hierarchy that every account type must follow.
+
+A credit card may be issued by a bank and may commonly be repaid from a bank account, but issuer association and repayment source are not the same thing as account ownership or containment. Making the card a child of one bank account would risk conflating those concepts and unnecessarily constrain cases where the repayment source differs or changes.
+
+For the current scope, retain the six flat account types and create each credit card as its own top-level liability account, with its own limit, statement day, due day, and balance. Do not add a general parent field or a bank-child hierarchy on the basis of this question. If a later approved requirement needs issuer metadata or a preferred repayment/source-account link, model that relationship explicitly and separately; it must not create a second copy of balances or alter the credit-card liability model.
+
+This ruling answers the replacement question about credit-card versus bank account types; it supersedes the earlier, broader question about whether a card should be added under a bank account.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md`. I did not change any feature pack item, decision record, packet, INDEX, source code, issue, pull request, or other GitHub resource.
