@@ -8,7 +8,7 @@ fail=0
 found=0
 while IFS= read -r pdf; do
   found=$((found + 1))
-  txt="${pdf%.pdf}.txt"
+  txt="${pdf%.[pP][dD][fF]}.txt"
   if [ ! -s "$txt" ]; then
     echo "MISSING EXTRACT: $pdf has no ${txt#"$root"/}"
     echo "  fix: pdftotext -layout \"$pdf\" \"$txt\""
