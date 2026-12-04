@@ -128,6 +128,7 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Conditions and exclusions: Standing. Both modes and both fixed/percentage variants must be modelled before 2.4 counts as done. If percentage rounding, early cancellation, or member dropout create undecided money semantics during the build, work stops and the point is escalated; no rule is invented locally.
 - Related: P-09; F-080; ruling 55924059 (escalation); Step 2.4
 - Reference: telegram 58129077
+- Packet: DR-001
 - Status: active
 
 ## Updates (appended 2026-12-04; earlier entries above are unchanged)
