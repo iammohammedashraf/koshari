@@ -131,6 +131,14 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Packet: DR-001
 - Status: active
 
+## D-015
+- Date: 2026-12-04
+- Decision and authorized scope: Card cycle settings (F-003/F-070). Statement day and due day live on the account row (nullable `statement_day`, `due_day`, 1..31, card and pay-later accounts only), added by one additive migration (schema 6). A cycle change is forward-only: no history is rewritten, so purchases already assigned to a statement stay in that statement. The cycle arithmetic itself is the existing P-13 `CardCycle`.
+- Authorizing role: Instinct engineering decision, confirmed to proceed by Main (2026-12-04, 2:45 PM)
+- Conditions and exclusions: Limitation: old purchases stay in the statement they were assigned under. If the Director ever wants historical cycle changes, that is a real change (per-period cycle history), not a patch. Minimum payment is NOT built; it awaits a Director ruling and no formula is invented. Available credit against instalments waits for P-05.
+- Related: P-13; F-003; F-070; schema 6
+- Status: active
+
 ## Updates (appended 2026-12-04; earlier entries above are unchanged)
 - D-002: reference telegram 56360042, authorizing role Director (Claude removed permanently; DeepSeek waived while suspended).
 - D-003: reference telegram 56360042, authorizing role Director.

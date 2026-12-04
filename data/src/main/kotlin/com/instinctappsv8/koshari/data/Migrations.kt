@@ -126,5 +126,17 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+/**
+ * 5 to 6 (F-003/F-070): P-13 card cycle on the account row. Two nullable columns,
+ * so existing accounts keep NULL (no cycle set) and nothing is rewritten. The DDL
+ * is copied from the exported 6.json (identity hash 4717721b0f54262d5e1574de4b538062).
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `account` ADD COLUMN `statement_day` INTEGER")
+        db.execSQL("ALTER TABLE `account` ADD COLUMN `due_day` INTEGER")
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
-val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
