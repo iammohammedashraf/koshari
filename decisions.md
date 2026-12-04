@@ -165,3 +165,14 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Reference: DR-003 packet; Director inbox Entry 003
 - Packet: DR-003
 - Status: active
+
+## D-018
+- Date: 2026-12-04
+- Decision and authorized scope: Card statement issuance trigger (DR-004). A statement whose closing date has passed becomes available as a draft for review and is not issued automatically. The user issues it with an explicit "Issue statement" action after reviewing the statement contents. Issuance is the point at which the statement is frozen, including the applicable cycle basis and due date, consistent with D-017.
+- Authorizing role: Director, ruling after the Owner asked for his view before deciding (2026-12-04)
+- Conditions and exclusions: No automatic fallback issuance, no inferred approval, no unrequested timeout rule. Passing the closing date makes the statement eligible for review; it does not itself issue or freeze it. Validation before issuance may refuse an internally inconsistent statement; it must never silently alter posted financial events to make the statement pass.
+- Related: DR-004; D-017; D-015; P-13; F-003; F-070
+- Reference: DR-004 packet; Director inbox Entry 005
+- Packet: DR-004
+- Status: active
+- Transcription note: the Director wrote Entry 005 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
