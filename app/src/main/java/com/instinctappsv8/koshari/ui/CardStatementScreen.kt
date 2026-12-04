@@ -282,11 +282,11 @@ private fun StatementBody(statement: CardStatement, issued: Boolean) {
                 stringResource(R.string.statement_period),
                 dateValue(dateFormat.format(statement.periodStart) + " – " + dateFormat.format(statement.closing)),
             )
-            StatementRow(stringResource(R.string.statement_purchases), egp(statement.purchases))
-            StatementRow(stringResource(R.string.statement_payments), egp(statement.paymentsInPeriod))
-            StatementRow(stringResource(R.string.statement_owed_at_closing), egp(statement.owedAtClosing))
-            StatementRow(stringResource(R.string.statement_paid_since), egp(statement.paidSinceClosing))
-            StatementRow(stringResource(R.string.statement_remaining_due), egp(statement.remainingDue), emphasise = true)
+            StatementRow(stringResource(R.string.statement_purchases), moneyText(statement.purchases))
+            StatementRow(stringResource(R.string.statement_payments), moneyText(statement.paymentsInPeriod))
+            StatementRow(stringResource(R.string.statement_owed_at_closing), moneyText(statement.owedAtClosing))
+            StatementRow(stringResource(R.string.statement_paid_since), moneyText(statement.paidSinceClosing))
+            StatementRow(stringResource(R.string.statement_remaining_due), moneyText(statement.remainingDue), emphasise = true)
             StatementRow(stringResource(R.string.statement_due_date), dateValue(dateFormat.format(statement.dueDate.date)))
             if (statement.dueDate.fallsOnWeekend) {
                 Text(stringResource(R.string.statement_due_weekend_note), style = MaterialTheme.typography.bodySmall)
@@ -350,7 +350,7 @@ private fun SettleAction(settled: Money?, onOpen: () -> Unit) {
         }
         if (settled != null) {
             Text(
-                stringResource(R.string.settle_done, egp(settled)),
+                stringResource(R.string.settle_done, moneyText(settled)),
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -411,7 +411,7 @@ internal fun SettlePanel(
             Text(
                 stringResource(
                     R.string.settle_summary,
-                    typed?.let(::egp) ?: "\u2014",
+                    typed?.let { moneyText(it) } ?: "\u2014",
                     from?.name ?: "\u2014",
                     dateValue(dateFormat.format(date)),
                 ),
@@ -448,13 +448,6 @@ private fun settleErrorText(error: SettleError): Int = when (error) {
     SettleError.CARD_UNAVAILABLE -> R.string.settle_err_card_unavailable
     SettleError.ENTRY_REFUSED -> R.string.settle_err_entry_refused
 }
-
-/**
- * EGP with the currency's own decimals; the raw numeric string comes from Money.format().
- * The Latin "EGP " prefix starts a strong left-to-right run, so the digits keep their order
- * inside an Arabic layout without any explicit isolate characters.
- */
-private fun egp(money: Money): String = "EGP " + money.format()
 
 /**
  * A date shown in a row. The leading left-to-right mark (U+200E) gives the digits a strong
