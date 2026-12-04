@@ -30,12 +30,24 @@ class LocaleConventionsTest {
     }
 
     @Test
-    fun arabic_carries_no_latin_currency_and_no_arabic_indic_digits() {
+    fun arabic_carries_no_latin_currency() {
         val arabic = strings("values-ar")
-        val offenders = arabic.filter { (_, v) ->
-            v.contains("EGP") || v.any { it in '\u0660'..'\u0669' || it in '\u06F0'..'\u06F9' }
+        val offenders = arabic.filter { (_, v) -> v.contains("EGP") }
+        assertTrue("Arabic strings still carry the Latin currency: ${offenders.keys}", offenders.isEmpty())
+    }
+
+    /**
+     * The digit convention changed with D-026: Arabic amounts are drawn in Arabic-Indic digits, so
+     * the Arabic file may carry them. The English file must not - an Arabic-Indic digit in an
+     * English screen is the same class of defect as a Latin "EGP" in an Arabic one.
+     */
+    @Test
+    fun english_carries_no_arabic_indic_digits() {
+        val english = strings("values")
+        val offenders = english.filter { (_, v) ->
+            v.any { it in '\u0660'..'\u0669' || it in '\u06F0'..'\u06F9' }
         }
-        assertTrue("Arabic strings still carry Latin money or Arabic-Indic digits: ${offenders.keys}", offenders.isEmpty())
+        assertTrue("English strings carry Arabic-Indic digits: ${offenders.keys}", offenders.isEmpty())
     }
 
     @Test
