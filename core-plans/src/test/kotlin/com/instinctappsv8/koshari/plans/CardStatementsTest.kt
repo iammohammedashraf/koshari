@@ -1,0 +1,127 @@
+package com.instinctappsv8.koshari.plans
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** F-003/F-070 statement view over P-04 (card is a liability, repayment is a transfer) and P-13 (cycles). */
+class CardStatementsTest {
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+    private fun d(s: String) = LocalDate.parse(s)
+    private val t0 = Instant.parse("2027-01-01T10:00:00Z")
+    private val cash = Account("cash", "CIB", AccountKind.BANK)
+    private val card = Account("card", "Visa", AccountKind.CARD, creditLimit = egp("20000"), statementDay = 15, dueDay = 5)
+    private val open = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
+    private val food = Category("food", "Food", CategoryKind.EXPENSE)
+
+    private fun ledger(): Ledger {
+        val l = Ledger(listOf(cash, card).associateBy { it.id }, listOf(open, food).associateBy { it.id })
+        l.postOpeningBalance("cash", egp("10000"), "open", d("2026-12-01"), t0)
+        return l
+    }
+
+    @Test fun purchase_on_closing_day_is_in_that_statement_and_next_day_is_not() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("2000"), d("2027-01-10"), t0)
+        l.postExpense("card", "food", egp("500"), d("2027-01-15"), t0)
+        l.postExpense("card", "food", egp("300"), d("2027-01-16"), t0)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-15"))
+        assertEquals(egp("2500"), s.purchases)
+        assertEquals(egp("2500"), s.owedAtClosing)
+        assertEquals(d("2026-12-16"), s.periodStart)
+        val next = CardStatements.statementContaining(l, "card", d("2027-01-16"), d("2027-01-16"))
+        assertEquals(d("2027-02-15"), next.closing)
+        assertEquals(egp("300"), next.purchases)
+        // Next statement owes everything outstanding at its closing, including the older 2,500.
+        assertEquals(egp("2800"), next.owedAtClosing)
+    }
+
+    @Test fun due_date_is_stated_date_with_weekend_note() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("100"), d("2027-01-10"), t0)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-15"))
+        assertEquals(d("2027-02-05"), s.dueDate.date)
+        assertTrue(s.dueDate.fallsOnWeekend) // Friday
+        val c10 = Account("c10", "Card10", AccountKind.CARD, statementDay = 15, dueDay = 10)
+        val l2 = Ledger(listOf(c10).associateBy { it.id }, emptyMap())
+        val s2 = CardStatements.statementFor(l2, "c10", d("2027-01-15"), d("2027-01-15"))
+        assertEquals(d("2027-02-10"), s2.dueDate.date)
+        assertFalse(s2.dueDate.fallsOnWeekend) // Wednesday
+    }
+
+    // P-04 worked example: pay from CIB; card liability falls, expense stays, net worth unchanged at payment.
+    @Test fun settling_is_a_transfer_that_reduces_remaining_due_without_new_expense() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("2500"), d("2027-01-10"), t0)
+        val netBefore = l.netWorth()
+        val spendBefore = l.totalSpending()
+        l.postTransfer("cash", "card", egp("1000"), d("2027-01-20"), t0)
+        assertEquals(netBefore, l.netWorth())
+        assertEquals(spendBefore, l.totalSpending())
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-25"))
+        assertEquals(egp("2500"), s.owedAtClosing)
+        assertEquals(egp("1000"), s.paidSinceClosing)
+        assertEquals(egp("1500"), s.remainingDue)
+        // As of before the payment, the full amount is still due.
+        assertEquals(egp("2500"), CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-19")).remainingDue)
+    }
+
+    @Test fun overpayment_leaves_zero_due_never_negative() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("500"), d("2027-01-10"), t0)
+        l.postTransfer("cash", "card", egp("800"), d("2027-01-20"), t0)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-25"))
+        assertEquals(egp("0"), s.remainingDue)
+        assertEquals(egp("300"), l.balanceOf("card"))
+    }
+
+    @Test fun payment_before_closing_reduces_owed_at_closing() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("2000"), d("2027-01-02"), t0)
+        l.postTransfer("cash", "card", egp("500"), d("2027-01-12"), t0)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-15"))
+        assertEquals(egp("2000"), s.purchases)
+        assertEquals(egp("500"), s.paymentsInPeriod)
+        assertEquals(egp("1500"), s.owedAtClosing)
+        assertEquals(egp("0"), s.paidSinceClosing)
+    }
+
+    @Test fun closing_day_31_uses_last_day_of_short_month() {
+        val c31 = Account("c31", "Card31", AccountKind.CARD, statementDay = 31, dueDay = 10)
+        val l = Ledger(listOf(cash, c31).associateBy { it.id }, listOf(open, food).associateBy { it.id })
+        l.postExpense("c31", "food", egp("100"), d("2027-02-28"), t0)
+        val s = CardStatements.statementContaining(l, "c31", d("2027-02-28"), d("2027-02-28"))
+        assertEquals(d("2027-02-28"), s.closing)
+        assertEquals(egp("100"), s.purchases)
+        assertEquals(d("2027-03-10"), s.dueDate.date)
+    }
+
+    @Test fun account_without_cycle_or_non_card_has_no_statement() {
+        val l = ledger()
+        assertFailsWith<IllegalArgumentException> { CardStatements.statementFor(l, "cash", d("2027-01-15"), d("2027-01-15")) }
+        val bare = Account("bare", "Bare", AccountKind.CARD)
+        val l2 = Ledger(listOf(bare).associateBy { it.id }, emptyMap())
+        assertFailsWith<IllegalArgumentException> { CardStatements.statementFor(l2, "bare", d("2027-01-15"), d("2027-01-15")) }
+    }
+
+    @Test fun account_cycle_fields_are_validated() {
+        assertFailsWith<IllegalArgumentException> { Account("a", "A", AccountKind.CARD, statementDay = 0) }
+        assertFailsWith<IllegalArgumentException> { Account("a", "A", AccountKind.CARD, dueDay = 32) }
+        assertFailsWith<IllegalArgumentException> { Account("a", "A", AccountKind.CASH, statementDay = 5, dueDay = 20) }
+        Account("a", "A", AccountKind.PAYLATER, statementDay = 31, dueDay = 1)
+    }
+}

@@ -93,6 +93,11 @@ private class FakeLedgerRepository : LedgerRepository {
         accounts[accountId] = a.copy(archived = archived)
     }
 
+    override fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?) {
+        val a = accounts[accountId] ?: error("unknown account $accountId")
+        accounts[accountId] = a.copy(statementDay = statementDay, dueDay = dueDay)
+    }
+
     override fun saveCategories(categories: Collection<Category>) {
         categories.forEach { this.categories[it.id] = it }
     }

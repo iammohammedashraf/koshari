@@ -106,6 +106,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         check(db.accountDao().setArchived(accountId, archived) == 1) { "unknown account $accountId" }
     }
 
+    override fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?) {
+        check(db.accountDao().setCycle(accountId, statementDay, dueDay) == 1) { "unknown account $accountId" }
+    }
+
     override fun saveCategories(categories: Collection<Category>) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })
     }

@@ -21,6 +21,7 @@ import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.plans.CardStatements
 import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -120,12 +121,14 @@ class AddAccount(private val repo: LedgerRepository) {
         date: LocalDate,
         createdAt: Instant,
         creditLimit: Money? = null,
+        statementDay: Int? = null,
+        dueDay: Int? = null,
     ): Account {
         require(name.isNotBlank()) { "account name must not be blank" }
         // P-12: reject non-EGP input even on the zero-balance fast path.
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }
-        val account = Account(id = newId(), name = name.trim(), kind = kind, creditLimit = creditLimit)
+        val account = Account(id = newId(), name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
         if (openingBalance.isZero()) {
             repo.saveAccounts(listOf(account))
             return account
@@ -483,4 +486,48 @@ class PurgeTrashEntry(private val repo: LedgerRepository) {
 /** The trash, newest delete first, for the trash screen. */
 class ListTrash(private val repo: LedgerRepository) {
     operator fun invoke(): List<TrashEntry> = repo.loadTrash().sortedByDescending { it.deletedAt }
+}
+
+/**
+ * F-003 (D-015): sets or clears an account's statement day and due day. Card and
+ * pay-later accounts only, each 1..31, both set or both cleared. Forward-only: no
+ * posted event is touched, so purchases already assigned to a statement stay in the
+ * statement they were assigned under; the statement view reads with the day now in force.
+ */
+class SetCardCycle(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, statementDay: Int?, dueDay: Int?) {
+        val account = repo.load().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+        require((statementDay == null) == (dueDay == null)) { "statement day and due day are set together or cleared together" }
+        account.copy(statementDay = statementDay, dueDay = dueDay) // validates kind and 1..31
+        repo.setAccountCycle(accountId, statementDay, dueDay)
+    }
+}
+
+/**
+ * F-070 settle card (P-04): paying a card is a TRANSFER from an asset account to the
+ * card or pay-later account. It posts no expense and leaves net worth unchanged. The
+ * amount is the user's choice; [suggestedAmount] gives the statement's remaining due.
+ * Paying more than is owed leaves a credit balance, never an error.
+ */
+class SettleCard(private val repo: LedgerRepository) {
+    operator fun invoke(
+        cardAccountId: String,
+        fromAccountId: String,
+        amount: Money,
+        date: LocalDate,
+        createdAt: Instant,
+        note: String? = null,
+    ): List<LedgerEvent> {
+        val accounts = repo.load().accounts
+        val card = accounts[cardAccountId] ?: throw IllegalArgumentException("unknown account $cardAccountId")
+        val from = accounts[fromAccountId] ?: throw IllegalArgumentException("unknown account $fromAccountId")
+        require(card.isLiability) { "only a card or pay-later account can be settled" }
+        require(!from.isLiability) { "settle from a cash, bank, wallet or savings account, not another card" }
+        Koshari10.requireEgp(amount)
+        require(amount.minor > 0) { "payment must be positive, got ${amount.format()}" }
+        return AddTransfer(repo)(fromAccountId, cardAccountId, amount, date, createdAt, note = note)
+    }
+
+    fun suggestedAmount(cardAccountId: String, closing: LocalDate, asOf: LocalDate): Money =
+        CardStatements.statementFor(repo.load(), cardAccountId, closing, asOf).remainingDue
 }
