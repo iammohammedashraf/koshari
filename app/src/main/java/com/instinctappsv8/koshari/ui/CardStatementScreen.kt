@@ -239,8 +239,8 @@ private fun MinimumPaymentEntry(statement: CardStatement, onSave: (String) -> Un
 
 /**
  * EGP with the currency's own decimals; the raw numeric string comes from Money.format().
- * The amount is wrapped in a left-to-right isolate (U+2066 ... U+2069) so an Arabic layout
- * cannot reorder the digits or push the currency to the wrong side (docs/08-font-lab.md).
+ * The Latin "EGP " prefix starts a strong left-to-right run, so the digits keep their order
+ * inside an Arabic layout without any explicit isolate characters.
  */
 private fun egp(money: Money): String = "EGP " + money.format()
 
