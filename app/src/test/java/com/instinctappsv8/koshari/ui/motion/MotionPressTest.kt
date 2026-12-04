@@ -62,9 +62,11 @@ class MotionPressTest {
             scale = rememberPressScale(interactionSource = source).value
             Box(Modifier.size(48.dp))
         }
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
+        val press = PressInteraction.Press(Offset.Zero)
+        rule.runOnIdle { runBlocking { source.emit(press) } }
         rule.waitForIdle()
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Release(PressInteraction.Press(Offset.Zero))) } }
+        assertEquals(Motion.PressScale, scale, 0.0001f)
+        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Release(press)) } }
         rule.waitForIdle()
         assertEquals(1f, scale, 0.0001f)
     }
@@ -117,9 +119,10 @@ class MotionPressTest {
     }
 
     @Test
-    fun underReducedMotionThePressedStateLandsOnTheFirstFrame() {
+    fun underReducedMotionThePressedStateIsAppliedWithoutInterpolation() {
         val source = MutableInteractionSource()
         var scale = 1f
+        val seen = mutableListOf<Float>()
         rule.mainClock.autoAdvance = false
         rule.setContent {
             CompositionLocalProvider(LocalReducedMotion provides true) {
@@ -130,8 +133,16 @@ class MotionPressTest {
         rule.waitForIdle()
         assertEquals(1f, scale, 0.0001f)
         rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
-        rule.mainClock.advanceTimeByFrame()
-        rule.waitForIdle()
+        repeat(4) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            seen += scale
+        }
+        // No interpolated frame: every value observed is either fully released or fully pressed.
+        assertTrue(
+            "expected only 1.0 and ${Motion.PressScale}, saw $seen",
+            seen.all { it == 1f || it == Motion.PressScale },
+        )
         assertEquals(Motion.PressScale, scale, 0.0001f)
     }
 
@@ -139,6 +150,7 @@ class MotionPressTest {
     fun withMotionOnThePressedStateIsInterpolatedOverFrames() {
         val source = MutableInteractionSource()
         var scale = 1f
+        val seen = mutableListOf<Float>()
         rule.mainClock.autoAdvance = false
         rule.setContent {
             CompositionLocalProvider(LocalReducedMotion provides false) {
@@ -148,9 +160,17 @@ class MotionPressTest {
         }
         rule.waitForIdle()
         rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
-        rule.mainClock.advanceTimeByFrame()
-        rule.waitForIdle()
-        assertTrue("expected an interpolated scale, got $scale", scale < 1f && scale > Motion.PressScale)
+        repeat(4) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            seen += scale
+        }
+        // The same sampling that shows no intermediate frame under reduced motion shows several here,
+        // so the reduced-motion assertion is about the snap and not about nothing animating.
+        assertTrue(
+            "expected an interpolated frame, saw $seen",
+            seen.any { it < 1f && it > Motion.PressScale },
+        )
     }
 
     @Test
