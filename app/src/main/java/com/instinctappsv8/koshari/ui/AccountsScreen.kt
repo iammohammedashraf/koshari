@@ -124,8 +124,8 @@ private fun AccountLine(row: AccountRow) {
             Text(kind + tag, style = MaterialTheme.typography.bodySmall)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            // The Latin "EGP " prefix keeps the digits in order inside an Arabic layout.
-            Text(egpAmount(row.amount), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+            // moneyText carries the currency word and isolates the digits, so both locales read right.
+            Text(moneyText(row.amount), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
             if (row.kind == AccountKind.CARD || row.kind == AccountKind.PAYLATER) {
                 Text(
                     stringResource(if (row.inCredit) R.string.accounts_credit else R.string.accounts_owed),
@@ -146,4 +146,3 @@ internal fun kindLabel(kind: AccountKind): Int = when (kind) {
     AccountKind.PAYLATER -> R.string.kind_paylater
 }
 
-private fun egpAmount(money: Money): String = "EGP " + money.format()

@@ -71,4 +71,5 @@
     <string name="err_limit_invalid">That limit is not a number. Type it like 20000.</string>
     <string name="err_days_invalid">Statement day and due day must both be between 1 and 31.</string>
     <string name="err_account_refused">The account was not created. Nothing changed.</string>
+    <string name="amount_with_currency">EGP %1$s</string>
 </resources>

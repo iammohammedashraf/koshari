@@ -71,4 +71,5 @@
     <string name="err_limit_invalid">هذا الحد ليس رقمًا. اكتبه مثل 20000.</string>
     <string name="err_days_invalid">يوم كشف الحساب ويوم الاستحقاق يجب أن يكونا بين 1 و31.</string>
     <string name="err_account_refused">لم يُنشأ الحساب. لم يتغير شيء.</string>
+    <string name="amount_with_currency">%1$s جنيه</string>
 </resources>
