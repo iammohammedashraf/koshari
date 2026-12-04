@@ -29,6 +29,10 @@ interface LedgerRepository {
 
     fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap())
 
+    /** F-001: flips only the archived flag of one account (nothing else about it changes). */
+    fun setAccountArchived(accountId: String, archived: Boolean): Unit =
+        throw UnsupportedOperationException("setAccountArchived is not supported by this repository")
+
     /**
      * Commits a new account, its opening-balance posting and the opening-event
      * link in ONE transaction, with the same watermark check as [savePosting].

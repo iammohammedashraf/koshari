@@ -16,6 +16,12 @@ data class Account(
     val name: String,
     val kind: AccountKind,
     val creditLimit: Money? = null,
+    /**
+     * F-001: archiving replaces deletion. An archived account keeps its history and
+     * balance (and stays in net worth, P-11) but accepts no NEW postings; reversing
+     * an old event on it is still allowed.
+     */
+    val archived: Boolean = false,
 ) {
     init {
         // A bad limit must fail at creation, not at statement-display time.

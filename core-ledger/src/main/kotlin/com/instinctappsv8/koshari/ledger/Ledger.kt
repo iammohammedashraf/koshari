@@ -171,6 +171,7 @@ class Ledger(
                 "only a REVERSAL carries reversesEventId; reversals go through reverse()"
             }
             validateLegs(event)
+            requireNoArchivedAccount(event)
         }
         recordAll(safe)
         return safe
@@ -412,6 +413,7 @@ class Ledger(
             "only a REVERSAL carries reversesEventId; reversals go through reverse()"
         }
         validateLegs(replacement)
+        requireNoArchivedAccount(replacement)
         // A replacement on a debt-bound account would be refused at post time, AFTER the original was
         // reversed: refuse it up front so a rejected edit leaves the original active (CodeRabbit17).
         require(boundPostingAllowed || replacement.legs.none { it.accountId != null && it.accountId in accountOwners }) {
@@ -484,6 +486,14 @@ class Ledger(
     /** Total spending across all spending categories (P-20). */
     fun totalSpending(): Money =
         spendingByCategory().values.fold(Money.zero(Currency.EGP)) { a, b -> a + b }
+
+    /** F-001: new postings (and edit replacements) may not touch an archived account. */
+    private fun requireNoArchivedAccount(event: LedgerEvent) {
+        for (leg in event.legs) {
+            val id = leg.accountId ?: continue
+            require(!accounts.getValue(id).archived) { "account ${accounts.getValue(id).name} is archived" }
+        }
+    }
 
     private fun validateLegs(event: LedgerEvent) {
         // P-15/P-20 (BUG-4): a misposted event must not silently vanish from

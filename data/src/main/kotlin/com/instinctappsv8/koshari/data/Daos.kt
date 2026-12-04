@@ -19,6 +19,10 @@ interface AccountDao {
 
     @Query("SELECT COUNT(*) FROM account")
     fun count(): Int
+
+    /** Touches only the archived flag: opening link, limit and every other column stay as stored. */
+    @Query("UPDATE account SET archived = :archived WHERE id = :id")
+    fun setArchived(id: String, archived: Boolean): Int
 }
 
 @Dao
