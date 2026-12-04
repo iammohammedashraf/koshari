@@ -171,6 +171,16 @@ class CardStatementScreenshotTest {
     fun settle_panel_arabic() = renderSettle("statement-settle-ar", "3,312.75", null)
 
     @Test
+    @Config(qualifiers = "en-rGB")
+    fun settle_panel_english_overpay() = renderSettle("statement-settle-en-overpay", "5,000.00", null)
+
+    @Test
     @Config(qualifiers = "ar-rEG")
-    fun settle_panel_arabic_with_error() = renderSettle("statement-settle-ar-error", "5000", SettleError.NOT_RECORDED)
+    fun settle_panel_arabic_invalid_amount() =
+        renderSettle("statement-settle-ar-invalid", "abc", SettleError.AMOUNT_INVALID)
+
+    @Test
+    @Config(qualifiers = "ar-rEG")
+    fun settle_panel_arabic_funding_unavailable() =
+        renderSettle("statement-settle-ar-funding", "3,312.75", SettleError.FUNDING_UNAVAILABLE)
 }

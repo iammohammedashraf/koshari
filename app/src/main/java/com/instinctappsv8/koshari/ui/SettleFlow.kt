@@ -16,7 +16,9 @@ enum class SettleError {
     AMOUNT_INVALID,
     AMOUNT_NOT_POSITIVE,
     NO_FUNDING_ACCOUNT,
-    NOT_RECORDED,
+    FUNDING_UNAVAILABLE,
+    CARD_UNAVAILABLE,
+    ENTRY_REFUSED,
 }
 
 /** The result of one settle attempt: the posted transfer, or the reason nothing was posted. */
@@ -66,6 +68,11 @@ object SettleFlow {
     /**
      * Posts the payment and reports what happened. A refusal posts nothing: [SettleCard] saves
      * only after the transfer is accepted, so a refused attempt leaves the ledger untouched.
+     *
+     * Every refusal names its own cause. The account checks below cover what can change between
+     * the panel opening and the user confirming; [SettleError.ENTRY_REFUSED] is what is left when
+     * the store itself refuses the write (its integrity check, or a concurrent writer), and it says
+     * so rather than pretending to know which.
      */
     fun submit(
         repo: LedgerRepository,
@@ -79,12 +86,22 @@ object SettleFlow {
         val amount = parseAmount(amountText) ?: return SettleOutcome.Refused(SettleError.AMOUNT_INVALID)
         if (amount.minor <= 0) return SettleOutcome.Refused(SettleError.AMOUNT_NOT_POSITIVE)
         val from = fromAccountId ?: return SettleOutcome.Refused(SettleError.NO_FUNDING_ACCOUNT)
+        // The panel's account list is read when it opens, so an account can be archived or gone by
+        // the time the user confirms. Each of those is named rather than folded into one failure.
+        val accounts = repo.load().accounts
+        if (accounts[cardAccountId]?.archived != false) {
+            return SettleOutcome.Refused(SettleError.CARD_UNAVAILABLE)
+        }
+        val funding = accounts[from] ?: return SettleOutcome.Refused(SettleError.FUNDING_UNAVAILABLE)
+        if (funding.archived || funding.isLiability) {
+            return SettleOutcome.Refused(SettleError.FUNDING_UNAVAILABLE)
+        }
         return try {
             SettleOutcome.Posted(amount, SettleCard(repo)(cardAccountId, from, amount, date, createdAt))
         } catch (e: IllegalArgumentException) {
-            SettleOutcome.Refused(SettleError.NOT_RECORDED)
+            SettleOutcome.Refused(SettleError.ENTRY_REFUSED)
         } catch (e: ArithmeticException) {
-            SettleOutcome.Refused(SettleError.NOT_RECORDED)
+            SettleOutcome.Refused(SettleError.ENTRY_REFUSED)
         }
     }
 }
