@@ -47,11 +47,16 @@ class SmokeTest {
             rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Navigate to the other destination and back.
+        // Navigate to the other destination and back. The accounts list loads its rows off the main
+        // thread, so coming back means waiting for the row to appear in this composition rather than
+        // for the main thread to be idle: waitForIdle does not cover that reload, which is exactly
+        // how the first run of this lane failed.
         rule.onNodeWithText("Statements").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Accounts").performClick()
-        rule.waitForIdle()
+        rule.onAllNodesWithText("Accounts").onFirst().performClick()
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText("Wallet").assertExists()
     }
 }
