@@ -104,10 +104,12 @@ per-item transition spec:
   its own.
 - Press feedback starts on the down event, so a slow tap still feels connected.
 - Disabled surfaces do not animate and do not scale.
-- **Material indication stays.** The press scale is additional feedback, not a replacement for the
-  platform's indication. Removing the ripple would change a platform behaviour across the whole app,
-  and that is not a decision this document makes: it needs the Owner's separate approval. Until that
-  approval exists, tappable surfaces keep their indication and add the press scale.
+- **The platform indication question is open.** The press scale is additional feedback on the
+  surface; on its own it does not replace the platform's touch indication, and this document does not
+  decide whether the app removes Material indication anywhere. That question is with the Owner, and
+  it is settled once, here, when the ruling arrives. Until then this section is not a rule in either
+  direction: a screen does not remove indication on its own, and no screen adds a second feedback
+  layer on top of the press scale.
 
 ## 5. Lists, sheets, entrance and exit
 
