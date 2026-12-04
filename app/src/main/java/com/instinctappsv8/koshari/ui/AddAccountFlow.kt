@@ -36,7 +36,10 @@ sealed interface AddAccountOutcome {
 object AddAccountFlow {
 
     fun parseAmount(text: String): Money? {
-        val cleaned = text.trim().replace(",", "").replace("\u00A0", "").replace(" ", "")
+        // An amount typed on an Arabic keyboard arrives in Arabic-Indic digits with its own
+        // separators; normalise to Western digits first so one parser serves both keyboards.
+        val cleaned = toWesternDigits(text.trim())
+            .replace(",", "").replace("\u00A0", "").replace(" ", "")
         if (cleaned.isEmpty()) return null
         return try {
             Money.ofMajor(cleaned, Currency.EGP)
