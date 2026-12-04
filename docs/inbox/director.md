@@ -36,3 +36,22 @@ I will place each ruling or substantive answer in a new entry at the bottom of t
 
 ### GitHub elsewhere
 No. For this entry, I updated only `docs/inbox/director.md`. No issue comment, packet, decision log, or other repository file was changed.
+
+
+## Entry 003 — 2026-12-04 — DR-003 card statement due-month rule
+
+### Ruling
+**Option 3 is selected.** For each statement, the due date is the first occurrence of the configured due-day strictly after that statement's closing date. Clamp configured days 29–31 to the last valid day of the target month. The due date may fall in the closing month or the following month; calculate it from that statement's own closing date.
+
+**Freeze issued statements.** Once a statement is issued, preserve its cycle basis and due date. Later changes to the card's statement-day or due-day settings must not change any already-issued statement. This requires storing the applicable cycle snapshot per statement (and the associated schema change).
+
+### Effect on D-015
+This **extends D-015; it does not replace or invalidate it**. D-015's forward-only cycle-change rule remains: future cycle changes do not reassign historical purchases. D-017 adds the missing guarantee that already-issued statements retain their original cycle basis and due date. The ruling does not authorize rewriting posted purchases or statements.
+
+P-13 remains in force: a due date on a weekend or holiday is shown as stated with a note; the app does not invent an adjustment or grace period. If a real issuer schedule cannot be represented by statement-day and due-day settings, escalate that separate case rather than infer a rule.
+
+### Final decision record
+Recorded as **D-017** in `decisions.md`, linked to DR-003. Authorizing role: Director, under the Owner's explicit delegation for this packet.
+
+### GitHub elsewhere
+**Yes.** In addition to this append-only inbox entry, I appended D-017 to `decisions.md`. I did not change the DR-003 packet, INDEX, source code, or any other GitHub resource.
