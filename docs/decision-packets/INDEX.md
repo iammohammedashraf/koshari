@@ -29,4 +29,11 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | --- | --- | --- | --- |
 | none | | | |
 
+## Rulings recorded without a packet
+
+| D | Title | Source | Ruled |
+| --- | --- | --- | --- |
+| D-019 | Defaults on a fresh install | Director inbox Entry 006 | 2026-12-04 |
+| D-020 | Accounts screen navigation before F-127 | Director inbox Entry 007 | 2026-12-04 |
+
 Next ID: DR-005

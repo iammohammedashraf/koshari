@@ -176,3 +176,25 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Packet: DR-004
 - Status: active
 - Transcription note: the Director wrote Entry 005 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
+
+## D-019
+- Date: 2026-12-04
+- Decision and authorized scope: Defaults on a fresh install (Director inbox Entry 006). Koshari ships generic defaults, not the Owner's personal setup presented as the standard. The only pre-created account is one cash account, so a new user can record cash transactions immediately. Cards, pay-later records and every other account are created by the user. The category set stays the default starting set and stays editable; nothing here replaces or redesigns it.
+- Authorizing role: Director (Entry 006), answering the Owner's clarification request relayed by Main (2026-12-04)
+- Conditions and exclusions: No prepopulated personal or bank-specific accounts such as CIB, in shipped defaults or in any first-run path. Sample data in tests and renders may use CIB and Visa as examples, but nothing shipped may present them as standard. Cards and other user-defined financial items are user-configurable records, never fixed assumptions about the user's setup. Categories are not treated as immutable system definitions.
+- Related: F-001; F-003; F-004; F-041; D-015
+- Reference: Director inbox Entry 006
+- Packet: none (ruling issued in the Director's inbox, no packet opened)
+- Status: active
+- Transcription note: the Director wrote Entry 006 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
+
+## D-020
+- Date: 2026-12-04
+- Decision and authorized scope: Accounts screen navigation before F-127 (Director inbox Entry 007). The two-item Accounts / Statements bottom bar stays as a temporary placeholder until F-127, so Statements is reachable from the Accounts area. The full customisable navigation system is not built now.
+- Authorizing role: Director (Entry 007), answering Main's navigation question (2026-12-04)
+- Conditions and exclusions: Both destinations stay functional and reachable. The bar stays limited to Accounts and Statements. No parallel permanent navigation architecture and no broader customisation ahead of F-127. When F-127 is built the placeholder is replaced or absorbed into it, and it must not constrain F-127's design or become a second permanent navigation mechanism.
+- Related: F-127; D-019; F-001
+- Reference: Director inbox Entry 007
+- Packet: none (ruling issued in the Director's inbox, no packet opened)
+- Status: active
+- Transcription note: the Director wrote Entry 007 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.

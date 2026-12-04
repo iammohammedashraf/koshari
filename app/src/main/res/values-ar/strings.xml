@@ -54,4 +54,5 @@
     <string name="kind_deposit">وديعة</string>
     <string name="kind_card">بطاقة</string>
     <string name="kind_paylater">تقسيط</string>
+    <string name="default_cash_account">كاش</string>
 </resources>
