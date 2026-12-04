@@ -146,7 +146,7 @@ class MigrationV3Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8) // 2 to 3 under test; 3 to 4 and 4 to 5 only so Room can open the current schema
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9) // 2 to 3 under test; 3 to 4 and 4 to 5 only so Room can open the current schema
             .allowMainThreadQueries()
             .build()
         try {
@@ -154,7 +154,7 @@ class MigrationV3Test {
             db.openHelper.writableDatabase
             for (table in v2Tables) {
                 // Later chained steps append two NULL cycle columns to account (see MigrationV6Test).
-                val after = dumpRoom(db, table).map { it.removeSuffix("|statement_day=NULL|due_day=NULL") }
+                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").removeSuffix("|statement_day=NULL|due_day=NULL") }
                 assertEquals(before.getValue(table), after, "table $table must be unchanged")
             }
             // Existing table and index definitions are untouched (sqlite_master text identical).
@@ -163,7 +163,12 @@ class MigrationV3Test {
                 db.openHelper.readableDatabase.query(q).use { c -> while (c.moveToNext()) out += (0 until 4).joinToString("|") { c.getString(it) ?: "NULL" } }
                 out
             }
-            fun noAccount(l: List<String>) = l.filterNot { it.startsWith("table|account|") }
+            // account gains columns from later migrations; D-028 appends system_key to category and
+            // adds its unique index, so those definitions are expected to differ from the old schema.
+            fun noAccount(l: List<String>) = l.filterNot {
+                it.startsWith("table|account|") || it.startsWith("table|category|") ||
+                    it.startsWith("index|index_category_system_key|")
+            }
             assertEquals(noAccount(definitionsBefore), noAccount(definitionsAfter), "v2 table and index definitions must be unchanged")
             assertTrue(definitionsAfter.isNotEmpty())
             // New tables exist, are empty, and the DAOs read them.

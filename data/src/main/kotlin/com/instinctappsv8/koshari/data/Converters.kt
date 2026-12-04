@@ -52,6 +52,13 @@ fun Category.toEntity(): CategoryEntity = CategoryEntity(
     kind = kind.name,
     parentId = parentId,
     countsAsSpending = countsAsSpending,
+    // D-028: the opening-balance category is the one system-owned category, and its identity is
+    // what the unique index enforces. Every other category stays null.
+    systemKey = if (kind == CategoryKind.OPENING_BALANCE) {
+        CategoryEntity.OPENING_BALANCE_SYSTEM_KEY
+    } else {
+        null
+    },
 )
 
 fun CategoryEntity.toModel(): Category = Category(

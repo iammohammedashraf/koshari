@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import android.database.sqlite.SQLiteConstraintException
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
@@ -132,22 +133,35 @@ object AddAccountFlow {
         // Every validation is done above, so the only thing left that can touch the store is the
         // account itself. A zero opening balance posts nothing, so it needs no category and no read
         // of the ledger at all; a refused submission writes nothing.
+        fun create(category: OpeningCategory?): AddAccountOutcome = AddAccountOutcome.Created(
+            AddAccount(repo)(
+                name = name.trim(),
+                kind = kind,
+                openingBalance = opening,
+                openingCategoryId = category?.id ?: "",
+                date = today,
+                createdAt = createdAt,
+                creditLimit = limit,
+                statementDay = statementDay,
+                dueDay = dueDay,
+                newOpeningCategory = category?.toCreate,
+            ),
+        )
         return try {
-            val category = if (opening.isZero()) null else openingCategory(repo, openingCategoryName)
-            AddAccountOutcome.Created(
-                AddAccount(repo)(
-                    name = name.trim(),
-                    kind = kind,
-                    openingBalance = opening,
-                    openingCategoryId = category?.id ?: "",
-                    date = today,
-                    createdAt = createdAt,
-                    creditLimit = limit,
-                    statementDay = statementDay,
-                    dueDay = dueDay,
-                    newOpeningCategory = category?.toCreate,
-                ),
-            )
+            create(if (opening.isZero()) null else openingCategory(repo, openingCategoryName))
+        } catch (e: SQLiteConstraintException) {
+            // D-028: another first submission established the system category between our read and
+            // our write, and the database refused the second row. Nothing was written - the whole
+            // transaction rolled back - so re-read the canonical row and post against it. The user
+            // never sees a duplicate-category failure, and the invariant stays the database's.
+            val canonical = repo.load().categories.values
+                .filter { it.kind == CategoryKind.OPENING_BALANCE }
+                .minByOrNull { it.id }
+            if (canonical == null) {
+                AddAccountOutcome.Refused(AddAccountError.REFUSED)
+            } else {
+                create(OpeningCategory(canonical.id, null))
+            }
         } catch (e: IllegalArgumentException) {
             AddAccountOutcome.Refused(AddAccountError.REFUSED)
         } catch (e: ArithmeticException) {

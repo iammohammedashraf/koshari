@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.data.CategoryEntity
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerIntegrityException
 import com.instinctappsv8.koshari.data.LedgerStore
@@ -14,6 +15,7 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -126,19 +128,30 @@ class OpeningCategoryTransactionTest {
      */
     @Test
     fun an_existing_duplicate_opening_category_is_resolved_deterministically() {
-        val s = store()
-        s.saveCategories(
-            listOf(
-                Category(id = "ccc", name = "Opening balance", kind = CategoryKind.OPENING_BALANCE),
-                Category(id = "aaa", name = "Opening balance", kind = CategoryKind.OPENING_BALANCE),
-            ),
+        // Legacy duplicates can only be seeded through raw SQL now: the entity mapping marks every
+        // opening-balance row with the system key, so the unique index refuses a second one through
+        // the normal write path. That refusal is the point of D-028; this test is about which of two
+        // rows a database that already holds them resolves to.
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        db.openHelper.writableDatabase.execSQL(
+            "INSERT INTO category (id, name, kind, parent_id, counts_as_spending, system_key) " +
+                "VALUES ('ccc', 'Opening balance', 'OPENING_BALANCE', NULL, 1, NULL)",
         )
+        db.openHelper.writableDatabase.execSQL(
+            "INSERT INTO category (id, name, kind, parent_id, counts_as_spending, system_key) " +
+                "VALUES ('aaa', 'Opening balance', 'OPENING_BALANCE', NULL, 1, NULL)",
+        )
+        val s = LedgerStore(db)
         val outcome = submit(s, opening = "500")
         assertTrue("expected creation, got $outcome", outcome is AddAccountOutcome.Created)
         val ledger = s.load()
         assertEquals(2, ledger.categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
         val openingLeg = ledger.events.first().legs.first { it.categoryId != null }
         assertEquals("aaa", openingLeg.categoryId)
+        db.close()
     }
 
     @Test
@@ -148,5 +161,60 @@ class OpeningCategoryTransactionTest {
         assertTrue("a zero balance needs no ledger read, got $outcome", outcome is AddAccountOutcome.Created)
         assertEquals(1, s.load().accounts.size)
         assertTrue(s.load().categories.isEmpty())
+    }
+
+    /**
+     * D-028, the invariant Entry 016 asks for: two overlapping first submissions cannot leave two
+     * canonical opening-balance categories. The database's unique index is the enforcement, so one
+     * submission wins and the other either re-reads the canonical row or is refused as a typed
+     * refusal - never a second system row, never an orphan category.
+     */
+    @Test
+    fun two_overlapping_first_submissions_cannot_create_two_system_categories() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val repo = LedgerStore(db)
+        val start = CountDownLatch(1)
+        val outcomes = java.util.Collections.synchronizedList(mutableListOf<AddAccountOutcome>())
+        val threads = (1..2).map { i ->
+            Thread {
+                start.await()
+                outcomes += submit(repo, name = "Acct $i", opening = "100")
+            }.apply { start() }
+        }
+        start.countDown()
+        threads.forEach { it.join(20_000) }
+        val categories = db.categoryDao().all().filter { it.kind == "OPENING_BALANCE" }
+        assertEquals("the database allows exactly one opening-balance category", 1, categories.size)
+        assertEquals(
+            "the surviving category carries the system identity",
+            CategoryEntity.OPENING_BALANCE_SYSTEM_KEY,
+            categories.single().systemKey,
+        )
+        assertTrue(outcomes.isNotEmpty())
+        outcomes.forEach { outcome ->
+            if (outcome is AddAccountOutcome.Refused) {
+                assertEquals("a refusal is typed, never a crash", AddAccountError.REFUSED, outcome.error)
+            }
+        }
+        db.close()
+    }
+
+    /** A later submission reuses the canonical row instead of writing a second system category. */
+    @Test
+    fun a_second_account_reuses_the_canonical_system_category() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val repo = LedgerStore(db)
+        assertTrue(submit(repo, name = "CIB", opening = "100") is AddAccountOutcome.Created)
+        assertTrue(submit(repo, name = "Cash", kind = AccountKind.CASH, opening = "50") is AddAccountOutcome.Created)
+        val categories = db.categoryDao().all().filter { it.kind == "OPENING_BALANCE" }
+        assertEquals(1, categories.size)
+        assertEquals(CategoryEntity.OPENING_BALANCE_SYSTEM_KEY, categories.single().systemKey)
+        db.close()
     }
 }
