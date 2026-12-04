@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
@@ -37,7 +38,7 @@ import com.instinctappsv8.koshari.plans.CardStatement
 import com.instinctappsv8.koshari.plans.CardStatements
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,7 +79,7 @@ fun CardStatementScreen(
             if (card == null) {
                 Loaded(accounts, null, null, false)
             } else {
-                val closing = CardCycle.statementClosingFor(today, card.statementDay!!)
+                val closing = CardCycle.closingOnOrBefore(today, card.statementDay!!)
                 Loaded(
                     accounts = accounts,
                     selectedId = card.id,
@@ -165,23 +166,26 @@ private data class Loaded(
 
 @Composable
 private fun StatementBody(statement: CardStatement, issued: Boolean) {
-    val dateFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+    // A date with a month name: in Arabic the month is a strong right-to-left run, so the
+    // parts are never reordered by the bidi algorithm the way a bare 2027/02/05 can be.
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("d MMM yyyy", locale) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                stringResource(R.string.statement_title, dateFormat.format(statement.closing)),
+                stringResource(R.string.statement_title, dateValue(dateFormat.format(statement.closing))),
                 style = MaterialTheme.typography.titleMedium,
             )
             StatementRow(
                 stringResource(R.string.statement_period),
-                dateFormat.format(statement.periodStart) + " – " + dateFormat.format(statement.closing),
+                dateValue(dateFormat.format(statement.periodStart) + " – " + dateFormat.format(statement.closing)),
             )
             StatementRow(stringResource(R.string.statement_purchases), egp(statement.purchases))
             StatementRow(stringResource(R.string.statement_payments), egp(statement.paymentsInPeriod))
             StatementRow(stringResource(R.string.statement_owed_at_closing), egp(statement.owedAtClosing))
             StatementRow(stringResource(R.string.statement_paid_since), egp(statement.paidSinceClosing))
             StatementRow(stringResource(R.string.statement_remaining_due), egp(statement.remainingDue), emphasise = true)
-            StatementRow(stringResource(R.string.statement_due_date), dateFormat.format(statement.dueDate.date))
+            StatementRow(stringResource(R.string.statement_due_date), dateValue(dateFormat.format(statement.dueDate.date)))
             if (statement.dueDate.fallsOnWeekend) {
                 Text(stringResource(R.string.statement_due_weekend_note), style = MaterialTheme.typography.bodySmall)
             }
@@ -197,6 +201,8 @@ private fun StatementBody(statement: CardStatement, issued: Boolean) {
 private fun StatementRow(label: String, value: String, emphasise: Boolean = false) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
+        // Dates carry a month name, which keeps its own direction in either locale; amounts
+        // start with the Latin "EGP", so both read correctly without forcing a direction.
         Text(
             value,
             style = if (emphasise) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
@@ -231,5 +237,16 @@ private fun MinimumPaymentEntry(statement: CardStatement, onSave: (String) -> Un
     }
 }
 
-/** EGP with the currency's own decimals; the raw numeric string comes from Money.format(). */
+/**
+ * EGP with the currency's own decimals; the raw numeric string comes from Money.format().
+ * The Latin "EGP " prefix starts a strong left-to-right run, so the digits keep their order
+ * inside an Arabic layout without any explicit isolate characters.
+ */
 private fun egp(money: Money): String = "EGP " + money.format()
+
+/**
+ * A date shown in a row. The leading left-to-right mark (U+200E) gives the digits a strong
+ * LTR start, so an Arabic layout cannot reorder the parts around the separators
+ * ("2027/02/05" must never become "052027/02/").
+ */
+private fun dateValue(text: String): String = "\u200E" + text

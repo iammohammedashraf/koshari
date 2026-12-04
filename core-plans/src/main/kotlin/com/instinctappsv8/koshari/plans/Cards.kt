@@ -32,6 +32,16 @@ object CardCycle {
         else clampDay(closingDay, YearMonth.from(purchaseDate).plusMonths(1))
     }
 
+    /**
+     * The most recent closing date on or before [date]: the statement that has actually
+     * closed. [statementClosingFor] gives the closing of the period a date falls in, which
+     * is still in the future until the closing day arrives.
+     */
+    fun closingOnOrBefore(date: LocalDate, closingDay: Int): LocalDate {
+        val next = statementClosingFor(date, closingDay)
+        return if (next <= date) next else previousClosing(next, closingDay)
+    }
+
     /** The closing date of the statement before the one that closes on [closing]. */
     fun previousClosing(closing: LocalDate, closingDay: Int): LocalDate =
         clampDay(closingDay, YearMonth.from(closing).minusMonths(1))

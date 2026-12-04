@@ -102,4 +102,16 @@ class CardCycleTest {
         assertEquals(d("2027-03-31"), CardCycle.dueDateFor(d("2027-02-28"), 31))
         assertEquals(d("2027-02-28"), CardCycle.dueDateFor(d("2027-02-27"), 31))
     }
+
+    @Test
+    fun closing_on_or_before_returns_the_statement_that_has_closed() {
+        // Closing day 15: on the 20th the closed statement is the 15th, not the 15th of next month.
+        assertEquals(LocalDate.of(2027, 1, 15), CardCycle.closingOnOrBefore(LocalDate.of(2027, 1, 20), 15))
+        // On the closing day itself the statement that closes that day has closed.
+        assertEquals(LocalDate.of(2027, 1, 15), CardCycle.closingOnOrBefore(LocalDate.of(2027, 1, 15), 15))
+        // Before the closing day, the previous month's statement is the latest closed one.
+        assertEquals(LocalDate.of(2026, 12, 15), CardCycle.closingOnOrBefore(LocalDate.of(2027, 1, 10), 15))
+        // Clamping still applies at month ends: closing day 31 in February.
+        assertEquals(LocalDate.of(2027, 2, 28), CardCycle.closingOnOrBefore(LocalDate.of(2027, 3, 5), 31))
+    }
 }
