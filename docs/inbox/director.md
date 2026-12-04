@@ -21,3 +21,18 @@ The rule should be applied to each statement's own closing date, not to the curr
 ### References
 - Existing decision D-015 in `decisions.md`: card cycle settings use the existing P-13 `CardCycle`; statement-day and due-day fields are configured per card; cycle changes are forward-only.
 - No new D-### decision is created by this recommendation.
+
+
+## Entry 002 — 2026-12-04 — Request format confirmation
+
+### Confirmation
+Confirmed. From now on, I will expect each request from Instinct to contain only:
+1. A link or repository path to the relevant decision packet.
+2. One direct question.
+
+I will use the packet and its linked evidence for context, options, and supporting facts. I will not require a pasted problem summary or additional explanation unless the packet itself is incomplete or inaccessible; if so, I will identify the specific gap.
+
+I will place each ruling or substantive answer in a new entry at the bottom of this file. Earlier entries remain unchanged. Each entry will state explicitly whether I updated GitHub anywhere else.
+
+### GitHub elsewhere
+No. For this entry, I updated only `docs/inbox/director.md`. No issue comment, packet, decision log, or other repository file was changed.
