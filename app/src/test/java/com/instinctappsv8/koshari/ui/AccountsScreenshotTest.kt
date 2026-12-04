@@ -110,4 +110,14 @@ class AccountsScreenshotTest {
     @Test
     @Config(qualifiers = "ar-rEG")
     fun accounts_screen_arabic() = render("accounts-ar")
+
+    // A real phone is about 360dp wide, not the 1080dp the two cases above render at on a 1x density,
+    // so a row of chips has to be checked where it can actually overflow.
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
+    fun accounts_screen_narrow_english() = render("accounts-narrow-en")
+
+    @Test
+    @Config(qualifiers = "ar-rEG-w360dp-h640dp-xxhdpi")
+    fun accounts_screen_narrow_arabic() = render("accounts-narrow-ar")
 }
