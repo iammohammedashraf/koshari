@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_statements">Card statements</string>
+    <string name="card_statements_empty">No card has a statement day and due day set yet.</string>
+    <string name="statement_title">Statement closing %1$s</string>
+    <string name="statement_period">Statement period</string>
+    <string name="statement_purchases">Purchases</string>
+    <string name="statement_payments">Payments in the period</string>
+    <string name="statement_owed_at_closing">Owed at closing</string>
+    <string name="statement_paid_since">Paid since closing</string>
+    <string name="statement_remaining_due">Remaining due</string>
+    <string name="statement_due_date">Due date</string>
+    <string name="statement_due_weekend_note">The due date falls on a weekend. It is shown exactly as your statement states it.</string>
+    <string name="statement_frozen_note">This statement has been issued. Its cycle and due date are fixed and will not change if the card\'s cycle days are changed later.</string>
+    <string name="minimum_title">Minimum payment</string>
+    <string name="minimum_help">Type the minimum exactly as printed on your card issuer\'s statement. Koshari never calculates it.</string>
+    <string name="minimum_label">Minimum from your statement (EGP)</string>
+    <string name="minimum_save">Save</string>
+    <string name="minimum_stored">Saved for this statement: EGP %1$s</string>
+</resources>

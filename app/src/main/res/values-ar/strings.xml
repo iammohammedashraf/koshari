@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_statements">كشوف البطاقات</string>
+    <string name="card_statements_empty">لا توجد بطاقة محدَّد لها يوم إصدار ويوم استحقاق بعد.</string>
+    <string name="statement_title">كشف يُقفل في %1$s</string>
+    <string name="statement_period">فترة الكشف</string>
+    <string name="statement_purchases">المشتريات</string>
+    <string name="statement_payments">المدفوعات خلال الفترة</string>
+    <string name="statement_owed_at_closing">المستحق عند الإقفال</string>
+    <string name="statement_paid_since">المدفوع بعد الإقفال</string>
+    <string name="statement_remaining_due">المتبقي المستحق</string>
+    <string name="statement_due_date">تاريخ الاستحقاق</string>
+    <string name="statement_due_weekend_note">تاريخ الاستحقاق يقع في عطلة نهاية الأسبوع، ويُعرض كما ورد في كشفك تمامًا.</string>
+    <string name="statement_frozen_note">هذا الكشف صادر. دورته وتاريخ استحقاقه ثابتان ولا يتغيران إذا عُدِّلت أيام دورة البطاقة لاحقًا.</string>
+    <string name="minimum_title">الحد الأدنى للسداد</string>
+    <string name="minimum_help">اكتب الحد الأدنى كما هو مطبوع في كشف جهة إصدار بطاقتك. لا يحسبه كشري أبدًا.</string>
+    <string name="minimum_label">الحد الأدنى من كشفك (جنيه)</string>
+    <string name="minimum_save">حفظ</string>
+    <string name="minimum_stored">محفوظ لهذا الكشف: %1$s جنيه</string>
+</resources>

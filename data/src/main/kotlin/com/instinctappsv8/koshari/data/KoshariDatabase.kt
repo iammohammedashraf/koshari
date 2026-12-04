@@ -44,3 +44,13 @@ abstract class KoshariDatabase : RoomDatabase() {
     abstract fun statementMinimumDao(): StatementMinimumDao
     abstract fun issuedStatementDao(): IssuedStatementDao
 }
+
+/**
+ * Opens the on-device database with the committed migration chain, so an app upgrade
+ * migrates an existing file instead of throwing. Screens get their store from here;
+ * the ui module never sees Room.
+ */
+fun openKoshariDatabase(context: android.content.Context, name: String = "koshari.db"): KoshariDatabase =
+    androidx.room.Room.databaseBuilder(context, KoshariDatabase::class.java, name)
+        .addMigrations(*KOSHARI_MIGRATIONS)
+        .build()
