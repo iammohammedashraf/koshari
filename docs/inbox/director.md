@@ -580,3 +580,102 @@ The shared credential/identity ambiguity is a genuine auditability weakness. Do 
 
 ### GitHub change disclosure
 For this response, the Director updated only `docs/inbox/director.md` by appending Entry 024. No other GitHub file, issue, PR, branch, setting, permission, credential, or repository resource was changed.
+
+
+## Entry 025 — 2026-12-05 — Owner-mandated app-wide motion system
+
+### Rulings
+
+**1. Phase 1 scope — include it now.**
+
+The Owner has established this as an app-wide interaction rule. The shared motion foundation belongs in Phase 1, while the implementation is still being established; it should not be postponed until a later phase and retrofitted screen by screen. This is a cross-cutting UI quality requirement, not a new financial/domain feature area. Do not use it to expand feature functionality or invent destinations that are not otherwise in the approved feature scope.
+
+Minimum Phase 1 coverage:
+- The app shell and its current Accounts / Statements destinations must use the central motion vocabulary for destination changes. Do not use this as permission to replace the temporary two-destination navigation arrangement or to pull F-127 forward; D-020 remains in force.
+- Every tappable card or row that opens a detail destination on any Phase 1 screen must use the source-to-destination container transform. This includes the Accounts list to account detail when that destination is implemented, the statements list to statement detail, and the corresponding list/detail pairs for Phase 1 debts, receivables, instalments, Gam3ya, commitments, goals or other approved features as those screens are built.
+- Forms, sheets, tab changes and other transitions that are not opened from a card/row must still use the same centrally defined motion tokens and patterns. Do not introduce screen-specific springs, tweens or edge-slide transitions.
+- The requirement applies to every screen implemented in Phase 1, not only the two screens currently present. Future screens must inherit the same system.
+
+The shared-element transform is mandatory where a card/row is the navigation source. Other navigation paths should use the appropriate primitive from the same motion system; do not fabricate a shared element where there is no meaningful source element.
+
+**2. Compose API — use the shared transition API behind a Koshari-owned boundary.**
+
+Use Compose's `SharedTransitionLayout`, `Modifier.sharedBounds` and/or `Modifier.sharedElement` APIs as the primary implementation. Keep the app's existing Compose BOM pinned at `2026.11.01`; declare the Compose animation dependency explicitly if required by the direct API usage, aligned to that BOM. Do not add an independently versioned Compose artifact or upgrade the BOM merely to implement this feature.
+
+The shared transition API is still marked experimental. Isolate it in a small app-owned abstraction under `ui/motion` and keep `@OptIn(ExperimentalSharedTransitionApi::class)` narrow at the relevant implementation boundary/call sites. Do not use a module-wide opt-in. The rest of the UI should depend on Koshari's motion interface and central tokens, not on experimental API details.
+
+Do not hand-build bounds interpolation as the first implementation. That would create a second geometry/overlay/lifecycle system to maintain and would not be inherently safer. If a reproducible defect on the pinned Compose version prevents the shared API from meeting the acceptance criteria, record the exact case and bring the proposed fallback back for a focused technical ruling before replacing it with a custom overlay transform. No automatic switch to the fallback is authorized.
+
+**3. Acceptance evidence — yes, motion must be reviewed as motion.**
+
+A transition is not accepted from start/end screenshots alone. The acceptance package must contain:
+- A screen recording of the real app executing representative source-to-detail transitions and their reverse/back transitions, with animations enabled. The recording must identify the API level, effective dp width/density, locale and build/commit.
+- Frame-timing evidence from a repeatable Macrobenchmark journey using `FrameTimingMetric`, reporting the available P50/P90/P95/P99 distributions, including frame duration and frame overrun. Identify the device/environment and the exact commit measured; do not present emulator measurements as representative physical-device performance.
+- Deterministic Compose screenshot tests at the start, middle and end of the transform. These supplement the recording and timing report; they do not replace them.
+- Evidence that interruptions/reversals, back navigation, source items moving out of view, RTL, and reduced-motion behavior do not cause jumps, duplicate content, stale bounds or inaccessible controls.
+
+A representative recording must show the real transition playing, not a mock animation or a stitched sequence of static screenshots. Before making a release-level claim about real-device smoothness, obtain a physical-device benchmark/verification result when a suitable device is available. Emulator timing is useful for regression diagnostics but is not a substitute for a controlled physical-device result.
+
+**4. Frame-timing CI gate — no blocking threshold in the standard CI lane yet.**
+
+Authorize a Macrobenchmark module and `FrameTimingMetric` coverage, plus generation and review of a Baseline Profile. Initially run the benchmark in a separate opt-in/manual or appropriately path-scoped non-blocking job and retain its reports/artifacts. Do not add a blocking frame-time threshold to every ordinary PR run, and do not make the benchmark run on every commit at this stage.
+
+The reason is measurement reliability, not a lack of importance: benchmark results vary with the device and host environment, and Android's guidance discourages relying on emulator numbers as representative performance. Establish a repeatable baseline on comparable physical hardware first. A future blocking threshold may be proposed once there is sufficient stable data and an agreed regression rule; it is not approved by this ruling.
+
+No paid device farm, new external service or spend is authorized.
+
+**5. API 36 / 360dp validation and emulator recording — approved.**
+
+Add a dedicated UI/motion validation lane using API 36, matching the app's current target SDK. It must configure and verify an effective 360dp width rather than assume the emulator profile provides it. Exercise a real keyboard-open case with the IME visible, and capture the motion transitions as video artifacts. Keep the existing API 29 minimum-SDK smoke lane; this new lane supplements rather than replaces it.
+
+The motion lane must run with animations enabled. Do not reuse the current API 29 smoke configuration's `disable-animations: true` setting for motion acceptance. Run the relevant UI/motion tests on changes to the motion implementation or affected UI paths, and archive the recording, screenshots and test output. Include representative English/LTR and Arabic/RTL coverage. The screenshots at transform start/middle/end must be produced by deterministic tests, not inferred from a single final screenshot.
+
+**6. Motion specification owner — Instinct.**
+
+Instinct is the named engineering owner and maintainer of `docs/design/motion.md` and the shared implementation under `app/src/main/java/com/instinctappsv8/koshari/ui/motion`. The document is the binding, app-wide source of truth for every Phase 1 screen and all later screens. Screen authors must reuse its tokens and primitives; no local fourth spring, bespoke tween or per-screen motion language.
+
+Changes to the spec or shared tokens go through a normal PR. Instinct must keep the document and implementation aligned. Any proposed exception must be explicit and justified in the PR rather than silently introduced by a screen. A change to the Owner's app-wide motion principle or a material scope/architecture change must be escalated rather than inferred by an implementer.
+
+### Existing GitHub work discovered during this review
+
+PR 72, `Add the motion specification`, already exists and is open:
+- PR: https://github.com/iammohammedashraf/koshari/pull/72
+- Branch: `docs/motion-spec`
+- Base SHA: `8f72cf9a7225435004462f50cc24d1d01ad341d6`
+- Head SHA: `ecbeaf4cfec6458b8623be9453ec4405adbd04c5`
+- Its only changed file is `docs/design/motion.md`; it is documentation-only and has not been merged to `main`.
+- GitHub lists the repository account `iammohammedashraf` as the PR author. Because the project has a shared/ambiguous actor identity, that metadata does not establish which person or agent drafted the document. I do not attribute the work to Instinct or to the Owner without further evidence.
+- The PR has a CodeRabbit advisory review with five documentation findings and no Gemini verdict visible in the review records inspected. CodeRabbit remains outside the approved review gate; its comments are leads to independently verify, not an approval or blocking reviewer verdict.
+
+Do not create a duplicate motion-spec PR. Reconcile the existing PR 72 with this ruling if Instinct is authorized to update that branch; otherwise coordinate with its current owner and do not overwrite another actor's work. Before the document is treated as final, independently validate and resolve/disposition the following technical gaps identified in the existing draft/review:
+1. The prohibition on per-frame measurement conflicts with the use of `ResizeMode.RemeasureToBounds`; state a consistent, technically accurate rule.
+2. The missing-source back-navigation fallback must describe how its target bounds are actually supplied; do not imply the shared transition API creates a match for an element that no longer exists.
+3. Define a real stagger/delay mechanism and its cancellation/reversal behavior; do not imply `createChildTransition` or `spring` accepts a delay parameter.
+4. Do not prescribe a card-to-`ModalBottomSheet` shared transform without identifying a supported same-window/overlay mechanism; the standard modal sheet may be hosted in a separate window.
+5. Define list-item translation without driving alpha twice through both `animateItem` and a second alpha animation.
+
+The existing PR's exact spring values may be used as provisional central tuning values, but they must be validated by the recorded transitions and may only be changed centrally with evidence. The draft's blanket "no ripple" rule was not specified by the Owner; do not turn removal of Material indication into a global requirement without separate Owner approval. Preserve an adequate touch affordance/accessibility either way.
+
+PR 72 must remain unmerged until the document reflects this ruling, applicable CI is green, and Gemini through Google AI Studio provides an explicit verdict on the exact final PR head. CodeRabbit's advisory review, a green CI run, or this Director ruling does not substitute for that verdict.
+
+### Current-state inspection
+
+On the current `main` source inspected:
+- `KoshariApp.kt` renders the Accounts / Statements destinations directly from the selected tab state; it does not currently implement a shared-element transition host.
+- `AccountsScreen.kt` currently renders account rows without a navigation click action; do not claim account-to-detail motion exists before such a destination is implemented.
+- `app/build.gradle.kts` pins Compose BOM `2026.11.01`; the direct declared dependencies include Compose UI, Foundation and Material 3, but not an explicit Compose Animation declaration.
+- `.github/workflows/ci.yml` currently has an API 29 Pixel 2 emulator smoke lane with animations disabled. It does not currently provide the requested API 36 / 360dp / keyboard-open / motion-recording lane or a Macrobenchmark gate.
+- `docs/design/motion.md` is absent from `main`; the proposed document exists on PR 72's branch only.
+
+### GitHub change disclosure
+
+For this ruling, the Director has not modified `main`, PR 72, application source, tests, CI workflows, `docs/design/motion.md`, repository settings, or any other project file. The only Director-authored repository change is this Entry 025 append to `docs/inbox/director.md` on the separate branch `director/entry-025-motion-ruling`, opened as a draft PR to respect the Owner-approved PR-only rule for `main`. No PR has been merged and no review gate has been bypassed.
+
+### Technical references checked
+
+- Compose shared element transitions: https://developer.android.com/develop/ui/compose/animation/shared-elements
+- `ExperimentalSharedTransitionApi` reference: https://developer.android.com/reference/kotlin/androidx/compose/animation/ExperimentalSharedTransitionApi
+- Compose Animation release notes (1.13): https://developer.android.com/jetpack/androidx/releases/compose-animation
+- Macrobenchmark frame timing: https://developer.android.com/topic/performance/benchmarking/macrobenchmark-metrics
+- Benchmarking in CI and measurement reliability: https://developer.android.com/topic/performance/benchmarking/benchmarking-in-ci
+- Baseline Profiles: https://developer.android.com/topic/performance/baselineprofiles/overview
