@@ -432,7 +432,9 @@ class Ledger(
     }
 
     /**
-     * An edit is a reversal plus a new event (P-02); the original stays visible.
+     * An edit is a reversal plus a new event (P-02); the original stays visible. The original is
+     * reversed on its OWN effective date and the replacement is posted on its own date (P-11:
+     * as-of history stays right when the date moves earlier or later).
      * The replacement is fully validated BEFORE the original is reversed, so a
      * bad replacement leaves events and balances untouched.
      */
@@ -465,7 +467,7 @@ class Ledger(
         }
         apply(original.legs.map { it.copy(amount = -it.amount) })
         apply(replacement.legs)
-        reverse(eventId, replacement.effectiveDate, createdAt, note = "Edit of $eventId")
+        reverse(eventId, original.effectiveDate, createdAt, note = "Edit of $eventId")
         return post(replacement)
     }
 
