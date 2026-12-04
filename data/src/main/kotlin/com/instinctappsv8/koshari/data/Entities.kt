@@ -212,3 +212,61 @@ data class ProtectedEventOwnerEntity(
     @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
     @ColumnInfo(name = "entity_id") val entityId: String,
 )
+
+/**
+ * P-08 debts (data-layer Step 2.2a). One row per lent/borrowed debt. The tracking
+ * account is NOT a foreign key on purpose: the ledger binding is verified on load
+ * (LedgerIntegrity) and a missing account fails the load closed. bound_at_seq is the
+ * trail position at which the ledger bound the debt, restored so the child-event
+ * "posted after the debt" rule still holds after a restart.
+ */
+@Entity(tableName = "debt")
+@Serializable
+data class DebtEntity(
+    @PrimaryKey val id: String,
+    val direction: String,
+    val counterparty: String,
+    @ColumnInfo(name = "tracking_account_id") val trackingAccountId: String,
+    @ColumnInfo(name = "principal_minor") val principalMinor: Long,
+    val currency: String,
+    val date: String,
+    @ColumnInfo(name = "bound_at_seq") val boundAtSeq: Int,
+)
+
+@Entity(
+    tableName = "debt_settlement",
+    foreignKeys = [
+        ForeignKey(entity = DebtEntity::class, parentColumns = ["id"], childColumns = ["debt_id"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = LedgerEventEntity::class, parentColumns = ["id"], childColumns = ["event_id"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("debt_id"), Index("event_id", unique = true)],
+)
+@Serializable
+data class DebtSettlementEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "debt_id") val debtId: String,
+    val date: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    val kind: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "event_id") val eventId: String,
+)
+
+@Entity(
+    tableName = "debt_correction",
+    foreignKeys = [
+        ForeignKey(entity = DebtEntity::class, parentColumns = ["id"], childColumns = ["debt_id"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = LedgerEventEntity::class, parentColumns = ["id"], childColumns = ["reversal_event_id"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("debt_id"), Index("reversal_event_id", unique = true), Index("settlement_id", unique = true)],
+)
+@Serializable
+data class DebtCorrectionEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "debt_id") val debtId: String,
+    @ColumnInfo(name = "settlement_id") val settlementId: String,
+    val date: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    val reason: String,
+    @ColumnInfo(name = "reversal_event_id") val reversalEventId: String,
+)

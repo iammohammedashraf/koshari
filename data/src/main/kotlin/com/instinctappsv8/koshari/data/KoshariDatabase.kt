@@ -16,6 +16,9 @@ import androidx.room.RoomDatabase
         InstalmentRowEntity::class,
         ExpectedIncomeEntity::class,
         ProtectedEventOwnerEntity::class,
+        DebtEntity::class,
+        DebtSettlementEntity::class,
+        DebtCorrectionEntity::class,
     ],
     version = KoshariDatabase.DB_VERSION,
     exportSchema = true,
@@ -23,7 +26,7 @@ import androidx.room.RoomDatabase
 abstract class KoshariDatabase : RoomDatabase() {
     companion object {
         /** The Room schema version; the backup container rejects newer dumps. */
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
     }
 
     abstract fun accountDao(): AccountDao
@@ -32,4 +35,5 @@ abstract class KoshariDatabase : RoomDatabase() {
     abstract fun versionDao(): VersionDao
     abstract fun planDao(): PlanDao
     abstract fun expectedIncomeDao(): ExpectedIncomeDao
+    abstract fun debtDao(): DebtDao
 }

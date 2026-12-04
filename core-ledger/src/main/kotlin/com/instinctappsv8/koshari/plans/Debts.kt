@@ -196,6 +196,28 @@ private fun Ledger.requireTrackingMatches(debt: Debt) {
     }
 }
 
+/**
+ * Data layer, on load: runs the same fail-closed checks every posting runs
+ * (binding, settlements, corrections, dated outstanding, account balance) over a
+ * restored debt. Throws IllegalArgumentException when the debt does not match the ledger.
+ */
+@com.instinctappsv8.koshari.ledger.LedgerInternalApi
+fun Ledger.verifyRestoredDebt(debt: Debt) {
+    requireTrackingMatches(debt)
+    // The origin event is the one just before the bind position: it must be this debt's
+    // lend/borrow (direction, counterparty, date and principal), so the stored descriptive
+    // fields cannot drift from the money that actually moved.
+    val seq = persistedEntityBoundAt.getValue(debt.id)
+    require(seq >= 1) { "the debt has no origin event" }
+    val origin = events[seq - 1]
+    val note = if (debt.direction == DebtDirection.LENT) "Lent to ${debt.counterparty}" else "Borrowed from ${debt.counterparty}"
+    val leg = origin.legs.singleOrNull { it.accountId == debt.trackingAccountId }
+    val expectedLeg = if (debt.direction == DebtDirection.LENT) debt.principal else -debt.principal
+    require(origin.note == note && origin.effectiveDate == debt.date && leg?.amount == expectedLeg) {
+        "the debt does not match its origin event"
+    }
+}
+
 /** A debt's tracking account is dedicated to it: it starts at zero and has the right nature. */
 private fun Ledger.requireFreshTrackingAccount(accountId: String, direction: DebtDirection) {
     val account = requireNotNull(accounts[accountId]) { "unknown account $accountId" }

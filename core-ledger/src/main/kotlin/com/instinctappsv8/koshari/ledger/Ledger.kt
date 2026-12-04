@@ -81,6 +81,41 @@ class Ledger(
         entityBoundAt[entityId] = _events.size
     }
 
+    /** Event-trail position at which each entity was bound; the data layer persists it (debt.bound_at_seq). */
+    @LedgerInternalApi
+    val persistedEntityBoundAt: Map<String, Int> get() = entityBoundAt.toMap()
+
+    /**
+     * Trusted restore of one debt's ledger-side state (data layer only, right after
+     * [restoreWithIssuedStates]). Brings back exactly what [bindEntityAccount],
+     * [registerChildEvent] and a correction left in memory: the account binding with
+     * its fingerprint and trail position, the registered child events with their
+     * meta, and the corrected-child set. Every claim is re-checked against the
+     * restored trail with the same rules as the live path, so a tampered row fails
+     * closed instead of being believed. Nothing here posts an event.
+     */
+    @LedgerInternalApi
+    fun restoreEntityBinding(
+        entityId: String,
+        accountId: String,
+        fingerprint: String,
+        boundAtSeq: Int,
+        children: List<Triple<String, String, String>>, // childId, eventId, meta
+        correctedChildIds: Set<String>,
+    ) {
+        require(boundAtSeq in 0.._events.size) { "restore: bound position of $entityId is outside the trail" }
+        require(entityId !in entityFingerprints) { "restore: entity $entityId is already bound" }
+        require(accountId !in accountOwners) { "restore: account $accountId already belongs to another debt" }
+        require(accountId in accounts) { "restore: unknown account $accountId" }
+        require(entityId.isNotBlank() && fingerprint.isNotBlank()) { "restore: entity id and fingerprint are required" }
+        entityFingerprints[entityId] = fingerprint
+        accountOwners[accountId] = entityId
+        entityBoundAt[entityId] = boundAtSeq
+        for ((childId, eventId, meta) in children) registerChildEvent(entityId, childId, eventId, meta)
+        require(correctedChildIds.all { it in children.map { c -> c.first } }) { "restore: corrected child that is not registered" }
+        correctedChildIds.forEach { correctedChildren += entityId to it }
+    }
+
     fun requireEntityBinding(entityId: String, accountId: String, fingerprint: String) {
         require(entityFingerprints[entityId] == fingerprint && accountOwners[accountId] == entityId) {
             "$entityId was not issued by this ledger with these terms"

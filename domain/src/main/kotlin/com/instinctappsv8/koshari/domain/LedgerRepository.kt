@@ -85,4 +85,12 @@ interface LedgerRepository {
      */
     fun savePostingWithExpectedIncome(ledger: Ledger, fromSeqExclusive: Int, row: ExpectedIncome): Unit =
         throw UnsupportedOperationException("expected income is not supported by this repository")
+
+    /** P-08 debts (Step 2.2a). */
+    fun loadDebts(): List<com.instinctappsv8.koshari.plans.Debt> =
+        throw UnsupportedOperationException("debts are not supported by this repository")
+
+    /** Commits the posting tail and the debt (settlements, corrections) in ONE transaction. */
+    fun savePostingWithDebt(ledger: Ledger, fromSeqExclusive: Int, debt: com.instinctappsv8.koshari.plans.Debt): Unit =
+        throw UnsupportedOperationException("debts are not supported by this repository")
 }

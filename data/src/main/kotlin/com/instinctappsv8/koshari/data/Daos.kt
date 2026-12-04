@@ -143,3 +143,33 @@ interface ExpectedIncomeDao {
     @Query("SELECT * FROM protected_event_owner ORDER BY event_id")
     fun allOwners(): List<ProtectedEventOwnerEntity>
 }
+
+/** Debts with their settlements and corrections (data-layer Step 2.2a). */
+@Dao
+interface DebtDao {
+    @Upsert
+    fun upsertDebts(debts: List<DebtEntity>)
+
+    @Upsert
+    fun upsertSettlements(rows: List<DebtSettlementEntity>)
+
+    @Upsert
+    fun upsertCorrections(rows: List<DebtCorrectionEntity>)
+
+    @Query("SELECT * FROM debt ORDER BY rowid")
+    fun allDebts(): List<DebtEntity>
+
+    @Query("SELECT * FROM debt_settlement ORDER BY debt_id, date, created_at, id")
+    fun allSettlements(): List<DebtSettlementEntity>
+
+    @Query("SELECT * FROM debt_correction ORDER BY debt_id, date, created_at, id")
+    fun allCorrections(): List<DebtCorrectionEntity>
+
+    /** A debt, its settlements and corrections commit together. */
+    @Transaction
+    fun upsertDebtWithRows(debt: DebtEntity, settlements: List<DebtSettlementEntity>, corrections: List<DebtCorrectionEntity>) {
+        upsertDebts(listOf(debt))
+        upsertSettlements(settlements)
+        upsertCorrections(corrections)
+    }
+}
