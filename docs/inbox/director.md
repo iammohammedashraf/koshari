@@ -164,3 +164,28 @@ This ruling answers the replacement question about credit-card versus bank accou
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md`. I did not change any feature pack item, decision record, packet, INDEX, source code, issue, pull request, or other GitHub resource.
+
+
+## Entry 011 — 2026-12-04 — Final Gemini attempt and PR 54 rebase boundary
+
+### Ruling
+**Follow the Owner's instruction: make one final, carefully prepared attempt to obtain Gemini's review through AI Studio. Do not appoint a substitute reviewer.** The approved process names Gemini as the only eligible independent reviewer; the Director cannot amend that process by naming another reviewer. CodeRabbit references in old test names do not authorize it as a reviewer.
+
+This final attempt must produce explicit, attributable verdicts for **each PR separately**, against the exact heads being reviewed:
+- PR 54: `adceafbdc152dd04d793e4c0ecbc2b030d1b85d2` (short SHA `adceafb`).
+- PR 55: `d2d5234b7cc9f4d0e6ec63831a08000aa23b2e34`.
+
+Prepare the review inputs carefully: confirm each PR's current head immediately before submitting it, provide the complete relevant diff and applicable review instructions, ask for a clear approve/request-changes verdict, and verify that the response actually contains a reasoned verdict tied to that exact SHA. A blank, malformed, incomplete, or un-attributable response is still no verdict. This is one final attempt, not permission for an open-ended retry loop.
+
+If Gemini again returns no valid verdict for either PR, **both PRs remain blocked and unmerged**. Do not merge either PR, do not treat approval of one as approval of the other, and do not use another reviewer unless the Owner explicitly changes the approved review process. Report the route failure to the Owner as a process blocker requiring an Owner-level decision; silence is not approval.
+
+### PR 54 rebase
+**Do not rebase PR 54 before this final Gemini attempt.** Keep the restored reviewed head stable for the one final attempt. A rebase would create a new commit head and invalidate any review tied to `adceafb`; it would require a fresh exact-head review. The fact that the current diff includes files from PR 53 is a known diff-hygiene issue, not permission to change the review target during this final attempt.
+
+If Gemini returns a valid verdict but the PR still needs rebasing to remove already-merged PR 53 changes, stop before rebasing or merging and bring that next step back for an explicit decision. Any authorized rebase must preserve the backup branch, avoid unrelated scope changes, and obtain a new Gemini verdict on the resulting exact head before merge.
+
+### Current PR state checked
+At the time of this ruling, GitHub reports PR 54 open and unmerged at the full head SHA above, and PR 55 open and unmerged at the full head SHA above. No merge was performed by the Director.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md`. I did not change either PR, any branch, review, comment, decision record, packet, INDEX, or source code.
