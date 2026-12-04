@@ -282,3 +282,26 @@ This ruling does not amend D-002, D-009, D-012 or D-024, and does not authorize 
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md` by appending this entry. I did not change AddAccountFlow.kt, tests, decisions.md, PRs, branches, reviews, repository visibility, licensing, settings, or any other GitHub resource.
+
+
+## Entry 016 — 2026-12-04 — Enforce singleton opening-balance category identity
+
+### Ruling
+**Choose a database-enforced unique identity for the opening-balance system category, not an in-memory or DAO-only lock.** The invariant is that there is at most one canonical opening-balance category in a database, even under concurrent submissions. A process-local lock is insufficient across multiple processes/instances and does not make the invariant a database guarantee. A transaction/DAO lock may still be useful for orderly handling, but it is not the enforcement boundary.
+
+This is an authorized, narrowly-scoped persistence correction to the existing account-creation behavior, not a new product feature or a change to financial policy. It does require an additive schema migration. It does **not** authorize a broad uniqueness constraint on category display names, kinds, or parent/name combinations; users may legitimately have categories with the same visible name.
+
+### Required implementation shape
+- Give the system-owned opening-balance category a stable machine identity (for example, a nullable system key such as `opening_balance`) and enforce uniqueness on that identity with a database unique index. Do not use the localized/display name as the unique key.
+- The create path must attempt to establish that identity atomically. On a uniqueness conflict, re-read and use the canonical row; do not surface a duplicate-category failure to the user and do not create a second row.
+- Keep deterministic canonical selection for any pre-existing duplicates. Before writing the migration, inspect how the current category rows are identified in every supported locale and how references are stored.
+- The migration must be additive and data-preserving. Do not delete duplicate category rows, rewrite ledger history, silently reassign category references, or drop any existing category. If historical duplicate rows exist, retain them and their references; assign the system identity only to the deterministic canonical row (lowest stable id, consistent with the current implementation) and leave other rows intact/unmarked. If the migration cannot identify the canonical row safely, stop and report the ambiguity rather than guessing.
+- Update the Room entity, exported schema, database version, migration chain, and migration tests together. Test upgrade from every supported prior schema, including a fixture containing duplicate legacy opening-balance category rows; verify all rows and ledger references survive, exactly one canonical system identity exists, and subsequent concurrent first submissions converge on that row.
+- Add a concurrency regression test that proves two overlapping first submissions cannot create two canonical system categories. Also retain the existing atomic account/opening-event write guarantees and refusal tests.
+- Do not merge PR 66 until the migration, schema validation, data-preservation tests, concurrency test, CI and the required Gemini verdict on the exact final head all pass. The current branch/head and reported 595 green tests are not by themselves proof that this residual race is fixed.
+
+### Decision record
+A new decision entry is required because this authorizes a persistence-schema invariant and migration. Instinct should transcribe this ruling into the decisions log under the next available D-###, referencing this Entry 016. The decision must state the narrow system-key uniqueness invariant and the data-preservation constraints above. Do not edit the decisions log on the Director's behalf.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md` by appending this entry. I did not change source code, tests, schema files, migrations, decisions.md, PR 66, branches, reviews, or any other GitHub resource.
