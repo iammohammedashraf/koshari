@@ -19,6 +19,8 @@ jobs:
         run: bash ci/manifest-check.sh
       - name: Manifest-check self-test (proves the gate discriminates)
         run: bash ci/manifest-check-selftest.sh
+      - name: Evidence PDF extracts present (Director cannot open PDFs)
+        run: bash ci/evidence-check.sh
       - name: Unit tests
         run: gradle --no-daemon test
       - name: Build debug APK
