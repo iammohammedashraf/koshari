@@ -103,3 +103,12 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Reference: telegram 57994969
 - Status: active
 
+## D-012
+- Date: 2026-12-04
+- Decision and authorized scope: Governance and delegated authority matrix, and the extended decisions.md format (this file's entry fields). Owner holds final authority over product direction, scope expansion, security-risk acceptance, publication, licensing and exceptional permissions. Director reviews proposals, recommends, and exercises delegated approval within established boundaries. Instinct executes approved work autonomously, verifies, and escalates anything outside its authorization. Gemini is the independent reviewer. GPT is an additional, disclosed review-only pass.
+- Authorizing role: Owner, on Director proposal
+- Conditions and exclusions: Routine research, documentation, approved testing and already-authorized execution need no repeated approvals. Scope expansion, architecture changes, security-sensitive work, new dependencies, paid services, real user data, destructive actions and publication decisions still escalate. No existing permission is expanded. No additional AI model.
+- Related: process; decisions.md
+- Reference: Director proposal telegram 57999655; Owner approval telegram 58004369
+- Status: active
+
