@@ -345,14 +345,20 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             savePostingInside(ledger, fromSeqExclusive)
             val (row, links) = entry.toEntity()
             db.trashDao().insertEntryWithLinks(row, links)
+            // A trashed event that is not reversed exactly once would persist a database
+            // that can never load again, so the check runs here too, inside the transaction.
+            verifyStoredIntegrity()
+            verifyTrashIntegrity(db.eventDao().allEvents(), db.trashDao().allEntries(), db.trashDao().allLinks())
         }
     }
 
     /** P-18 restore: restored-events tail and trash-entry removal commit in ONE transaction. */
     override fun savePostingWithTrashRemoval(ledger: Ledger, fromSeqExclusive: Int, trashId: String) {
         db.runInTransaction {
+            // Purge appends no ledger event, so the watermark cannot tell a restore of an
+            // already-purged entry from a fresh one; the affected row count must.
+            require(db.trashDao().deleteEntry(trashId) == 1) { "unknown or already removed trash entry $trashId" }
             savePostingInside(ledger, fromSeqExclusive)
-            db.trashDao().deleteEntry(trashId)
         }
     }
 

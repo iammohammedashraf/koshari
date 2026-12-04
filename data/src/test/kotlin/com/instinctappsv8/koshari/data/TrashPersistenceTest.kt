@@ -216,6 +216,56 @@ class TrashPersistenceTest {
             "trash",
         )
 
+    @Test fun trashed_event_with_no_reversal_row_at_all_fails_load_closed() {
+        val (d, store) = open()
+        val ledger = seed(store)
+        deleteTransferWithFee(store, ledger)
+        // Both halves of the reversal are gone: no reversal rows and no reversed flag.
+        // The trash entry is then the only thing saying the event was deleted, so a
+        // flag-only check (reversed == (reversals == 1)) would wave this through.
+        sql(d, "DELETE FROM ledger_leg WHERE event_id IN (SELECT id FROM ledger_event WHERE kind = 'REVERSAL')")
+        sql(d, "DELETE FROM ledger_event WHERE kind = 'REVERSAL'")
+        sql(d, "UPDATE ledger_event SET reversed = 0 WHERE id IN (SELECT event_id FROM trash_entry_event)")
+        val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertTrue(ex.message!!.contains("not reversed exactly once"), ex.message)
+    }
+
+    @Test fun trash_entry_with_no_event_links_fails_load_closed() {
+        val (d, store) = open()
+        val ledger = seed(store)
+        deleteTransferWithFee(store, ledger)
+        // An entry with no links is corruption: loadTrash could never rebuild it and a
+        // restore of it would re-post nothing.
+        sql(d, "DELETE FROM trash_entry_event")
+        val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertTrue(ex.message!!.contains("has no event links"), ex.message)
+    }
+
+    @Test fun restore_of_an_already_purged_entry_is_refused_and_posts_nothing() {
+        val (d, store) = open()
+        val ledger = seed(store)
+        val entry = deleteTransferWithFee(store, ledger)
+        store.deleteTrashEntry(entry.id)
+        val maxSeq = d.eventDao().maxSeq()
+        // A restore screen opened before the purge still holds the entry id. Purge
+        // appends no ledger event, so the watermark alone would let this through.
+        val reloaded = store.load()
+        reloaded.postAll(
+            entry.events.map { e ->
+                e.copy(
+                    id = "restored-" + e.id,
+                    groupId = "grp-restored",
+                    createdAt = t0.plusSeconds(120),
+                    legs = e.legs.map { it.copy(id = "restored-" + it.id) },
+                )
+            },
+        )
+        assertFailsWith<IllegalArgumentException> { store.savePostingWithTrashRemoval(reloaded, maxSeq, entry.id) }
+        assertEquals(maxSeq, d.eventDao().maxSeq())
+        assertEquals(0, d.trashDao().count())
+        assertEquals(egp("20000.00"), store.load().balanceOf(cash.id))
+    }
+
     @Test fun backup_round_trips_trash_and_restores_into_empty_database() {
         val (d, store) = open()
         val ledger = seed(store)

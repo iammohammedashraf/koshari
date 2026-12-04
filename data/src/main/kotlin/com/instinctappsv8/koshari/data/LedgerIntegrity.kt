@@ -136,8 +136,20 @@ internal fun verifyTrashIntegrity(
             throw LedgerIntegrityException("integrity: event ${link.eventId} sits in more than one trash entry")
         }
         val reversals = eventRows.count { it.kind == EventKind.REVERSAL.name && it.reversesEventId == link.eventId }
-        if (event.reversed != (reversals == 1) || reversals > 1) {
+        // Both halves are required: the flag AND the one reversal row that carries it.
+        // Checking only that the two agree lets an event that is still active with no
+        // reversal row at all (reversed = false, reversals = 0) pass silently.
+        if (!event.reversed || reversals != 1) {
             throw LedgerIntegrityException("integrity: trashed event ${link.eventId} is not reversed exactly once")
+        }
+    }
+    // The loop above only sees entries that have links. An entry with no links is
+    // corruption too: loadTrash could never rebuild it, and a restore of it would
+    // re-post nothing.
+    val linkedTrashIds = linkRows.mapTo(HashSet()) { it.trashId }
+    for (row in trashRows) {
+        if (row.id !in linkedTrashIds) {
+            throw LedgerIntegrityException("integrity: trash entry ${row.id} has no event links")
         }
     }
 }
