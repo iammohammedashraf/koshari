@@ -67,11 +67,33 @@ fun Ledger.netWorthOn(date: LocalDate): Money =
         else acc + e.legs.filter { it.accountId != null }.fold(Money.zero(Currency.EGP)) { d, l -> d + l.amount }
     }
 
-/** Daily net worth from [from] to [to] inclusive (P-11 history). */
+/** Longest daily history range one call will compute (about ten years). */
+const val MAX_NET_WORTH_SPAN_DAYS = 3660L
+
+/**
+ * Daily net worth from [from] to [to] inclusive (P-11 history). One pass over
+ * the events (sorted by effective date) instead of a rescan per day, and a span
+ * cap so a bad range cannot allocate without bound.
+ */
 fun Ledger.netWorthSeries(from: LocalDate, to: LocalDate): List<Pair<LocalDate, Money>> {
     require(!to.isBefore(from)) { "history range ends before it starts" }
-    return generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }
-        .map { it to netWorthOn(it) }.toList()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(from, to)
+    require(days < MAX_NET_WORTH_SPAN_DAYS) { "history range is longer than $MAX_NET_WORTH_SPAN_DAYS days" }
+    val zero = Money.zero(Currency.EGP)
+    val sorted = events.sortedBy { it.effectiveDate }
+    var i = 0
+    var running = zero
+    fun delta(e: LedgerEvent) = e.legs.filter { it.accountId != null }.fold(zero) { d, l -> d + l.amount }
+    while (i < sorted.size && !sorted[i].effectiveDate.isAfter(from)) { running += delta(sorted[i]); i++ }
+    val out = ArrayList<Pair<LocalDate, Money>>(days.toInt() + 1)
+    var day = from
+    while (true) {
+        out += day to running
+        if (day == to) break
+        day = day.plusDays(1)
+        while (i < sorted.size && !sorted[i].effectiveDate.isAfter(day)) { running += delta(sorted[i]); i++ }
+    }
+    return out
 }
 
 /**
@@ -88,6 +110,9 @@ fun Ledger.possibleDuplicates(
     windowDays: Long = 1,
 ): List<LedgerEvent> {
     require(kind == EventKind.EXPENSE || kind == EventKind.INCOME) { "duplicate check applies to expense and income" }
+    require(windowDays >= 0) { "duplicate window cannot be negative, got $windowDays" }
+    Koshari10.requireEgp(amount)
+    require(amount > Money.zero(Currency.EGP)) { "amount must be positive, got ${amount.format()}" }
     val reversed = persistedReversedEventIds
     val signed = if (kind == EventKind.EXPENSE) -amount else amount
     return events.filter { e ->

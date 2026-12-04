@@ -327,3 +327,19 @@ class NetWorthHistory(private val repo: LedgerRepository) {
     operator fun invoke(from: LocalDate, to: LocalDate): List<Pair<LocalDate, Money>> =
         repo.load().netWorthSeries(from, to)
 }
+
+/**
+ * F-001: archive or restore an account. Refused for a debt's tracking account (its
+ * lifecycle belongs to the debt operations). Balance and history are untouched; the
+ * ledger refuses new postings to an archived account. Idempotent.
+ */
+class ArchiveAccount(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, archived: Boolean = true) {
+        val ledger = repo.load()
+        require(accountId in ledger.accounts) { "unknown account $accountId" }
+        require(!archived || !ledger.isAccountBound(accountId)) {
+            "a debt's tracking account cannot be archived; close the debt first"
+        }
+        repo.setAccountArchived(accountId, archived)
+    }
+}

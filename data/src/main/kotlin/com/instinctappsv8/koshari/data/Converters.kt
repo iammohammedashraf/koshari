@@ -25,6 +25,7 @@ fun Account.toEntity(openingEventId: String? = null): AccountEntity = AccountEnt
     currency = Currency.EGP.code,
     creditLimitMinor = creditLimit?.minor,
     openingEventId = openingEventId,
+    archived = archived,
 )
 
 fun AccountEntity.toModel(): Account {
@@ -37,6 +38,7 @@ fun AccountEntity.toModel(): Account {
         name = name,
         kind = AccountKind.valueOf(kind),
         creditLimit = creditLimitMinor?.let { Money(it, Currency.EGP) },
+        archived = archived,
     )
 }
 

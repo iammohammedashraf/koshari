@@ -32,7 +32,7 @@ class SplitsTest {
 
     @Test fun `1000 split into three equal parts is 333_34 + 333_33 + 333_33 and adds back exactly`() {
         val l = ledger()
-        val parts = egp("1000.00").split(3).mapIndexed { i, m -> SplitPart(listOf("cat-food", "cat-home", "cat-food")[i] + "", m) }
+        val parts = egp("1000.00").split(3).mapIndexed { i, m -> SplitPart(listOf("cat-food", "cat-home", "cat-food")[i], m) }
         // two parts share a category: legs are separate, spending is summed per category
         val e = l.postSplitExpense(listOf(SplitPart("cash", egp("1000.00"))), parts, d2, t.plusSeconds(5))
         assertEquals(listOf(egp("333.34"), egp("333.33"), egp("333.33")), e.legs.filter { it.categoryId != null }.map { it.amount })
@@ -115,5 +115,41 @@ class SplitsTest {
         l.reverse(e.id, d2, t.plusSeconds(9))
         assertTrue(l.possibleDuplicates(EventKind.EXPENSE, "cash", "cat-food", egp("45.00"), d2).isEmpty())
         assertFailsWith<IllegalArgumentException> { l.possibleDuplicates(EventKind.TRANSFER, "cash", "cat-food", egp("1.00"), d2) }
+    }
+
+    @Test fun `series equals per-day netWorthOn over a busy range and the span is capped`() {
+        val l = ledger()
+        l.postExpense("cash", "cat-food", egp("10.00"), d2, t.plusSeconds(5))
+        val back = l.postIncome("bank", "cat-pay", egp("7.00"), d1.minusDays(3), t.plusSeconds(6))
+        l.reverse(back.id, d3, t.plusSeconds(7))
+        val from = d1.minusDays(5); val to = d1.plusDays(10)
+        val series = l.netWorthSeries(from, to)
+        assertEquals(16, series.size)
+        series.forEach { (day, nw) -> assertEquals(l.netWorthOn(day), nw, "day $day") }
+        assertFailsWith<IllegalArgumentException> { l.netWorthSeries(d1, d1.plusDays(MAX_NET_WORTH_SPAN_DAYS)) }
+        assertEquals(1, l.netWorthSeries(d1, d1).size)
+    }
+
+    @Test fun `duplicate check validates window and amount`() {
+        val l = ledger()
+        assertFailsWith<IllegalArgumentException> { l.possibleDuplicates(EventKind.EXPENSE, "cash", "cat-food", egp("1.00"), d2, windowDays = -1) }
+        assertFailsWith<IllegalArgumentException> { l.possibleDuplicates(EventKind.EXPENSE, "cash", "cat-food", Money.zero(Currency.EGP), d2) }
+    }
+
+    @Test fun `an archived account refuses every new posting kind but keeps balance in net worth`() {
+        val l = Ledger(
+            listOf(cash.copy(archived = true), bank).associateBy { it.id },
+            listOf(opening, food, home, pay).associateBy { it.id },
+        )
+        l.postOpeningBalance("bank", egp("100.00"), "cat-open", d1, t)
+        assertFailsWith<IllegalArgumentException> { l.postExpense("cash", "cat-food", egp("1.00"), d2, t) }
+        assertFailsWith<IllegalArgumentException> { l.postIncome("cash", "cat-pay", egp("1.00"), d2, t) }
+        assertFailsWith<IllegalArgumentException> { l.postTransfer("bank", "cash", egp("1.00"), d2, t) }
+        assertFailsWith<IllegalArgumentException> { l.postOpeningBalance("cash", egp("1.00"), "cat-open", d2, t) }
+        assertFailsWith<IllegalArgumentException> {
+            l.postSplitExpense(listOf(SplitPart("bank", egp("1.00")), SplitPart("cash", egp("1.00"))), listOf(SplitPart("cat-food", egp("2.00"))), d2, t)
+        }
+        assertEquals(1, l.events.size)
+        assertEquals(egp("100.00"), l.balanceOf("bank"))
     }
 }

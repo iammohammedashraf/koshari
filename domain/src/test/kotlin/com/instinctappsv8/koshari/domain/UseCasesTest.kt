@@ -86,6 +86,11 @@ private class FakeLedgerRepository : LedgerRepository {
         this.openingEventIds.putAll(openingEventIds)
     }
 
+    override fun setAccountArchived(accountId: String, archived: Boolean) {
+        val a = accounts[accountId] ?: error("unknown account $accountId")
+        accounts[accountId] = a.copy(archived = archived)
+    }
+
     override fun saveCategories(categories: Collection<Category>) {
         categories.forEach { this.categories[it.id] = it }
     }
@@ -514,5 +519,41 @@ class Milestone21UseCasesTest {
         assertEquals(2, series.size)
         assertEquals(repo.load().netWorth(), series.last().second)
         assertEquals(n, repo.eventCount())
+    }
+}
+
+class ArchiveAccountTest {
+    private val date = LocalDate.of(2026, 12, 2)
+    private val now: Instant = Instant.parse("2026-12-02T08:00:00Z")
+
+    @Test
+    fun `archived account keeps balance and history, refuses new postings, allows reversal and restore`() {
+        val (repo, _) = seededRepo()
+        AddAccount(repo)("Wallet", AccountKind.CASH, egp(500), "cat-opening", date, now)
+        val wallet = repo.accounts.values.first { it.name == "Wallet" }
+        val spend = AddExpense(repo)(wallet.id, "cat-food", egp(50), date, now.plusSeconds(1))
+        ArchiveAccount(repo)(wallet.id)
+        ArchiveAccount(repo)(wallet.id) // idempotent
+        val l = repo.load()
+        assertEquals(egp(450), l.balanceOf(wallet.id))
+        assertEquals(l.netWorth(), egp(450))
+        val n = repo.eventCount()
+        assertFailsWith<IllegalArgumentException> { AddExpense(repo)(wallet.id, "cat-food", egp(1), date, now.plusSeconds(2)) }
+        assertFailsWith<IllegalArgumentException> { AddIncome(repo)(wallet.id, "cat-salary", egp(1), date, now.plusSeconds(2)) }
+        assertFailsWith<IllegalArgumentException> { EditTransaction(repo)(spend.id, egp(60), date, "cat-food", now.plusSeconds(3)) }
+        assertEquals(n, repo.eventCount())
+        // a rejected edit left the original active
+        assertEquals(egp(450), repo.load().balanceOf(wallet.id))
+        ReverseTransaction(repo)(spend.id, date, now.plusSeconds(4))
+        assertEquals(egp(500), repo.load().balanceOf(wallet.id))
+        ArchiveAccount(repo)(wallet.id, archived = false)
+        AddExpense(repo)(wallet.id, "cat-food", egp(5), date, now.plusSeconds(5))
+        assertEquals(egp(495), repo.load().balanceOf(wallet.id))
+    }
+
+    @Test
+    fun `unknown account is rejected`() {
+        val (repo, _) = seededRepo()
+        assertFailsWith<IllegalArgumentException> { ArchiveAccount(repo)("nope") }
     }
 }
