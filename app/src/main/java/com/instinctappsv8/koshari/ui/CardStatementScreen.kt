@@ -15,9 +15,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -36,6 +38,9 @@ import com.instinctappsv8.koshari.plans.CardStatements
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * F-003/F-070 card statement view.
@@ -46,16 +51,48 @@ import java.time.format.FormatStyle
  * current cycle when it has not. Nothing on this screen is calculated for the user:
  * the minimum payment is the figure they typed from the issuer's statement
  * (DR-002 option 3, D-016) and is shown exactly as stored.
+ *
+ * Every store call runs off the main thread: Room refuses main-thread queries, and a
+ * screen must never block the frame.
  */
 @Composable
 fun CardStatementScreen(
     repo: LedgerRepository,
     today: LocalDate = LocalDate.now(),
 ) {
-    val cards = remember { repo.load().accounts.values.filter(CardStatements::hasCycle).sortedBy { it.name } }
-    var selectedId by remember { mutableStateOf(cards.firstOrNull()?.id) }
+    val scope = rememberCoroutineScope()
+    var cards by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var loadedOnce by remember { mutableStateOf(false) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var statement by remember { mutableStateOf<CardStatement?>(null) }
+    var issued by remember { mutableStateOf(false) }
     var reloads by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(reloads, selectedId) {
+        val loaded = withContext(Dispatchers.IO) {
+            val accounts = repo.load().accounts.values
+                .filter(CardStatements::hasCycle)
+                .sortedBy { it.name }
+            val card = accounts.firstOrNull { it.id == selectedId } ?: accounts.firstOrNull()
+            if (card == null) {
+                Loaded(accounts, null, null, false)
+            } else {
+                val closing = CardCycle.statementClosingFor(today, card.statementDay!!)
+                Loaded(
+                    accounts = accounts,
+                    selectedId = card.id,
+                    statement = GetCardStatement(repo)(card.id, closing, today),
+                    issued = repo.loadIssuedStatement(card.id, closing) != null,
+                )
+            }
+        }
+        cards = loaded.accounts
+        selectedId = loaded.selectedId
+        statement = loaded.statement
+        issued = loaded.issued
+        loadedOnce = true
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -63,7 +100,7 @@ fun CardStatementScreen(
     ) {
         Text(stringResource(R.string.card_statements), style = MaterialTheme.typography.headlineSmall)
 
-        if (cards.isEmpty()) {
+        if (loadedOnce && cards.isEmpty()) {
             Text(stringResource(R.string.card_statements_empty), style = MaterialTheme.typography.bodyLarge)
             return@Column
         }
@@ -78,43 +115,53 @@ fun CardStatementScreen(
             }
         }
 
-        val card = cards.firstOrNull { it.id == selectedId } ?: cards.first()
-        val closing = CardCycle.statementClosingFor(today, card.statementDay!!)
-        // reloads is read so the whole block recomputes after the user saves a figure.
-        val statement = remember(card.id, closing, reloads) {
-            GetCardStatement(repo)(card.id, closing, today)
+        val current = statement
+        if (current != null) {
+            StatementBody(statement = current, issued = issued)
+
+            HorizontalDivider()
+
+            MinimumPaymentEntry(
+                statement = current,
+                onSave = { typed ->
+                    val id = current.accountId
+                    val closing = current.closing
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                SetStatementMinimum(repo)(
+                                    id,
+                                    closing,
+                                    if (typed.isBlank()) null else Money.ofMajor(typed.trim(), Currency.EGP),
+                                    System.currentTimeMillis(),
+                                )
+                            }
+                            message = null
+                            reloads++
+                        } catch (e: IllegalArgumentException) {
+                            message = e.message
+                        } catch (e: ArithmeticException) {
+                            message = e.message
+                        }
+                    }
+                },
+            )
         }
-        val issued = remember(card.id, closing, reloads) { repo.loadIssuedStatement(card.id, closing) }
 
-        StatementBody(statement = statement, issued = issued != null)
-
-        HorizontalDivider()
-
-        MinimumPaymentEntry(
-            statement = statement,
-            onSave = { typed ->
-                try {
-                    SetStatementMinimum(repo)(
-                        card.id,
-                        closing,
-                        if (typed.isBlank()) null else Money.ofMajor(typed.trim(), Currency.EGP),
-                        System.currentTimeMillis(),
-                    )
-                    message = null
-                    reloads++
-                } catch (e: IllegalArgumentException) {
-                    message = e.message
-                } catch (e: ArithmeticException) {
-                    message = e.message
-                }
-            },
-        )
-
-        message?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        val shown = message
+        if (shown != null) {
+            Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
     }
 }
+
+/** One load of the screen's data, produced off the main thread. */
+private data class Loaded(
+    val accounts: List<Account>,
+    val selectedId: String?,
+    val statement: CardStatement?,
+    val issued: Boolean,
+)
 
 @Composable
 private fun StatementBody(statement: CardStatement, issued: Boolean) {
