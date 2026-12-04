@@ -31,6 +31,8 @@ None. This is a policy question, not a code review. Implementation PRs for 2.4 w
 - Builder's gap report (options block): [evidence/01-builder-options.md](evidence/01-builder-options.md)
 - Owner ruling: [evidence/02-owner-ruling.md](evidence/02-owner-ruling.md)
 - Prior hold on financial-correctness code: ruling 55924059 (see decisions.md)
+- Image access probe (synthetic, no real data; 480x240 red/green/blue bands with the text "ACCESS PROBE PNG-7Q2 - no real data"): [evidence/03-access-probe.png](evidence/03-access-probe.png)
+- PDF access probe (synthetic, no real data; one page with the text "ACCESS PROBE PDF-3K9 - no real data" and a red triangle): [evidence/04-access-probe.pdf](evidence/04-access-probe.pdf)
 - Control Room: https://github.com/iammohammedashraf/koshari/issues/3
 
 ## 7. Risks, assumptions, unknowns

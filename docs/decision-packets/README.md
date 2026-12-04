@@ -45,9 +45,29 @@ Credentials, signing keys, personal financial data, real user data. Redact befor
 - Link PRs, commits and comments by full URL. For code, link a commit SHA, not a branch.
 - Big files: if evidence outgrows the repo, stop and ask the Owner about extra storage. Do not connect any service.
 
-## Known limitation
+## Director access: verified results and limits
 
-What the Director's ChatGPT GitHub connector can read (files, PR and issue comments, milestones, images, PDFs) has been verified only for what DR-001 tests. See the "Director access check" in DR-001 and keep this section updated with the result.
+Verified 2026-12-04 by the Director through the ChatGPT GitHub connector only (DR-001 access check):
+
+| Capability | Result |
+| --- | --- |
+| Repo files (INDEX, README, packets, evidence, decisions.md) | Works |
+| Issues #3 and #33, and issue comments | Works |
+| PR metadata, diffs, commit list, labels | Works |
+| PR discussion comments | Works |
+| PR review submissions and inline review threads | Not returned by the connector |
+| Milestones | Not verified through the connector route |
+| Images (PNG) | Being tested: DR-001/evidence/03-access-probe.png. Result recorded below |
+| PDFs | Being tested: DR-001/evidence/04-access-probe.pdf. Result recorded below |
+
+Probe result (fill in after the Director retest): image readable yes/no, what he saw: ___
+
+### Fallbacks (no Owner relaying needed)
+
+- Review verdicts: Instinct copies each verdict verbatim into the packet as text (reviewer, exact head SHA, verdict, findings), because review submissions and inline threads may not be visible. Post the verdict as a plain PR comment as well, since discussion comments are readable. Keep the review-comment URL as a pointer only; it is for human audit and may not open for the Director.
+- Milestones: do not rely on them. Phase and step live in packet.md ("Related") and in issue titles and labels. Add a milestone only as a convenience copy.
+- Images: if the probe is unreadable, the packet describes each screenshot in text (what it shows, what to check) and the image stays as audit evidence. PDF reports are mirrored as Markdown.
+- Extra storage is not assumed. If these fallbacks are not enough, that is an Owner decision.
 
 ## Labels
 
