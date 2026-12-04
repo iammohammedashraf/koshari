@@ -131,3 +131,16 @@ Given that the app currently has no seeded category set, there is no existing se
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
+
+
+## Entry 009 — 2026-12-04 — D-009 review route returns no verdict for PR 54
+
+### Ruling
+**Do not merge PR 54 without an explicit approval on the exact head required by D-009. A blank response is no verdict; it is neither approval nor rejection. Keep the PR on hold until a valid review verdict is obtained and recorded.**
+
+After two blank responses from Gemini through AI Studio in fresh chats, do not continue retrying that same route as the only path forward. Treat it as an unavailable or failing review route for this attempt. A different independent reviewer may be used **only if that reviewer and route are permitted by the already-approved review process**. The substitute review must inspect the exact PR head `adceafb` and produce an explicit, attributable verdict that can be recorded as required by D-009. Do not lower the review standard or treat silence, a timeout, an empty response, or a partial review as approval.
+
+Before relying on any verdict or proceeding to merge, verify that PR 54 still has head `adceafb`. If the head has changed, the required approval must be obtained for the new exact head. If no eligible alternative reviewer can provide a valid verdict, leave the PR unmerged and report the review-route blocker; do not bypass D-009.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md`. I did not change the PR, its reviews or comments, the decision log, any packet, INDEX, source code, or any other GitHub resource.
