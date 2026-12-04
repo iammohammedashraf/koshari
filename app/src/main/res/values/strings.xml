@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Koshari</string>
     <string name="card_statements">Card statements</string>
     <string name="card_statements_empty">No card has a statement day and due day set yet.</string>
     <string name="statement_title">Statement closing %1$s</string>
@@ -14,6 +15,21 @@
     <string name="statement_frozen_note">This statement has been issued. Its cycle and due date are fixed and will not change if the card\'s cycle days are changed later.</string>
     <string name="statement_draft_note">Draft. Review the statement, then issue it to fix its cycle and due date.</string>
     <string name="statement_issue_action">Issue statement</string>
+    <string name="settle_action">Settle card</string>
+    <string name="settle_title">Settle this card</string>
+    <string name="settle_help">A card payment is a transfer from your account to the card. It is not an expense and it does not change your net worth.</string>
+    <string name="settle_amount_label">Amount to pay (EGP)</string>
+    <string name="settle_from_label">Pay from</string>
+    <string name="settle_summary">You will pay %1$s from %2$s today, %3$s.</string>
+    <string name="settle_exceeds_note">This is more than the statement\'s remaining due. The extra becomes a credit on the card.</string>
+    <string name="settle_confirm">Confirm payment</string>
+    <string name="settle_cancel">Cancel</string>
+    <string name="settle_done">Paid %1$s to this card.</string>
+    <string name="settle_no_funding">Add a cash, bank or wallet account to pay from.</string>
+    <string name="settle_err_blank">Enter the amount you paid.</string>
+    <string name="settle_err_invalid">That is not a number. Type it like 1250.50.</string>
+    <string name="settle_err_not_positive">The amount must be more than zero.</string>
+    <string name="settle_err_failed">The payment was not recorded. Nothing changed.</string>
     <string name="minimum_title">Minimum payment</string>
     <string name="minimum_help">Type the minimum exactly as printed on your card issuer\'s statement. Koshari never calculates it.</string>
     <string name="minimum_label">Minimum from your statement (EGP)</string>

@@ -1,22 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_statements">كشوف البطاقات</string>
-    <string name="card_statements_empty">لا توجد بطاقة محدَّد لها يوم إصدار ويوم استحقاق بعد.</string>
-    <string name="statement_title">كشف يُقفل في %1$s</string>
-    <string name="statement_period">فترة الكشف</string>
+    <string name="app_name">كشري</string>
+    <string name="card_statements">كشوف حساب البطاقات</string>
+    <string name="card_statements_empty">لا توجد بطاقة لها يوم كشف ويوم استحقاق بعد.</string>
+    <string name="statement_title">كشف حساب يُقفل في %1$s</string>
+    <string name="statement_period">فترة كشف الحساب</string>
     <string name="statement_purchases">المشتريات</string>
     <string name="statement_payments">المدفوعات خلال الفترة</string>
     <string name="statement_owed_at_closing">المستحق عند الإقفال</string>
     <string name="statement_paid_since">المدفوع بعد الإقفال</string>
     <string name="statement_remaining_due">المتبقي المستحق</string>
     <string name="statement_due_date">تاريخ الاستحقاق</string>
-    <string name="statement_due_weekend_note">تاريخ الاستحقاق يقع في عطلة نهاية الأسبوع، ويُعرض كما ورد في كشفك تمامًا.</string>
+    <string name="statement_due_weekend_note">تاريخ الاستحقاق يقع في عطلة نهاية الأسبوع. يُعرض كما ورد في كشفك تمامًا.</string>
     <string name="statement_frozen_note">هذا الكشف صادر. دورته وتاريخ استحقاقه ثابتان ولا يتغيران إذا عُدِّلت أيام دورة البطاقة لاحقًا.</string>
     <string name="statement_draft_note">مسودة. راجع الكشف ثم أصدره لتثبيت دورته وتاريخ استحقاقه.</string>
-    <string name="statement_issue_action">إصدار الكشف</string>
+    <string name="statement_issue_action">أصدر الكشف</string>
+    <string name="settle_action">سدد البطاقة</string>
+    <string name="settle_title">سداد هذه البطاقة</string>
+    <string name="settle_help">سداد البطاقة تحويل من حسابك إلى البطاقة. ليس مصروفًا ولا يغيّر صافي ثروتك.</string>
+    <string name="settle_amount_label">المبلغ المسدد (جنيه)</string>
+    <string name="settle_from_label">الدفع من</string>
+    <string name="settle_summary">ستدفع %1$s من %2$s اليوم، %3$s.</string>
+    <string name="settle_exceeds_note">هذا أكثر من المتبقي المستحق في الكشف. الزيادة تصبح رصيدًا دائنًا على البطاقة.</string>
+    <string name="settle_confirm">تأكيد السداد</string>
+    <string name="settle_cancel">إلغاء</string>
+    <string name="settle_done">تم دفع %1$s لهذه البطاقة.</string>
+    <string name="settle_no_funding">أضف حسابًا نقديًا أو بنكيًا أو محفظة للسداد منه.</string>
+    <string name="settle_err_blank">اكتب المبلغ الذي دفعته.</string>
+    <string name="settle_err_invalid">هذا ليس رقمًا. اكتبه مثل 1250.50.</string>
+    <string name="settle_err_not_positive">يجب أن يكون المبلغ أكبر من صفر.</string>
+    <string name="settle_err_failed">لم يُسجَّل السداد. لم يتغير شيء.</string>
     <string name="minimum_title">الحد الأدنى للسداد</string>
-    <string name="minimum_help">اكتب الحد الأدنى كما هو مطبوع في كشف جهة إصدار بطاقتك. لا يحسبه كشري أبدًا.</string>
-    <string name="minimum_label">الحد الأدنى من كشفك (جنيه)</string>
+    <string name="minimum_help">اكتب الحد الأدنى كما هو مطبوع في كشف حساب بطاقتك. كشري لا يحسبه أبدًا.</string>
+    <string name="minimum_label">الحد الأدنى كما في كشفك (جنيه)</string>
     <string name="minimum_save">حفظ</string>
-    <string name="minimum_stored">محفوظ لهذا الكشف: %1$s جنيه</string>
+    <string name="minimum_stored">المحفوظ لهذا الكشف: %1$s جنيه</string>
 </resources>

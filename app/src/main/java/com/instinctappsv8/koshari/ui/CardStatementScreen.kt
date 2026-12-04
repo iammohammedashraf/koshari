@@ -14,6 +14,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.CardCycle
 import com.instinctappsv8.koshari.plans.CardStatement
 import com.instinctappsv8.koshari.plans.CardStatements
+import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -70,15 +72,23 @@ fun CardStatementScreen(
     var issued by remember { mutableStateOf(false) }
     var reloads by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    // F-070 settle flow: the panel's own state, held here so a refusal can be shown in place.
+    var funding by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var settling by remember { mutableStateOf(false) }
+    var settleAmount by remember { mutableStateOf("") }
+    var settleFromId by remember { mutableStateOf<String?>(null) }
+    var settleError by remember { mutableStateOf<SettleError?>(null) }
+    var settled by remember { mutableStateOf<Money?>(null) }
 
     LaunchedEffect(reloads, selectedId) {
         val loaded = withContext(Dispatchers.IO) {
             val accounts = repo.load().accounts.values
                 .filter(CardStatements::hasCycle)
                 .sortedBy { it.name }
+            val ledger = repo.load()
             val card = accounts.firstOrNull { it.id == selectedId } ?: accounts.firstOrNull()
             if (card == null) {
-                Loaded(accounts, null, null, false)
+                Loaded(accounts, null, null, false, SettleFlow.fundingAccounts(ledger))
             } else {
                 val closing = CardCycle.closingOnOrBefore(today, card.statementDay!!)
                 Loaded(
@@ -86,6 +96,7 @@ fun CardStatementScreen(
                     selectedId = card.id,
                     statement = GetCardStatement(repo)(card.id, closing, today),
                     issued = repo.loadIssuedStatement(card.id, closing) != null,
+                    funding = SettleFlow.fundingAccounts(ledger),
                 )
             }
         }
@@ -93,6 +104,7 @@ fun CardStatementScreen(
         selectedId = loaded.selectedId
         statement = loaded.statement
         issued = loaded.issued
+        funding = loaded.funding
         loadedOnce = true
     }
 
@@ -111,7 +123,13 @@ fun CardStatementScreen(
             cards.forEach { card ->
                 FilterChip(
                     selected = card.id == selectedId,
-                    onClick = { selectedId = card.id; message = null },
+                    onClick = {
+                        selectedId = card.id
+                        message = null
+                        settling = false
+                        settleError = null
+                        settled = null
+                    },
                     label = { Text(card.name) },
                 )
             }
@@ -139,6 +157,54 @@ fun CardStatementScreen(
                                 message = e.message
                             }
                         }
+                    },
+                )
+            }
+
+            HorizontalDivider()
+
+            if (settling) {
+                SettlePanel(
+                    fundingAccounts = funding,
+                    fromAccountId = settleFromId,
+                    amountText = settleAmount,
+                    remainingDue = current.remainingDue,
+                    date = today,
+                    error = settleError,
+                    onAmountChange = { settleAmount = it; settleError = null },
+                    onPickAccount = { settleFromId = it },
+                    onConfirm = {
+                        val id = current.accountId
+                        val from = settleFromId
+                        val typed = settleAmount
+                        scope.launch {
+                            val outcome = withContext(Dispatchers.IO) {
+                                SettleFlow.submit(repo, id, from, typed, today, Instant.now())
+                            }
+                            when (outcome) {
+                                is SettleOutcome.Posted -> {
+                                    settling = false
+                                    settleError = null
+                                    settled = outcome.amount
+                                    message = null
+                                    reloads++
+                                }
+                                is SettleOutcome.Refused -> settleError = outcome.error
+                            }
+                        }
+                    },
+                    onCancel = { settling = false; settleError = null },
+                )
+            } else {
+                SettleAction(
+                    settled = settled,
+                    onOpen = {
+                        // The statement's remaining due is a figure the app already shows, so it
+                        // starts the field. It is editable: the amount is always the user's.
+                        settleAmount = if (current.remainingDue.minor > 0) current.remainingDue.format() else ""
+                        settleFromId = funding.firstOrNull()?.id
+                        settleError = null
+                        settling = true
                     },
                 )
             }
@@ -197,6 +263,7 @@ private data class Loaded(
     val selectedId: String?,
     val statement: CardStatement?,
     val issued: Boolean,
+    val funding: List<Account>,
 )
 
 @Composable
@@ -270,6 +337,112 @@ private fun MinimumPaymentEntry(statement: CardStatement, onSave: (String) -> Un
             )
         }
     }
+}
+
+/**
+ * F-070: the way into the settle flow, plus the confirmation of the payment just made.
+ */
+@Composable
+private fun SettleAction(settled: Money?, onOpen: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.settle_action))
+        }
+        if (settled != null) {
+            Text(
+                stringResource(R.string.settle_done, egp(settled)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/**
+ * F-070 settle card (P-04): the payment is a transfer from one of the user's own accounts to the
+ * card. The amount is the user's figure, the account is the user's choice, and the payment posts
+ * today. Nothing here decides an amount for the user and nothing posts until they confirm.
+ *
+ * [error] is shown in place rather than as a dialog, so a refused attempt keeps what the user
+ * typed and what they picked on screen.
+ */
+@Composable
+internal fun SettlePanel(
+    fundingAccounts: List<Account>,
+    fromAccountId: String?,
+    amountText: String,
+    remainingDue: Money,
+    date: LocalDate,
+    error: SettleError?,
+    onAmountChange: (String) -> Unit,
+    onPickAccount: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("d MMM yyyy", locale) }
+    val typed = SettleFlow.parseAmount(amountText)
+    val from = fundingAccounts.firstOrNull { it.id == fromAccountId }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.settle_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.settle_help), style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = onAmountChange,
+                singleLine = true,
+                label = { Text(stringResource(R.string.settle_amount_label)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(stringResource(R.string.settle_from_label), style = MaterialTheme.typography.bodyMedium)
+            if (fundingAccounts.isEmpty()) {
+                Text(stringResource(R.string.settle_no_funding), style = MaterialTheme.typography.bodySmall)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fundingAccounts.forEach { account ->
+                        FilterChip(
+                            selected = account.id == fromAccountId,
+                            onClick = { onPickAccount(account.id) },
+                            label = { Text(account.name) },
+                        )
+                    }
+                }
+            }
+            // The line the user reads before committing: how much, from where, on which day.
+            Text(
+                stringResource(
+                    R.string.settle_summary,
+                    egp(typed ?: Money.zero(Currency.EGP)),
+                    from?.name ?: "\u2014",
+                    dateValue(dateFormat.format(date)),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (typed != null && typed > remainingDue) {
+                Text(stringResource(R.string.settle_exceeds_note), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onConfirm) { Text(stringResource(R.string.settle_confirm)) }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
+            }
+            val errorText = error?.let(::settleErrorText)
+            if (errorText != null) {
+                Text(
+                    stringResource(errorText),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+/** One refusal reason as one string, in the language the screen is showing. */
+private fun settleErrorText(error: SettleError): Int = when (error) {
+    SettleError.AMOUNT_BLANK -> R.string.settle_err_blank
+    SettleError.AMOUNT_INVALID -> R.string.settle_err_invalid
+    SettleError.AMOUNT_NOT_POSITIVE -> R.string.settle_err_not_positive
+    SettleError.NO_FUNDING_ACCOUNT -> R.string.settle_no_funding
+    SettleError.NOT_RECORDED -> R.string.settle_err_failed
 }
 
 /**
