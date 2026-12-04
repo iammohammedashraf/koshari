@@ -103,17 +103,26 @@ per-item transition spec:
 
 ## 4. Press feedback
 
-- Press feedback is the surface responding to the touch: scale to `0.97` with `Motion.Press` while
-  pressed, back to `1.0` with `Motion.Press` on release. `0.97` is the value; a screen does not pick
-  its own.
-- Press feedback starts on the down event, so a slow tap still feels connected.
-- Disabled surfaces do not animate and do not scale.
-- **The platform indication question is open.** The press scale is additional feedback on the
-  surface; on its own it does not replace the platform's touch indication, and this document does not
-  decide whether the app removes Material indication anywhere. That question is with the Owner, and
-  it is settled once, here, when the ruling arrives. Until then this section is not a rule in either
-  direction: a screen does not remove indication on its own, and no screen adds a second feedback
-  layer on top of the press scale.
+Press feedback is part of the interaction, not decoration laid over it, and a surface is classified by
+what it actually does.
+
+- **Navigational source.** A card or row that is the source of a container transform into a destination:
+  scale to `0.97` while pressed and back to `1.0` on release on `Motion.Press`, and the Material ripple
+  or indication is removed from that navigation surface only. The scale and the transform read as one
+  interaction, not two effects competing.
+- **Ordinary controls.** Buttons, icon buttons, chips, navigation items, switches, checkboxes, radios,
+  inline actions, and cards or rows that perform an action without becoming the next destination:
+  Material indication stays and the scale effect is not added.
+- **Nested controls.** A nested actionable control inside a navigational card keeps its own indication
+  and its own semantics.
+- **No per-screen deviation.** No screen removes indication from ordinary controls, combines ripple with
+  the scale on a navigational source, or introduces its own press spring.
+- **Two paths in one layer.** The shared motion layer exposes two reusable paths, one for navigational
+  surfaces and one for ordinary controls. Classification is by what the surface actually does, not by
+  how it looks and not by preference.
+- **Preserved.** Accessibility, focus behaviour, click semantics and touch targets.
+- **Reduced motion.** A navigational surface gets an immediate, non-animated pressed affordance, and
+  ripple is not reintroduced locally as a workaround.
 
 ## 5. Lists, sheets, entrance and exit
 
@@ -174,10 +183,11 @@ Concrete APIs, used through the `ui/motion` abstraction rather than called from 
   small and visible.
 - Content reveal: `AnimatedContent`'s `transitionSpec` with `togetherWith`, and
   `transition.createChildTransition` per item for the stagger described in section 3.
-- Press: `MutableInteractionSource` with `collectIsPressedAsState()`, `animateFloatAsState(..., animationSpec = Motion.Press)`,
-  applied in `Modifier.graphicsLayer { scaleX = s; scaleY = s }` on the surface. The scale is added to
-  the surface's existing clickable behaviour; this mapping does not change how that surface's
-  indication is configured, and the indication question stays open as section 4 records it.
+- Press: two paths in `ui/motion`. The navigational path keeps its own `MutableInteractionSource`,
+  passes `indication = null` to the surface's `clickable` so that surface carries no ripple, and drives
+  `animateFloatAsState(..., animationSpec = Motion.Press)` from `collectIsPressedAsState()` into
+  `Modifier.graphicsLayer { scaleX = s; scaleY = s }`. The ordinary path leaves the default indication
+  in place and adds no scale. Both keep click semantics, focus behaviour and touch targets.
 - Lists: `Modifier.animateItem(fadeInSpec = ..., placementSpec = ..., fadeOutSpec = ...)`, with the
   stagger carried in the fade spec's delay.
 - Reduced motion: read the system animation scale and collapse the tokens to `snap()` when it is zero.
