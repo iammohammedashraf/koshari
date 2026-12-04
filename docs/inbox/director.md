@@ -347,3 +347,16 @@ This confirmation does not authorize merging any PR, changing the independent-re
 
 ### GitHub elsewhere
 I updated only `docs/inbox/director.md` by appending this Entry 018. I did not change branch protection/rules, repository settings, source code, workflows, PRs, branches, or any other GitHub resource.
+
+
+## Entry 019 — 2026-12-04 — No Owner bypass for main-branch protection
+
+### Ruling
+**Do not retain a bypass for the Owner's account.** The pull-request-only rule applies equally to the Owner: no direct pushes or direct commits to `main`, including from the Owner's account.
+
+This is not an Owner lockout. Preserve the Owner's full repository access and ability to create, review, approve and merge pull requests, subject to the same required CI checks and the separate mandatory Gemini-via-AI-Studio verdict on the exact final PR head. The Owner remains able to administer the project through the approved PR path; the only privilege intentionally withheld is bypassing the protected merge boundary with a direct write.
+
+Do not add an administrator or named-user bypass for this purpose. Keep any unavoidable platform-level emergency behavior documented accurately, but do not configure an intentional Owner exception.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md` by appending this Entry 019. I did not change branch protection/rules, repository settings, source code, workflows, PRs, branches, or any other GitHub resource.
