@@ -235,3 +235,22 @@ This is a presentation-layer change only: no schema migration, financial-policy 
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md` by appending this entry. I did not change source code, tests, feature/specification files, decisions, issues, pull requests, branches, or any other GitHub resource.
+
+
+## Entry 014 — 2026-12-04 — Gemini model availability within the approved AI Studio review route
+
+### Ruling
+**A different Gemini model may be used through the same approved Google AI Studio route; the work does not have to wait solely for the Gemini 3.8 Flash daily quota reset.** The approved process names Gemini via AI Studio as the independent reviewer, but the available process description does not restrict that reviewer to Gemini 3.8 Flash specifically. Selecting another Gemini model within AI Studio keeps the named reviewer family and approved route; it does not authorize a different provider, a non-Gemini model, or a substitute human/service reviewer.
+
+### Conditions
+- Use another Gemini model only if it is actually available within the same AI Studio account/route and can perform the full independent review. Record the exact model name/version used.
+- Do not weaken or shorten the review because the preferred model is rate-limited. Provide the full relevant diff, approved review instructions, and request an explicit approve/request-changes verdict with findings.
+- Review the PR's exact final head. PR 62 is described as one approved-wording fix away from ready, so complete that already-approved fix first; then verify and record the resulting full head SHA immediately before review. Do not treat the current short SHA `891508a` as the review target if the wording fix changes the head.
+- The verdict must be explicit, attributable to the Gemini model used, reasoned, and tied to that exact full SHA. A blank, partial, malformed, or generic response is no verdict.
+- If no suitable Gemini model is available in AI Studio, or it also fails to return a valid verdict, hold the PR until the quota reset or until the Owner explicitly changes the approved review process. Do not use a different provider or non-Gemini model without that Owner decision.
+- A valid verdict for one PR applies only to that PR and exact head; it does not approve other PRs or later commits.
+
+This is an interpretation of the existing reviewer identity and route, not an amendment to the approved review process. It does not authorize a merge by itself; all other merge gates remain in force.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md` by appending this entry. I did not change source code, tests, PRs, branches, reviews, decisions, packets, INDEX, or any other GitHub resource.
