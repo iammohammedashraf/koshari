@@ -29,7 +29,9 @@
     <string name="settle_err_blank">اكتب المبلغ الذي دفعته.</string>
     <string name="settle_err_invalid">هذا ليس رقمًا. اكتبه مثل 1250.50.</string>
     <string name="settle_err_not_positive">يجب أن يكون المبلغ أكبر من صفر.</string>
-    <string name="settle_err_failed">لم يُسجَّل السداد. لم يتغير شيء.</string>
+    <string name="settle_err_entry_refused">لم يُسجَّل السداد. رفض التطبيق تسجيله، ولم يتغير شيء. حاول مرة أخرى.</string>
+    <string name="settle_err_funding_unavailable">هذا الحساب لم يعد يصلح للدفع. اختر حسابًا آخر.</string>
+    <string name="settle_err_card_unavailable">هذه البطاقة مؤرشفة، فلا يمكن أن تستقبل سدادًا.</string>
     <string name="minimum_title">الحد الأدنى للسداد</string>
     <string name="minimum_help">اكتب الحد الأدنى كما هو مطبوع في كشف حساب بطاقتك. كشري لا يحسبه أبدًا.</string>
     <string name="minimum_label">الحد الأدنى كما في كشفك (جنيه)</string>

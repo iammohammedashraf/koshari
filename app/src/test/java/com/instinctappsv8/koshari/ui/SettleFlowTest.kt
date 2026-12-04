@@ -146,10 +146,32 @@ class SettleFlowTest {
         assertEquals(SettleError.AMOUNT_NOT_POSITIVE, refused(SettleFlow.submit(s, cardId, bankId, "0", date, t)))
         assertEquals(SettleError.AMOUNT_NOT_POSITIVE, refused(SettleFlow.submit(s, cardId, bankId, "-25", date, t)))
         assertEquals(SettleError.NO_FUNDING_ACCOUNT, refused(SettleFlow.submit(s, cardId, null, "100", date, t)))
-        // A card cannot pay a card, and an unknown account cannot pay at all.
-        assertEquals(SettleError.NOT_RECORDED, refused(SettleFlow.submit(s, cardId, cardId, "100", date, t)))
-        assertEquals(SettleError.NOT_RECORDED, refused(SettleFlow.submit(s, cardId, "missing", "100", date, t)))
+        // A card cannot pay a card, and an unknown account cannot pay at all: both are named.
+        assertEquals(SettleError.FUNDING_UNAVAILABLE, refused(SettleFlow.submit(s, cardId, cardId, "100", date, t)))
+        assertEquals(SettleError.FUNDING_UNAVAILABLE, refused(SettleFlow.submit(s, cardId, "missing", "100", date, t)))
 
         assertEquals(eventsBefore, s.load().events.size)
+    }
+
+    @Test
+    fun an_account_archived_after_the_panel_opened_is_named_not_folded_into_a_generic_failure() {
+        val s = store()
+        val (cardId, bankId, _) = seeded(s)
+        val date = LocalDate.of(2027, 1, 20)
+        // The panel was opened when CIB could pay; the user archives it before confirming.
+        ArchiveAccount(s)(bankId)
+        val eventsBefore = s.load().events.size
+
+        val outcome = SettleFlow.submit(s, cardId, bankId, "100", date, t)
+        assertTrue(outcome is SettleOutcome.Refused)
+        assertEquals(SettleError.FUNDING_UNAVAILABLE, (outcome as SettleOutcome.Refused).error)
+        assertEquals(eventsBefore, s.load().events.size)
+
+        // The same for a card archived before the payment lands.
+        val s2 = store()
+        val (card2, bank2, _) = seeded(s2)
+        ArchiveAccount(s2)(card2)
+        val outcome2 = SettleFlow.submit(s2, card2, bank2, "100", date, t)
+        assertEquals(SettleError.CARD_UNAVAILABLE, (outcome2 as SettleOutcome.Refused).error)
     }
 }

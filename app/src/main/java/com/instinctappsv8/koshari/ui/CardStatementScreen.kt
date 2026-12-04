@@ -411,7 +411,7 @@ internal fun SettlePanel(
             Text(
                 stringResource(
                     R.string.settle_summary,
-                    egp(typed ?: Money.zero(Currency.EGP)),
+                    typed?.let(::egp) ?: "\u2014",
                     from?.name ?: "\u2014",
                     dateValue(dateFormat.format(date)),
                 ),
@@ -424,7 +424,9 @@ internal fun SettlePanel(
                 Button(onClick = onConfirm) { Text(stringResource(R.string.settle_confirm)) }
                 TextButton(onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
             }
-            val errorText = error?.let(::settleErrorText)
+            // With no funding account the note above already says what to do, so the same words are
+            // not repeated as an error.
+            val errorText = error?.takeIf { it != SettleError.NO_FUNDING_ACCOUNT }?.let(::settleErrorText)
             if (errorText != null) {
                 Text(
                     stringResource(errorText),
@@ -442,7 +444,9 @@ private fun settleErrorText(error: SettleError): Int = when (error) {
     SettleError.AMOUNT_INVALID -> R.string.settle_err_invalid
     SettleError.AMOUNT_NOT_POSITIVE -> R.string.settle_err_not_positive
     SettleError.NO_FUNDING_ACCOUNT -> R.string.settle_no_funding
-    SettleError.NOT_RECORDED -> R.string.settle_err_failed
+    SettleError.FUNDING_UNAVAILABLE -> R.string.settle_err_funding_unavailable
+    SettleError.CARD_UNAVAILABLE -> R.string.settle_err_card_unavailable
+    SettleError.ENTRY_REFUSED -> R.string.settle_err_entry_refused
 }
 
 /**

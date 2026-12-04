@@ -29,7 +29,9 @@
     <string name="settle_err_blank">Enter the amount you paid.</string>
     <string name="settle_err_invalid">That is not a number. Type it like 1250.50.</string>
     <string name="settle_err_not_positive">The amount must be more than zero.</string>
-    <string name="settle_err_failed">The payment was not recorded. Nothing changed.</string>
+    <string name="settle_err_entry_refused">The payment was not recorded. The app refused the entry, so nothing changed. Try again.</string>
+    <string name="settle_err_funding_unavailable">That account can no longer pay. Choose another account.</string>
+    <string name="settle_err_card_unavailable">This card is archived, so it cannot take a payment.</string>
     <string name="minimum_title">Minimum payment</string>
     <string name="minimum_help">Type the minimum exactly as printed on your card issuer\'s statement. Koshari never calculates it.</string>
     <string name="minimum_label">Minimum from your statement (EGP)</string>
