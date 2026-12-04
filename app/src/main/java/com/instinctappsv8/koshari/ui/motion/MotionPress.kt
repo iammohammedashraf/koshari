@@ -1,14 +1,22 @@
 package com.instinctappsv8.koshari.ui.motion
 
+import android.content.Context
+import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 
@@ -25,10 +33,42 @@ import androidx.compose.ui.semantics.Role
  * Both keep click semantics, focus behaviour and the touch target the surface already had. A nested
  * actionable control inside a navigational card keeps its own path, because it is its own surface.
  *
- * Reduced motion needs no separate branch here: when the system animation scale is zero, Compose
- * applies the spring at its end value immediately, so a navigational surface still shows its pressed
- * state without animating. Ripple is never reintroduced locally to compensate.
+ * Reduced motion is read, not assumed. [LocalReducedMotion] carries the system animation scale, and a
+ * reduced surface gets its pressed state on the next frame with no interpolation, because the spring
+ * is replaced by [snap] rather than trusted to collapse on its own. Ripple is never reintroduced
+ * locally to compensate.
  */
+
+/**
+ * Whether motion is reduced, as the system animation scale says. `null` (the default) means "read the
+ * platform"; a test or a preview can provide `true` or `false` to pin the behaviour.
+ */
+val LocalReducedMotion = staticCompositionLocalOf<Boolean?> { null }
+
+/** The system animation scale, kept current while composed: zero means the user turned motion off. */
+@Composable
+fun rememberSystemReducedMotion(): Boolean {
+    val context = LocalContext.current
+    var reduced by remember { mutableStateOf(isAnimationScaleZero(context)) }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = isAnimationScaleZero(context)
+            }
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return reduced
+}
+
+private fun isAnimationScaleZero(context: Context): Boolean =
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    ) == 0f
 
 /** The press scale for one surface, on [Motion.Press]. 1 when the surface is not pressed or is off. */
 @Composable
@@ -37,9 +77,10 @@ fun rememberPressScale(
     enabled: Boolean = true,
 ): State<Float> {
     val pressed by interactionSource.collectIsPressedAsState()
+    val reduced = LocalReducedMotion.current ?: rememberSystemReducedMotion()
     return animateFloatAsState(
         targetValue = if (pressed && enabled) Motion.PressScale else 1f,
-        animationSpec = Motion.Press,
+        animationSpec = if (reduced) snap() else Motion.Press,
         label = "pressScale",
     )
 }
