@@ -35,5 +35,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | --- | --- | --- | --- |
 | D-019 | Defaults on a fresh install | Director inbox Entry 006 | 2026-12-04 |
 | D-020 | Accounts screen navigation before F-127 | Director inbox Entry 007 | 2026-12-04 |
+| D-021 | Default category set deferred | Director inbox Entry 008 | 2026-12-04 |
+| D-022 | Review route for PR 54 under D-009 | Director inbox Entry 009 | 2026-12-04 |
 
 Next ID: DR-005
