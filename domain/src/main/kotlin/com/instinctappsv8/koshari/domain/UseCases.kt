@@ -9,6 +9,7 @@ import com.instinctappsv8.koshari.ledger.EventSource
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.ledger.LedgerLeg
+import com.instinctappsv8.koshari.ledger.TrashEntry
 import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.ledger.postAdjustment
 import com.instinctappsv8.koshari.ledger.postExpense
@@ -392,4 +393,87 @@ class ArchiveAccount(private val repo: LedgerRepository) {
         }
         repo.setAccountArchived(accountId, archived)
     }
+}
+
+/**
+ * P-18: delete posts the reversal events and records the trash entry in ONE
+ * transaction. Nothing is removed: the originals stay in the append-only trail
+ * (reversed) and the entry references them in their original order.
+ *
+ * Every member of the event's group is trashed together (P-03: a transfer and its
+ * fee, a payment and its splits), so a restore puts back exactly what the delete
+ * took away. A group member that is protected (a plan or loan payment) or already
+ * reversed refuses the whole delete, as does a reversal event itself.
+ */
+class DeleteTransaction(private val repo: LedgerRepository) {
+    operator fun invoke(
+        eventId: String,
+        date: LocalDate,
+        createdAt: Instant,
+        reason: String? = null,
+    ): TrashEntry {
+        val ledger = repo.load()
+        val watermark = ledger.persistedWatermark
+        val target = ledger.events.firstOrNull { it.id == eventId }
+            ?: throw IllegalArgumentException("unknown event $eventId")
+        require(target.kind != EventKind.REVERSAL) { "a reversal cannot be deleted" }
+        require(eventId !in ledger.persistedReversedEventIds) { "event $eventId is already deleted" }
+        // The whole group goes: trashing half of it would leave a fee or a split
+        // active without the event it belongs to.
+        val members = ledger.events.filter { it.groupId == target.groupId && it.kind != EventKind.REVERSAL }
+        ledger.reverseGroup(target.groupId, date, createdAt, reason)
+        val entry = TrashEntry(newId(), createdAt, reason, members)
+        repo.savePostingWithTrashEntry(ledger, watermark, entry)
+        return entry
+    }
+}
+
+/**
+ * P-18 restore: every trashed record is re-posted in ONE posting and the entry is
+ * removed in the same transaction. If any part cannot be restored (an archived
+ * account, a category that no longer exists) the whole restore is refused and the
+ * entry stays in the trash.
+ *
+ * The copies keep their original effective dates, so the money counts again on the
+ * dates it actually happened; they get new ids, and each original group gets one
+ * fresh group id so a restored transfer and its fee stay together.
+ */
+class RestoreTrashEntry(private val repo: LedgerRepository) {
+    operator fun invoke(trashId: String, createdAt: Instant): List<LedgerEvent> {
+        val ledger = repo.load()
+        val watermark = ledger.persistedWatermark
+        val entry = repo.loadTrash().firstOrNull { it.id == trashId }
+            ?: throw IllegalArgumentException("unknown trash entry $trashId")
+        val groupIds = mutableMapOf<String, String>()
+        val copies = entry.events.map { original ->
+            original.copy(
+                id = newId(),
+                groupId = groupIds.getOrPut(original.groupId) { newId() },
+                createdAt = createdAt,
+                reversesEventId = null,
+                legs = original.legs.map { it.copy(id = newId()) },
+            )
+        }
+        // postAll validates every copy before any of them is recorded, so a refused
+        // copy leaves the in-memory ledger and the store untouched.
+        ledger.postAll(copies)
+        repo.savePostingWithTrashRemoval(ledger, watermark, trashId)
+        return copies
+    }
+}
+
+/**
+ * F-026/P-18 purge: permanently removes ONLY the trash entry (its event links go
+ * with it). The reversed originals stay in the trail; purge never rewrites history.
+ */
+class PurgeTrashEntry(private val repo: LedgerRepository) {
+    operator fun invoke(trashId: String) {
+        require(repo.loadTrash().any { it.id == trashId }) { "unknown trash entry $trashId" }
+        repo.deleteTrashEntry(trashId)
+    }
+}
+
+/** The trash, newest delete first, for the trash screen. */
+class ListTrash(private val repo: LedgerRepository) {
+    operator fun invoke(): List<TrashEntry> = repo.loadTrash().sortedByDescending { it.deletedAt }
 }

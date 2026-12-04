@@ -7,6 +7,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.TrashEntry
 import com.instinctappsv8.koshari.ledger.netWorthOn
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.money.Currency
@@ -117,6 +118,33 @@ private class FakeLedgerRepository : LedgerRepository {
 
     fun eventCount(): Int = events.size
     fun isReversed(eventId: String): Boolean = eventId in reversed
+
+    // P-18 trash port. Same contract as LedgerStore: one watermark check, then the
+    // posting and the entry land together (or, for a restore, the entry goes).
+    val trash = mutableListOf<TrashEntry>()
+
+    override fun loadTrash(): List<TrashEntry> = trash.toList()
+
+    override fun savePostingWithTrashEntry(ledger: Ledger, fromSeqExclusive: Int, entry: TrashEntry) {
+        require(fromSeqExclusive == events.size - 1) {
+            "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
+        }
+        savePosting(ledger, fromSeqExclusive)
+        trash += entry
+    }
+
+    override fun savePostingWithTrashRemoval(ledger: Ledger, fromSeqExclusive: Int, trashId: String) {
+        require(fromSeqExclusive == events.size - 1) {
+            "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
+        }
+        require(trash.any { it.id == trashId }) { "unknown or already removed trash entry $trashId" }
+        savePosting(ledger, fromSeqExclusive)
+        trash.removeAll { it.id == trashId }
+    }
+
+    override fun deleteTrashEntry(trashId: String) {
+        trash.removeAll { it.id == trashId }
+    }
 }
 
 private fun egp(pounds: Long) = Money(pounds * 100, Currency.EGP)
@@ -665,5 +693,105 @@ class BulkEditTest {
         BulkEditTransactions(repo)(listOf(inc.id), newDate = d2, createdAt = now)
         assertEquals(egp(1000), repo.load().balanceOf(cash.id))
         assertEquals(egp(1000), repo.load().netWorthOn(d2))
+    }
+}
+
+/** P-18 delete, restore and purge (Step 2.2c domain use cases). */
+class TrashUseCasesTest {
+    private val d1 = LocalDate.of(2026, 12, 1)
+    private val now: Instant = Instant.parse("2026-12-02T08:00:00Z")
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val bank = Account("acc-bank", "CIB", AccountKind.BANK)
+    private val fees = Category("cat-fees", "Bank fees", CategoryKind.EXPENSE)
+
+    private fun seededRepo(): Pair<FakeLedgerRepository, List<LedgerEvent>> {
+        val repo = FakeLedgerRepository()
+        repo.saveAccounts(listOf(cash, bank))
+        repo.saveCategories(listOf(fees))
+        val posted = AddTransfer(repo)(
+            cash.id, bank.id, egp(5000), d1, now.minusSeconds(60),
+            fee = egp(5), feeAccountId = cash.id, feeCategoryId = fees.id,
+        )
+        return repo to posted
+    }
+
+    @Test
+    fun `delete trashes the whole group and posts the reversals`() {
+        val (repo, posted) = seededRepo()
+        val entry = DeleteTransaction(repo)(posted.first().id, d1.plusDays(1), now, "deleted")
+        val ledger = repo.load()
+        assertEquals(listOf(EventKind.TRANSFER, EventKind.TRANSFER_FEE), entry.events.map { it.kind })
+        assertEquals(egp(0), ledger.balanceOf(cash.id))
+        assertEquals(egp(0), ledger.balanceOf(bank.id))
+        assertTrue(posted.all { repo.isReversed(it.id) })
+        assertEquals(listOf(entry), repo.loadTrash())
+    }
+
+    @Test
+    fun `delete refuses an unknown event, an already deleted one and a reversal`() {
+        val (repo, posted) = seededRepo()
+        assertFailsWith<IllegalArgumentException> { DeleteTransaction(repo)("nope", d1, now) }
+        DeleteTransaction(repo)(posted.first().id, d1, now)
+        val count = repo.eventCount()
+        assertFailsWith<IllegalArgumentException> { DeleteTransaction(repo)(posted.first().id, d1, now) }
+        val reversal = repo.load().events.first { it.kind == EventKind.REVERSAL }
+        assertFailsWith<IllegalArgumentException> { DeleteTransaction(repo)(reversal.id, d1, now) }
+        assertEquals(count, repo.eventCount())
+        assertEquals(1, repo.loadTrash().size)
+    }
+
+    @Test
+    fun `restore re-posts the pair on its original dates and empties the trash`() {
+        val (repo, posted) = seededRepo()
+        val entry = DeleteTransaction(repo)(posted.first().id, d1, now)
+        val copies = RestoreTrashEntry(repo)(entry.id, now.plusSeconds(60))
+        val ledger = repo.load()
+        assertEquals(2, copies.size)
+        assertEquals(emptyList(), repo.loadTrash())
+        assertEquals(egp(-5005), ledger.balanceOf(cash.id))
+        assertEquals(egp(5000), ledger.balanceOf(bank.id))
+        assertEquals(setOf(d1), copies.map { it.effectiveDate }.toSet())
+        assertEquals(1, copies.map { it.groupId }.distinct().size)
+        assertTrue(copies.none { copy -> posted.any { it.id == copy.id } })
+        assertTrue(copies.none { repo.isReversed(it.id) })
+    }
+
+    @Test
+    fun `restore is refused whole when an account is archived and the entry stays`() {
+        val (repo, posted) = seededRepo()
+        val entry = DeleteTransaction(repo)(posted.first().id, d1, now)
+        ArchiveAccount(repo)(cash.id)
+        val count = repo.eventCount()
+        assertFailsWith<IllegalArgumentException> { RestoreTrashEntry(repo)(entry.id, now.plusSeconds(60)) }
+        assertEquals(count, repo.eventCount())
+        assertEquals(listOf(entry), repo.loadTrash())
+    }
+
+    @Test
+    fun `restore of an unknown entry is refused`() {
+        val (repo, _) = seededRepo()
+        assertFailsWith<IllegalArgumentException> { RestoreTrashEntry(repo)("nope", now) }
+    }
+
+    @Test
+    fun `purge removes only the entry and never the trail`() {
+        val (repo, posted) = seededRepo()
+        val entry = DeleteTransaction(repo)(posted.first().id, d1, now)
+        val count = repo.eventCount()
+        PurgeTrashEntry(repo)(entry.id)
+        assertEquals(emptyList(), repo.loadTrash())
+        assertEquals(count, repo.eventCount())
+        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+        assertFailsWith<IllegalArgumentException> { PurgeTrashEntry(repo)(entry.id) }
+    }
+
+    @Test
+    fun `the trash lists the newest delete first`() {
+        val (repo, _) = seededRepo()
+        val first = AddTransfer(repo)(cash.id, bank.id, egp(100), d1, now.minusSeconds(50)).single()
+        val second = AddTransfer(repo)(cash.id, bank.id, egp(200), d1, now.minusSeconds(40)).single()
+        val older = DeleteTransaction(repo)(first.id, d1, now.minusSeconds(30))
+        val newer = DeleteTransaction(repo)(second.id, d1, now)
+        assertEquals(listOf(newer.id, older.id), ListTrash(repo)().map { it.id })
     }
 }
