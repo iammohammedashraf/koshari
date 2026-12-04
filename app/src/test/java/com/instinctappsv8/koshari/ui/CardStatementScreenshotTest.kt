@@ -6,8 +6,14 @@ import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
@@ -16,6 +22,7 @@ import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.IssueStatement
 import com.instinctappsv8.koshari.domain.SetStatementMinimum
+import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -34,12 +41,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the card statement screen to PNG on the JVM (Robolectric native graphics), so the
- * screen can be inspected as an image with no emulator. Test-only: nothing here ships.
+ * Renders the card statement screen and its settle panel to PNG on the JVM (Robolectric native
+ * graphics), so the screens can be inspected as images with no emulator. Test-only: nothing here
+ * ships.
  *
  * Each test writes build/reports/screenshots/<name>.png. Both locales use the same synthetic
- * card: statement day 15, due day 5, two purchases in the January period, the statement issued
- * (frozen due date 5 Feb 2027) and a typed minimum of 375.50 EGP.
+ * card: statement day 15, due day 5, two purchases in the January period, a typed minimum of
+ * 375.50 EGP, and a bank account to pay from.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -65,6 +73,7 @@ class CardStatementScreenshotTest {
             ),
         )
         val t = Instant.parse("2027-01-01T08:00:00Z")
+        AddAccount(store)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
         val card = AddAccount(store)(
             "Visa", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), t,
             creditLimit = egp("20000"), statementDay = 15, dueDay = 5,
@@ -79,13 +88,20 @@ class CardStatementScreenshotTest {
 
     private fun render(name: String, issue: Boolean) {
         val store = seededStore(issue)
+        renderContent(name) {
+            CardStatementScreen(repo = store, today = LocalDate.of(2027, 1, 20))
+        }
+    }
+
+    /** Composes [content] at phone width, pumps the looper, and writes the pixels to a PNG. */
+    private fun renderContent(name: String, content: @Composable () -> Unit) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
             MaterialTheme {
-                Surface { CardStatementScreen(repo = store, today = LocalDate.of(2027, 1, 20)) }
+                Surface { content() }
             }
         }
-        // The screen loads off the main thread; pump the looper until the rows are laid out.
+        // Screens load off the main thread; pump the looper until the rows are laid out.
         repeat(60) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
@@ -107,6 +123,29 @@ class CardStatementScreenshotTest {
         check(out.length() > 0) { "screenshot $name was not written" }
     }
 
+    /** The settle panel (F-070) as it appears when opened: amount, funding account, summary. */
+    private fun renderSettle(name: String, amount: String, error: SettleError?) {
+        renderContent(name) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                SettlePanel(
+                    fundingAccounts = listOf(
+                        Account("b", "CIB", AccountKind.BANK),
+                        Account("c", "Cash", AccountKind.CASH),
+                    ),
+                    fromAccountId = "b",
+                    amountText = amount,
+                    remainingDue = egp("3312.75"),
+                    date = LocalDate.of(2027, 1, 20),
+                    error = error,
+                    onAmountChange = {},
+                    onPickAccount = {},
+                    onConfirm = {},
+                    onCancel = {},
+                )
+            }
+        }
+    }
+
     @Test
     @Config(qualifiers = "en-rGB")
     fun statement_screen_draft_english() = render("statement-draft-en", issue = false)
@@ -122,4 +161,16 @@ class CardStatementScreenshotTest {
     @Test
     @Config(qualifiers = "ar-rEG")
     fun statement_screen_issued_arabic() = render("statement-issued-ar", issue = true)
+
+    @Test
+    @Config(qualifiers = "en-rGB")
+    fun settle_panel_english() = renderSettle("statement-settle-en", "3,312.75", null)
+
+    @Test
+    @Config(qualifiers = "ar-rEG")
+    fun settle_panel_arabic() = renderSettle("statement-settle-ar", "3,312.75", null)
+
+    @Test
+    @Config(qualifiers = "ar-rEG")
+    fun settle_panel_arabic_with_error() = renderSettle("statement-settle-ar-error", "5000", SettleError.NOT_RECORDED)
 }
