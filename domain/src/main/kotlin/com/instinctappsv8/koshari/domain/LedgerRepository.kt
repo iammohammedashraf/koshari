@@ -76,6 +76,22 @@ interface LedgerRepository {
         fromSeqExclusive: Int,
     )
 
+    /**
+     * The same commit, plus any categories it needs, in ONE transaction. An opening-balance
+     * category written ahead of an account that is then rejected is orphaned state the user can
+     * see in their category list, so the category must roll back with the account and the posting.
+     * A repository used by the add-account flow must implement this.
+     */
+    fun saveAccountWithOpening(
+        account: Account,
+        openingEventId: String?,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        newCategories: Collection<Category>,
+    ): Unit = throw UnsupportedOperationException(
+        "saveAccountWithOpening with new categories is not supported by this repository",
+    )
+
     fun saveCategories(categories: Collection<Category>)
 
     /** Loads every loan with its rows in schedule order (snapshot versions included). */

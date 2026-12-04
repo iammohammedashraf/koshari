@@ -126,13 +126,26 @@ class AddAccount(private val repo: LedgerRepository) {
         creditLimit: Money? = null,
         statementDay: Int? = null,
         dueDay: Int? = null,
+        /**
+         * The opening-balance category to create, when the ledger has none yet. It commits in the
+         * same transaction as the account and the opening posting, so a rejected account write
+         * cannot leave an orphan category behind. Null when the category already exists or when
+         * there is no opening balance to post.
+         */
+        newOpeningCategory: Category? = null,
     ): Account {
         require(name.isNotBlank()) { "account name must not be blank" }
+        require(newOpeningCategory == null || newOpeningCategory.kind == CategoryKind.OPENING_BALANCE) {
+            "the opening category must be an OPENING_BALANCE category"
+        }
         // P-12: reject non-EGP input even on the zero-balance fast path.
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }
         val account = Account(id = newId(), name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
         if (openingBalance.isZero()) {
+            // No opening balance posts, so nothing needs a category; a caller that passes one
+            // would create it for no reason.
+            require(newOpeningCategory == null) { "a zero opening balance needs no category" }
             repo.saveAccounts(listOf(account))
             return account
         }
@@ -143,16 +156,25 @@ class AddAccount(private val repo: LedgerRepository) {
         // account persisted without its opening balance.
         val loaded = repo.load()
         val watermark = loaded.persistedWatermark
+        // A category created with this account is part of the same write, so the replay that posts
+        // the opening balance already knows it.
+        val categories = if (newOpeningCategory != null) {
+            loaded.categories + (newOpeningCategory.id to newOpeningCategory)
+        } else {
+            loaded.categories
+        }
         val posting = Ledger.restore(
             loaded.accounts + (account.id to account),
-            loaded.categories,
+            categories,
             loaded.events,
             loaded.persistedReversedEventIds,
             loaded.persistedProtectedEventIds,
             loaded.persistedSnapshotVersions,
         )
         val openingEvent = posting.postOpeningBalance(account.id, openingBalance, openingCategoryId, date, createdAt)
-        repo.saveAccountWithOpening(account, openingEvent.id, posting, watermark)
+        repo.saveAccountWithOpening(
+            account, openingEvent.id, posting, watermark, listOfNotNull(newOpeningCategory),
+        )
         return account
     }
 }

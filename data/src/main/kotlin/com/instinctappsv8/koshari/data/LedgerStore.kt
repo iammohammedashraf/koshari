@@ -60,6 +60,24 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    /**
+     * The same one transaction, with the opening-balance category inside it: a rejected account
+     * write must not leave a category behind (LedgerRepository contract).
+     */
+    override fun saveAccountWithOpening(
+        account: Account,
+        openingEventId: String?,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        newCategories: Collection<Category>,
+    ) {
+        db.runInTransaction {
+            if (newCategories.isNotEmpty()) db.categoryDao().upsertAll(newCategories.map { it.toEntity() })
+            db.accountDao().upsertAll(listOf(account.toEntity(openingEventId)))
+            savePostingInside(ledger, fromSeqExclusive)
+        }
+    }
+
     /** Caller must already be inside a Room transaction. */
     private fun savePostingInside(ledger: Ledger, fromSeqExclusive: Int, checkOwnership: Boolean = true) {
         val events = ledger.events
