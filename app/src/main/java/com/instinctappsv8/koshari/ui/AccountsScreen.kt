@@ -42,12 +42,22 @@ import kotlinx.coroutines.withContext
 fun AccountsScreen(repo: LedgerRepository) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     var reloads by remember { mutableStateOf(0) }
 
     LaunchedEffect(showArchived, reloads) {
         view = withContext(Dispatchers.IO) {
             AccountsViewBuilder.build(repo.load(), includeArchived = showArchived)
         }
+    }
+
+    if (adding) {
+        AddAccountScreen(
+            repo = repo,
+            onCreated = { adding = false; reloads++ },
+            onCancel = { adding = false },
+        )
+        return
     }
 
     val current = view
@@ -66,6 +76,11 @@ fun AccountsScreen(repo: LedgerRepository) {
                 selected = showArchived,
                 onClick = { showArchived = !showArchived },
                 label = { Text(stringResource(R.string.accounts_show_archived)) },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { adding = true },
+                label = { Text(stringResource(R.string.add_account_action)) },
             )
         }
 
@@ -121,7 +136,7 @@ private fun AccountLine(row: AccountRow) {
     }
 }
 
-private fun kindLabel(kind: AccountKind): Int = when (kind) {
+internal fun kindLabel(kind: AccountKind): Int = when (kind) {
     AccountKind.CASH -> R.string.kind_cash
     AccountKind.BANK -> R.string.kind_bank
     AccountKind.WALLET -> R.string.kind_wallet

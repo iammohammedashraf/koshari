@@ -8,6 +8,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.SeedDefaultAccount
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The Phase 1 shell: two destinations so far, the account list and the card statements. The full
@@ -23,8 +27,15 @@ import com.instinctappsv8.koshari.domain.LedgerRepository
  * reached without inventing navigation the pack has not specified yet.
  */
 @Composable
-fun KoshariApp(repo: LedgerRepository) {
+fun KoshariApp(repo: LedgerRepository, defaultCashAccountName: String) {
     var tab by remember { mutableStateOf(0) }
+    var seeded by remember { mutableStateOf(false) }
+
+    // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { SeedDefaultAccount(repo)(defaultCashAccountName) }
+        seeded = true
+    }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -44,9 +55,11 @@ fun KoshariApp(repo: LedgerRepository) {
         },
     ) { inner ->
         Box(modifier = Modifier.fillMaxSize().padding(inner)) {
-            when (tab) {
-                0 -> AccountsScreen(repo)
-                else -> CardStatementScreen(repo)
+            if (seeded) {
+                when (tab) {
+                    0 -> AccountsScreen(repo)
+                    else -> CardStatementScreen(repo)
+                }
             }
         }
     }

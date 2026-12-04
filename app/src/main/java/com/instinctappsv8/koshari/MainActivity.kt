@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    KoshariApp(repo = store)
+                    KoshariApp(repo = store, defaultCashAccountName = getString(R.string.default_cash_account))
                 }
             }
         }
