@@ -64,6 +64,7 @@
     <string name="statement_day_label">يوم كشف الحساب</string>
     <string name="due_day_label">يوم الاستحقاق</string>
     <string name="cycle_help">يوم كشف الحساب ويوم الاستحقاق معًا أو لا شيء. من 1 إلى 31، ويُنقلان إلى آخر يوم في الشهور الأقصر.</string>
+    <string name="opening_balance_category">رصيد افتتاحي</string>
     <string name="account_add">إضافة</string>
     <string name="err_name_blank">اكتب اسم الحساب.</string>
     <string name="err_amount_invalid">هذا المبلغ ليس رقمًا. اكتبه مثل 1250.50.</string>

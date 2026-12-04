@@ -64,6 +64,7 @@
     <string name="statement_day_label">Statement day</string>
     <string name="due_day_label">Due day</string>
     <string name="cycle_help">Statement day and due day go together or not at all. They are 1 to 31, and they move to the last day of shorter months.</string>
+    <string name="opening_balance_category">Opening balance</string>
     <string name="account_add">Add</string>
     <string name="err_name_blank">Enter an account name.</string>
     <string name="err_amount_invalid">That amount is not a number. Type it like 1250.50.</string>

@@ -128,4 +128,27 @@ class AddAccountFlowTest {
         assertNull(account.statementDay)
         assertNull(account.dueDay)
     }
+
+    @Test
+    fun the_opening_category_is_named_in_the_users_language_and_reused() {
+        val s = store()
+        val first = AddAccountFlow.submit(
+            repo = s, name = "CIB", kind = AccountKind.BANK, openingBalanceText = "500",
+            creditLimitText = "", statementDayText = "", dueDayText = "",
+            today = today, createdAt = t, openingCategoryName = "رصيد افتتاحي",
+        )
+        assertTrue(first is AddAccountOutcome.Created)
+        val opening = s.load().categories.values.single { it.kind == CategoryKind.OPENING_BALANCE }
+        assertEquals("رصيد افتتاحي", opening.name)
+
+        // A second account reuses that category rather than adding another one.
+        val second = AddAccountFlow.submit(
+            repo = s, name = "Cash", kind = AccountKind.CASH, openingBalanceText = "50",
+            creditLimitText = "", statementDayText = "", dueDayText = "",
+            today = today, createdAt = t, openingCategoryName = "Opening balance",
+        )
+        assertTrue(second is AddAccountOutcome.Created)
+        assertEquals(1, s.load().categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
+        assertEquals("رصيد افتتاحي", s.load().categories.values.single { it.kind == CategoryKind.OPENING_BALANCE }.name)
+    }
 }

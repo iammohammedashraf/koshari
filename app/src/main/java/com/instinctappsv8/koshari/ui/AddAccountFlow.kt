@@ -57,6 +57,7 @@ object AddAccountFlow {
         dueDayText: String,
         today: LocalDate,
         createdAt: Instant,
+        openingCategoryName: String = "Opening balance",
     ): AddAccountOutcome {
         if (name.isBlank()) return AddAccountOutcome.Refused(AddAccountError.NAME_BLANK)
         val opening = if (openingBalanceText.isBlank()) {
@@ -94,7 +95,7 @@ object AddAccountFlow {
                     name = name.trim(),
                     kind = kind,
                     openingBalance = opening,
-                    openingCategoryId = openingCategory(repo),
+                    openingCategoryId = openingCategory(repo, openingCategoryName),
                     date = today,
                     createdAt = createdAt,
                     creditLimit = limit,
@@ -109,10 +110,14 @@ object AddAccountFlow {
         }
     }
 
-    /** The opening-balance category to post against: the existing one, or a new one. */
-    private fun openingCategory(repo: LedgerRepository): String {
+    /**
+     * The opening-balance category to post against: the existing one, or a new one named in the
+     * user's language. A category name is shown on every posting that uses it, so it cannot be
+     * an English literal inside an Arabic ledger.
+     */
+    private fun openingCategory(repo: LedgerRepository, name: String): String {
         val existing = repo.load().categories.values.firstOrNull { it.kind == CategoryKind.OPENING_BALANCE }
         if (existing != null) return existing.id
-        return AddCategory(repo)("Opening balance", CategoryKind.OPENING_BALANCE).id
+        return AddCategory(repo)(name.trim().ifBlank { "Opening balance" }, CategoryKind.OPENING_BALANCE).id
     }
 }

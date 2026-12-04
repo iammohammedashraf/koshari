@@ -45,6 +45,7 @@ fun AddAccountScreen(
     onCancel: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val openingCategoryName = stringResource(R.string.opening_balance_category)
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(initialKind) }
     var opening by remember { mutableStateOf("") }
@@ -134,6 +135,7 @@ fun AddAccountScreen(
                                 dueDayText = typedDue,
                                 today = today,
                                 createdAt = Instant.now(),
+                                openingCategoryName = openingCategoryName,
                             )
                         }
                         when (outcome) {
