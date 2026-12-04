@@ -112,3 +112,17 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Reference: Director proposal telegram 57999655; Owner approval telegram 58004369
 - Status: active
 
+## D-013
+- Date: (backfill; message id 57714524)
+- Decision and authorized scope: PR 26 (data layer 1c) merge approval.
+- Authorizing role: Director
+- Conditions and exclusions: One-time exception for PR 26. Does not carry forward to later PRs.
+- Related: PR 26 (main 9f999d0)
+- Reference: telegram 57714524
+- Status: completed
+
+## Updates (appended 2026-12-04; earlier entries above are unchanged)
+- D-002: reference telegram 56360042, authorizing role Director (Claude removed permanently; DeepSeek waived while suspended).
+- D-003: reference telegram 56360042, authorizing role Director.
+- D-004: PR 25 one-time waiver is telegram 56386076, authorizing role Director. The PR 26 approval is recorded as D-013.
+- D-009: authorizing role Director confirmed (telegram 57786894).
