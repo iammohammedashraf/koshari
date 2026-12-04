@@ -453,3 +453,66 @@ class UseCasesTest {
         assertEquals(before + 1, repo.load().categories.size)
     }
 }
+
+class Milestone21UseCasesTest {
+    private val date = LocalDate.of(2026, 12, 2)
+    private val now: Instant = Instant.parse("2026-12-02T08:00:00Z")
+
+    private fun repoWithCard(): FakeLedgerRepository {
+        val (repo, _) = seededRepo()
+        repo.saveAccounts(listOf(Account("acc-card", "Card", AccountKind.CARD, creditLimit = egp(20000))))
+        AddAccount(repo)("Bank", AccountKind.BANK, egp(5000), "cat-opening", date, now)
+        AddAccount(repo)("Wallet", AccountKind.CASH, egp(1000), "cat-opening", date, now.plusSeconds(1))
+        return repo
+    }
+
+    @Test
+    fun `split expense persists one event and a bad split persists nothing`() {
+        val repo = repoWithCard()
+        val cash = repo.accounts.getValue("acc-cash").id
+        val before = repo.eventCount()
+        val ok = AddSplitExpense(repo)(
+            listOf(com.instinctappsv8.koshari.ledger.SplitPart(cash, egp(100))),
+            listOf(
+                com.instinctappsv8.koshari.ledger.SplitPart("cat-food", egp(60)),
+                com.instinctappsv8.koshari.ledger.SplitPart("cat-food", egp(40)),
+            ),
+            date, now.plusSeconds(5),
+        )
+        assertEquals(before + 1, repo.eventCount())
+        assertEquals(3, ok.legs.size)
+        val after = repo.eventCount()
+        assertFailsWith<IllegalArgumentException> {
+            AddSplitExpense(repo)(
+                listOf(com.instinctappsv8.koshari.ledger.SplitPart(cash, egp(100))),
+                listOf(com.instinctappsv8.koshari.ledger.SplitPart("cat-food", egp(99))),
+                date, now.plusSeconds(6),
+            )
+        }
+        assertEquals(after, repo.eventCount())
+    }
+
+    @Test
+    fun `card purchase raises the liability and rejects a cash account`() {
+        val repo = repoWithCard()
+        AddCardPurchase(repo)("acc-card", "cat-food", egp(2000), date, now.plusSeconds(5))
+        assertEquals(egp(-2000), repo.load().balanceOf("acc-card"))
+        val n = repo.eventCount()
+        assertFailsWith<IllegalArgumentException> {
+            AddCardPurchase(repo)("acc-cash", "cat-food", egp(10), date, now.plusSeconds(6))
+        }
+        assertEquals(n, repo.eventCount())
+    }
+
+    @Test
+    fun `duplicate finder and net worth history are read only`() {
+        val repo = repoWithCard()
+        AddExpense(repo)("acc-cash", "cat-food", egp(45), date, now.plusSeconds(5))
+        val n = repo.eventCount()
+        assertEquals(1, FindPossibleDuplicates(repo)(EventKind.EXPENSE, "acc-cash", "cat-food", egp(45), date).size)
+        val series = NetWorthHistory(repo)(date, date.plusDays(1))
+        assertEquals(2, series.size)
+        assertEquals(repo.load().netWorth(), series.last().second)
+        assertEquals(n, repo.eventCount())
+    }
+}

@@ -13,7 +13,11 @@ import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.ledger.postAdjustment
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postIncome
+import com.instinctappsv8.koshari.ledger.netWorthSeries
+import com.instinctappsv8.koshari.ledger.possibleDuplicates
+import com.instinctappsv8.koshari.ledger.postCardPurchase
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Koshari10
@@ -270,4 +274,56 @@ class ReconcileAccount(private val repo: LedgerRepository) {
         if (event != null) repo.savePosting(ledger, watermark)
         return event
     }
+}
+
+/** F-024/F-025: one expense split across categories and/or paying accounts, atomic and exact (P-01). */
+class AddSplitExpense(private val repo: LedgerRepository) {
+    operator fun invoke(
+        accountParts: List<com.instinctappsv8.koshari.ledger.SplitPart>,
+        categoryParts: List<com.instinctappsv8.koshari.ledger.SplitPart>,
+        date: LocalDate,
+        createdAt: Instant,
+        note: String? = null,
+    ): LedgerEvent {
+        val ledger = repo.load()
+        val watermark = ledger.persistedWatermark
+        val event = ledger.postSplitExpense(accountParts, categoryParts, date, createdAt, note)
+        repo.savePosting(ledger, watermark)
+        return event
+    }
+}
+
+/** P-04 / F-033: a purchase on a card or pay-later account. Rejects non-liability accounts. */
+class AddCardPurchase(private val repo: LedgerRepository) {
+    operator fun invoke(
+        cardAccountId: String,
+        categoryId: String,
+        amount: Money,
+        date: LocalDate,
+        createdAt: Instant,
+        note: String? = null,
+    ): LedgerEvent {
+        val ledger = repo.load()
+        val watermark = ledger.persistedWatermark
+        val event = ledger.postCardPurchase(cardAccountId, categoryId, amount, date, createdAt, note)
+        repo.savePosting(ledger, watermark)
+        return event
+    }
+}
+
+/** F-028: read-only duplicate warning; posts nothing. */
+class FindPossibleDuplicates(private val repo: LedgerRepository) {
+    operator fun invoke(
+        kind: EventKind,
+        accountId: String,
+        categoryId: String,
+        amount: Money,
+        date: LocalDate,
+    ): List<LedgerEvent> = repo.load().possibleDuplicates(kind, accountId, categoryId, amount, date)
+}
+
+/** P-11: net worth history from the ledger. Read-only. */
+class NetWorthHistory(private val repo: LedgerRepository) {
+    operator fun invoke(from: LocalDate, to: LocalDate): List<Pair<LocalDate, Money>> =
+        repo.load().netWorthSeries(from, to)
 }
