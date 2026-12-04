@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +63,15 @@ fun AddAccountScreen(
     val takesLimit = kind == AccountKind.CARD
 
     Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        // The keyboard is an overlay on Android 15 and 16 (edge-to-edge is enforced at targetSdk
+        // 36), so the form has to shrink for it: without this the Add button and the opening-balance
+        // field sit under the keyboard on a short screen, and with the form fitting the viewport
+        // there is nothing to scroll them back into view.
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.add_account_title), style = MaterialTheme.typography.headlineSmall)

@@ -39,6 +39,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.15.1")
     testImplementation("androidx.test:core:1.6.1")
+    // Driving the real screens on the JVM, so a layout that hides its own primary action
+    // behind the keyboard fails here instead of on a user's phone.
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
     // The emulator smoke lane (Director Entry 017, item 2): real device, real database, real screens.
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
