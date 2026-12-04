@@ -1,0 +1,19 @@
+# Koshari decisions log
+
+An index of finalized Director/Board rulings. Append only: a correction or replacement is a new entry that names the entry it supersedes. Specs, designs, visual assets and reports stay in their own documents. Only finalized decisions belong here. Not an approval gate.
+
+Fields: date, decision, scope (standing, milestone-specific, one-time exception), reference.
+
+| Date | Decision | Scope | Reference |
+|---|---|---|---|
+| 2026-12-02 | Phase 1 approved: build per the Phase 0 pack (branch `phase0/pack`, docs 01-08). Package com.instinctappsv8.koshari, Kotlin + Compose, private repo, EGP only, Arabic + English, minSdk 29, local backup only, no app lock, $0 spend unless approved. | Standing | telegram 46853787 |
+| (backfill) | Reviewer set: Gemini (AI Studio) is the independent reviewer. GPT is disclosed review-only support, never independent when it authored the code. Claude removed. DeepSeek unavailable. No circumvention, new accounts, paid services or credential uploads. | Standing | Control Room issue 3; original message ids to be added when confirmed |
+| (backfill) | DeepSeek review waiver while unavailable. | One-time exception | Control Room issue 3; superseded in part by the 2026-12-04 DeepSeek entry |
+| (backfill) | PR 25 one-time merge waiver (and PR 26 waiver). They do not carry forward. | One-time exception | Control Room issue 3, PR 25, PR 26 |
+| (backfill) | Fail-closed read-only recovery preferred. Never fabricate an owner or auto-reverse. Diagnostics carry no sensitive info. Failing the load is allowed (I3). | Standing | telegram 55964039 |
+| (backfill) | Ignored tests are not coverage. The Gam3ya admin-fee schedule is an unresolved policy gap: escalate before any Gam3ya code. No merge with an unresolved financial-correctness blocker. | Standing | telegram 55924059 |
+| (backfill) | Autonomy model: mandatory escalation only for financial policy or ledger correctness, architecture outside approved boundaries, scope expansion, security/privacy/credentials, spend, licensing or repo visibility, conflicting critical reviews. | Standing | telegram 56091555 |
+| 2026-12-04 | Step 2 sequencing: domain use cases first. Dependency order core-money, core-ledger, data, domain, UI. Scope order: foundational ops, debts and credit, Gam3ya and commitments, budgets and goals, outlook and reports. Incremental milestones. UI after Step 2 (one ViewModel per screen, immutable state, centralised RTL and numerals). Step 2 is technical and does not rename or reorder the product roadmap. | Milestone-specific (Step 2) | telegram 57734032 |
+| 2026-12-04 | Standing Step 2 Merge Policy: a Step 2 PR may merge with Gemini APPROVE on the exact final commit, CI green, disclosed GPT pass recorded if performed, the 10-section report recorded, no unresolved financial-correctness blocker, no unresolved Gemini HIGH/MEDIUM (LOW deferrable with a documented follow-up), and any Product Owner decision resolved. No separate Director approval. Does not authorize scope expansion, financial-policy changes, security exceptions, spend or out-of-boundary architecture. | Standing (Step 2 PRs only) | telegram 57786894; recorded on issue 3 |
+| 2026-12-04 | Ledger edit dating: an edit reverses the original on its ORIGINAL effective date and posts the replacement on its own date (P-11). No schema change, no automatic rewrite of stored events. Bulk date changes use the same per-event semantics. Category-only bulk edit may proceed independently. | Standing | telegram 57858594; PR 30 (main 2e7174e) |
+| 2026-12-04 | This decisions log approved: finalized rulings only, preserve superseded entries, not an approval gate. Permissions and autonomy: no change. Reviewer rotation: no change. DeepSeek does not return automatically after its suspension ends; it will be evaluated then. No model added by default. | Standing | telegram 57994969 |
