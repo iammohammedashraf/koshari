@@ -57,10 +57,10 @@ Verified 2026-12-04 by the Director through the ChatGPT GitHub connector only (D
 | PR discussion comments | Works |
 | PR review submissions and inline review threads | Not returned by the connector |
 | Milestones | Not verified through the connector route |
-| Images (PNG) | Being tested: DR-001/evidence/03-access-probe.png. Result recorded below |
-| PDFs | Being tested: DR-001/evidence/04-access-probe.pdf. Result recorded below |
+| Images (PNG) | Probe committed (DR-001/evidence/03-access-probe.png). Director read-back pending |
+| PDFs | Probe committed (DR-001/evidence/04-access-probe.pdf). Director read-back pending |
 
-Probe result (fill in after the Director retest): image readable yes/no, what he saw: ___
+Probe result: pending. As of 2026-12-04 the two probe files are committed and the Director's read-back is outstanding. The result (image readable yes/no, PDF text and rendering readable yes/no, what he saw) will be recorded here when it arrives.
 
 ### Fallbacks (no Owner relaying needed)
 
@@ -72,3 +72,4 @@ Probe result (fill in after the Director retest): image readable yes/no, what he
 ## Labels
 
 `decision-request`, `decision-answered`, `owner-approval`, `director-approval`. Optional on any issue or PR that relates to a packet.
+
