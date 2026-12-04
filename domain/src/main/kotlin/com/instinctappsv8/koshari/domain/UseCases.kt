@@ -138,6 +138,9 @@ class AddAccount(private val repo: LedgerRepository) {
         require(newOpeningCategory == null || newOpeningCategory.kind == CategoryKind.OPENING_BALANCE) {
             "the opening category must be an OPENING_BALANCE category"
         }
+        require(newOpeningCategory == null || newOpeningCategory.id == openingCategoryId) {
+            "the opening category must be the one the posting uses"
+        }
         // P-12: reject non-EGP input even on the zero-balance fast path.
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }

@@ -170,8 +170,11 @@ object AddAccountFlow {
      * English literal inside an Arabic ledger. Called only when an opening balance will post.
      */
     private fun openingCategory(repo: LedgerRepository, name: String): OpeningCategory {
+        // Deterministic when a ledger already holds more than one: the lowest id wins, so every
+        // later submission reuses the same row instead of drifting between them.
         val existing = repo.load().categories.values
-            .firstOrNull { it.kind == CategoryKind.OPENING_BALANCE }
+            .filter { it.kind == CategoryKind.OPENING_BALANCE }
+            .minByOrNull { it.id }
         if (existing != null) return OpeningCategory(existing.id, null)
         val category = Category(
             id = newId(),
@@ -185,7 +188,7 @@ object AddAccountFlow {
 }
 
 /** Groups of exactly three digits after a first group of one to three, comma or space separated. */
-private val GROUPED = Regex("^\\d{1,3}([, ]\\d{3})+$")
+private val GROUPED = Regex("^\\d{1,3}(?:([, ])\\d{3})(?:\\1\\d{3})*$")
 
 /** Digits only, no separators. */
 private val PLAIN_DIGITS = Regex("^\\d+$")

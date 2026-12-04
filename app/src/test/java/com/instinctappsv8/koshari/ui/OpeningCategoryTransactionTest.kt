@@ -119,6 +119,28 @@ class OpeningCategoryTransactionTest {
         assertTrue(s.load().categories.isEmpty())
     }
 
+    /**
+     * A ledger can already hold more than one opening-balance category (an older build, a restore
+     * from a file). The flow then has to pick one deterministically and post against it, instead of
+     * drifting between rows or creating a third.
+     */
+    @Test
+    fun an_existing_duplicate_opening_category_is_resolved_deterministically() {
+        val s = store()
+        s.saveCategories(
+            listOf(
+                Category(id = "ccc", name = "Opening balance", kind = CategoryKind.OPENING_BALANCE),
+                Category(id = "aaa", name = "Opening balance", kind = CategoryKind.OPENING_BALANCE),
+            ),
+        )
+        val outcome = submit(s, opening = "500")
+        assertTrue("expected creation, got $outcome", outcome is AddAccountOutcome.Created)
+        val ledger = s.load()
+        assertEquals(2, ledger.categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
+        val openingLeg = ledger.events.first().legs.first { it.categoryId != null }
+        assertEquals("aaa", openingLeg.categoryId)
+    }
+
     @Test
     fun a_zero_opening_balance_never_reads_the_ledger() {
         val s = store()
