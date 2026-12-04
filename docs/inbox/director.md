@@ -189,3 +189,29 @@ At the time of this ruling, GitHub reports PR 54 open and unmerged at the full h
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md`. I did not change either PR, any branch, review, comment, decision record, packet, INDEX, or source code.
+
+
+
+## Entry 012 — 2026-12-04 — Sequencing data protection, commitments, and month-at-a-glance
+
+### Ruling
+**Do not treat the two queued slices as an indivisible pair, and do not build the full Month at a Glance immediately after the account slice.** Use this order:
+
+1. **Finish Slice 1** (accounts list, add account, expense/income, transfer, edit account) and its acceptance checks.
+2. **Trust the data, part A — F-130 local in-app backup and restore.** Build and verify reliable full backup/restore now, before users accumulate meaningful data. Restore must be validated, fail safely on invalid/incompatible files, and preserve the complete local dataset; do not describe it as safe until round-trip and failure-path tests pass.
+3. **Debts and instalments — F-060 to F-069.**
+4. **Gam3ya — F-080 to F-084**, respecting D-014's fee modes and escalating any still-undefined money semantics rather than inventing them.
+5. **Trust the data, part B — F-132 Expensy import with migration preview.** Complete the import mapping against the feature model that will actually ship. The current importer implementation explicitly converts accounts, categories and transactions only; loans, Gam3ya, budgets and other tables are preview-only at present. Do not present that as a complete migration or silently discard unsupported financial records. The preview must enumerate converted, skipped and unsupported records and their financial impact; block or require an explicit, informed choice where completeness cannot be guaranteed. Preserve the source file and never mutate the source backup.
+6. **The month at a glance — F-012, F-074, F-126.** Build the balances/net-worth summary and next 7/45-day commitments after the relevant commitment sources exist, so the headline view is not falsely reassuring or materially incomplete.
+7. **Budgets and safe-to-spend — F-042, F-044** after the obligations model is in place, because a credible safe-to-spend figure depends on known commitments and their dates. Keep any interim balance summary clearly limited to what is actually represented; do not imply it is a complete spending allowance.
+
+### Rationale and boundaries
+- **F-130 is the immediate trust prerequisite.** It protects new Koshari data independently of the feature-specific import mapping and should not wait for the entire roadmap.
+- **F-132 is different from backup/restore.** It is a migration from another product's broader data model. The repository's current importer source documents that loans, Gam3ya, budgets and recurring-payment tables are not converted yet. Shipping it ahead of those target features risks an incomplete migration precisely where users expect preservation.
+- **The Month at a Glance is a derived view, not a substitute for its underlying records.** Its 7/45-day commitments should include supported debts, instalments and Gam3ya obligations; building it before those records exist would either omit real obligations or force throwaway placeholder logic.
+- This sequencing follows the established Step 2 product order in D-008: foundational operations, debts/credit, Gam3ya/commitments, budgets/goals, then outlook/reports. It does not change approved product scope or financial policy.
+- Do not displace either the data-protection work or the month summary with budgets/safe-to-spend. Instead, split the Trust the Data slice at the natural boundary above and place the full Expensy import after the relevant domain features. The listed debt/instalment and Gam3ya work is a prerequisite between those parts, not a replacement.
+- Keep each part small and independently reviewable. Add backup/restore round-trip, corruption/incompatibility, and import reconciliation/unsupported-record regression coverage. Preserve audit history and apply existing compensating-reversal rules; import must not silently overwrite or delete posted events.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md` by appending this entry. I did not change decisions.md, any feature/specification file, source code, issue, pull request, branch, or other GitHub resource.
