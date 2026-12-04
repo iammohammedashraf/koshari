@@ -270,3 +270,36 @@ data class DebtCorrectionEntity(
     val reason: String,
     @ColumnInfo(name = "reversal_event_id") val reversalEventId: String,
 )
+
+/**
+ * P-18 trash: the record of a delete. The original events stay in the
+ * append-only ledger_event trail (reversed); the entry only references them,
+ * so a trashed event can never be physically deleted while it is linked here
+ * (RESTRICT), and purging the entry never touches the trail (CASCADE covers
+ * only the links).
+ */
+@Entity(tableName = "trash_entry")
+@Serializable
+data class TrashEntryEntity(
+    @PrimaryKey val id: String,
+    /** UTC epoch milliseconds. */
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long,
+    val reason: String? = null,
+)
+
+@Entity(
+    tableName = "trash_entry_event",
+    foreignKeys = [
+        ForeignKey(entity = TrashEntryEntity::class, parentColumns = ["id"], childColumns = ["trash_id"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = LedgerEventEntity::class, parentColumns = ["id"], childColumns = ["event_id"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("trash_id"), Index("event_id", unique = true)],
+)
+@Serializable
+data class TrashEntryEventEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "trash_id") val trashId: String,
+    @ColumnInfo(name = "event_id") val eventId: String,
+    /** Original trail order inside the entry; restores re-post in this order. */
+    val position: Int,
+)

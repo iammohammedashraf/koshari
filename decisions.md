@@ -121,6 +121,15 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Reference: telegram 57714524
 - Status: completed
 
+## D-014
+- Date: 2026-12-04
+- Decision and authorized scope: Gam3ya admin-fee model (unblocks Step 2.4): the circle supports BOTH fee modes, per-contribution and at-payout, each as a fixed amount or a percentage. The fee mode is a per-circle setting. The ledger must post exact expense events on the correct dates for whichever mode the circle uses. P-09 option B accounting is unchanged: contributions are never expenses; the admin fee is always an expense.
+- Authorizing role: Owner
+- Conditions and exclusions: Standing. Both modes and both fixed/percentage variants must be modelled before 2.4 counts as done. If percentage rounding, early cancellation, or member dropout create undecided money semantics during the build, work stops and the point is escalated; no rule is invented locally.
+- Related: P-09; F-080; ruling 55924059 (escalation); Step 2.4
+- Reference: telegram 58129077
+- Status: active
+
 ## Updates (appended 2026-12-04; earlier entries above are unchanged)
 - D-002: reference telegram 56360042, authorizing role Director (Claude removed permanently; DeepSeek waived while suspended).
 - D-003: reference telegram 56360042, authorizing role Director.

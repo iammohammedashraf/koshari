@@ -92,6 +92,9 @@ object KoshariBackup {
         val debts: List<DebtEntity> = emptyList(),
         val debtSettlements: List<DebtSettlementEntity> = emptyList(),
         val debtCorrections: List<DebtCorrectionEntity> = emptyList(),
+        /** Added with database schema 5 (Step 2.2c); defaulted so older payloads still decode. */
+        val trashEntries: List<TrashEntryEntity> = emptyList(),
+        val trashEntryEvents: List<TrashEntryEventEntity> = emptyList(),
     )
 
     private val json = Json { explicitNulls = false }
@@ -122,6 +125,8 @@ object KoshariBackup {
                 debts = db.debtDao().allDebts(),
                 debtSettlements = db.debtDao().allSettlements(),
                 debtCorrections = db.debtDao().allCorrections(),
+                trashEntries = db.trashDao().allEntries(),
+                trashEntryEvents = db.trashDao().allLinks(),
             )
         })
         // The payload string is hashed and embedded verbatim (or encrypted),
@@ -249,6 +254,10 @@ object KoshariBackup {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries debt data")
         }
 
+        if (container.dbVersion < 5 && (payload.trashEntries.isNotEmpty() || payload.trashEntryEvents.isNotEmpty())) {
+            throw BackupException("backup claims database schema ${container.dbVersion} but carries trash data")
+        }
+
         // ONE transaction holding the empty-target guard, every row write AND
         // the validation: any failure rolls everything back, so a rejected
         // restore never leaves rows behind in the target database.
@@ -257,7 +266,8 @@ object KoshariBackup {
                 db.eventDao().count() != 0 ||
                 db.expectedIncomeDao().allRows().isNotEmpty() ||
                 db.expectedIncomeDao().allOwners().isNotEmpty() ||
-                db.debtDao().allDebts().isNotEmpty()
+                db.debtDao().allDebts().isNotEmpty() ||
+                db.trashDao().count() != 0
             ) {
                 throw BackupException("restore target database must be empty")
             }
@@ -287,6 +297,16 @@ object KoshariBackup {
                 throw BackupException("restored data failed the ledger integrity check: debt row violates a constraint", e)
             }
 
+            // Entry rows first, then links (the link FK needs both its entry, inserted
+            // here, and its event, inserted above). ABORT inserts: a duplicate or
+            // dangling link fails the whole restore.
+            try {
+                db.trashDao().insertEntries(payload.trashEntries)
+                db.trashDao().insertLinks(payload.trashEntryEvents)
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                throw BackupException("restored data failed the ledger integrity check: trash row violates a constraint", e)
+            }
+
             // The restored data must pass the same integrity check the app
             // runs: a backup that rebuilds to broken balances (or cannot even
             // rebuild) is rejected, never swapped in. Runs inside the
@@ -301,6 +321,7 @@ object KoshariBackup {
                 store.loadInstalmentPlans()
                 store.loadExpectedIncomes()
                 store.loadDebts()
+                store.loadTrash()
                 // load() also runs the ownership integrity check (I1-I4, I6): a restored
                 // protected income without its owner, or any broken binding, is rejected here.
                 store.load().integrityCheck()

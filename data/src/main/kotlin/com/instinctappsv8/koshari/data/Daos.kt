@@ -173,3 +173,31 @@ interface DebtDao {
         upsertCorrections(corrections)
     }
 }
+
+@Dao
+interface TrashDao {
+    @Insert
+    fun insertEntries(rows: List<TrashEntryEntity>)
+
+    @Insert
+    fun insertLinks(rows: List<TrashEntryEventEntity>)
+
+    @Query("SELECT * FROM trash_entry ORDER BY deleted_at, id")
+    fun allEntries(): List<TrashEntryEntity>
+
+    @Query("SELECT * FROM trash_entry_event ORDER BY trash_id, position")
+    fun allLinks(): List<TrashEntryEventEntity>
+
+    /** Removes only the entry row; its links go with it (CASCADE). */
+    @Query("DELETE FROM trash_entry WHERE id = :id")
+    fun deleteEntry(id: String): Int
+
+    @Query("SELECT COUNT(*) FROM trash_entry")
+    fun count(): Int
+
+    @Transaction
+    fun insertEntryWithLinks(entry: TrashEntryEntity, links: List<TrashEntryEventEntity>) {
+        insertEntries(listOf(entry))
+        insertLinks(links)
+    }
+}

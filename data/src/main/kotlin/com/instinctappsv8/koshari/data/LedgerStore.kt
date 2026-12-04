@@ -12,6 +12,7 @@ import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.verifyRestoredDebt
 import com.instinctappsv8.koshari.ledger.IssuedState
+import com.instinctappsv8.koshari.ledger.TrashEntry
 import com.instinctappsv8.koshari.ledger.Ledger
 
 /**
@@ -323,6 +324,43 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.planDao().allInstalmentPlans().map { it.toModel(rowsByPlan[it.id] ?: emptyList(), versions[it.id] ?: 0) }
     })
 
+    /** P-18: every trash entry with its trashed events in trail order. */
+    override fun loadTrash(): List<TrashEntry> = db.runInTransaction(java.util.concurrent.Callable {
+        val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }
+        val eventsById = db.eventDao().allEvents()
+            .associate { row -> row.id to row.toModel(legsByEvent[row.id] ?: emptyList()) }
+        val links = db.trashDao().allLinks()
+        db.trashDao().allEntries().map { row ->
+            try {
+                row.toModel(links, eventsById)
+            } catch (e: NoSuchElementException) {
+                throw LedgerIntegrityException("integrity: trash entry ${row.id} names an event outside the trail")
+            }
+        }
+    })
+
+    /** P-18 delete: reversal tail and trash entry commit in ONE transaction. */
+    override fun savePostingWithTrashEntry(ledger: Ledger, fromSeqExclusive: Int, entry: TrashEntry) {
+        db.runInTransaction {
+            savePostingInside(ledger, fromSeqExclusive)
+            val (row, links) = entry.toEntity()
+            db.trashDao().insertEntryWithLinks(row, links)
+        }
+    }
+
+    /** P-18 restore: restored-events tail and trash-entry removal commit in ONE transaction. */
+    override fun savePostingWithTrashRemoval(ledger: Ledger, fromSeqExclusive: Int, trashId: String) {
+        db.runInTransaction {
+            savePostingInside(ledger, fromSeqExclusive)
+            db.trashDao().deleteEntry(trashId)
+        }
+    }
+
+    /** P-18/F-026 purge: removes ONLY the trash entry (links cascade); the trail is untouched. */
+    override fun deleteTrashEntry(trashId: String) {
+        db.runInTransaction { db.trashDao().deleteEntry(trashId) }
+    }
+
     /**
      * Rebuild the full ledger from the trail. Balances are derived, never
      * stored. All reads share one transaction snapshot: a save committing
@@ -344,6 +382,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             loanIds = db.planDao().allLoans().mapTo(HashSet()) { it.id },
             instalmentPlanIds = db.planDao().allInstalmentPlans().mapTo(HashSet()) { it.id },
         )
+        verifyTrashIntegrity(eventRows, db.trashDao().allEntries(), db.trashDao().allLinks())
         // I5: an expected row with no stored version would stay unissued and
         // could never be confirmed; a missing version is corruption, not a default.
         expectedRows.firstOrNull { (persistedVersions[it.id] ?: 0) <= 0 }?.let {
