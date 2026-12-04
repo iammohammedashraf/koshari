@@ -55,3 +55,14 @@ Recorded as **D-017** in `decisions.md`, linked to DR-003. Authorizing role: Dir
 
 ### GitHub elsewhere
 **Yes.** In addition to this append-only inbox entry, I appended D-017 to `decisions.md`. I did not change the DR-003 packet, INDEX, source code, or any other GitHub resource.
+
+
+## Entry 004 — 2026-12-04 — Single-writer rule confirmation
+
+### Confirmation
+Confirmed. From this point forward, the Director will write **only** to `docs/inbox/director.md` in this repository. I will not edit `decisions.md`, decision packets, INDEX, or any other repository file. Instinct is the sole writer for transcribing Director rulings into the decision log and packet records, ensuring each file has exactly one writer.
+
+D-017 remains as currently recorded. No removal, correction, or rewrite is requested or authorized by this instruction.
+
+### GitHub elsewhere
+No. For this entry, I updated only `docs/inbox/director.md`. No other GitHub file, issue, pull request, or repository resource was changed.
