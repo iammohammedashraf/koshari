@@ -59,11 +59,13 @@ class AmountGroupingTest {
     private val malformed = listOf(
         "1,2,3", "12,34", "1,,2", "1,23,456", ",1000", "1000,", "1 2 3", "1,000,00",
         "10 000,00", "1,000 00", "1.000.00", "1000.", ".50", "1,000.0,0",
+        "1,000 000", "1 000,000", "1,000,000 000", "1  000", "1,000,,000",
     )
 
     private val wellFormed = listOf(
         "10000", "10,000", "10,000.00", "10 000.00", "10\u00A0000.00",
         "1,250.50", "0", "999", "1,000", "12,500.75", "1 250.50",
+        "1,000,000", "1 000 000", "1,000,000.00", "1\u00A0000\u00A0000",
     )
 
     @Test
@@ -81,6 +83,10 @@ class AmountGroupingTest {
         assertEquals(egp("1250.50"), AddAccountFlow.parseAmount("1,250.50"))
         assertEquals(egp("1000"), AddAccountFlow.parseAmount("1,000"))
         assertEquals(egp("12500.75"), AddAccountFlow.parseAmount("12,500.75"))
+        assertEquals(egp("1000000"), AddAccountFlow.parseAmount("1,000,000"))
+        assertEquals(egp("1000000"), AddAccountFlow.parseAmount("1 000 000"))
+        assertEquals(egp("1000000"), AddAccountFlow.parseAmount("1\u00A0000\u00A0000"))
+        assertEquals(egp("1000000"), AddAccountFlow.parseAmount("1,000,000.00"))
     }
 
     @Test

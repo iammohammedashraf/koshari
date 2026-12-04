@@ -1,11 +1,14 @@
 package com.instinctappsv8.koshari.ui
 
+import android.database.sqlite.SQLiteConstraintException
 import com.instinctappsv8.koshari.domain.AddAccount
-import com.instinctappsv8.koshari.domain.AddCategory
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.data.LedgerIntegrityException
 import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -130,46 +133,76 @@ object AddAccountFlow {
         // Every validation is done above, so the only thing left that can touch the store is the
         // account itself. A zero opening balance posts nothing, so it needs no category and no read
         // of the ledger at all; a refused submission writes nothing.
-        val openingCategoryId = if (opening.isZero()) "" else openingCategory(repo, openingCategoryName)
+        fun create(category: OpeningCategory?): AddAccountOutcome = AddAccountOutcome.Created(
+            AddAccount(repo)(
+                name = name.trim(),
+                kind = kind,
+                openingBalance = opening,
+                openingCategoryId = category?.id ?: "",
+                date = today,
+                createdAt = createdAt,
+                creditLimit = limit,
+                statementDay = statementDay,
+                dueDay = dueDay,
+                newOpeningCategory = category?.toCreate,
+            ),
+        )
         return try {
-            AddAccountOutcome.Created(
-                AddAccount(repo)(
-                    name = name.trim(),
-                    kind = kind,
-                    openingBalance = opening,
-                    openingCategoryId = openingCategoryId,
-                    date = today,
-                    createdAt = createdAt,
-                    creditLimit = limit,
-                    statementDay = statementDay,
-                    dueDay = dueDay,
-                ),
-            )
+            create(if (opening.isZero()) null else openingCategory(repo, openingCategoryName))
+        } catch (e: SQLiteConstraintException) {
+            // D-028: another first submission established the system category between our read and
+            // our write, and the database refused the second row. Nothing was written - the whole
+            // transaction rolled back - so re-read the canonical row and post against it. The user
+            // never sees a duplicate-category failure, and the invariant stays the database's.
+            val canonical = repo.load().categories.values
+                .filter { it.kind == CategoryKind.OPENING_BALANCE }
+                .minByOrNull { it.id }
+            if (canonical == null) {
+                AddAccountOutcome.Refused(AddAccountError.REFUSED)
+            } else {
+                create(OpeningCategory(canonical.id, null))
+            }
         } catch (e: IllegalArgumentException) {
             AddAccountOutcome.Refused(AddAccountError.REFUSED)
         } catch (e: ArithmeticException) {
             AddAccountOutcome.Refused(AddAccountError.REFUSED)
+        } catch (e: LedgerIntegrityException) {
+            // The ledger failed its own integrity check, so nothing was written. Say that in the
+            // user's language instead of letting the screen crash.
+            AddAccountOutcome.Refused(AddAccountError.REFUSED)
         }
     }
 
-    /** The opening-balance category already in the ledger, or "" when there is none. Reads only. */
-    private fun existingOpeningCategory(repo: LedgerRepository): String =
-        repo.load().categories.values.firstOrNull { it.kind == CategoryKind.OPENING_BALANCE }?.id ?: ""
+    /** The opening-balance category to post against: the ledger's own, or a new one to create. */
+    private class OpeningCategory(val id: String, val toCreate: Category?)
 
     /**
-     * The opening-balance category to post against: the existing one, or a new one named in the
-     * user's language. A category name is shown on every posting that uses it, so it cannot be
-     * an English literal inside an Arabic ledger. Called only when an opening balance will post.
+     * The category the opening balance posts against. The ledger's own is reused when it has one;
+     * otherwise the row is built here and committed by [AddAccount] in the same transaction as the
+     * account and its posting, so a rejected write cannot leave an orphan category behind. A
+     * category name is shown on every posting that uses it, so it is the user's language, not an
+     * English literal inside an Arabic ledger. Called only when an opening balance will post.
      */
-    private fun openingCategory(repo: LedgerRepository, name: String): String {
-        val existing = existingOpeningCategory(repo)
-        if (existing.isNotEmpty()) return existing
-        return AddCategory(repo)(name.trim().ifBlank { "Opening balance" }, CategoryKind.OPENING_BALANCE).id
+    private fun openingCategory(repo: LedgerRepository, name: String): OpeningCategory {
+        // Deterministic when a ledger already holds more than one: the lowest id wins, so every
+        // later submission reuses the same row instead of drifting between them.
+        val existing = repo.load().categories.values
+            .filter { it.kind == CategoryKind.OPENING_BALANCE }
+            .minByOrNull { it.id }
+        if (existing != null) return OpeningCategory(existing.id, null)
+        val category = Category(
+            id = newId(),
+            name = name.trim().ifBlank { "Opening balance" },
+            kind = CategoryKind.OPENING_BALANCE,
+            // What AddCategory wrote before this change, kept so the stored row does not move.
+            countsAsSpending = true,
+        )
+        return OpeningCategory(category.id, category)
     }
 }
 
 /** Groups of exactly three digits after a first group of one to three, comma or space separated. */
-private val GROUPED = Regex("^\\d{1,3}([, ]\\d{3})+$")
+private val GROUPED = Regex("^\\d{1,3}(?:([, ])\\d{3})(?:\\1\\d{3})*$")
 
 /** Digits only, no separators. */
 private val PLAIN_DIGITS = Regex("^\\d+$")

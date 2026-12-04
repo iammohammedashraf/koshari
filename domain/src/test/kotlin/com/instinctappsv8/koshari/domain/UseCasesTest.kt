@@ -66,6 +66,24 @@ private class FakeLedgerRepository : LedgerRepository {
         savePostingCalls++
     }
 
+    /**
+     * The fake commits everything at once anyway, but it mirrors the contract: the categories are
+     * part of the same write, so a rejected watermark leaves none of them behind.
+     */
+    override fun saveAccountWithOpening(
+        account: Account,
+        openingEventId: String?,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        newCategories: Collection<Category>,
+    ) {
+        require(fromSeqExclusive == events.size - 1) {
+            "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
+        }
+        saveCategories(newCategories)
+        saveAccountWithOpening(account, openingEventId, ledger, fromSeqExclusive)
+    }
+
     override fun saveAccountWithOpening(
         account: Account,
         openingEventId: String?,

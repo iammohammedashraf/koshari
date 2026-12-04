@@ -27,7 +27,10 @@ data class AccountEntity(
     @ColumnInfo(name = "due_day") val dueDay: Int? = null,
 )
 
-@Entity(tableName = "category")
+@Entity(
+    tableName = "category",
+    indices = [Index(value = ["system_key"], unique = true)],
+)
 @Serializable
 data class CategoryEntity(
     @PrimaryKey val id: String,
@@ -35,7 +38,22 @@ data class CategoryEntity(
     val kind: String,
     @ColumnInfo(name = "parent_id") val parentId: String? = null,
     @ColumnInfo(name = "counts_as_spending") val countsAsSpending: Boolean,
-)
+    /**
+     * The stable machine identity of a system-owned category, or null for an ordinary one.
+     *
+     * D-028: exactly one row per database may carry [OPENING_BALANCE_SYSTEM_KEY], and the unique
+     * index above is what enforces it, so two overlapping first submissions cannot both create one.
+     * SQLite allows many nulls in a unique index, so ordinary categories are unaffected. The
+     * localized display name is never the identity: an Arabic ledger and an English one hold
+     * different names for the same system category.
+     */
+    @ColumnInfo(name = "system_key") val systemKey: String? = null,
+) {
+    companion object {
+        /** The system key of the canonical opening-balance category (D-028). */
+        const val OPENING_BALANCE_SYSTEM_KEY = "opening_balance"
+    }
+}
 
 @Entity(
     tableName = "ledger_event",

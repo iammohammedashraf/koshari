@@ -159,7 +159,7 @@ class MigrationV5Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8) // only the step under test, not the chain
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9) // only the step under test, not the chain
             .allowMainThreadQueries()
             .build()
         try {
@@ -167,7 +167,7 @@ class MigrationV5Test {
             db.openHelper.writableDatabase
             for (table in v4Tables) {
                 // 5 to 6 (chained so Room can open the current schema) appends two NULL columns to account.
-                val after = dumpRoom(db, table).map { it.removeSuffix("|statement_day=NULL|due_day=NULL") }
+                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").removeSuffix("|statement_day=NULL|due_day=NULL") }
                 assertEquals(before.getValue(table), after, "table $table must be unchanged")
             }
             // Existing table and index definitions are untouched (sqlite_master text identical).
@@ -177,7 +177,12 @@ class MigrationV5Test {
                 out
             }
             // The account table text changes only through the chained 5 to 6 ALTER; covered by MigrationV6Test.
-            fun noAccount(l: List<String>) = l.filterNot { it.startsWith("table|account|") }
+            // account gains columns from later migrations; D-028 appends system_key to category and
+            // adds its unique index, so those definitions are expected to differ from the old schema.
+            fun noAccount(l: List<String>) = l.filterNot {
+                it.startsWith("table|account|") || it.startsWith("table|category|") ||
+                    it.startsWith("index|index_category_system_key|")
+            }
             assertEquals(noAccount(definitionsBefore), noAccount(definitionsAfter), "v4 table and index definitions must be unchanged")
             assertTrue(definitionsAfter.isNotEmpty())
             // New tables exist, are empty, and the DAO reads them.

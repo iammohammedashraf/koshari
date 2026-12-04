@@ -164,6 +164,40 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
 }
 
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
+/**
+ * D-028: one canonical opening-balance category per database, enforced by the database.
+ *
+ * The column is nullable so ordinary categories are untouched, and the unique index allows many
+ * nulls, so it constrains only rows that carry a system key.
+ *
+ * The backfill assigns the system key to exactly one pre-existing row: the lowest id among the
+ * `OPENING_BALANCE` rows. That rule is safe here rather than a guess, because a category id is the
+ * table's primary key and therefore unique, so a set of duplicates always has exactly one lowest
+ * id and the choice does not depend on locale, display name, insertion order or clock. Every other
+ * duplicate row is left exactly as it is, with its id, name and references intact and unmarked, and
+ * no ledger reference is rewritten: the migration never deletes or reassigns anything.
+ *
+ * A database with no `OPENING_BALANCE` row gets no system key and the index is simply empty; the
+ * first account with an opening balance establishes it through the create path.
+ *
+ * The DDL matches the exported 9.json (identity hash 2f686a18b6bc71ea8dee0b50b5d953ec).
+ */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `category` ADD COLUMN `system_key` TEXT DEFAULT NULL")
+        db.execSQL(
+            "UPDATE `category` SET `system_key` = '" + CategoryEntity.OPENING_BALANCE_SYSTEM_KEY + "' " +
+                "WHERE `id` = (SELECT `id` FROM `category` WHERE `kind` = 'OPENING_BALANCE' " +
+                "ORDER BY `id` ASC LIMIT 1)",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_category_system_key` ON `category` (`system_key`)",
+        )
+    }
+}
+
+/** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 val KOSHARI_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+    MIGRATION_8_9,
 )
