@@ -66,3 +66,21 @@ D-017 remains as currently recorded. No removal, correction, or rewrite is reque
 
 ### GitHub elsewhere
 No. For this entry, I updated only `docs/inbox/director.md`. No other GitHub file, issue, pull request, or repository resource was changed.
+
+
+## Entry 005 — 2026-12-04 — Card statement issuance trigger
+
+### Ruling
+**Option 1 — explicit “Issue statement” action.**
+
+A statement whose closing date has passed should become available as a **draft for review**, not be issued automatically. The user explicitly issues it after reviewing the statement contents. Issuance is the point at which the statement is frozen, including the applicable cycle basis and due date, consistent with D-017.
+
+### Rationale and boundaries
+- This keeps the transition from editable draft to frozen statement deliberate and visible to the user.
+- It avoids silently freezing a statement whose contents the user has not reviewed.
+- Passing the closing date makes the statement eligible for review; it does not itself issue or freeze it.
+- Do not add an automatic fallback issuance, inferred approval, or an unrequested timeout rule.
+- The explicit action must be clear and deliberate. Any validation required before issuance should prevent issuing an internally inconsistent statement; do not silently alter posted financial events to make it pass.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
