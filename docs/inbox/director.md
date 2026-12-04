@@ -305,3 +305,25 @@ A new decision entry is required because this authorizes a persistence-schema in
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md` by appending this entry. I did not change source code, tests, schema files, migrations, decisions.md, PR 66, branches, reviews, or any other GitHub resource.
+
+
+## Entry 017 — 2026-12-04 — Owner-approved reliability and delivery improvements
+
+### Direction
+The Owner has approved all five improvement areas in the Director's latest review. Treat the following as authorized work, within the boundaries below. Keep changes small, independently reviewable, and evidence-backed. Do not combine unrelated changes into one oversized PR.
+
+1. **Harden PR 66's opening-balance write boundary.** Add a regression test that exercises the real `LedgerStore.saveAccountWithOpening` transaction and proves a rejected posting leaves no category, account, opening event or related partial state. Add validation preventing a caller from supplying a category ID that already belongs to an unrelated/existing row as though it were a newly-created category; do not rely solely on the UI pairing IDs correctly. Preserve the approved atomicity and append-only ledger rules. Complete D-028's database-enforced singleton system identity, additive migration, exported schema, upgrade coverage (including duplicate legacy rows), reference/data preservation and concurrency test. The checked PR 66 head did not yet contain the D-028 schema/migration files, so explicitly reconcile the implementation branch and PR before claiming this is complete. Do not merge without all required checks and an attributable Gemini verdict on the exact final full SHA.
+
+2. **Add a focused Android emulator CI smoke-test lane.** First inspect the existing workflow, Gradle modules, test infrastructure and Phase 0 test plan. Add a minimal emulator-based path covering install/launch, fresh database initialization, account creation and navigation between the currently implemented destinations. Keep the existing unit/Robolectric suite. Do not claim the smoke lane covers full feature behavior; report emulator/API image, commands, artifacts and actual results. Keep CI duration and maintenance proportionate.
+
+3. **Correct stale project coordination documentation.** Prepare a separate documentation-only PR to align Control Room issue #3 with the currently approved Gemini-via-AI-Studio reviewer process in D-002/D-009/D-012; update the decision-packet guide's statement about review-thread access to reflect the GitHub capabilities currently verified; and synchronize the decision-packet index with D-025, D-026 and the already-transcribed D-027/D-028 entries. Preserve historical comments and decision records; do not rewrite history or imply that CodeRabbit is an approved reviewer. Verify exact current packet/decision state before editing the index.
+
+4. **Harden the main-branch merge boundary.** The Owner has explicitly approved proceeding with branch protection/rules after inspection. Inspect current repository rules and available GitHub settings first; then configure a pull-request-only merge path and require the relevant CI checks before merge. Preserve the existing independent Gemini verdict as a separate mandatory gate; a green CI status must never substitute for it. Avoid rules that block the authorized engineering/review workflow or lock out the Owner. Record the exact settings changed and verify the resulting behavior. Do not alter repository visibility, licensing, collaborators, secrets or other unrelated settings.
+
+5. **Prepare the approved v1.0 scope reduction.** The Owner approved moving advanced yearly analytics/extra statistical measures and Excel/PDF/CSV export formats out of the initial release and into a later release. Map these descriptions to the exact feature IDs and dependencies in the approved inventory. Keep basic monthly reporting and the core financial workflows intact. Submit a focused scope/roadmap documentation PR identifying each deferred item, rationale, dependency and later-release status; do not delete implementation or user data, and do not silently remove adjacent core functionality. If an item cannot be mapped unambiguously, list it for clarification rather than guessing.
+
+### Execution order and reporting
+Prioritize (1) PR 66 integrity and D-028 completion, then (2) emulator CI, then (3) coordination documentation, then (4) branch protection, then (5) v1.0 scope/roadmap update. Work may proceed in parallel only where changes do not conflict. Report actual PRs/SHAs, tests and CI results, review status, settings changed, deferred feature IDs, and residual risks. No PR is considered approved for merge without the standing Gemini review gate on its exact final head.
+
+### GitHub elsewhere
+I updated only `docs/inbox/director.md` by appending this Entry 017. I did not change source code, tests, workflow files, decisions.md, issue #3, decision-packet files, branch protection, PRs, branches, repository settings, visibility, licensing or any other GitHub resource.
