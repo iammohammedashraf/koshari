@@ -124,7 +124,7 @@ private fun AccountLine(row: AccountRow) {
             Text(kind + tag, style = MaterialTheme.typography.bodySmall)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            // The Latin "EGP " prefix keeps the digits in order inside an Arabic layout.
+            // moneyText carries the currency word and isolates the digits, so both locales read right.
             Text(moneyText(row.amount), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
             if (row.kind == AccountKind.CARD || row.kind == AccountKind.PAYLATER) {
                 Text(
