@@ -53,6 +53,8 @@ fun AddAccountScreen(
     var statementDay by remember { mutableStateOf("") }
     var dueDay by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<AddAccountError?>(null) }
+    // A double tap must not create two accounts and two opening postings.
+    var submitting by remember { mutableStateOf(false) }
 
     val isCard = kind == AccountKind.CARD || kind == AccountKind.PAYLATER
 
@@ -102,21 +104,24 @@ fun AddAccountScreen(
                     onValueChange = { statementDay = it; error = null },
                     singleLine = true,
                     label = { Text(stringResource(R.string.statement_day_label)) },
-                    modifier = Modifier.fillMaxWidth(0.48f),
+                    modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
                     value = dueDay,
                     onValueChange = { dueDay = it; error = null },
                     singleLine = true,
                     label = { Text(stringResource(R.string.due_day_label)) },
-                    modifier = Modifier.fillMaxWidth(0.48f),
+                    modifier = Modifier.weight(1f),
                 )
             }
             Text(stringResource(R.string.cycle_help), style = MaterialTheme.typography.bodySmall)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
+                enabled = !submitting,
                 onClick = {
+                    if (submitting) return@Button
+                    submitting = true
                     val chosenKind = kind
                     val typedName = name
                     val typedOpening = opening
@@ -140,12 +145,15 @@ fun AddAccountScreen(
                         }
                         when (outcome) {
                             is AddAccountOutcome.Created -> onCreated()
-                            is AddAccountOutcome.Refused -> error = outcome.error
+                            is AddAccountOutcome.Refused -> {
+                                error = outcome.error
+                                submitting = false
+                            }
                         }
                     }
                 },
             ) { Text(stringResource(R.string.account_add)) }
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
+            TextButton(onClick = onCancel, enabled = !submitting) { Text(stringResource(R.string.settle_cancel)) }
         }
         val shown = error?.let(::addAccountErrorText)
         if (shown != null) {
