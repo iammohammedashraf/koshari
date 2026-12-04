@@ -166,6 +166,8 @@ class DebtPersistenceTest {
 
     private fun sql(db: KoshariDatabase, statement: String) = db.openHelper.writableDatabase.execSQL(statement)
 
+    private val ID_PATTERN = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
     private fun tamperedLoadFails(statement: String, expect: String) {
         var (d, store) = open()
         val ledger = seed(store)
@@ -174,10 +176,28 @@ class DebtPersistenceTest {
         sql(d, statement)
         val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
         assertTrue(ex.message!!.contains(expect), ex.message)
-        // Diagnostics carry ids only: no counterparty, amount or date.
-        assertFalse(ex.message!!.contains("Sara"))
-        assertFalse(ex.message!!.contains("300"))
-        assertFalse(ex.message!!.contains("2026"))
+        // Diagnostics carry ids only: no counterparty, amount or date. Ids are hex
+        // UUIDs, so "300" or "2026" can appear inside one by chance; strip them first
+        // or this check fails at random on CI (it did, on bound_position_outside_trail).
+        val withoutIds = ex.message!!.replace(ID_PATTERN, "<id>")
+        assertFalse(withoutIds.contains("Sara"))
+        assertFalse(withoutIds.contains("300"))
+        assertFalse(withoutIds.contains("2026"))
+    }
+
+    /**
+     * The load-closed guard above asserts that diagnostics carry no amount or date.
+     * Ids are hex UUIDs, so a digit run like "300" or "2026" can sit inside one by
+     * chance; this pins the stripping so the guard cannot go flaky again.
+     */
+    @Test fun the_id_strip_keeps_the_guard_from_matching_digits_inside_ids() {
+        val message = "integrity: debt 0f300a2b-2026-4c1d-9e5f-0123456789ab does not match the ledger"
+        val stripped = message.replace(ID_PATTERN, "<id>")
+        assertTrue(stripped.contains("<id>"))
+        assertFalse(stripped.contains("300"))
+        assertFalse(stripped.contains("2026"))
+        // A real amount or date in the same message is still caught.
+        assertTrue("integrity: debt 300.00".replace(ID_PATTERN, "<id>").contains("300"))
     }
 
     @Test fun tampered_principal_fails_load_closed() =
