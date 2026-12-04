@@ -102,5 +102,29 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+
+/**
+ * 4 to 5 (Step 2.2c): P-18 trash entries and their event links. Additive;
+ * nothing to backfill. The DDL is copied from the exported 5.json (identity
+ * hash d0ea475b82f5cd624c4a50699b10f9ed) so Room's schema validation accepts
+ * the migrated database.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `trash_entry` (`id` TEXT NOT NULL, `deleted_at` INTEGER NOT NULL, `reason` TEXT, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `trash_entry_event` (`id` TEXT NOT NULL, `trash_id` TEXT NOT NULL, `event_id` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`trash_id`) REFERENCES `trash_entry`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`event_id`) REFERENCES `ledger_event`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_trash_entry_event_trash_id` ON `trash_entry_event` (`trash_id`)",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_trash_entry_event_event_id` ON `trash_entry_event` (`event_id`)",
+        )
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
-val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)

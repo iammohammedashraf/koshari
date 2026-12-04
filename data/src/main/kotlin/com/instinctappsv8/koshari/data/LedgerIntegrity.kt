@@ -109,3 +109,47 @@ internal fun verifyDebtIntegrity(
         if ((versions[d.id] ?: 0) <= 0) throw LedgerIntegrityException("integrity: debt ${d.id} has no valid snapshot version")
     }
 }
+
+/**
+ * P-18 trash invariants checked on every load, fail closed with id-only
+ * messages: T1 every link names an existing trash entry; T2 every link names
+ * an existing trail event; T3 a trashed event is reversed exactly once (the
+ * flag and the REVERSAL trail agree); T4 one event sits in at most one trash
+ * entry. FKs enforce T1/T2 at write time; the load checks keep a hand-edited
+ * database from opening.
+ */
+internal fun verifyTrashIntegrity(
+    eventRows: List<LedgerEventEntity>,
+    trashRows: List<TrashEntryEntity>,
+    linkRows: List<TrashEntryEventEntity>,
+) {
+    val eventsById = eventRows.associateBy { it.id }
+    val trashIds = trashRows.mapTo(HashSet()) { it.id }
+    val seenEvents = HashSet<String>()
+    for (link in linkRows) {
+        if (link.trashId !in trashIds) {
+            throw LedgerIntegrityException("integrity: trash link ${link.id} names unknown trash entry ${link.trashId}")
+        }
+        val event = eventsById[link.eventId]
+            ?: throw LedgerIntegrityException("integrity: trash link ${link.id} names missing event ${link.eventId}")
+        if (!seenEvents.add(link.eventId)) {
+            throw LedgerIntegrityException("integrity: event ${link.eventId} sits in more than one trash entry")
+        }
+        val reversals = eventRows.count { it.kind == EventKind.REVERSAL.name && it.reversesEventId == link.eventId }
+        // Both halves are required: the flag AND the one reversal row that carries it.
+        // Checking only that the two agree lets an event that is still active with no
+        // reversal row at all (reversed = false, reversals = 0) pass silently.
+        if (!event.reversed || reversals != 1) {
+            throw LedgerIntegrityException("integrity: trashed event ${link.eventId} is not reversed exactly once")
+        }
+    }
+    // The loop above only sees entries that have links. An entry with no links is
+    // corruption too: loadTrash could never rebuild it, and a restore of it would
+    // re-post nothing.
+    val linkedTrashIds = linkRows.mapTo(HashSet()) { it.trashId }
+    for (row in trashRows) {
+        if (row.id !in linkedTrashIds) {
+            throw LedgerIntegrityException("integrity: trash entry ${row.id} has no event links")
+        }
+    }
+}

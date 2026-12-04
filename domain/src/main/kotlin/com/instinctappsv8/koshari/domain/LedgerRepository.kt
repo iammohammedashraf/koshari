@@ -93,4 +93,34 @@ interface LedgerRepository {
     /** Commits the posting tail and the debt (settlements, corrections) in ONE transaction. */
     fun savePostingWithDebt(ledger: Ledger, fromSeqExclusive: Int, debt: com.instinctappsv8.koshari.plans.Debt): Unit =
         throw UnsupportedOperationException("debts are not supported by this repository")
+
+    /** P-18: loads every trash entry with its trashed events in trail order. */
+    fun loadTrash(): List<com.instinctappsv8.koshari.ledger.TrashEntry> =
+        throw UnsupportedOperationException("trash is not supported by this repository")
+
+    /**
+     * Commits the posting tail (the reversal events) and the new trash entry
+     * in ONE transaction, with the same watermark check as [savePosting]. A
+     * delete must never persist the reversal without the trash entry, or the
+     * reverse: a mid-flight failure leaves the store untouched (P-18).
+     */
+    fun savePostingWithTrashEntry(ledger: Ledger, fromSeqExclusive: Int, entry: com.instinctappsv8.koshari.ledger.TrashEntry): Unit =
+        throw UnsupportedOperationException("trash is not supported by this repository")
+
+    /**
+     * Commits the posting tail (the restored events) and removes the trash
+     * entry in ONE transaction, with the same watermark check as
+     * [savePosting]. A restore must never persist the restored events while
+     * the trash entry survives, or the reverse (P-18).
+     */
+    fun savePostingWithTrashRemoval(ledger: Ledger, fromSeqExclusive: Int, trashId: String): Unit =
+        throw UnsupportedOperationException("trash is not supported by this repository")
+
+    /**
+     * P-18/F-026 purge: permanently deletes ONLY the trash entry and its
+     * event links. The original (reversed) events stay in the append-only
+     * trail; the reversal history is never rewritten.
+     */
+    fun deleteTrashEntry(trashId: String): Unit =
+        throw UnsupportedOperationException("trash is not supported by this repository")
 }

@@ -323,3 +323,29 @@ fun DebtEntity.toModel(
         },
     )
 }
+
+// --- P-18 trash: the entry references trail events by id; the events
+// themselves are converted by LedgerEventEntity.toModel above.
+
+fun com.instinctappsv8.koshari.ledger.TrashEntry.toEntity(): Pair<TrashEntryEntity, List<TrashEntryEventEntity>> =
+    TrashEntryEntity(id = id, deletedAt = deletedAt.toEpochMilli(), reason = reason) to
+        events.mapIndexed { index, event ->
+            TrashEntryEventEntity(
+                id = "${id}:$index",
+                trashId = id,
+                eventId = event.id,
+                position = index,
+            )
+        }
+
+fun TrashEntryEntity.toModel(
+    links: List<TrashEntryEventEntity>,
+    eventsById: Map<String, LedgerEvent>,
+): com.instinctappsv8.koshari.ledger.TrashEntry = com.instinctappsv8.koshari.ledger.TrashEntry(
+    id = id,
+    deletedAt = Instant.ofEpochMilli(deletedAt),
+    reason = reason,
+    events = links.filter { it.trashId == id }.sortedBy { it.position }.map { link ->
+        eventsById.getValue(link.eventId)
+    },
+)

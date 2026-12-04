@@ -98,3 +98,28 @@ data class LedgerLeg(
         }
     }
 }
+
+/**
+ * P-18 trash entry: the record of a delete. Delete posts reversal events and
+ * moves the record to trash; the original events stay in the append-only
+ * trail (reversed), so the entry only references them. Restore re-posts every
+ * member event in one atomic posting and removes the entry; purge removes
+ * only the entry (F-026).
+ *
+ * @param events the trashed events in their original trail order. Every one
+ *   must currently be reversed; a trashed event that is still active violates
+ *   P-18 and fails the load closed.
+ */
+data class TrashEntry(
+    val id: String,
+    val deletedAt: Instant,
+    val reason: String? = null,
+    val events: List<LedgerEvent>,
+) {
+    init {
+        require(events.isNotEmpty()) { "a trash entry needs at least one event" }
+        require(events.map { it.id }.distinct().size == events.size) {
+            "duplicate event id within trash entry $id"
+        }
+    }
+}
