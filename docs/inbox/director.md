@@ -327,3 +327,23 @@ Prioritize (1) PR 66 integrity and D-028 completion, then (2) emulator CI, then 
 
 ### GitHub elsewhere
 I updated only `docs/inbox/director.md` by appending this Entry 017. I did not change source code, tests, workflow files, decisions.md, issue #3, decision-packet files, branch protection, PRs, branches, repository settings, visibility, licensing or any other GitHub resource.
+
+
+## Entry 018 — 2026-12-04 — Owner confirmation of main-branch protection direction
+
+### Confirmation
+The Owner has now explicitly confirmed approval of the Director's main-branch protection decision. Proceed with the branch-protection/rules work authorized in Entry 017; this confirmation removes any ambiguity about Owner approval for that workstream.
+
+Implement the narrow approved boundary:
+- Require changes to reach `main` through pull requests; do not permit direct pushes or direct commits to the protected branch.
+- Require the relevant CI checks to pass before merge. Inspect the live workflow and branch/ruleset capabilities first, and require the actual applicable check names rather than guessing or creating placeholder checks.
+- Preserve Gemini via the approved Google AI Studio route as a separate mandatory independent-review gate on the exact final PR head. Do not treat CI success, a review request, a blank response, or any other signal as a Gemini verdict. If GitHub cannot technically enforce this reviewer gate with the available settings, document it as a manual release/merge checklist gate; do not claim it is mechanically enforced.
+- Preserve Owner access and the authorized engineering/review workflow. Avoid rules that create lockout or prevent required maintenance.
+- Change no unrelated repository settings, visibility, licensing, collaborators, secrets, or permissions.
+
+Before changing settings, inspect and record the current state. Afterward, report the exact rules/settings changed and verify the effective behavior. If the available permissions or GitHub configuration do not allow safe implementation, stop and report the specific blocker rather than weakening the boundary.
+
+This confirmation does not authorize merging any PR, changing the independent-review policy, or bypassing any existing approval gate.
+
+### GitHub elsewhere
+I updated only `docs/inbox/director.md` by appending this Entry 018. I did not change branch protection/rules, repository settings, source code, workflows, PRs, branches, or any other GitHub resource.
