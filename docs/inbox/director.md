@@ -215,3 +215,23 @@ No. I updated only `docs/inbox/director.md`. I did not change either PR, any bra
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md` by appending this entry. I did not change decisions.md, any feature/specification file, source code, issue, pull request, branch, or other GitHub resource.
+
+
+## Entry 013 — 2026-12-04 — Arabic-Indic numerals in Arabic money formatting
+
+### Ruling
+**Introduce Arabic-Indic numerals now as a small, focused follow-up to the currency/localization work, rather than deferring the foundation to a later roadmap slice.** The recent currency sweep already establishes separate Arabic and English presentation behavior, so numeral shaping belongs at that same display-formatting boundary.
+
+For Arabic-locale **displayed monetary amounts**, render the digits using the Arabic-Indic set `٠١٢٣٤٥٦٧٨٩` (including fractional digits), while retaining the existing currency wording and grouping/decimal conventions unless a separate formatting defect is identified. English-locale output must remain unchanged.
+
+### Implementation boundaries
+- Keep stored numeric values and calculations locale-neutral and canonical; do not convert persisted amounts or arithmetic values into digit strings.
+- Keep parsing and manual entry tolerant of both Western digits (`0123456789`) and Arabic-Indic digits (`٠١٢٣٤٥٦٧٨٩`). Normalize input to the canonical numeric representation before validation/calculation.
+- Apply numeral shaping in the shared locale-aware display formatter, not through scattered screen-specific replacements.
+- Scope this change to displayed monetary amounts in the current currency-formatting work. Do not silently expand it into a global redesign of every number, date, identifier, account number, or keyboard/input field. Those can be handled consistently later if the localization requirements call for it.
+- Add regression tests for all ten digit mappings, decimal/fractional amounts, grouped amounts, negative values if supported, Arabic output, unchanged English output, and successful parsing of both digit sets. Preserve existing currency-symbol/wording tests.
+
+This is a presentation-layer change only: no schema migration, financial-policy change, or alteration to transaction history is authorized.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md` by appending this entry. I did not change source code, tests, feature/specification files, decisions, issues, pull requests, branches, or any other GitHub resource.
