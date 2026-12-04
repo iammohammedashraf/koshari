@@ -149,6 +149,8 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             require(db.expectedIncomeDao().allRows().none { it.id == debt.id } &&
                 db.planDao().allLoans().none { it.id == debt.id } &&
                 db.planDao().allInstalmentPlans().none { it.id == debt.id }) { "id ${debt.id} already belongs to another record" }
+            // The same checks the load runs: a tampered copy with a matching version never reaches storage.
+            ledger.verifyRestoredDebt(debt)
             savePostingInside(ledger, fromSeqExclusive)
             val (entity, settlements, corrections) = debt.toEntities(boundAt)
             db.debtDao().upsertDebtWithRows(entity, settlements, corrections)

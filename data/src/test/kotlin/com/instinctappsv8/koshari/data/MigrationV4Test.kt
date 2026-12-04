@@ -22,9 +22,9 @@ import org.robolectric.annotation.Config
 
 /**
  * T9 (data-layer acceptance, Director's Step 1 condition): the 3 to 4
- * migration keeps every existing row unchanged. The v2 database is built from
- * the exported 2.json DDL and identity hash (no hand-copied SQL that could
- * drift), populated across every v2 table, migrated by MIGRATION_3_4 alone,
+ * migration keeps every existing row unchanged. The v3 database is built from
+ * the exported 3.json DDL and identity hash (no hand-copied SQL that could
+ * drift), populated across every v3 table, migrated by MIGRATION_3_4 alone,
  * and compared table by table, row by row, before and after.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -104,12 +104,13 @@ class MigrationV4Test {
             "INSERT INTO room_master_table (id, identity_hash) VALUES (42, '${v3.getValue("identityHash").jsonPrimitive.content}')",
         )
 
-        // Populate every v2 table. One opening balance, a reversed pair, a protected flag,
+        // Populate every v3 table. One opening balance, a reversed pair, a protected flag,
         // a loan with a row, an instalment plan with a row, and version rows.
         raw.execSQL("INSERT INTO account VALUES ('acc-cash','Cash','CASH','EGP',NULL,'ev-open',0)")
         raw.execSQL("INSERT INTO account VALUES ('acc-bank','CIB','BANK','EGP',NULL,NULL,1)")
         raw.execSQL("INSERT INTO category VALUES ('cat-open','Opening balance','OPENING_BALANCE',NULL,0)")
         raw.execSQL("INSERT INTO category VALUES ('cat-food','Food','EXPENSE',NULL,1)")
+        raw.execSQL("INSERT INTO category VALUES ('cat-sal','Salary','INCOME',NULL,2)")
         raw.execSQL(
             "INSERT INTO ledger_event VALUES ('ev-open','2026-01-01',1767225600000,'OPENING_BALANCE'," +
                 "'grp-open',NULL,NULL,'MANUAL',0,0,0)",
@@ -136,6 +137,12 @@ class MigrationV4Test {
         raw.execSQL("INSERT INTO instalment_row VALUES ('irow-1','plan-1',0,'2026-02-01',300000,30000,0,0,0)")
         raw.execSQL("INSERT INTO expected_income VALUES ('ei-1','2026-02-01',50000,'EGP','Salary',0,100,NULL)")
         raw.execSQL("INSERT INTO entity_version VALUES ('ei-1',1)")
+        // A confirmed income event with its owner binding, so the owner table is populated too.
+        raw.execSQL("INSERT INTO ledger_event VALUES ('ev-inc','2026-02-02',1770000000000,'INCOME','grp-inc',NULL,NULL,'MANUAL',3,0,1)")
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-7','ev-inc','acc-cash',NULL,50000,'EGP')")
+        raw.execSQL("INSERT INTO ledger_leg VALUES ('leg-8','ev-inc',NULL,'cat-sal',-50000,'EGP')")
+        raw.execSQL("INSERT INTO protected_event_owner VALUES ('ev-inc','ei-1')")
+        raw.execSQL("UPDATE expected_income SET received_event_id = 'ev-inc'")
         val before = v3Tables.associateWith { dump(raw, it) }
         val definitionsBefore = definitions { q ->
             val out = mutableListOf<String>()
@@ -143,7 +150,7 @@ class MigrationV4Test {
             out
         }
         assertEquals(11, v3Tables.size, "3.json is expected to define the eleven v3 tables")
-        assertTrue(before.filterKeys { it != "protected_event_owner" }.values.all { it.isNotEmpty() }, "every v2 table must be populated before migrating")
+        assertTrue(before.values.all { it.isNotEmpty() }, "every v3 table must be populated before migrating")
         raw.version = 3
         raw.close()
 
@@ -173,7 +180,7 @@ class MigrationV4Test {
             db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
             // The ledger still loads and its own integrity check is clean.
             val ledger = LedgerStore(db).load()
-            assertEquals(Money(500_000, Currency.EGP), ledger.balanceOf("acc-cash"))
+            assertEquals(Money(550_000, Currency.EGP), ledger.balanceOf("acc-cash"))
             assertEquals(emptyList(), ledger.integrityCheck())
             assertEquals(1, LedgerStore(db).loadLoans().size)
             assertEquals(1, LedgerStore(db).loadInstalmentPlans().size)

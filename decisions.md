@@ -1,0 +1,114 @@
+# Koshari decisions log
+
+An index of finalized rulings. Append only: a correction or replacement is a new entry that names the entry it supersedes and flips the old one's status to superseded. Specs, designs, visual assets and reports stay in their own documents. Only finalized decisions belong here. This log is not an approval gate.
+
+Each entry: Decision ID, date, decision and authorized scope, authorizing role, conditions and explicit exclusions, related PR/issue/phase, reference, status (active, superseded, completed). Entries marked backfill were recorded from the builder's notes; where the original message id or authorizing role is not confirmed it says so.
+
+## D-001
+- Date: 2026-12-02
+- Decision and authorized scope: Phase 1 approved: build per the Phase 0 pack (branch `phase0/pack`, docs 01-08). Package com.instinctappsv8.koshari, Kotlin + Compose, private repo, EGP only, Arabic + English, minSdk 29, local backup only, no app lock.
+- Authorizing role: Owner (user)
+- Conditions and exclusions: Standing. Spend $0 unless approved.
+- Related: Whole Phase 1
+- Reference: telegram 46853787
+- Status: active
+
+## D-002
+- Date: (backfill)
+- Decision and authorized scope: Reviewer set: Gemini (AI Studio) is the independent reviewer. GPT is disclosed review-only support, never independent when it authored the code. Claude removed. DeepSeek unavailable.
+- Authorizing role: Not confirmed in this log; to be filled from the original messages
+- Conditions and exclusions: Standing. No circumvention, no new accounts, no paid services, no credentials uploaded.
+- Related: All PRs
+- Reference: Control Room issue 3; original message ids to be added
+- Status: active
+
+## D-003
+- Date: (backfill)
+- Decision and authorized scope: DeepSeek review waiver while it is unavailable.
+- Authorizing role: Not confirmed; to be filled
+- Conditions and exclusions: One-time exception.
+- Related: Earlier PRs
+- Reference: Control Room issue 3
+- Status: superseded by D-011 for the future
+
+## D-004
+- Date: (backfill)
+- Decision and authorized scope: PR 25 one-time merge waiver, and a PR 26 waiver. They do not carry forward.
+- Authorizing role: Not confirmed; to be filled
+- Conditions and exclusions: One-time exceptions. No carry-over to later PRs.
+- Related: PR 25, PR 26
+- Reference: Control Room issue 3
+- Status: completed
+
+## D-005
+- Date: (backfill)
+- Decision and authorized scope: Fail-closed read-only recovery preferred (I3). Never fabricate an owner or auto-reverse. Diagnostics carry no sensitive info. Failing the load is allowed.
+- Authorizing role: Director
+- Conditions and exclusions: Standing.
+- Related: Data layer, all loads
+- Reference: telegram 55964039
+- Status: active
+
+## D-006
+- Date: (backfill)
+- Decision and authorized scope: Ignored tests are not coverage. The Gam3ya admin-fee schedule is an unresolved policy gap: escalate before any Gam3ya code. No merge with an unresolved financial-correctness blocker.
+- Authorizing role: Director
+- Conditions and exclusions: Standing. Gam3ya code stays blocked until the policy gap is ruled.
+- Related: All PRs; milestone 2.4
+- Reference: telegram 55924059
+- Status: active
+
+## D-007
+- Date: (backfill)
+- Decision and authorized scope: Autonomy model. Mandatory escalation only for: financial policy or ledger correctness; architecture outside approved boundaries; scope expansion; security, privacy or credentials; spend; licensing or repo visibility; conflicting critical reviews.
+- Authorizing role: Director
+- Conditions and exclusions: Standing.
+- Related: All work
+- Reference: telegram 56091555
+- Status: active
+
+## D-008
+- Date: 2026-12-04
+- Decision and authorized scope: Step 2 sequencing: domain use cases first. Order core-money, core-ledger, data, domain, UI. Scope order: foundational ops, debts and credit, Gam3ya and commitments, budgets and goals, outlook and reports. Incremental reviewable milestones. UI after Step 2 (one ViewModel per screen, immutable state, centralised RTL and numerals).
+- Authorizing role: Director
+- Conditions and exclusions: Milestone-specific (Step 2). No UI-first detour, no scope expansion. Step 2 is technical and does not rename or reorder the product roadmap.
+- Related: Step 2
+- Reference: telegram 57734032
+- Status: active
+
+## D-009
+- Date: 2026-12-04
+- Decision and authorized scope: Standing Step 2 Merge Policy: a Step 2 PR may merge with Gemini APPROVE on the exact final commit, CI green on it, disclosed GPT pass recorded if performed, the 10-section report recorded, no unresolved financial-correctness blocker, no unresolved Gemini HIGH or MEDIUM (LOW deferrable with a documented follow-up), any Product Owner decision already resolved. No separate Director approval.
+- Authorizing role: Director
+- Conditions and exclusions: Standing, Step 2 PRs only.
+- Related: Does not authorize scope expansion, financial-policy changes, security exceptions, spending or out-of-boundary architecture.
+- Reference: telegram 57786894; issue 3
+- Status: active
+
+## D-010
+- Date: 2026-12-04
+- Decision and authorized scope: Ledger edit dating: an edit reverses the original on its ORIGINAL effective date and posts the replacement on its own date (P-11). Bulk date changes use the same per-event semantics. Category-only bulk edit may proceed independently.
+- Authorizing role: Director
+- Conditions and exclusions: Standing. No schema change; stored events are not rewritten.
+- Related: PR 30 (main 2e7174e); F-027; trash/restore
+- Reference: telegram 57858594
+- Status: active
+
+## D-011
+- Date: 2026-12-04
+- Decision and authorized scope: Decisions log approved: finalized rulings only, preserve superseded entries, not an approval gate. Permissions and autonomy: no change. Reviewer rotation: no change. DeepSeek does not return automatically after its suspension ends; it is evaluated then. No model added by default.
+- Authorizing role: Director / Board
+- Conditions and exclusions: Standing. No broader permissions or new auto-approval authority.
+- Related: Process
+- Reference: telegram 57994969
+- Status: active
+
+## D-012
+- Date: 2026-12-04
+- Decision and authorized scope: Governance and delegated authority matrix, and the extended decisions.md format (this file's entry fields). Owner holds final authority over product direction, scope expansion, security-risk acceptance, publication, licensing and exceptional permissions. Director reviews proposals, recommends, and exercises delegated approval within established boundaries. Instinct executes approved work autonomously, verifies, and escalates anything outside its authorization. Gemini is the independent reviewer. GPT is an additional, disclosed review-only pass.
+- Authorizing role: Owner, on Director proposal
+- Conditions and exclusions: Routine research, documentation, approved testing and already-authorized execution need no repeated approvals. Scope expansion, architecture changes, security-sensitive work, new dependencies, paid services, real user data, destructive actions and publication decisions still escalate. No existing permission is expanded. No additional AI model.
+- Related: process; decisions.md
+- Reference: Director proposal telegram 57999655; Owner approval telegram 58004369
+- Status: active
+
