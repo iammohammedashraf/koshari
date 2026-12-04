@@ -55,4 +55,5 @@
     <string name="kind_card">Card</string>
     <string name="kind_paylater">Pay later</string>
     <string name="default_cash_account">Cash</string>
+    <string name="opening_balance_category">Opening balance</string>
 </resources>
