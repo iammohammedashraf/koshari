@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.GetCardStatement
+import com.instinctappsv8.koshari.domain.IssueStatement
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.SetStatementMinimum
 import com.instinctappsv8.koshari.ledger.Account
@@ -120,6 +121,28 @@ fun CardStatementScreen(
         if (current != null) {
             StatementBody(statement = current, issued = issued)
 
+            if (!issued) {
+                // D-018: the closing date has passed, so the statement is a draft. It freezes
+                // only when the user presses Issue statement; nothing issues it on its own.
+                DraftActions(
+                    onIssue = {
+                        val id = current.accountId
+                        val closing = current.closing
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    IssueStatement(repo)(id, closing, today, System.currentTimeMillis())
+                                }
+                                message = null
+                                reloads++
+                            } catch (e: IllegalArgumentException) {
+                                message = e.message
+                            }
+                        }
+                    },
+                )
+            }
+
             HorizontalDivider()
 
             MinimumPaymentEntry(
@@ -153,6 +176,18 @@ fun CardStatementScreen(
         if (shown != null) {
             Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
+    }
+}
+
+/**
+ * D-018: a closed statement stays a draft until the user issues it. The button is the only
+ * way a statement is frozen; there is no timer, background job or inferred approval.
+ */
+@Composable
+private fun DraftActions(onIssue: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.statement_draft_note), style = MaterialTheme.typography.bodyMedium)
+        Button(onClick = onIssue) { Text(stringResource(R.string.statement_issue_action)) }
     }
 }
 
