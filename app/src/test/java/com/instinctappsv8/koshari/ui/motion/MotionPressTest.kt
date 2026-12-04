@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -49,7 +50,7 @@ class MotionPressTest {
             scale = rememberPressScale(interactionSource = source).value
             Box(Modifier.size(48.dp))
         }
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press()) } }
+        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
         rule.waitForIdle()
         assertEquals(Motion.PressScale, scale, 0.0001f)
     }
@@ -62,9 +63,9 @@ class MotionPressTest {
             scale = rememberPressScale(interactionSource = source).value
             Box(Modifier.size(48.dp))
         }
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press()) } }
+        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
         rule.waitForIdle()
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Release(PressInteraction.Press())) } }
+        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Release(PressInteraction.Press(Offset.Zero))) } }
         rule.waitForIdle()
         assertEquals(1f, scale, 0.0001f)
     }
@@ -77,7 +78,7 @@ class MotionPressTest {
             scale = rememberPressScale(interactionSource = source, enabled = false).value
             Box(Modifier.size(48.dp))
         }
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press()) } }
+        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
         rule.waitForIdle()
         assertEquals(1f, scale, 0.0001f)
     }
@@ -129,7 +130,7 @@ class MotionPressTest {
         }
         rule.waitForIdle()
         assertEquals(1f, scale, 0.0001f)
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press()) } }
+        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
         assertEquals(Motion.PressScale, scale, 0.0001f)
@@ -147,7 +148,7 @@ class MotionPressTest {
             }
         }
         rule.waitForIdle()
-        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press()) } }
+        rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
         assertTrue("expected an interpolated scale, got $scale", scale < 1f && scale > Motion.PressScale)
