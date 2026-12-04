@@ -12,6 +12,8 @@
     <string name="statement_due_date">تاريخ الاستحقاق</string>
     <string name="statement_due_weekend_note">تاريخ الاستحقاق يقع في عطلة نهاية الأسبوع، ويُعرض كما ورد في كشفك تمامًا.</string>
     <string name="statement_frozen_note">هذا الكشف صادر. دورته وتاريخ استحقاقه ثابتان ولا يتغيران إذا عُدِّلت أيام دورة البطاقة لاحقًا.</string>
+    <string name="statement_draft_note">مسودة. راجع الكشف ثم أصدره لتثبيت دورته وتاريخ استحقاقه.</string>
+    <string name="statement_issue_action">إصدار الكشف</string>
     <string name="minimum_title">الحد الأدنى للسداد</string>
     <string name="minimum_help">اكتب الحد الأدنى كما هو مطبوع في كشف جهة إصدار بطاقتك. لا يحسبه كشري أبدًا.</string>
     <string name="minimum_label">الحد الأدنى من كشفك (جنيه)</string>

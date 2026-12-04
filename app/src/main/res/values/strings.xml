@@ -12,6 +12,8 @@
     <string name="statement_due_date">Due date</string>
     <string name="statement_due_weekend_note">The due date falls on a weekend. It is shown exactly as your statement states it.</string>
     <string name="statement_frozen_note">This statement has been issued. Its cycle and due date are fixed and will not change if the card\'s cycle days are changed later.</string>
+    <string name="statement_draft_note">Draft. Review the statement, then issue it to fix its cycle and due date.</string>
+    <string name="statement_issue_action">Issue statement</string>
     <string name="minimum_title">Minimum payment</string>
     <string name="minimum_help">Type the minimum exactly as printed on your card issuer\'s statement. Koshari never calculates it.</string>
     <string name="minimum_label">Minimum from your statement (EGP)</string>

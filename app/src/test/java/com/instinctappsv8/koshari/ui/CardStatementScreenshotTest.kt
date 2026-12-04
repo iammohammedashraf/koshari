@@ -48,8 +48,12 @@ class CardStatementScreenshotTest {
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
-    /** A seeded in-memory ledger; allowMainThreadQueries is fine here because the test is the caller. */
-    private fun seededStore(): LedgerStore {
+    /**
+     * A seeded in-memory ledger; allowMainThreadQueries is fine here because the test is the
+     * caller. With [issue] false the January statement stays a draft (D-018), so the renders
+     * cover both the draft state and the frozen state.
+     */
+    private fun seededStore(issue: Boolean): LedgerStore {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
         ).allowMainThreadQueries().build()
@@ -68,13 +72,13 @@ class CardStatementScreenshotTest {
         AddExpense(store)(card.id, "f", egp("2500"), LocalDate.of(2027, 1, 10), t)
         AddExpense(store)(card.id, "f", egp("812.75"), LocalDate.of(2027, 1, 12), t)
         val closing = LocalDate.of(2027, 1, 15)
-        IssueStatement(store)(card.id, closing, LocalDate.of(2027, 1, 20), 500L)
+        if (issue) IssueStatement(store)(card.id, closing, LocalDate.of(2027, 1, 20), 500L)
         SetStatementMinimum(store)(card.id, closing, egp("375.50"), 501L)
         return store
     }
 
-    private fun render(name: String) {
-        val store = seededStore()
+    private fun render(name: String, issue: Boolean) {
+        val store = seededStore(issue)
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
             MaterialTheme {
@@ -105,9 +109,17 @@ class CardStatementScreenshotTest {
 
     @Test
     @Config(qualifiers = "en-rGB")
-    fun statement_screen_english() = render("statement-en")
+    fun statement_screen_draft_english() = render("statement-draft-en", issue = false)
+
+    @Test
+    @Config(qualifiers = "en-rGB")
+    fun statement_screen_issued_english() = render("statement-issued-en", issue = true)
 
     @Test
     @Config(qualifiers = "ar-rEG")
-    fun statement_screen_arabic() = render("statement-ar")
+    fun statement_screen_draft_arabic() = render("statement-draft-ar", issue = false)
+
+    @Test
+    @Config(qualifiers = "ar-rEG")
+    fun statement_screen_issued_arabic() = render("statement-issued-ar", issue = true)
 }
