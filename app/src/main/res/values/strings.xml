@@ -54,4 +54,19 @@
     <string name="kind_deposit">Deposit</string>
     <string name="kind_card">Card</string>
     <string name="kind_paylater">Pay later</string>
+    <string name="add_account_action">Add account</string>
+    <string name="add_account_title">New account</string>
+    <string name="account_name_label">Account name</string>
+    <string name="account_kind_label">Type</string>
+    <string name="opening_balance_label">Opening balance (EGP)</string>
+    <string name="credit_limit_label">Card limit (EGP)</string>
+    <string name="statement_day_label">Statement day</string>
+    <string name="due_day_label">Due day</string>
+    <string name="cycle_help">Statement day and due day go together or not at all. They are 1 to 31, and they move to the last day of shorter months.</string>
+    <string name="account_add">Add</string>
+    <string name="err_name_blank">Enter an account name.</string>
+    <string name="err_amount_invalid">That amount is not a number. Type it like 1250.50.</string>
+    <string name="err_limit_invalid">That limit is not a number. Type it like 20000.</string>
+    <string name="err_days_invalid">Statement day and due day must both be between 1 and 31.</string>
+    <string name="err_account_refused">The account was not created. Nothing changed.</string>
 </resources>
