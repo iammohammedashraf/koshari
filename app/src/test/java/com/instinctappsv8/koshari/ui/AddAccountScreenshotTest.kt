@@ -24,8 +24,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the new-account form (F-001) in both locales. Both open on the card kind, so the limit
- * and the two cycle days are visible next to the shared fields. Test-only; nothing ships.
+ * Renders the new-account form (F-001) in both locales, on a card and on a pay-later account.
+ * A card shows the limit and the two cycle days; a pay-later account shows the cycle days and no
+ * limit field, which is a screen rule a logic test cannot prove. Test-only; nothing ships.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -38,7 +39,7 @@ class AddAccountScreenshotTest {
         ).allowMainThreadQueries().build(),
     )
 
-    private fun render(name: String) {
+    private fun render(name: String, kind: AccountKind = AccountKind.CARD) {
         val repo = store()
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
@@ -46,7 +47,7 @@ class AddAccountScreenshotTest {
                 Surface {
                     AddAccountScreen(
                         repo = repo,
-                        initialKind = AccountKind.CARD,
+                        initialKind = kind,
                         onCreated = {},
                         onCancel = {},
                     )
@@ -81,4 +82,12 @@ class AddAccountScreenshotTest {
     @Test
     @Config(qualifiers = "ar-rEG")
     fun add_account_arabic() = render("add-account-ar")
+
+    @Test
+    @Config(qualifiers = "en-rGB")
+    fun add_account_paylater_english() = render("add-account-paylater-en", AccountKind.PAYLATER)
+
+    @Test
+    @Config(qualifiers = "ar-rEG")
+    fun add_account_paylater_arabic() = render("add-account-paylater-ar", AccountKind.PAYLATER)
 }
