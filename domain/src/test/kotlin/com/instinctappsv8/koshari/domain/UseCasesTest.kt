@@ -786,6 +786,26 @@ class TrashUseCasesTest {
     }
 
     @Test
+    fun `an edited expense can be deleted and restored on its own`() {
+        val repo = FakeLedgerRepository()
+        repo.saveAccounts(listOf(cash, bank))
+        repo.saveCategories(listOf(fees))
+        val spent = AddExpense(repo)(cash.id, fees.id, egp(100), d1, now.minusSeconds(60))
+        // The edit reverses the original and posts a replacement that keeps the
+        // original's group id (P-02), so the group now holds one reversed event.
+        val edited = EditTransaction(repo)(spent.id, egp(120), d1.plusDays(1), fees.id, now.minusSeconds(30))
+        val entry = DeleteTransaction(repo)(edited.id, d1.plusDays(2), now)
+        assertEquals(listOf(edited.id), entry.events.map { it.id })
+        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+        val copies = RestoreTrashEntry(repo)(entry.id, now.plusSeconds(60))
+        assertEquals(1, copies.size)
+        assertEquals(edited.effectiveDate, copies.single().effectiveDate)
+        assertEquals(edited.legs.map { it.amount }, copies.single().legs.map { it.amount })
+        assertEquals(egp(-120), repo.load().balanceOf(cash.id))
+        assertEquals(emptyList(), repo.loadTrash())
+    }
+
+    @Test
     fun `the trash lists the newest delete first`() {
         val (repo, _) = seededRepo()
         val first = AddTransfer(repo)(cash.id, bank.id, egp(100), d1, now.minusSeconds(50)).single()

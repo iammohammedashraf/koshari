@@ -419,10 +419,17 @@ class DeleteTransaction(private val repo: LedgerRepository) {
         require(target.kind != EventKind.REVERSAL) { "a reversal cannot be deleted" }
         require(eventId !in ledger.persistedReversedEventIds) { "event $eventId is already deleted" }
         // The whole group goes: trashing half of it would leave a fee or a split
-        // active without the event it belongs to.
+        // active without the event it belongs to. An edit already left the reversed
+        // original in the group (P-02), so only the still-active members are deleted
+        // now and the earlier reversal stays where it is.
         val members = ledger.events.filter { it.groupId == target.groupId && it.kind != EventKind.REVERSAL }
-        ledger.reverseGroup(target.groupId, date, createdAt, reason)
-        val entry = TrashEntry(newId(), createdAt, reason, members)
+        val active = members.filter { it.id !in ledger.persistedReversedEventIds }
+        if (active.size == members.size) {
+            ledger.reverseGroup(target.groupId, date, createdAt, reason)
+        } else {
+            active.forEach { ledger.reverse(it.id, date, createdAt, reason) }
+        }
+        val entry = TrashEntry(newId(), createdAt, reason, active)
         repo.savePostingWithTrashEntry(ledger, watermark, entry)
         return entry
     }
