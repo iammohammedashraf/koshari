@@ -1,8 +1,9 @@
 # Motion specification
 
-**Status: design rule set by the Owner.** This is not a per-screen choice and not a suggestion. Every
-screen uses these tokens, this transform and these frame rules. A screen that needs something the
-spec does not cover asks for the spec to change; it does not invent its own motion.
+**Status: design rule set by the Owner, reconciled with Director Entry 025.** This is not a
+per-screen choice and not a suggestion. Every screen uses these tokens, this transform and these frame
+rules. A screen that needs something the spec does not cover asks for the spec to change; it does not
+invent its own motion.
 
 The intent, in the Owner's words: the card you tap becomes the screen you land on, the data appears
 from where the tapped element sits rather than sliding in from an edge, and every tap uses the same
@@ -10,43 +11,61 @@ springs so the app feels like one system.
 
 ## 1. Tokens
 
-Three springs and one stagger unit. Nothing else. A screen may not add a fourth spring, a bespoke
-`tween` or a hand-picked duration.
+Three springs and one stagger unit, centralised in one file under `ui/motion`. Nothing else. A screen
+may not add a fourth spring, a bespoke `tween` or a hand-picked duration.
 
 | Token | Compose value | Used for |
 | --- | --- | --- |
-| `Motion.Container` | `spring(dampingRatio = 0.85f, stiffness = 380f)` | The container transform: card to detail, card to sheet, anything that opens. Also the reverse on back. |
-| `Motion.Press` | `spring(dampingRatio = 0.90f, stiffness = 700f)` | Press and release feedback on any tappable surface. Fast, almost no overshoot. |
-| `Motion.Gentle` | `spring(dampingRatio = 1.0f, stiffness = 220f)` | Sheets, list item placement, and content reveal inside a destination. No bounce. |
+| `Motion.Container` | `spring(dampingRatio = 0.85f, stiffness = 380f)` | The container transform: card to detail, anything that opens. Also the reverse on back. |
+| `Motion.Press` | `spring(dampingRatio = 0.90f, stiffness = 700f)` | Press and release feedback on tappable surfaces. |
+| `Motion.Gentle` | `spring(dampingRatio = 1.0f, stiffness = 220f)` | Sheets, list item placement, content reveal inside a destination. No bounce. |
 | `Motion.Stagger` | `40 ms` per item, capped at 5 items (200 ms) | Sequential reveal of content inside a destination, and list entrance. |
+
+**These values are provisional tuning values.** They are the starting point, not a validated feel.
+They are confirmed or replaced only against recordings on a real device at 360dp width, with the frame
+timing from the motion lane behind the change; the values stay centralised so that change is one edit.
+No screen tunes them locally in the meantime.
 
 `Motion.Container` is the only spring with any visible overshoot and it is subtle by design (0.85
 damping). If a transform feels slow, the answer is a shorter distance, not a different spring.
 
 ## 2. The container transform is the default way anything opens
 
-Opening a detail view, a form, a statement or a sheet is a container transform from the tapped
-element, never a slide from an edge and never a fade alone.
+Opening a detail view or a form is a container transform from the tapped element, never a slide from
+an edge and never a fade alone.
 
 - The tapped element's bounds and the destination's container are the same shared bounds. The card's
   surface, corner radius and background travel with it; the destination is the card, grown.
-- **Key:** the shared bounds key is the stable identity of the thing being opened, not the position in
-  a list and not the composable instance: `account/<accountId>`, `statement/<accountId>/<date>`. A key
-  built from an index or a random id breaks the transform on recomposition and must not be used.
-- **Forward:** the tap starts the transform immediately, on the same frame as the press release. There
-  is no delay waiting for data; the destination composes with its container in the incoming state and
-  fills its content when it arrives.
+- **Key:** the shared bounds key is the stable identity of the thing being opened, never the position
+  in a list and never a composable instance: `account/<accountId>`, `statement/<accountId>/<date>`.
+  A key built from an index or a random id breaks the transform on recomposition.
+- **Forward:** the tap starts the transform on the same frame as the press release. There is no delay
+  waiting for data; the destination composes with its container in the incoming state and fills its
+  content when it arrives.
 - **Interrupt:** a second tap during the transform does not queue. The transform re-targets from its
   current progress to the new destination with `Motion.Container`, or, if the tap is outside the
-  transforming container, it reverses from the current progress. No transform is ever restarted from
-  zero mid-flight.
-- **Back:** the same transform in reverse, from the current state, with `Motion.Container`, to the
-  bounds of the element that opened it. If that element is no longer on screen (scrolled away, list
-  reloaded), the transform returns to the bounds that element last occupied in its list, and if even
-  that is unknown it returns to the centre of the screen with the same spring. The system back gesture
-  and the on-screen back affordance behave identically.
-- **Source of truth for bounds:** the element's bounds in the shared transition layout's coordinate
-  space. A screen does not compute offsets itself.
+  transforming container, reverses from the current progress. No transform restarts from zero
+  mid-flight.
+- **Bounds source:** the element's bounds in the shared transition layout's coordinate space. A screen
+  does not compute offsets itself.
+
+### Back, including when the source element is gone
+
+Back is the same transform in reverse with `Motion.Container`. The target is resolved in this order,
+keyed by the same stable key:
+
+1. **The live source element**, if it is composed and visible: its current bounds.
+2. **The recorded bounds**: every element that can open a destination records its bounds in the shared
+   layout coordinate space when it is tapped and on each layout pass while composed. If the source has
+   been disposed, the last recorded bounds are used. This is a bounds registry owned by `ui/motion`,
+   keyed by the same stable key, not a per-screen cache.
+3. **The list position**: if the source is in a `LazyListState` and is currently outside the composed
+   window, the list scrolls to the item's index first and the live bounds are then used. The scroll
+   happens before the transform starts, so the transform never aims at an off-screen coordinate.
+4. **The screen centre**, with the same spring, when none of the above resolves. This is the last
+   resort and it is logged in debug builds so a missing registration is noticed rather than shipped.
+
+The system back gesture and the on-screen back affordance resolve the target the same way.
 
 ## 3. Content inside the destination reveals on the same transform
 
@@ -55,58 +74,76 @@ progress:
 
 - The hero content (the title, the amount, the thing the card was showing) is part of the shared
   bounds and travels with the container.
-- The rest of the content reveals with `Motion.Gentle`, staggered by `Motion.Stagger` in reading
-  order, and its reveal starts when the transform is already in flight, not after it completes.
+- The rest of the content reveals on the same transition, not after it completes, with `Motion.Gentle`
+  and the stagger in reading order.
 - The reveal is `alpha` 0 to 1 plus `translationY` of at most 8 dp. Nothing scales, nothing slides in
   from the side, nothing changes height.
-- On back, the reveal reverses in reverse order with the same stagger. Content does not wait for the
-  container to land before leaving.
+- On back, the reveal reverses in reverse order with the same stagger unit and no additional delay.
+
+### The stagger mechanism
+
+The stagger is not a hand-rolled delay loop and not a separate animation. It is the delay on the
+per-item transition spec:
+
+- Each revealable item is driven by a child transition of the container's transition
+  (`transition.createChildTransition`), so it reads the same state as the container.
+- Entry delay is `Motion.Stagger` multiplied by the item's index, capped at index 5. Items beyond the
+  cap share the fifth item's delay, so the last item is never late by seconds.
+- **Interruption:** an item already in flight keeps its current value and re-targets to the new state;
+  the delay is never re-applied to an item that has already started.
+- **Reversal:** on back the order reverses, each item reverses from its current value, and the delay is
+  the stagger multiplied by the reversed index. An item that never started does not animate on the way
+  out.
+- The delay lives in the transition spec, so it is cancelled with the transition when the destination
+  is removed.
 
 ## 4. Press feedback
 
 - Press feedback is the surface responding to the touch: scale to `0.97` with `Motion.Press` while
   pressed, back to `1.0` with `Motion.Press` on release. `0.97` is the value; a screen does not pick
   its own.
-- **No ripple.** Compose's default indication is removed on tappable surfaces in this app:
-  `Modifier.clickable(interactionSource = ..., indication = null)`. The press scale is the feedback.
-  Long-press and drag states use the same scale plus `alpha` 0.9, no other effect.
-- Press feedback starts on the down event, not on the up event, so a slow tap still feels connected.
+- Press feedback starts on the down event, so a slow tap still feels connected.
 - Disabled surfaces do not animate and do not scale.
+- **Material indication stays.** The press scale is additional feedback, not a replacement for the
+  platform's indication. Removing the ripple would change a platform behaviour across the whole app,
+  and that is not a decision this document makes: it needs the Owner's separate approval. Until that
+  approval exists, tappable surfaces keep their indication and add the press scale.
 
 ## 5. Lists, sheets, entrance and exit
 
-- **Lists:** items enter with `alpha` 0 to 1 and `translationY` 8 dp to 0, staggered by
-  `Motion.Stagger`, using `Modifier.animateItem()` for placement and appearance in `LazyColumn`. A
-  list that is already on screen when a screen is entered does not re-run its entrance on every
-  recomposition; entrance runs once per screen entry.
-- **Sheets:** a modal sheet is a container transform from its trigger when the trigger is a card or a
-  row (section 2), otherwise it rises with `Motion.Gentle` from the bottom edge. Dismissal is the same
-  motion in reverse. A sheet never uses `Motion.Container` for the rise; the spring is gentle because
-  a sheet is not a card becoming a screen.
-- **Exit:** items leaving a list fade and translate down 8 dp with `Motion.Gentle`. A screen that is
-  dismissed without a transform (deep link landing, process restore) fades with `Motion.Gentle`; it
-  does not fabricate a transform to an element that was never tapped.
+- **Lists:** items appear and move with `Modifier.animateItem()` in `LazyColumn`. Its fade and
+  placement specs are the only drivers of a list item's alpha and position; there is no second alpha
+  animation layered on top. The stagger is the delay inside the fade spec, `Motion.Stagger` times the
+  index, capped at 5. Entrance runs once per screen entry, not on every recomposition.
+- **Sheets:** there is no supported mechanism for shared bounds into a modal bottom sheet, because the
+  sheet is composed in its own window; a card-to-sheet container transform is therefore **not**
+  prescribed. A sheet rises and falls with `Motion.Gentle`. When a future Compose version supports it,
+  it is proposed as a spec change with a recording, not added locally.
+- **Exit:** items leaving a list use `animateItem`'s fade-out and placement specs. A screen dismissed
+  without a transform (deep link landing, process restore) fades with `Motion.Gentle`; it does not
+  fabricate a transform to an element that was never tapped.
 
 ## 6. Frame rules
 
 These are hard rules. They exist so scrolling never drops frames and so the transform is the only
 thing that moves the layout.
 
-- **May animate:** `alpha`, `translationX/Y`, `scale`, `rotation` and shared bounds, all of which are
-  drawn in `Modifier.graphicsLayer` and do not relayout.
-- **Must never animate during a scroll or in a scrolling list:** `size`, `padding`, `offset` used as
-  layout (as opposed to graphics-layer translation), `height`, `width`, font size, and
-  `Modifier.animateContentSize`. An item that changes height in a `LazyColumn` while the user scrolls
-  is a defect, not a style.
-- **No layout in the frame loop:** the transform must not measure per frame. Shared bounds use
-  `ResizeMode.RemeasureToBounds` only where the content genuinely needs it; where it does not, the
-  container scales its content instead.
-- **One animation per property per frame.** A property driven by both the shared transform and a
-  local animation is a bug; the local one is removed.
-- **Stagger caps at 5 items.** A list of forty items reveals the first five and the rest appear
-  together, so the last item is never late by seconds.
-- **Reduced motion:** if the system animation scale is 0, transforms complete immediately and content
-  appears without translation. The app reads the system setting; it does not override it.
+- **May animate:** `alpha`, `translationX/Y`, `scale`, `rotation` and shared bounds, all drawn in
+  `Modifier.graphicsLayer` and all free of relayout.
+- **Must never animate during a scroll or in a scrolling list:** `size`, `padding`, layout `offset`,
+  `height`, `width`, font size, and `Modifier.animateContentSize`. An item that changes height in a
+  `LazyColumn` while the user scrolls is a defect, not a style.
+- **Measurement is not per frame.** The transform interpolates bounds on the graphics layer; it does
+  not measure on every frame. `ResizeMode.ScaleToBounds` is the default, because it scales the
+  destination's content and never re-measures during the transition. `ResizeMode.RemeasureToBounds`
+  re-measures the destination's content when its own layout changes at a transition state change, not
+  once per frame, and is permitted only where the destination's content must reflow rather than scale,
+  with the reason stated at the call site. If a transition is observed measuring per frame, that is a
+  defect in the call site's mode choice and is fixed there, not by weakening this rule.
+- **One animation per property per frame.** A property driven by both the shared transform and a local
+  animation is a bug; the local one is removed.
+- **Reduced motion:** when the system animation scale is zero, transforms complete immediately and
+  content appears without translation. The app reads the system setting; it does not override it.
 
 ## 7. Compose mapping, version pin and opt-ins
 
@@ -114,48 +151,54 @@ Pinned by `androidx.compose:compose-bom:2026.11.01`, which resolves in this proj
 
 - `androidx.compose.ui:ui` **1.13.0**
 - `androidx.compose.foundation:foundation` **1.13.0**
-- `androidx.compose.animation:animation` **1.13.0** (arrives through foundation; declare it explicitly
-  in the module that uses it rather than relying on the transitive dependency)
+- `androidx.compose.animation:animation` **1.13.0**
 - `androidx.compose.material3:material3` **1.5.0**
 
-Concrete APIs:
+The BOM stays pinned; no independently versioned Compose artifact is introduced to get a motion API.
+
+Concrete APIs, used through the `ui/motion` abstraction rather than called from screens directly:
 
 - Container transform: `SharedTransitionLayout` wrapping the navigation host, `rememberSharedContentState(key = ...)`
   on both ends, `Modifier.sharedBounds(...)` on the container and `Modifier.sharedElement(...)` for the
-  hero content, inside an `AnimatedContent` or `AnimatedVisibility` scope that supplies the
-  `AnimatedVisibilityScope`. The `boundsTransform` is `Motion.Container`:
-  `{ _, _ -> spring(dampingRatio = 0.85f, stiffness = 380f) }`.
+  hero content, inside an `AnimatedContent` or `AnimatedVisibility` scope. The `boundsTransform` is
+  `Motion.Container`: `{ _, _ -> spring(dampingRatio = 0.85f, stiffness = 380f) }`.
 - The shared element API is **experimental on 1.13.0** (`androidx.compose.animation.ExperimentalSharedTransitionApi`
-  is present in the artifact), so every use carries `@OptIn(ExperimentalSharedTransitionApi::class)`
-  at the call site, not a module-wide compiler flag. The opt-in is reviewed like any other API use.
+  is present in the artifact). The opt-in is `@OptIn(ExperimentalSharedTransitionApi::class)` at each
+  call site inside `ui/motion`, never a module-wide compiler flag, so the experimental surface stays
+  small and visible.
 - Content reveal: `AnimatedContent`'s `transitionSpec` with `togetherWith`, and
-  `transition.animateFloat(...)` inside the destination so the reveal reads the same transition state
-  as the container. Stagger comes from `transition.createChildTransition` per item, offset by
-  `Motion.Stagger`.
+  `transition.createChildTransition` per item for the stagger described in section 3.
 - Press: `MutableInteractionSource` with `collectIsPressedAsState()`, `animateFloatAsState(..., animationSpec = Motion.Press)`,
-  applied in `Modifier.graphicsLayer { scaleX = s; scaleY = s }`, with `indication = null` on the
-  clickable.
-- Lists: `Modifier.animateItem(fadeInSpec = ..., placementSpec = ..., fadeOutSpec = ...)` with
-  `Motion.Gentle` and the stagger offset.
-- Reduced motion: read `Settings.Global.ANIMATOR_DURATION_SCALE` through the platform API and collapse
-  the tokens to `snap()` when it is zero.
+  applied in `Modifier.graphicsLayer { scaleX = s; scaleY = s }`, alongside the platform indication.
+- Lists: `Modifier.animateItem(fadeInSpec = ..., placementSpec = ..., fadeOutSpec = ...)`, with the
+  stagger carried in the fade spec's delay.
+- Reduced motion: read the system animation scale and collapse the tokens to `snap()` when it is zero.
 
-### Fallback if the shared element API proves unstable
+### If the shared element API fails on the pinned version
 
-The shared element API is experimental, so it may misbehave on a given Compose release. If it does,
-the fallback is a hand-built container transform:
+The shared element API is the approved route. If it demonstrably fails the acceptance criteria on the
+pinned version, the failure is recorded with a reproduction, and a proposed fallback goes to the Owner
+for a focused ruling before anything is built. There is no automatic switch, and a hand-built bounds
+interpolation is not the first implementation of the transform.
 
-- measure the source element with `Modifier.onGloballyPositioned` into the root coordinate space;
-- draw the destination in an overlay whose bounds are an `Animatable<Rect>` started from the source
-  bounds and driven by `Motion.Container` (`Rect` interpolated with a `TwoWayConverter`);
-- carry the same surface, radius and background, and reveal content with the same tokens and stagger.
+## 8. Acceptance evidence for a transition
 
-**The fallback must look identical to the shared-element path.** It is not a licence to approximate.
-The fallback may only be adopted after a test or recording shows the shared element path failing on the
-pinned version, and the reason plus the adoption date is recorded in this document. Until then the
-shared element path is the implementation.
+A transition is accepted on evidence, not on how it looks in a still:
 
-## 8. What this document does not cover
+- a recording of the transition on a device at an effective 360dp width, animations enabled;
+- frame timing from the motion lane, reported as P50/P90/P95/P99 with frame duration and overrun, the
+  environment and the exact commit recorded;
+- deterministic screenshots at start, middle and end;
+- the interruption, reversal, back, source-scrolled-out, RTL and reduced-motion cases;
+- stills never replace the recording.
 
-Screen layout, colour, typography and content. Those live in their own documents and are unaffected.
-This document covers only how things move.
+Emulator timing is diagnostic. No release-level smoothness claim is made from emulator numbers.
+
+## 9. Ownership and scope
+
+Instinct owns this document and `app/src/main/java/com/instinctappsv8/koshari/ui/motion`. The spec
+binds every Phase 1 screen and every later screen. No screen-specific motion, no fourth spring, no
+bespoke tween; an exception is justified in the PR that needs it.
+
+This document covers motion only. Screen layout, colour, typography and content live in their own
+documents and are unaffected.
