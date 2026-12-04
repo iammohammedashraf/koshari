@@ -60,8 +60,12 @@ keyed by the same stable key:
    been disposed, the last recorded bounds are used. This is a bounds registry owned by `ui/motion`,
    keyed by the same stable key, not a per-screen cache.
 3. **The list position**: if the source is in a `LazyListState` and is currently outside the composed
-   window, the list scrolls to the item's index first and the live bounds are then used. The scroll
-   happens before the transform starts, so the transform never aims at an off-screen coordinate.
+   window, the list scrolls to the item's index with an instant, non-animated scroll and the live bounds
+   are then used. Back is not synchronous here: the back handler launches a coroutine that performs the
+   scroll, waits one layout pass for the item to be placed, reads its live bounds and only then starts
+   the reverse transform. The destination stays composed until the transform starts, so nothing pops
+   ahead of it. The wait is bounded at two frames; if the item is still not placed by then, step 2's
+   recorded bounds are used and the scroll finishes underneath the transform.
 4. **The screen centre**, with the same spring, when none of the above resolves. This is the last
    resort and it is logged in debug builds so a missing registration is noticed rather than shipped.
 
@@ -171,7 +175,9 @@ Concrete APIs, used through the `ui/motion` abstraction rather than called from 
 - Content reveal: `AnimatedContent`'s `transitionSpec` with `togetherWith`, and
   `transition.createChildTransition` per item for the stagger described in section 3.
 - Press: `MutableInteractionSource` with `collectIsPressedAsState()`, `animateFloatAsState(..., animationSpec = Motion.Press)`,
-  applied in `Modifier.graphicsLayer { scaleX = s; scaleY = s }`, alongside the platform indication.
+  applied in `Modifier.graphicsLayer { scaleX = s; scaleY = s }` on the surface. The scale is added to
+  the surface's existing clickable behaviour; this mapping does not change how that surface's
+  indication is configured, and the indication question stays open as section 4 records it.
 - Lists: `Modifier.animateItem(fadeInSpec = ..., placementSpec = ..., fadeOutSpec = ...)`, with the
   stagger carried in the fade spec's delay.
 - Reduced motion: read the system animation scale and collapse the tokens to `snap()` when it is zero.
