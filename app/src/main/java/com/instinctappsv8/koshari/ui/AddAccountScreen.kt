@@ -56,7 +56,10 @@ fun AddAccountScreen(
     // A double tap must not create two accounts and two opening postings.
     var submitting by remember { mutableStateOf(false) }
 
-    val isCard = kind == AccountKind.CARD || kind == AccountKind.PAYLATER
+    // Cycle days belong to card and pay-later accounts; a limit belongs to a card only (F-003),
+    // matching AddAccountFlow so the form never offers a field the logic ignores.
+    val carriesCycle = kind == AccountKind.CARD || kind == AccountKind.PAYLATER
+    val takesLimit = kind == AccountKind.CARD
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -90,7 +93,7 @@ fun AddAccountScreen(
             label = { Text(stringResource(R.string.opening_balance_label)) },
             modifier = Modifier.fillMaxWidth(),
         )
-        if (isCard) {
+        if (takesLimit) {
             OutlinedTextField(
                 value = limit,
                 onValueChange = { limit = it; error = null },
@@ -98,6 +101,8 @@ fun AddAccountScreen(
                 label = { Text(stringResource(R.string.credit_limit_label)) },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+        if (carriesCycle) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = statementDay,
