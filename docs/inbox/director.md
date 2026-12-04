@@ -84,3 +84,21 @@ A statement whose closing date has passed should become available as a **draft f
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
+
+
+## Entry 006 — 2026-12-04 — Clarification on default accounts, cards, and categories
+
+### Owner clarification for product defaults
+The app should ship with sensible **generic defaults**, not with the Owner's personal setup presented as if it were the standard configuration for every user.
+
+- **Accounts:** Keep one default cash account so a new user can start recording cash transactions immediately. Do not prepopulate personal or bank-specific accounts such as CIB. Users can add, rename, edit, and manage their own additional accounts.
+- **Cards and other user-defined financial items:** Treat these as user-configurable records, not fixed product assumptions or a prescribed personal setup. Users should be able to add and manage their own items.
+- **Categories:** Keep the current category set as the app's default starting set. The Owner is not asking to replace or redesign those categories in this clarification. They should remain editable/customizable by the user rather than being treated as immutable system definitions.
+
+### Intent
+Screenshots showing a Cash account alongside CIB or other named accounts should not be interpreted as a requirement to ship those personal/bank-specific accounts to every user. The Cash account is the only requested pre-created account default; other accounts should be created according to each user's own needs.
+
+This is a clarification of product-default behavior, not a request to remove the existing category defaults or to change the approved financial model.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
