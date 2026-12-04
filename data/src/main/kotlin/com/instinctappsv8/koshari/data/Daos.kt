@@ -23,6 +23,10 @@ interface AccountDao {
     /** Touches only the archived flag: opening link, limit and every other column stay as stored. */
     @Query("UPDATE account SET archived = :archived WHERE id = :id")
     fun setArchived(id: String, archived: Boolean): Int
+
+    /** Touches only the two cycle columns (D-015): opening link, limit and archive flag stay as stored. */
+    @Query("UPDATE account SET statement_day = :statementDay, due_day = :dueDay WHERE id = :id")
+    fun setCycle(id: String, statementDay: Int?, dueDay: Int?): Int
 }
 
 @Dao

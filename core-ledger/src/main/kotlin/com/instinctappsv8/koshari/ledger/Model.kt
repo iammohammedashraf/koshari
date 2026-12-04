@@ -22,8 +22,20 @@ data class Account(
      * an old event on it is still allowed.
      */
     val archived: Boolean = false,
+    /** P-13: card cycle. Day of month the statement closes; card/pay-later only, 1..31. */
+    val statementDay: Int? = null,
+    /** P-13: day of month the payment is due; card/pay-later only, 1..31. */
+    val dueDay: Int? = null,
 ) {
     init {
+        require(statementDay == null || statementDay in 1..31) { "statement day must be 1..31, got $statementDay" }
+        require(dueDay == null || dueDay in 1..31) { "due day must be 1..31, got $dueDay" }
+        require((statementDay == null) == (dueDay == null)) {
+            "statement day and due day are set together or not at all"
+        }
+        require((statementDay == null && dueDay == null) || isLiability) {
+            "statement and due day apply to card and pay-later accounts only"
+        }
         // A bad limit must fail at creation, not at statement-display time.
         creditLimit?.let {
             Koshari10.requireEgp(it)

@@ -23,6 +23,8 @@ data class AccountEntity(
     @ColumnInfo(name = "credit_limit_minor") val creditLimitMinor: Long? = null,
     @ColumnInfo(name = "opening_event_id") val openingEventId: String? = null,
     val archived: Boolean = false,
+    @ColumnInfo(name = "statement_day") val statementDay: Int? = null,
+    @ColumnInfo(name = "due_day") val dueDay: Int? = null,
 )
 
 @Entity(tableName = "category")

@@ -1,0 +1,112 @@
+package com.instinctappsv8.koshari.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.SetCardCycle
+import com.instinctappsv8.koshari.domain.SettleCard
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.CardStatements
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlinx.serialization.json.Json
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** F-003/F-070 (D-015): cycle days persist, change forward-only, survive backup; settling is a transfer. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class CardCyclePersistenceTest {
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+    private fun newDb() = Room.inMemoryDatabaseBuilder(
+        ApplicationProvider.getApplicationContext<Context>(), KoshariDatabase::class.java,
+    ).allowMainThreadQueries().build()
+
+    @Test fun cycle_persists_changes_forward_only_and_round_trips_through_backup() {
+        val db = newDb(); val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE), Category("f", "Food", CategoryKind.EXPENSE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
+        val card = AddAccount(store)("Visa", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), t,
+            creditLimit = egp("20000"), statementDay = 15, dueDay = 5)
+        assertEquals(15, store.load().accounts.getValue(card.id).statementDay)
+
+        AddExpense(store)(card.id, "f", egp("2500"), LocalDate.of(2027, 1, 10), t)
+        val eventsBefore = db.eventDao().count()
+        val openingBefore = db.accountDao().all().first { it.id == bank.id }.openingEventId
+        assertNotNull(openingBefore)
+
+        // Change the cycle: only the two columns move, no event is touched.
+        SetCardCycle(store)(card.id, 25, 12)
+        val row = db.accountDao().all().first { it.id == card.id }
+        assertEquals(25, row.statementDay); assertEquals(12, row.dueDay)
+        assertEquals(egp("20000").minor, row.creditLimitMinor)
+        assertEquals(eventsBefore, db.eventDao().count())
+        // The 10 Jan purchase is read under the day now in force (D-015 limitation, forward-only).
+        val s = CardStatements.statementContaining(store.load(), card.id, LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 10))
+        assertEquals(LocalDate.of(2027, 1, 25), s.closing)
+
+        // Backup round trip keeps the cycle.
+        val target = newDb()
+        KoshariBackup.restore(KoshariBackup.export(db, "0.1.0", 1L), null, target)
+        val restored = target.accountDao().all().first { it.id == card.id }
+        assertEquals(25, restored.statementDay); assertEquals(12, restored.dueDay)
+
+        // Validation: both or neither, card kinds only, 1..31, unknown id.
+        assertFailsWith<IllegalArgumentException> { SetCardCycle(store)(card.id, 10, null) }
+        assertFailsWith<IllegalArgumentException> { SetCardCycle(store)(card.id, 32, 5) }
+        assertFailsWith<IllegalArgumentException> { SetCardCycle(store)(bank.id, 10, 5) }
+        assertFailsWith<IllegalArgumentException> { SetCardCycle(store)("missing", 10, 5) }
+        SetCardCycle(store)(card.id, null, null)
+        assertNull(db.accountDao().all().first { it.id == card.id }.statementDay)
+        db.close(); target.close()
+    }
+
+    @Test fun old_backup_account_without_cycle_fields_still_decodes() {
+        val old = """{"id":"a","name":"Cash","kind":"CASH","currency":"EGP","archived":false}"""
+        val e = Json { explicitNulls = false }.decodeFromString(AccountEntity.serializer(), old)
+        assertNull(e.statementDay); assertNull(e.dueDay)
+    }
+
+    @Test fun settle_card_is_a_transfer_with_no_expense_and_rejects_bad_input() {
+        val db = newDb(); val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE), Category("f", "Food", CategoryKind.EXPENSE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
+        val card = AddAccount(store)("Visa", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), t,
+            creditLimit = egp("20000"), statementDay = 15, dueDay = 5)
+        AddExpense(store)(card.id, "f", egp("2500"), LocalDate.of(2027, 1, 10), t)
+        val before = store.load()
+        val spendBefore = before.totalSpending(); val netBefore = before.netWorth()
+
+        val settle = SettleCard(store)
+        val closing = LocalDate.of(2027, 1, 15)
+        assertEquals(egp("2500"), settle.suggestedAmount(card.id, closing, LocalDate.of(2027, 1, 16)))
+        settle(card.id, bank.id, egp("1000"), LocalDate.of(2027, 1, 20), t.plusSeconds(5))
+        val after = store.load()
+        assertEquals(spendBefore, after.totalSpending())
+        assertEquals(netBefore, after.netWorth())
+        assertEquals(egp("9000"), after.balanceOf(bank.id))
+        assertEquals(egp("-1500"), after.balanceOf(card.id))
+        assertEquals(egp("1500"), settle.suggestedAmount(card.id, closing, LocalDate.of(2027, 1, 25)))
+        assertEquals(emptyList(), after.integrityCheck())
+
+        assertFailsWith<IllegalArgumentException> { settle(bank.id, card.id, egp("1"), closing, t) } // bank is not a card
+        assertFailsWith<IllegalArgumentException> { settle(card.id, card.id, egp("1"), closing, t) } // card to itself
+        assertFailsWith<IllegalArgumentException> { settle(card.id, bank.id, egp("0"), closing, t) }
+        assertEquals(after.events.size, store.load().events.size)
+        db.close()
+    }
+}

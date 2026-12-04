@@ -33,6 +33,10 @@ interface LedgerRepository {
     fun setAccountArchived(accountId: String, archived: Boolean): Unit =
         throw UnsupportedOperationException("setAccountArchived is not supported by this repository")
 
+    /** D-015: flips only the statement and due day of one account. Forward-only; no event is touched. */
+    fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?): Unit =
+        throw UnsupportedOperationException("setAccountCycle is not supported by this repository")
+
     /**
      * Commits a new account, its opening-balance posting and the opening-event
      * link in ONE transaction, with the same watermark check as [savePosting].

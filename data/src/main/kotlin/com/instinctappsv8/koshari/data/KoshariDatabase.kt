@@ -28,7 +28,7 @@ import androidx.room.RoomDatabase
 abstract class KoshariDatabase : RoomDatabase() {
     companion object {
         /** The Room schema version; the backup container rejects newer dumps. */
-        const val DB_VERSION = 5
+        const val DB_VERSION = 6
     }
 
     abstract fun accountDao(): AccountDao
