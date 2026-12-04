@@ -57,10 +57,10 @@ Verified 2026-12-04 by the Director through the ChatGPT GitHub connector only (D
 | PR discussion comments | Works |
 | PR review submissions and inline review threads | Not returned by the connector |
 | Milestones | Not verified through the connector route |
-| Images (PNG) | Probe committed (DR-001/evidence/03-access-probe.png). Director read-back pending |
-| PDFs | Probe committed (DR-001/evidence/04-access-probe.pdf). Director read-back pending |
+| Images (PNG) | Probe committed (DR-001/evidence/03-access-probe.png). Director read-back 2026-12-04: readable - the three colour bands and the marker text ACCESS PROBE PNG-7Q2 came through |
+| PDFs | Probe committed (DR-001/evidence/04-access-probe.pdf). Director read-back 2026-12-04: NOT verified - the connector returned the PDF only as base64 and could not render or extract it, so neither the text ACCESS PROBE PDF-3K9 nor the red triangle was confirmed |
 
-Probe result: pending. As of 2026-12-04 the two probe files are committed and the Director's read-back is outstanding. The result (image readable yes/no, PDF text and rendering readable yes/no, what he saw) will be recorded here when it arrives.
+Probe result (2026-12-04, Director's read-back through the connector, issue 3 comment 7411894451): image readable - the PNG's three colour bands and the marker text ACCESS PROBE PNG-7Q2 came through. PDF not verified - his connector retrieved it only as base64 and could not render or extract the content, so PDF inspection is recorded as not verified, not as passed. The text fallback above applies to PDFs until a rendering route is confirmed.
 
 ### Fallbacks (no Owner relaying needed)
 
