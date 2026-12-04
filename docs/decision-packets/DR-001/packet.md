@@ -32,7 +32,7 @@ None. This is a policy question, not a code review. Implementation PRs for 2.4 w
 - Owner ruling: [evidence/02-owner-ruling.md](evidence/02-owner-ruling.md)
 - Prior hold on financial-correctness code: ruling 55924059 (see decisions.md)
 - Image access probe (synthetic, no real data; 480x240 red/green/blue bands with the text "ACCESS PROBE PNG-7Q2 - no real data"): [evidence/03-access-probe.png](evidence/03-access-probe.png)
-- PDF access probe (synthetic, no real data; one page with the text "ACCESS PROBE PDF-3K9 - no real data" and a red triangle): [evidence/04-access-probe.pdf](evidence/04-access-probe.pdf)
+- PDF access probe (synthetic, no real data; one page with the text "ACCESS PROBE PDF-3K9 - no real data" and a red triangle). The Director cannot open PDFs, so read it as text and image: [evidence/04-access-probe.txt](evidence/04-access-probe.txt) (`pdftotext -layout`) and [evidence/04-access-probe-page-1.png](evidence/04-access-probe-page-1.png) (page render at 150 dpi). The original stays as [evidence/04-access-probe.pdf](evidence/04-access-probe.pdf)
 - Control Room: https://github.com/iammohammedashraf/koshari/issues/3
 
 ## 7. Risks, assumptions, unknowns

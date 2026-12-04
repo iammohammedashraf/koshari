@@ -41,6 +41,7 @@ Credentials, signing keys, personal financial data, real user data. Redact befor
 
 - Text first: reports, test output and verdicts as `.md` or `.txt` (copied verbatim, with the source URL on top).
 - Images as `.png` (small; use test data). PDFs allowed when they are the original review report.
+- **A PDF is not readable evidence for the Director.** His connector returns only base64 and cannot render or extract. So every PDF under an evidence folder ships, beside it, a same-basename `.txt` extract made with `pdftotext -layout`, and page images made with `pdftoppm -r 150 -png` named `<basename>-page-N.png` when the PDF has visual content. Packets link the `.txt` and the PNG pages, not the PDF; the PDF stays as the original. `ci/evidence-check.sh` fails CI when an evidence PDF has no matching `.txt`.
 - Name files `NN-short-name.ext` so order is clear.
 - Link PRs, commits and comments by full URL. For code, link a commit SHA, not a branch.
 - Big files: if evidence outgrows the repo, stop and ask the Owner about extra storage. Do not connect any service.
@@ -58,15 +59,16 @@ Verified 2026-12-04 by the Director through the ChatGPT GitHub connector only (D
 | PR review submissions and inline review threads | Not returned by the connector |
 | Milestones | Not verified through the connector route |
 | Images (PNG) | Probe committed (DR-001/evidence/03-access-probe.png). Director read-back 2026-12-04: readable - the three colour bands and the marker text ACCESS PROBE PNG-7Q2 came through |
-| PDFs | Probe committed (DR-001/evidence/04-access-probe.pdf). Director read-back 2026-12-04: NOT verified - the connector returned the PDF only as base64 and could not render or extract it, so neither the text ACCESS PROBE PDF-3K9 nor the red triangle was confirmed |
+| PDFs | Not readable as a PDF: the connector returns base64 only and cannot render or extract. Read them as the `.txt` extract and page PNGs that ship beside every evidence PDF. The DR-001 probe now has both: `04-access-probe.txt` carries the marker text ACCESS PROBE PDF-3K9 and `04-access-probe-page-1.png` shows it with the red triangle |
 
-Probe result (2026-12-04, Director's read-back through the connector, issue 3 comment 7411894451): image readable - the PNG's three colour bands and the marker text ACCESS PROBE PNG-7Q2 came through. PDF not verified - his connector retrieved it only as base64 and could not render or extract the content, so PDF inspection is recorded as not verified, not as passed. The text fallback above applies to PDFs until a rendering route is confirmed.
+Probe result (2026-12-04, Director's read-back through the connector, issue 3 comment 7411894451): image readable - the PNG's three colour bands and the marker text ACCESS PROBE PNG-7Q2 came through. PDF not verified as a PDF - his connector retrieved it only as base64 and could not render or extract the content, so PDF inspection through the connector is recorded as not verified, not as passed. From now on every evidence PDF ships a `.txt` extract and page PNGs beside it, and packets link those; for this probe they are `04-access-probe.txt` and `04-access-probe-page-1.png`.
 
 ### Fallbacks (no Owner relaying needed)
 
 - Review verdicts: Instinct copies each verdict verbatim into the packet as text (reviewer, exact head SHA, verdict, findings), because review submissions and inline threads may not be visible. Post the verdict as a plain PR comment as well, since discussion comments are readable. Keep the review-comment URL as a pointer only; it is for human audit and may not open for the Director.
 - Milestones: do not rely on them. Phase and step live in packet.md ("Related") and in issue titles and labels. Add a milestone only as a convenience copy.
 - Images: if the probe is unreadable, the packet describes each screenshot in text (what it shows, what to check) and the image stays as audit evidence. PDF reports are mirrored as Markdown.
+- PDFs: never link a PDF as the only copy of evidence. Link its `.txt` extract and page PNGs; the PDF is the original, not the readable form.
 - Extra storage is not assumed. If these fallbacks are not enough, that is an Owner decision.
 
 ## Labels
