@@ -14,7 +14,7 @@ import org.junit.Test
  * body fails loudly if someone removes @Ignore without implementing the step,
  * so an ignored test cannot silently turn into a vacuous green one.
  *
- * T1 and T2 are active in ExpectedIncomePersistenceTest (PR 1b); T8 is active in BackupExpectedIncomeTest (PR 1c). T4 is not in this file: it is an active test that already passes
+ * T1, T2 and T3 are active in ExpectedIncomePersistenceTest (T1/T2 PR 1b, T3 PR 36); T8 is active in BackupExpectedIncomeTest (PR 1c). T4 is not in this file: it is an active test that already passes
  * (core-plans ProtectedEventBoundAccountTest). T9 (migration) is active in
  * MigrationV3Test as of PR 1a.
  */
@@ -22,13 +22,6 @@ class DataLayerAcceptanceTest {
 
     private fun pending(id: String): Nothing =
         fail("$id is an acceptance test for an unbuilt data-layer step; implement the step before removing @Ignore")
-
-    @Ignore(
-        "T3 CRITERION: restoring a confirm or unconfirm event from trash is refused or routed through the bound path, and net income is counted exactly once; " +
-            "REASON: no trash/restore-from-trash feature exists in the codebase yet; " +
-            "PASSES WHEN: the first change that introduces trash-restore for events lands with this test un-ignored and passing (Step 1, or whichever PR adds trash)",
-    )
-    @Test fun t3_trash_restore_of_confirmation_events_cannot_double_count() { pending("T3") }
 
     @Ignore(
         "T5 CRITERION: a Gam3ya start persists bindings, version, protected ids and counters in ONE transaction; a failure part-way leaves nothing persisted; retrying the same save is idempotent (no duplicate events, same balances); " +

@@ -4,12 +4,14 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.domain.ConfirmExpectedIncome
+import com.instinctappsv8.koshari.domain.DeleteTransaction
 import com.instinctappsv8.koshari.domain.RegisterExpectedIncome
 import com.instinctappsv8.koshari.domain.UnconfirmExpectedIncome
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerInternalApi
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
@@ -108,6 +110,30 @@ class ExpectedIncomePersistenceTest {
         assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
         assertFailsWith<IllegalArgumentException> { confirm(store) }
         assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+    }
+
+    /**
+     * T3 (acceptance, activated by PR 36 when trash-restore for events landed): a
+     * confirmation event is protected, so delete-to-trash refuses it and the income
+     * can never be restored a second time; net income is counted exactly once.
+     */
+    @Test fun t3_restoring_a_confirmation_event_from_trash_is_refused_and_income_counts_once() {
+        val (_, store) = open()
+        seed(store)
+        RegisterExpectedIncome(store)(row())
+        confirm(store)
+        val counted = store.load()
+        assertEquals(egp("1500.00"), counted.balanceOf(cash.id))
+        val income = counted.events.single { it.kind == EventKind.INCOME }
+        val before = counted.events.size
+        assertFailsWith<IllegalArgumentException> {
+            DeleteTransaction(store)(income.id, LocalDate.of(2026, 3, 10), t0)
+        }
+        val after = store.load()
+        assertEquals(before, after.events.size)
+        assertEquals(emptyList(), store.loadTrash())
+        assertEquals(egp("1500.00"), after.balanceOf(cash.id))
+        assertEquals(1, after.events.count { it.kind == EventKind.INCOME })
     }
 
     @Test fun t2_future_dated_confirmation_is_rejected_with_zero_events() {
