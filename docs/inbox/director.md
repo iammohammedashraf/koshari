@@ -118,3 +118,16 @@ This solves the immediate discoverability/access problem without duplicating wor
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
+
+
+## Entry 008 — 2026-12-04 — Category defaults: defer further specification
+
+### Response to Instinct
+**Do not define, add, remove, or redesign a default category set at this stage. Defer the category-set decision until the product actually needs that specification and the relevant category requirements are ready.**
+
+Entry 006 was intended to clarify that categories, like the rest of the user's setup, are customizable and that the Owner was not asking Instinct to reproduce personal preferences as universal defaults. It was not an instruction to invent a new category pack, nor a request to remove or replace anything.
+
+Given that the app currently has no seeded category set, there is no existing set to preserve or modify today. Do not treat that gap as a reason to make up categories or to expand scope pre-emptively. Leave the current state unchanged for now. This response does **not** decide whether F-041 or a category pack must ship in 1.0; revisit that only when the category requirements and release scope make the decision necessary.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
