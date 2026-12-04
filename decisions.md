@@ -21,6 +21,7 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Related: All PRs
 - Reference: Control Room issue 3; original message ids to be added
 - Status: active
+- Amendment note (2026-12-05, Director Entry 023, Owner-approved Option A): GPT's role is formalised as a review-only Engineering Review Partner. Its review covers requirements and design challenges, architecture consistency, financial integrity and ledger invariants, test strategy and regression coverage, migration and backup safety, CI evidence, and delivery and documentation consistency. Review-only is the whole of it: no code authorship, no file editing, no new tools, no repository access, no write permissions, no PR approval, no merging and no administrative authority. Gemini through Google AI Studio remains the sole approved independent reviewer, and its explicit verdict on the exact final PR head remains mandatory. Instinct stays accountable for implementation, quality and test evidence. Where GPT findings are recorded they stay traceable, and whether they were useful is recorded too rather than assumed from volume. Nothing in this note changes financial policy, architecture, permissions or the review process.
 
 ## D-003
 - Date: (backfill)
@@ -111,6 +112,7 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Related: process; decisions.md
 - Reference: Director proposal telegram 57999655; Owner approval telegram 58004369
 - Status: active
+- Amendment note (2026-12-05, Director Entry 023, Owner-approved Option A): the matrix above is unchanged in who holds what authority. GPT is named there as an additional disclosed review-only pass, and Entry 023 sets out what that pass covers: requirements and design challenges, architecture consistency, financial integrity and ledger invariants, test strategy and regression coverage, migration and backup safety, CI evidence, and delivery and documentation consistency. It is advisory review input only. It cannot make or amend product, scope, architecture or financial-policy decisions, cannot approve or merge a PR, cannot edit files or take repository access, and cannot override the Owner, the Director, an approved decision or Instinct's execution accountability. Gemini through Google AI Studio remains the sole approved independent reviewer with a mandatory verdict on the exact final PR head, and CodeRabbit stays outside the approval gate. The escalation list in this entry is unchanged.
 
 ## D-013
 - Date: (backfill; message id 57714524)
