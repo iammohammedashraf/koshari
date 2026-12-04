@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.plans
 
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
@@ -58,11 +59,17 @@ object CardStatements {
         var payments = zero
         var balanceAtClosing = zero
         var after = zero
+        val reversedIds = ledger.persistedReversedEventIds
         for (event in ledger.events) {
+            // A reversed event and its reversal cancel in the balance, but must not show up as
+            // phantom purchases or payments in the breakdown (a reversal's legs have the opposite
+            // sign). The balance below still sums every leg, so both sides net to zero there.
+            val inBreakdown = event.id !in reversedIds && event.kind != EventKind.REVERSAL
             for (leg in event.legs) {
                 if (leg.accountId != accountId) continue
                 val d = event.effectiveDate
                 if (d <= closing) balanceAtClosing += leg.amount
+                if (!inBreakdown) continue
                 if (d in period) {
                     if (leg.amount.minor < 0) purchases += -leg.amount else payments += leg.amount
                 }

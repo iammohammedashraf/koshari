@@ -110,6 +110,44 @@ class CardStatementsTest {
         assertEquals(d("2027-03-10"), s.dueDate.date)
     }
 
+    @Test fun reversed_payment_after_closing_does_not_reduce_remaining_due() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("2500"), d("2027-01-10"), t0)
+        val payment = l.postTransfer("cash", "card", egp("1000"), d("2027-01-20"), t0)
+        l.reverseGroup(payment.first().groupId, d("2027-01-21"), t0)
+        assertEquals(egp("-2500"), l.balanceOf("card"))
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-25"))
+        assertEquals(egp("2500"), s.owedAtClosing)
+        assertEquals(egp("0"), s.paidSinceClosing)
+        assertEquals(egp("2500"), s.remainingDue)
+    }
+
+    @Test fun reversed_purchase_in_period_is_not_counted_as_purchase_or_payment() {
+        val l = ledger()
+        val purchase = l.postExpense("card", "food", egp("500"), d("2027-01-05"), t0)
+        l.reverse(purchase.id, d("2027-01-06"), t0)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-15"))
+        assertEquals(egp("0"), s.purchases)
+        assertEquals(egp("0"), s.paymentsInPeriod)
+        assertEquals(egp("0"), s.owedAtClosing)
+    }
+
+    @Test fun reversed_payment_in_period_is_not_counted_as_purchase() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("2000"), d("2027-01-02"), t0)
+        val pay = l.postTransfer("cash", "card", egp("500"), d("2027-01-12"), t0)
+        l.reverseGroup(pay.first().groupId, d("2027-01-13"), t0)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-15"))
+        assertEquals(egp("2000"), s.purchases)
+        assertEquals(egp("0"), s.paymentsInPeriod)
+        assertEquals(egp("2000"), s.owedAtClosing)
+    }
+
+    @Test fun cycle_days_are_set_together() {
+        assertFailsWith<IllegalArgumentException> { Account("a", "A", AccountKind.CARD, statementDay = 5) }
+        assertFailsWith<IllegalArgumentException> { Account("a", "A", AccountKind.CARD, dueDay = 5) }
+    }
+
     @Test fun account_without_cycle_or_non_card_has_no_statement() {
         val l = ledger()
         assertFailsWith<IllegalArgumentException> { CardStatements.statementFor(l, "cash", d("2027-01-15"), d("2027-01-15")) }

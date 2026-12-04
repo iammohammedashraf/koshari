@@ -30,6 +30,9 @@ data class Account(
     init {
         require(statementDay == null || statementDay in 1..31) { "statement day must be 1..31, got $statementDay" }
         require(dueDay == null || dueDay in 1..31) { "due day must be 1..31, got $dueDay" }
+        require((statementDay == null) == (dueDay == null)) {
+            "statement day and due day are set together or not at all"
+        }
         require((statementDay == null && dueDay == null) || isLiability) {
             "statement and due day apply to card and pay-later accounts only"
         }
