@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.GetCardStatement
+import com.instinctappsv8.koshari.domain.SetStatementMinimum
 import com.instinctappsv8.koshari.domain.SetCardCycle
 import com.instinctappsv8.koshari.domain.SettleCard
 import com.instinctappsv8.koshari.ledger.AccountKind
@@ -108,5 +110,52 @@ class CardCyclePersistenceTest {
         assertFailsWith<IllegalArgumentException> { settle(card.id, bank.id, egp("0"), closing, t) }
         assertEquals(after.events.size, store.load().events.size)
         db.close()
+    }
+
+    // DR-002 option 3: the minimum is only what the user typed, stored per statement, never derived.
+    @Test fun minimum_payment_is_user_entered_per_statement_and_never_computed() {
+        val db = newDb(); val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE), Category("f", "Food", CategoryKind.EXPENSE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
+        val card = AddAccount(store)("Visa", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), t,
+            creditLimit = egp("20000"), statementDay = 15, dueDay = 5)
+        AddExpense(store)(card.id, "f", egp("2500"), LocalDate.of(2027, 1, 10), t)
+        AddExpense(store)(card.id, "f", egp("900"), LocalDate.of(2027, 2, 10), t)
+        val jan = LocalDate.of(2027, 1, 15); val feb = LocalDate.of(2027, 2, 15)
+        val get = GetCardStatement(store)
+
+        // Nothing entered: no minimum at all, however large the balance.
+        assertNull(get(card.id, jan, jan).enteredMinimum)
+        assertNull(get(card.id, feb, feb).enteredMinimum)
+
+        val set = SetStatementMinimum(store)
+        set(card.id, jan, egp("375.50"), 100L)
+        assertEquals(egp("375.50"), get(card.id, jan, jan).enteredMinimum)
+        assertNull(get(card.id, feb, feb).enteredMinimum) // per statement, not per card
+        // Stored exactly as typed: it is not capped, rounded or compared with the balance.
+        set(card.id, feb, egp("5000"), 101L)
+        assertEquals(egp("5000"), get(card.id, feb, feb).enteredMinimum)
+        // Re-entering replaces; zero is a valid figure; null clears.
+        set(card.id, jan, egp("400"), 102L)
+        assertEquals(egp("400"), get(card.id, jan, jan).enteredMinimum)
+        set(card.id, jan, egp("0"), 103L)
+        assertEquals(egp("0"), get(card.id, jan, jan).enteredMinimum)
+        set(card.id, jan, null, 104L)
+        assertNull(get(card.id, jan, jan).enteredMinimum)
+        // Entering a minimum changes no ledger figure.
+        assertEquals(egp("2500"), get(card.id, jan, jan).owedAtClosing)
+
+        // Guards: closing date must be a closing date of the current cycle; EGP, non-negative; card with cycle.
+        assertFailsWith<IllegalArgumentException> { set(card.id, LocalDate.of(2027, 1, 14), egp("1"), 1L) }
+        assertFailsWith<IllegalArgumentException> { set(card.id, jan, Money(-1, Currency.EGP), 1L) }
+        assertFailsWith<IllegalArgumentException> { set(bank.id, jan, egp("1"), 1L) }
+        assertFailsWith<IllegalArgumentException> { set("missing", jan, egp("1"), 1L) }
+
+        // Backup round trip keeps the entered figure; it is restored, not recomputed.
+        val target = newDb()
+        KoshariBackup.restore(KoshariBackup.export(db, "0.1.0", 1L), null, target)
+        assertEquals(egp("5000"), GetCardStatement(LedgerStore(target))(card.id, feb, feb).enteredMinimum)
+        db.close(); target.close()
     }
 }

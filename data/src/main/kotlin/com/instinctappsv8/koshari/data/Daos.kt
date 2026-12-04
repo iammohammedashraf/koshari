@@ -205,3 +205,25 @@ interface TrashDao {
         insertLinks(links)
     }
 }
+
+@Dao
+interface StatementMinimumDao {
+    // Upsert: re-entering the figure for the same statement replaces it.
+    @Upsert
+    fun upsert(row: StatementMinimumEntity)
+
+    @Query("DELETE FROM statement_minimum WHERE account_id = :accountId AND closing_date = :closingDate")
+    fun delete(accountId: String, closingDate: String): Int
+
+    @Query("SELECT * FROM statement_minimum WHERE account_id = :accountId AND closing_date = :closingDate")
+    fun find(accountId: String, closingDate: String): StatementMinimumEntity?
+
+    @Query("SELECT * FROM statement_minimum ORDER BY account_id, closing_date")
+    fun all(): List<StatementMinimumEntity>
+
+    @Insert
+    fun insertAll(rows: List<StatementMinimumEntity>)
+
+    @Query("SELECT COUNT(*) FROM statement_minimum")
+    fun count(): Int
+}

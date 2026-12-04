@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.domain
 
+import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.Ledger
@@ -36,6 +37,18 @@ interface LedgerRepository {
     /** D-015: flips only the statement and due day of one account. Forward-only; no event is touched. */
     fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?): Unit =
         throw UnsupportedOperationException("setAccountCycle is not supported by this repository")
+
+    /**
+     * DR-002 option 3: stores (or, with a null [minimum], clears) the minimum payment the user
+     * typed from the issuer's statement for the statement closing on [closing]. The app never
+     * computes this figure; this is its only source.
+     */
+    fun saveStatementMinimum(accountId: String, closing: java.time.LocalDate, minimum: Money?, enteredAtUtcMs: Long): Unit =
+        throw UnsupportedOperationException("saveStatementMinimum is not supported by this repository")
+
+    /** The user-entered minimum for that statement, or null when none was entered. */
+    fun loadStatementMinimum(accountId: String, closing: java.time.LocalDate): Money? =
+        throw UnsupportedOperationException("loadStatementMinimum is not supported by this repository")
 
     /**
      * Commits a new account, its opening-balance posting and the opening-event

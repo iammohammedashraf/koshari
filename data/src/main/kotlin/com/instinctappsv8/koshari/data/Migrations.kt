@@ -138,5 +138,18 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+/**
+ * 6 to 7 (DR-002 option 3): the per-statement minimum payment the user types from the
+ * issuer's statement. A new table only, nothing to backfill. The DDL is copied from the
+ * exported 7.json (identity hash b9203338bbc13c6f2a442cfe595e337e).
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `statement_minimum` (`account_id` TEXT NOT NULL, `closing_date` TEXT NOT NULL, `minimum_minor` INTEGER NOT NULL, `entered_at` INTEGER NOT NULL, PRIMARY KEY(`account_id`, `closing_date`), FOREIGN KEY(`account_id`) REFERENCES `account`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
-val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

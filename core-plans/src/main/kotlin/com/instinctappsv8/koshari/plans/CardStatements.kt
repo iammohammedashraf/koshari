@@ -34,6 +34,12 @@ data class CardStatement(
     /** What is still due for this statement: owedAtClosing less paidSinceClosing, never below zero. */
     val remainingDue: Money,
     val dueDate: CardCycle.DueDate,
+    /**
+     * DR-002 option 3: the minimum payment exactly as the user typed it from the issuer's
+     * statement, or null when none was entered. The app never computes or derives this figure
+     * (no percentage, no floor, no per-card amount), so it is passed in, never calculated here.
+     */
+    val enteredMinimum: Money? = null,
 )
 
 object CardStatements {
@@ -46,7 +52,13 @@ object CardStatements {
      * The statement that closes on [closing] (use [CardCycle.statementClosingFor] to
      * find it from a purchase date). [asOf] bounds "paid since closing"; events after it are ignored.
      */
-    fun statementFor(ledger: Ledger, accountId: String, closing: LocalDate, asOf: LocalDate): CardStatement {
+    fun statementFor(
+        ledger: Ledger,
+        accountId: String,
+        closing: LocalDate,
+        asOf: LocalDate,
+        enteredMinimum: Money? = null,
+    ): CardStatement {
         val account = ledger.accounts[accountId]
             ?: throw IllegalArgumentException("unknown account $accountId")
         require(hasCycle(account)) { "account $accountId has no statement day and due day set" }
@@ -88,6 +100,7 @@ object CardStatements {
             paidSinceClosing = after,
             remainingDue = remaining,
             dueDate = CardCycle.dueDateWithNote(closing, dueDay),
+            enteredMinimum = enteredMinimum,
         )
     }
 
