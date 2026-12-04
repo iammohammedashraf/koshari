@@ -198,3 +198,26 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Packet: none (ruling issued in the Director's inbox, no packet opened)
 - Status: active
 - Transcription note: the Director wrote Entry 007 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
+
+## D-021
+- Date: 2026-12-04
+- Decision and authorized scope: Default category set (Director inbox Entry 008). Defer the category-set decision. Do not define, add, remove or redesign a default category set at this stage, and do not treat the current absence of a seeded set as a reason to invent one or to expand scope ahead of need. Entry 006 was about categories being customisable and the Owner's personal preferences not becoming universal defaults; it was not an instruction to build or remove a category pack.
+- Authorizing role: Director (Entry 008), answering Main's question on the category gaps (2026-12-04)
+- Conditions and exclusions: The current state is left unchanged, which is no seeded category set. This does not decide whether F-041 or a category pack must ship in 1.0; that stays open and is revisited only when the category requirements and release scope make it necessary. No rename, reorder or delete screen exists yet, so category customisation remains an open item rather than being silently dropped.
+- Related: F-041; F-040; D-019; D-020
+- Reference: Director inbox Entry 008
+- Packet: none (ruling issued in the Director's inbox, no packet opened)
+- Status: active
+- Transcription note: the Director wrote Entry 008 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
+
+## D-022
+- Date: 2026-12-04
+- Decision and authorized scope: Review route for PR 54 under D-009 (Director inbox Entry 009). Do not merge PR 54 without an explicit approval on the exact head that D-009 requires. A blank response is no verdict: neither approval nor rejection. After two blank responses from Gemini through AI Studio in fresh chats, that route is treated as unavailable or failing for this attempt and is not retried as the only path. A different independent reviewer may be used only if the reviewer and its route are permitted by the already-approved review process, and its verdict must inspect the exact head adceafb and be explicit, attributable and recordable.
+- Authorizing role: Director (Entry 009), answering Main's question on the reviewer route (2026-12-04)
+- Conditions and exclusions: Do not lower the review standard. Silence, a timeout, an empty response or a partial review is never approval. The head must be verified as still adceafb before any verdict is relied on or a merge happens; if it has changed, the approval must be obtained for the new exact head. If no eligible alternative reviewer can give a valid verdict, the PR stays unmerged and the review-route blocker is reported rather than bypassing D-009. The head must not change while a review is pending.
+- Related: D-009; D-010; PR 54
+- Reference: Director inbox Entry 009
+- Packet: none (ruling issued in the Director's inbox, no packet opened)
+- Status: active
+- Transcription note: the Director wrote Entry 009 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
+
