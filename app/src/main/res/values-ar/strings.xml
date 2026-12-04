@@ -37,4 +37,21 @@
     <string name="minimum_label">الحد الأدنى كما في كشفك (جنيه)</string>
     <string name="minimum_save">حفظ</string>
     <string name="minimum_stored">المحفوظ لهذا الكشف: %1$s جنيه</string>
+    <string name="nav_accounts">الحسابات</string>
+    <string name="nav_statements">الكشوف</string>
+    <string name="accounts_title">الحسابات</string>
+    <string name="accounts_assets">أموالك</string>
+    <string name="accounts_liabilities">ما عليك</string>
+    <string name="accounts_empty">لا توجد حسابات بعد.</string>
+    <string name="accounts_show_archived">إظهار المؤرشفة</string>
+    <string name="accounts_archived_tag">مؤرشف</string>
+    <string name="accounts_owed">المستحق</string>
+    <string name="accounts_credit">رصيد دائن</string>
+    <string name="kind_cash">نقدي</string>
+    <string name="kind_bank">بنكي</string>
+    <string name="kind_wallet">محفظة</string>
+    <string name="kind_savings">توفير</string>
+    <string name="kind_deposit">وديعة</string>
+    <string name="kind_card">بطاقة</string>
+    <string name="kind_paylater">تقسيط</string>
 </resources>

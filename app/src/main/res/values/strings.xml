@@ -37,4 +37,21 @@
     <string name="minimum_label">Minimum from your statement (EGP)</string>
     <string name="minimum_save">Save</string>
     <string name="minimum_stored">Saved for this statement: EGP %1$s</string>
+    <string name="nav_accounts">Accounts</string>
+    <string name="nav_statements">Statements</string>
+    <string name="accounts_title">Accounts</string>
+    <string name="accounts_assets">Your money</string>
+    <string name="accounts_liabilities">What you owe</string>
+    <string name="accounts_empty">No accounts yet.</string>
+    <string name="accounts_show_archived">Show archived</string>
+    <string name="accounts_archived_tag">Archived</string>
+    <string name="accounts_owed">Owed</string>
+    <string name="accounts_credit">Credit</string>
+    <string name="kind_cash">Cash</string>
+    <string name="kind_bank">Bank</string>
+    <string name="kind_wallet">Wallet</string>
+    <string name="kind_savings">Savings</string>
+    <string name="kind_deposit">Deposit</string>
+    <string name="kind_card">Card</string>
+    <string name="kind_paylater">Pay later</string>
 </resources>
