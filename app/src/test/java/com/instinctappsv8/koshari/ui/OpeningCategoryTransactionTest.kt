@@ -6,6 +6,7 @@ import com.instinctappsv8.koshari.data.CategoryEntity
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerIntegrityException
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
@@ -18,6 +19,7 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,6 +73,15 @@ class OpeningCategoryTransactionTest {
         ) {
             throw LedgerIntegrityException("stale posting watermark")
         }
+    }
+
+    /**
+     * A repository whose reads are a captured snapshot while its writes go to the real store, so a
+     * write can be attempted against a trail that has since moved.
+     */
+    private class StaleRead(private val delegate: LedgerStore, private val snapshot: Ledger) :
+        LedgerRepository by delegate {
+        override fun load(): Ledger = snapshot
     }
 
     /** A ledger that fails its own integrity check when anything reads it. */
@@ -215,6 +226,66 @@ class OpeningCategoryTransactionTest {
         val categories = db.categoryDao().all().filter { it.kind == "OPENING_BALANCE" }
         assertEquals(1, categories.size)
         assertEquals(CategoryEntity.OPENING_BALANCE_SYSTEM_KEY, categories.single().systemKey)
+        db.close()
+    }
+
+    /**
+     * Entry 017: the real [LedgerStore.saveAccountWithOpening] transaction, not a fake, must roll
+     * the category back with the account and the posting. A second store advances the trail behind
+     * the first store's snapshot, so the first one's write is refused by the store's own watermark
+     * check - after the category upsert would already have run inside the transaction.
+     */
+    @Test
+    fun a_posting_refused_by_the_real_transaction_leaves_no_category_behind() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val stale = LedgerStore(db)
+        val staleSnapshot = stale.load()
+        val fresh = LedgerStore(db)
+        assertTrue(submit(fresh, name = "CIB", opening = "100") is AddAccountOutcome.Created)
+        val categoriesBefore = db.categoryDao().all().map { it.id }
+        val accountsBefore = fresh.load().accounts.keys
+        val eventsBefore = fresh.load().events.size
+
+        // The stale store still believes there is no opening category, so this write carries a new
+        // one; the store refuses it because the trail moved underneath.
+        val outcome = submit(StaleRead(fresh, staleSnapshot), name = "Wallet", kind = AccountKind.CASH, opening = "40")
+        assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
+        assertEquals("a refusal is typed", AddAccountError.REFUSED, (outcome as AddAccountOutcome.Refused).error)
+        assertEquals("no category may survive", categoriesBefore, db.categoryDao().all().map { it.id })
+        assertEquals("no account may be created", accountsBefore, fresh.load().accounts.keys)
+        assertEquals("no opening event may be posted", eventsBefore, fresh.load().events.size)
+        db.close()
+    }
+
+    /**
+     * Entry 017: a caller must not be able to hand an existing row in as though it were newly
+     * created, which would attach this account's opening balance to an unrelated category.
+     */
+    @Test
+    fun an_existing_category_cannot_be_offered_as_a_new_one() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val repo = LedgerStore(db)
+        assertTrue(submit(repo, name = "CIB", opening = "100") is AddAccountOutcome.Created)
+        val existing = repo.load().categories.values.first()
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            AddAccount(repo)(
+                name = "Wallet",
+                kind = AccountKind.CASH,
+                openingBalance = egp("40"),
+                openingCategoryId = existing.id,
+                date = LocalDate.of(2026, 12, 1),
+                createdAt = Instant.parse("2027-01-02T08:00:00Z"),
+                newOpeningCategory = existing,
+            )
+        }
+        assertTrue(failure.message.orEmpty().contains("must not already exist"))
+        assertEquals("the refused write creates no account", 1, repo.load().accounts.size)
         db.close()
     }
 }

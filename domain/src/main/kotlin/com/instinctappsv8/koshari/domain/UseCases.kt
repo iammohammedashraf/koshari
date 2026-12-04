@@ -158,6 +158,13 @@ class AddAccount(private val repo: LedgerRepository) {
         // commit in ONE transaction, so a rejected watermark cannot leave the
         // account persisted without its opening balance.
         val loaded = repo.load()
+        // A category offered as new must actually be new. A caller that hands over an id the ledger
+        // already holds is not creating anything, and posting against it would attach this account's
+        // opening balance to an unrelated existing row; the pairing is checked here rather than
+        // trusted from the screen (Director Entry 017).
+        require(newOpeningCategory == null || newOpeningCategory.id !in loaded.categories) {
+            "a new opening category must not already exist"
+        }
         val watermark = loaded.persistedWatermark
         // A category created with this account is part of the same write, so the replay that posts
         // the opening balance already knows it.
