@@ -20,6 +20,9 @@ android {
 }
 
 dependencies {
+    // Screens read the ledger through the store; :data re-exports core-ledger,
+    // core-money, core-plans and domain as api dependencies.
+    implementation(project(":data"))
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
