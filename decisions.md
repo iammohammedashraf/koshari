@@ -154,3 +154,14 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - D-003: reference telegram 56360042, authorizing role Director.
 - D-004: PR 25 one-time waiver is telegram 56386076, authorizing role Director. The PR 26 approval is recorded as D-013.
 - D-009: authorizing role Director confirmed (telegram 57786894).
+
+
+## D-017
+- Date: 2026-12-04
+- Decision and authorized scope: Card statement due-month and issued-statement stability (DR-003). For each statement, calculate the due date as the first occurrence of the configured due-day strictly after that statement's closing date; clamp configured days 29–31 to the last valid day of the target month. The due date may therefore fall in the closing month or the following month. Apply the calculation to that statement's own closing date. Freeze the issued statement's cycle basis and due date so later changes to a card's statement-day or due-day settings do not alter any already-issued statement. Implement the necessary per-statement cycle snapshot/schema change.
+- Authorizing role: Director, under explicit Owner delegation for DR-003 (2026-12-04)
+- Conditions and exclusions: Option 3 of DR-003 is selected. No assumed grace period or weekend/holiday date adjustment; retain P-13's stated-date display and weekend/holiday note. This decision extends D-015 only for issued-statement stability; it does not reverse D-015's forward-only treatment of future cycle changes or rewrite historical purchases. Any issuer schedule not representable by statement-day and due-day fields remains a separate escalation.
+- Related: DR-003; D-015; P-13; F-003; F-070
+- Reference: DR-003 packet; Director inbox Entry 003
+- Packet: DR-003
+- Status: active
