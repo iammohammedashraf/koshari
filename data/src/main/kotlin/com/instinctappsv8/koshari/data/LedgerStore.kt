@@ -14,6 +14,9 @@ import com.instinctappsv8.koshari.plans.verifyRestoredDebt
 import com.instinctappsv8.koshari.ledger.IssuedState
 import com.instinctappsv8.koshari.ledger.TrashEntry
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.LocalDate
 
 /**
  * The data layer's bridge to core-ledger (docs/03 3.2, layer 3). A posting
@@ -109,6 +112,18 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     override fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?) {
         check(db.accountDao().setCycle(accountId, statementDay, dueDay) == 1) { "unknown account $accountId" }
     }
+
+    override fun saveStatementMinimum(accountId: String, closing: LocalDate, minimum: Money?, enteredAtUtcMs: Long) {
+        val dao = db.statementMinimumDao()
+        if (minimum == null) {
+            dao.delete(accountId, closing.toString())
+        } else {
+            dao.upsert(StatementMinimumEntity(accountId, closing.toString(), minimum.minor, enteredAtUtcMs))
+        }
+    }
+
+    override fun loadStatementMinimum(accountId: String, closing: LocalDate): Money? =
+        db.statementMinimumDao().find(accountId, closing.toString())?.let { Money(it.minimumMinor, Currency.EGP) }
 
     override fun saveCategories(categories: Collection<Category>) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })

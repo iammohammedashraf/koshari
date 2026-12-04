@@ -21,6 +21,8 @@ import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.plans.CardCycle
+import com.instinctappsv8.koshari.plans.CardStatement
 import com.instinctappsv8.koshari.plans.CardStatements
 import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
@@ -530,4 +532,31 @@ class SettleCard(private val repo: LedgerRepository) {
 
     fun suggestedAmount(cardAccountId: String, closing: LocalDate, asOf: LocalDate): Money =
         CardStatements.statementFor(repo.load(), cardAccountId, closing, asOf).remainingDue
+}
+
+/**
+ * DR-002 option 3 (Owner ruling, telegram 58591424): there is no app-defined minimum-payment
+ * formula. The user enters the minimum exactly as printed on the issuer's statement and it is
+ * stored per statement (account plus closing date). The app never derives, suggests, rounds or
+ * validates it against the balance. A null [minimum] clears the entry. Zero is a valid entry.
+ */
+class SetStatementMinimum(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, closing: LocalDate, minimum: Money?, enteredAtUtcMs: Long) {
+        val account = repo.load().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+        require(CardStatements.hasCycle(account)) { "account $accountId has no statement day and due day set" }
+        require(CardCycle.statementClosingFor(closing, account.statementDay!!) == closing) {
+            "$closing is not a statement closing date for this card's current cycle"
+        }
+        minimum?.let {
+            Koshari10.requireEgp(it)
+            require(it.minor >= 0) { "minimum payment cannot be negative, got ${it.format()}" }
+        }
+        repo.saveStatementMinimum(accountId, closing, minimum, enteredAtUtcMs)
+    }
+}
+
+/** F-070: a statement together with the user-entered minimum payment for it (null when none entered). */
+class GetCardStatement(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, closing: LocalDate, asOf: LocalDate): CardStatement =
+        CardStatements.statementFor(repo.load(), accountId, closing, asOf, repo.loadStatementMinimum(accountId, closing))
 }

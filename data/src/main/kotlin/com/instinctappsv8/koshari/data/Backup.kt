@@ -95,6 +95,7 @@ object KoshariBackup {
         /** Added with database schema 5 (Step 2.2c); defaulted so older payloads still decode. */
         val trashEntries: List<TrashEntryEntity> = emptyList(),
         val trashEntryEvents: List<TrashEntryEventEntity> = emptyList(),
+        val statementMinimums: List<StatementMinimumEntity> = emptyList(),
     )
 
     private val json = Json { explicitNulls = false }
@@ -127,6 +128,7 @@ object KoshariBackup {
                 debtCorrections = db.debtDao().allCorrections(),
                 trashEntries = db.trashDao().allEntries(),
                 trashEntryEvents = db.trashDao().allLinks(),
+                statementMinimums = db.statementMinimumDao().all(),
             )
         })
         // The payload string is hashed and embedded verbatim (or encrypted),
@@ -258,6 +260,10 @@ object KoshariBackup {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries trash data")
         }
 
+        if (container.dbVersion < 7 && payload.statementMinimums.isNotEmpty()) {
+            throw BackupException("backup claims database schema ${container.dbVersion} but carries statement minimums")
+        }
+
         // ONE transaction holding the empty-target guard, every row write AND
         // the validation: any failure rolls everything back, so a rejected
         // restore never leaves rows behind in the target database.
@@ -267,7 +273,8 @@ object KoshariBackup {
                 db.expectedIncomeDao().allRows().isNotEmpty() ||
                 db.expectedIncomeDao().allOwners().isNotEmpty() ||
                 db.debtDao().allDebts().isNotEmpty() ||
-                db.trashDao().count() != 0
+                db.trashDao().count() != 0 ||
+                db.statementMinimumDao().count() != 0
             ) {
                 throw BackupException("restore target database must be empty")
             }
@@ -305,6 +312,13 @@ object KoshariBackup {
                 db.trashDao().insertLinks(payload.trashEntryEvents)
             } catch (e: android.database.sqlite.SQLiteConstraintException) {
                 throw BackupException("restored data failed the ledger integrity check: trash row violates a constraint", e)
+            }
+
+            // Entered statement minimums need their account (inserted above). ABORT insert.
+            try {
+                db.statementMinimumDao().insertAll(payload.statementMinimums)
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                throw BackupException("restored data failed the ledger integrity check: statement minimum violates a constraint", e)
             }
 
             // The restored data must pass the same integrity check the app

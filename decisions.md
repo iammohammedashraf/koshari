@@ -139,6 +139,16 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Related: P-13; F-003; F-070; schema 6
 - Status: active
 
+## D-016
+- Date: 2026-12-04
+- Decision and authorized scope: Card minimum payment (DR-002), option 3: no app-defined formula. The user enters the minimum payment exactly as shown on the card issuer's statement. It is stored per statement (account and closing date) and the app never computes, suggests or derives it. Not chosen: option 1 (percentage of the statement total with a floor) and option 2 (fixed amount per card).
+- Authorizing role: Owner
+- Conditions and exclusions: Standing. Resolves only the clause in D-015 that held minimum payment back; the rest of D-015 is unchanged. Does not change the statement due-month rule, which is open as DR-003.
+- Related: F-003; F-070; D-015; DR-002
+- Reference: telegram 58591424 (Owner, 2026-12-04 3:35 PM Africa/Cairo)
+- Packet: DR-002
+- Status: active
+
 ## Updates (appended 2026-12-04; earlier entries above are unchanged)
 - D-002: reference telegram 56360042, authorizing role Director (Claude removed permanently; DeepSeek waived while suspended).
 - D-003: reference telegram 56360042, authorizing role Director.

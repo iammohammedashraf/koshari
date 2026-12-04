@@ -305,3 +305,25 @@ data class TrashEntryEventEntity(
     /** Original trail order inside the entry; restores re-post in this order. */
     val position: Int,
 )
+
+/**
+ * DR-002 option 3 (Owner ruling): the minimum payment of one card statement exactly as the
+ * user typed it from the issuer's statement. The app never computes or derives it; this row is
+ * the only source. One row per (account, closing date); entering it again replaces the figure.
+ */
+@Entity(
+    tableName = "statement_minimum",
+    primaryKeys = ["account_id", "closing_date"],
+    foreignKeys = [
+        ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["account_id"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+@Serializable
+data class StatementMinimumEntity(
+    @ColumnInfo(name = "account_id") val accountId: String,
+    /** ISO local date of the statement's closing day. */
+    @ColumnInfo(name = "closing_date") val closingDate: String,
+    @ColumnInfo(name = "minimum_minor") val minimumMinor: Long,
+    /** UTC epoch milliseconds when the user entered it. */
+    @ColumnInfo(name = "entered_at") val enteredAt: Long,
+)
