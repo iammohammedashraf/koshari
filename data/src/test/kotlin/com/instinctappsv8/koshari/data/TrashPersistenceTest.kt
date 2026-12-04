@@ -185,6 +185,8 @@ class TrashPersistenceTest {
         assertEquals(emptyList(), loaded.integrityCheck())
     }
 
+    private val ID_PATTERN = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
     private fun sql(db: KoshariDatabase, statement: String) {
         db.openHelper.writableDatabase.execSQL("PRAGMA foreign_keys=OFF")
         db.openHelper.writableDatabase.execSQL(statement)
@@ -198,10 +200,13 @@ class TrashPersistenceTest {
         sql(d, statement)
         val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
         assertTrue(ex.message!!.contains(expect), ex.message)
-        // Diagnostics carry ids only: no reason text, amounts or dates.
-        assertFalse(ex.message!!.contains("deleted"))
-        assertFalse(ex.message!!.contains("5000"))
-        assertFalse(ex.message!!.contains("2026"))
+        // Diagnostics carry ids only: no reason text, amounts or dates. Ids are hex
+        // UUIDs, so "5000" or "2026" can appear inside one by chance; strip them first
+        // so this check cannot fail at random.
+        val withoutIds = ex.message!!.replace(ID_PATTERN, "<id>")
+        assertFalse(withoutIds.contains("deleted"))
+        assertFalse(withoutIds.contains("5000"))
+        assertFalse(withoutIds.contains("2026"))
     }
 
     @Test fun link_to_missing_event_fails_load_closed() =
