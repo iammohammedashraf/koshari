@@ -14,9 +14,8 @@ import org.junit.Test
  * body fails loudly if someone removes @Ignore without implementing the step,
  * so an ignored test cannot silently turn into a vacuous green one.
  *
- * T1 and T2 are active in ExpectedIncomePersistenceTest (PR 1b). T4 is not in this file: it is an active test that already passes
- * (core-plans ProtectedEventBoundAccountTest). T8 comes from the
- * Director's Step 1 conditions (backup/restore). T9 (migration) is active in
+ * T1 and T2 are active in ExpectedIncomePersistenceTest (PR 1b); T8 is active in BackupExpectedIncomeTest (PR 1c). T4 is not in this file: it is an active test that already passes
+ * (core-plans ProtectedEventBoundAccountTest). T9 (migration) is active in
  * MigrationV3Test as of PR 1a.
  */
 class DataLayerAcceptanceTest {
@@ -51,11 +50,4 @@ class DataLayerAcceptanceTest {
             "PASSES WHEN: Step 3 persists them and the test compares cache to recomputation after post, edit, reverse and reload (Step 3)",
     )
     @Test fun t7_budgets_persist_and_cache_matches_recomputation() { pending("T7") }
-
-    @Ignore(
-        "T8 CRITERION: a backup taken after a confirmation, restored into an empty database, keeps protected-event owners so unconfirm still works and balances are identical; " +
-            "REASON: Backup.kt does not carry owner bindings or expected-income rows; " +
-            "PASSES WHEN: Step 1 extends the backup format compatibly and an old-format backup still restores (Step 1)",
-    )
-    @Test fun t8_backup_restore_preserves_protected_event_ownership() { pending("T8") }
 }
