@@ -6,7 +6,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 
 | ID | Title | Class | Opened | Packet |
 | --- | --- | --- | --- | --- |
-| DR-003 | Card statement due-month rule | Owner | 2026-12-04 | [DR-003/packet.md](DR-003/packet.md) |
+| none | | | | |
 
 ## Answered (ruling recorded, not yet archived)
 
@@ -14,6 +14,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | --- | --- | --- | --- | --- | --- |
 | DR-001 | Gam3ya admin-fee modes | Owner | 2026-12-04 | D-014 | [DR-001/packet.md](DR-001/packet.md) |
 | DR-002 | Card minimum payment | Owner | 2026-12-04 | D-016 | [DR-002/packet.md](DR-002/packet.md) |
+| DR-003 | Card statement due-month rule | Owner (ruled by the Director under Owner delegation) | 2026-12-04 | D-017 | [DR-003/packet.md](DR-003/packet.md) |
 
 ## Archived
 

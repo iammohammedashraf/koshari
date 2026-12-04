@@ -327,3 +327,31 @@ data class StatementMinimumEntity(
     /** UTC epoch milliseconds when the user entered it. */
     @ColumnInfo(name = "entered_at") val enteredAt: Long,
 )
+
+/**
+ * D-017 (DR-003, Director under Owner delegation): the cycle basis and due date frozen for one
+ * issued statement. Once a statement is issued, later changes to the card's statement day or due
+ * day must not move it, so the days in force at issue are stored here. The row is never rewritten
+ * for a given (account, closing date); issuing the same statement twice is refused.
+ */
+@Entity(
+    tableName = "issued_statement",
+    primaryKeys = ["account_id", "closing_date"],
+    foreignKeys = [
+        ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["account_id"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+@Serializable
+data class IssuedStatementEntity(
+    @ColumnInfo(name = "account_id") val accountId: String,
+    /** ISO local date of the statement's closing day. */
+    @ColumnInfo(name = "closing_date") val closingDate: String,
+    /** The card's statement day at the moment of issue; fixes the statement period. */
+    @ColumnInfo(name = "statement_day") val statementDay: Int,
+    /** The card's due day at the moment of issue. */
+    @ColumnInfo(name = "due_day") val dueDay: Int,
+    /** ISO local date of the due date worked out at issue; never recomputed. */
+    @ColumnInfo(name = "due_date") val dueDate: String,
+    /** UTC epoch milliseconds when the statement was issued. */
+    @ColumnInfo(name = "issued_at") val issuedAt: Long,
+)

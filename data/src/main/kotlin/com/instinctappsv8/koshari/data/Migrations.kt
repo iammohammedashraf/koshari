@@ -151,5 +151,19 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+/**
+ * D-017: one row per issued statement holding the cycle days and due date frozen at issue,
+ * so a later card-cycle change cannot move a statement that was already issued.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `issued_statement` (`account_id` TEXT NOT NULL, `closing_date` TEXT NOT NULL, `statement_day` INTEGER NOT NULL, `due_day` INTEGER NOT NULL, `due_date` TEXT NOT NULL, `issued_at` INTEGER NOT NULL, PRIMARY KEY(`account_id`, `closing_date`), FOREIGN KEY(`account_id`) REFERENCES `account`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
-val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+val KOSHARI_MIGRATIONS = arrayOf(
+    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+)

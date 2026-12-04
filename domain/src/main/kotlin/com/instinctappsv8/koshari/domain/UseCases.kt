@@ -24,6 +24,7 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.plans.CardCycle
 import com.instinctappsv8.koshari.plans.CardStatement
 import com.instinctappsv8.koshari.plans.CardStatements
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -531,7 +532,10 @@ class SettleCard(private val repo: LedgerRepository) {
     }
 
     fun suggestedAmount(cardAccountId: String, closing: LocalDate, asOf: LocalDate): Money =
-        CardStatements.statementFor(repo.load(), cardAccountId, closing, asOf).remainingDue
+        CardStatements.statementFor(
+            repo.load(), cardAccountId, closing, asOf,
+            issued = repo.loadIssuedStatement(cardAccountId, closing),
+        ).remainingDue
 }
 
 /**
@@ -555,8 +559,55 @@ class SetStatementMinimum(private val repo: LedgerRepository) {
     }
 }
 
-/** F-070: a statement together with the user-entered minimum payment for it (null when none entered). */
+/**
+ * F-070: a statement together with the user-entered minimum payment for it (null when none
+ * entered) and, when the statement has been issued, its frozen cycle basis and due date (D-017).
+ */
 class GetCardStatement(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, closing: LocalDate, asOf: LocalDate): CardStatement =
-        CardStatements.statementFor(repo.load(), accountId, closing, asOf, repo.loadStatementMinimum(accountId, closing))
+        CardStatements.statementFor(
+            repo.load(), accountId, closing, asOf,
+            enteredMinimum = repo.loadStatementMinimum(accountId, closing),
+            issued = repo.loadIssuedStatement(accountId, closing),
+        )
+}
+
+/**
+ * D-017 (DR-003 option 3, Director under Owner delegation): issues one statement, freezing the
+ * card's statement day, due day and the resulting due date for that closing date. Once issued,
+ * a later [SetCardCycle] cannot move it: [GetCardStatement] reads the frozen snapshot.
+ *
+ * The closing date must be a closing date under the card's CURRENT cycle and must not be in the
+ * future ([today]), so a statement is issued when it has actually closed. Issuing the same
+ * statement twice is refused rather than rewriting the frozen row. No ledger event is posted.
+ */
+class IssueStatement(private val repo: LedgerRepository) {
+    operator fun invoke(
+        accountId: String,
+        closing: LocalDate,
+        today: LocalDate,
+        issuedAtUtcMs: Long,
+    ): IssuedStatement {
+        val account = repo.load().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+        require(CardStatements.hasCycle(account)) { "account $accountId has no statement day and due day set" }
+        val statementDay = account.statementDay!!
+        val dueDay = account.dueDay!!
+        require(CardCycle.statementClosingFor(closing, statementDay) == closing) {
+            "$closing is not a statement closing date for this card's current cycle"
+        }
+        require(!closing.isAfter(today)) { "a statement can only be issued once it has closed ($closing is after $today)" }
+        require(repo.loadIssuedStatement(accountId, closing) == null) {
+            "statement $closing for $accountId is already issued and its cycle is frozen"
+        }
+        val issued = IssuedStatement(
+            accountId = accountId,
+            closing = closing,
+            statementDay = statementDay,
+            dueDay = dueDay,
+            dueDate = CardCycle.dueDateFor(closing, dueDay),
+            issuedAtUtcMs = issuedAtUtcMs,
+        )
+        repo.saveIssuedStatement(issued)
+        return issued
+    }
 }

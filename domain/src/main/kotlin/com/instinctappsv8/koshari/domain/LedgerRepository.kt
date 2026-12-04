@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.domain
 
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.Ledger
@@ -49,6 +50,17 @@ interface LedgerRepository {
     /** The user-entered minimum for that statement, or null when none was entered. */
     fun loadStatementMinimum(accountId: String, closing: java.time.LocalDate): Money? =
         throw UnsupportedOperationException("loadStatementMinimum is not supported by this repository")
+
+    /**
+     * D-017: stores the frozen cycle basis and due date of one issued statement. An existing
+     * snapshot for the same (account, closing date) is never overwritten.
+     */
+    fun saveIssuedStatement(statement: IssuedStatement): Unit =
+        throw UnsupportedOperationException("saveIssuedStatement is not supported by this repository")
+
+    /** D-017: the frozen snapshot of that statement, or null when it has not been issued. */
+    fun loadIssuedStatement(accountId: String, closing: java.time.LocalDate): IssuedStatement? =
+        throw UnsupportedOperationException("loadIssuedStatement is not supported by this repository")
 
     /**
      * Commits a new account, its opening-balance posting and the opening-event
