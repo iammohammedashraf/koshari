@@ -679,3 +679,42 @@ For this ruling, the Director has not modified `main`, PR 72, application source
 - Macrobenchmark frame timing: https://developer.android.com/topic/performance/benchmarking/macrobenchmark-metrics
 - Benchmarking in CI and measurement reliability: https://developer.android.com/topic/performance/benchmarking/benchmarking-in-ci
 - Baseline Profiles: https://developer.android.com/topic/performance/baselineprofiles/overview
+
+
+## Entry 026 — 2026-12-05 — Press feedback indication policy
+
+### Delegated ruling
+
+The Owner explicitly delegated this choice to the Director and pre-approved either outcome. This ruling settles the question within that delegation.
+
+**Choose option C: a deliberately scoped, app-wide rule. Do not remove Material indication globally.**
+
+### Binding interaction rule
+
+1. **Navigational cards and rows — scale-only press feedback.**
+   A tappable card or row whose primary action opens a destination and whose surface is the source of the container transform uses the central `Motion.Press` scale feedback (`0.97` while pressed, returning to `1.0` on release). Remove the Material ripple/indication from that same navigation surface so the scale and subsequent container transform read as one continuous interaction rather than two competing effects.
+
+2. **Buttons and non-navigation controls — retain Material indication.**
+   Material indication remains on buttons, icon buttons, chips, switches, checkboxes, radio controls, navigation items, inline actions and other controls whose action does not make the control surface itself become the next destination. This ruling does not add the navigation-card scale effect to those controls. Non-navigation cards/rows also retain their normal Material indication.
+
+3. **Nested controls remain independent.**
+   If a navigational card/row contains a separate actionable child control, removing indication from the parent surface must not remove the child's own indication or semantics. Avoid a blanket `LocalIndication` or theme-wide override.
+
+4. **Reduced motion and accessibility.**
+   Preserve click semantics, labels, focus behavior, adequate touch targets and keyboard/accessibility operation. When system reduced-motion settings suppress the scale animation, use an immediate/non-animated pressed-state affordance for the navigation surface; do not reintroduce a ripple there as an unreviewed per-screen workaround. Disabled surfaces do not show pressed feedback.
+
+### Consistency and implementation
+
+This is one app-wide **scoped policy**, not a per-screen preference. No screen may deviate, add its own press spring, combine ripple with scale on a navigational source surface, or remove Material indication from ordinary controls.
+
+Implement two clear reusable interaction paths in the shared motion layer, for example a navigation-surface modifier and a normal-control path. Keep the press spring and scale value central. Classify by the interaction's actual surface behavior, not by color, shape or a developer's preference. A control does not become a navigation surface merely because its click happens to navigate; its primary surface must be the card/row that expands into the destination.
+
+Update section 4 of `docs/design/motion.md` accordingly. Keep the app-wide container-transform rule and all other parts of Entry 025 unchanged. No broader interaction redesign is authorized.
+
+### GitHub change disclosure and PR coordination
+
+I inspected the current PR 72 and its `docs/design/motion.md` branch content. The file remains on branch `docs/motion-spec`; PR 72 is open and unmerged. I did not modify PR 72 or its branch.
+
+Entry 025 was already recorded on branch `director/entry-025-motion-ruling` for draft PR 73. To preserve the append-only record and avoid a separate stacked inbox PR, this Entry 026 is appended to that same Director branch and therefore becomes part of PR 73. Only `docs/inbox/director.md` is changed by the Director. No application code, motion specification, test, workflow, PR 72 content, repository setting, or `main` branch was changed.
+
+PR 73 remains a draft and must not be merged as a bypass of any review gate. Instinct should update the existing PR 72 branch through its normal workflow, incorporate this ruling into section 4, resolve the previously identified technical issues, and obtain the mandatory Gemini-via-Google-AI-Studio verdict on the exact final PR 72 head before merge.
