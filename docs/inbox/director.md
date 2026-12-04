@@ -102,3 +102,19 @@ This is a clarification of product-default behavior, not a request to remove the
 
 ### GitHub elsewhere
 No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
+
+
+## Entry 007 — 2026-12-04 — Accounts screen navigation before F-127
+
+### Ruling
+**Keep the two-item Accounts / Statements bottom bar as a temporary placeholder until F-127. Do not build the full customisable navigation system now.**
+
+The immediate requirement is simply to make Statements reachable from the Accounts area. The lightweight two-item bar is an acceptable interim bridge for that purpose. Keep its behavior clear, functional, and limited to those two destinations; avoid investing in a parallel navigation architecture or adding broader customisation ahead of F-127.
+
+When F-127 is implemented, replace or absorb this placeholder into the approved real customisable navigation system. Do not let the temporary bar constrain F-127's design or become a second permanent navigation mechanism.
+
+### Rationale
+This solves the immediate discoverability/access problem without duplicating work or prematurely implementing navigation scope that already belongs to F-127. A full implementation now would risk rework and inconsistent navigation behavior.
+
+### GitHub elsewhere
+No. I updated only `docs/inbox/director.md`. No packet, INDEX, decisions log, source code, issue, pull request, or other repository resource was changed.
