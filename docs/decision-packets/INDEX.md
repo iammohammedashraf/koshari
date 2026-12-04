@@ -37,5 +37,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | D-020 | Accounts screen navigation before F-127 | Director inbox Entry 007 | 2026-12-04 |
 | D-021 | Default category set deferred | Director inbox Entry 008 | 2026-12-04 |
 | D-022 | Review route for PR 54 under D-009 | Director inbox Entry 009 | 2026-12-04 |
+| D-023 | Credit-card account hierarchy | Director inbox Entry 010 | 2026-12-04 |
+| D-024 | Final Gemini review attempt and PR 54 rebase boundary | Director inbox Entry 011 | 2026-12-04 |
 
 Next ID: DR-005

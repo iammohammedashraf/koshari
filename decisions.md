@@ -221,3 +221,25 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Status: active
 - Transcription note: the Director wrote Entry 009 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
 
+## D-023
+- Date: 2026-12-04
+- Decision and authorized scope: Credit-card account hierarchy (Director inbox Entry 010). A credit card stays its own top-level, balance-bearing liability account. It is not a child account under a bank account, and no general parent field or bank-child hierarchy is added on the basis of this question. The existing distinctions stand: F-002's debit card is a view of its linked bank account rather than a separate balance, F-003 models a credit card as an account with its own liability balance, and F-004/F-033's parent link is feature-specific grouping for pay-later accounts, not a universal hierarchy. The six flat account types are retained and each credit card is created as its own top-level account with its own limit, statement day, due day and balance.
+- Authorizing role: Director (Entry 010), answering Main's question on the card and bank account model (2026-12-04)
+- Conditions and exclusions: Issuer association and repayment source are not ownership or containment, so neither justifies making a card a child of a bank account. If a later approved requirement needs issuer metadata or a preferred repayment/source-account link, that relationship must be modelled explicitly and separately, must not create a second copy of balances, and must not alter the credit-card liability model. Recorded as an allowance for later, not work to do now. This ruling answers the replacement question about credit-card versus bank account types and supersedes the earlier, broader question about whether a card should be added under a bank account.
+- Related: F-001; F-002; F-003; F-004; F-033; D-019; D-021
+- Reference: Director inbox Entry 010
+- Packet: none (ruling issued in the Director's inbox, no packet opened)
+- Status: active
+- Transcription note: the Director wrote Entry 010 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
+
+## D-024
+- Date: 2026-12-04
+- Decision and authorized scope: Final Gemini review attempt and the PR 54 rebase boundary (Director inbox Entry 011). Follow the Owner's instruction: one final, carefully prepared attempt to obtain Gemini's review through AI Studio, with no substitute reviewer appointed. The approved process names Gemini as the only eligible independent reviewer, and CodeRabbit references in old test names do not authorize it. The attempt must produce explicit, attributable verdicts for each PR separately, against the exact heads being reviewed: PR 54 at adceafbdc152dd04d793e4c0ecbc2b030d1b85d2 and PR 55 at d2d5234b7cc9f4d0e6ec63831a08000aa23b2e34, with each head confirmed immediately before submission and a reasoned verdict tied to that exact SHA.
+- Authorizing role: Director (Entry 011), answering Main's question on the reviewer route and the rebase (2026-12-04)
+- Conditions and exclusions: A blank, malformed, incomplete or unattributable response is still no verdict. This is one final attempt, not an open-ended retry loop. If Gemini again returns no valid verdict for either PR, both stay blocked and unmerged: approval of one is not approval of the other, and no other reviewer may be used unless the Owner explicitly changes the approved review process; the route failure is reported to the Owner as a process blocker. PR 54 must not be rebased before this attempt, so the restored head stays stable; the PR 53 files in its diff are a known diff-hygiene issue, not permission to change the review target. If a valid verdict arrives and the PR still needs rebasing to drop already-merged PR 53 changes, stop before rebasing or merging and bring it back for an explicit decision; any authorized rebase preserves the backup branch, avoids unrelated scope changes, and needs a fresh verdict on the resulting exact head before merge.
+- Related: D-002; D-009; D-022; PR 54; PR 55
+- Reference: Director inbox Entry 011
+- Packet: none (ruling issued in the Director's inbox, no packet opened)
+- Status: active
+- Transcription note: the Director wrote Entry 011 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry.
+
