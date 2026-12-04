@@ -8,7 +8,9 @@ import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
+import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.verifyRestoredDebt
 import com.instinctappsv8.koshari.ledger.IssuedState
 import com.instinctappsv8.koshari.ledger.Ledger
 
@@ -134,6 +136,76 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    /**
+     * Commits the posting tail and the debt (its settlements and corrections) in ONE
+     * transaction. The debt must be the version the ledger holds, and its id must not
+     * belong to any other record kind (I6).
+     */
+    override fun savePostingWithDebt(ledger: Ledger, fromSeqExclusive: Int, debt: Debt) {
+        db.runInTransaction {
+            val version = requireNotNull(ledger.persistedSnapshotVersions[debt.id]) { "debt ${debt.id} was not issued by the ledger" }
+            require(version == debt.snapshotVersion) { "debt ${debt.id} is not the version the ledger holds" }
+            val boundAt = requireNotNull(ledger.persistedEntityBoundAt[debt.id]) { "debt ${debt.id} is not bound in the ledger" }
+            require(db.expectedIncomeDao().allRows().none { it.id == debt.id } &&
+                db.planDao().allLoans().none { it.id == debt.id } &&
+                db.planDao().allInstalmentPlans().none { it.id == debt.id }) { "id ${debt.id} already belongs to another record" }
+            savePostingInside(ledger, fromSeqExclusive)
+            val (entity, settlements, corrections) = debt.toEntities(boundAt)
+            db.debtDao().upsertDebtWithRows(entity, settlements, corrections)
+        }
+    }
+
+    override fun loadDebts(): List<Debt> = db.runInTransaction(java.util.concurrent.Callable {
+        val versions = db.versionDao().all().associate { it.entityId to it.version }
+        val settlements = db.debtDao().allSettlements().groupBy { it.debtId }
+        val corrections = db.debtDao().allCorrections().groupBy { it.debtId }
+        db.debtDao().allDebts().map {
+            try {
+                it.toModel(settlements[it.id] ?: emptyList(), corrections[it.id] ?: emptyList(), versions[it.id] ?: 0)
+            } catch (e: RuntimeException) {
+                throw LedgerIntegrityException("integrity: debt ${it.id} cannot be read")
+            }
+        }
+    })
+
+    /**
+     * Brings the debts' ledger-side state back and re-verifies every debt against the
+     * restored trail. Any mismatch fails the load closed with ids only (no amounts,
+     * names or dates): a trustworthy state cannot be built, and nothing is guessed.
+     */
+    private fun restoreDebts(ledger: Ledger, versions: Map<String, Int>) {
+        val rows = db.debtDao().allDebts()
+        if (rows.isEmpty()) return
+        verifyDebtIntegrity(
+            rows, db.accountDao().all().mapTo(HashSet()) { it.id }, versions,
+            otherIds = db.planDao().allLoans().map { it.id } + db.planDao().allInstalmentPlans().map { it.id } +
+                db.expectedIncomeDao().allRows().map { it.id },
+        )
+        val debts = loadDebts()
+        val boundAt = rows.associate { it.id to it.boundAtSeq }
+        for (debt in debts) {
+            try {
+                ledger.restoreEntityBinding(
+                    entityId = debt.id,
+                    accountId = debt.trackingAccountId,
+                    fingerprint = debt.fingerprint,
+                    boundAtSeq = boundAt.getValue(debt.id),
+                    children = debt.settlements.map { Triple(it.id, it.eventId, it.meta) },
+                    correctedChildIds = debt.corrections.map { it.settlementId }.toSet(),
+                )
+            } catch (e: RuntimeException) {
+                throw LedgerIntegrityException("integrity: debt ${debt.id} binding does not match the ledger")
+            }
+        }
+        for (debt in debts) {
+            try {
+                ledger.verifyRestoredDebt(debt)
+            } catch (e: RuntimeException) {
+                throw LedgerIntegrityException("integrity: debt ${debt.id} does not match the ledger")
+            }
+        }
+    }
+
     /** Re-verifies the stored ownership invariants; inside a transaction a violation rolls the write back. */
     private fun verifyStoredIntegrity() {
         verifyExpectedIncomeIntegrity(
@@ -152,6 +224,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     /** I6 on the loan and plan write paths: their ids must not collide with an expected-income row. */
     private fun requireIdNotExpectedIncome(id: String) {
         require(db.expectedIncomeDao().allRows().none { it.id == id }) { "id $id already belongs to an expected income" }
+        require(db.debtDao().allDebts().none { it.id == id }) { "id $id already belongs to a debt" }
     }
 
     override fun saveExpectedIncome(ledger: Ledger, row: ExpectedIncome) {
@@ -166,7 +239,8 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             // Registration never overwrites: an existing row id, or a loan/plan with the same id, is refused.
             require(db.expectedIncomeDao().allRows().none { it.id == row.id } &&
                 db.planDao().allLoans().none { it.id == row.id } &&
-                db.planDao().allInstalmentPlans().none { it.id == row.id }) { "id ${row.id} already exists" }
+                db.planDao().allInstalmentPlans().none { it.id == row.id } &&
+                db.debtDao().allDebts().none { it.id == row.id }) { "id ${row.id} already exists" }
             db.expectedIncomeDao().upsertRows(listOf(row.toEntity()))
             db.versionDao().upsertAll(listOf(EntityVersionEntity(row.id, version)))
             verifyStoredIntegrity()
@@ -281,7 +355,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             }
             r.id to IssuedState(model.snapshotVersion, model.copy(snapshotVersion = 0))
         }
-        Ledger.restoreWithIssuedStates(
+        val restored = Ledger.restoreWithIssuedStates(
             accounts = accounts,
             categories = categories,
             events = events,
@@ -298,5 +372,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 .filter { (id, st) -> persistedVersions[id] == st.version }.toMap() + expectedStates,
             protectedEventOwners = ownerRows.associate { it.eventId to it.entityId },
         )
+        restoreDebts(restored, persistedVersions)
+        restored
     })
 }

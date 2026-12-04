@@ -72,5 +72,35 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** 3 to 4 (Step 2.2a): debts, their settlements and corrections. Additive; nothing to backfill. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `debt` (`id` TEXT NOT NULL, `direction` TEXT NOT NULL, `counterparty` TEXT NOT NULL, `tracking_account_id` TEXT NOT NULL, `principal_minor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `date` TEXT NOT NULL, `bound_at_seq` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `debt_settlement` (`id` TEXT NOT NULL, `debt_id` TEXT NOT NULL, `date` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `kind` TEXT NOT NULL, `amount_minor` INTEGER NOT NULL, `event_id` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`debt_id`) REFERENCES `debt`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`event_id`) REFERENCES `ledger_event`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_debt_settlement_debt_id` ON `debt_settlement` (`debt_id`)",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_debt_settlement_event_id` ON `debt_settlement` (`event_id`)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `debt_correction` (`id` TEXT NOT NULL, `debt_id` TEXT NOT NULL, `settlement_id` TEXT NOT NULL, `date` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `reason` TEXT NOT NULL, `reversal_event_id` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`debt_id`) REFERENCES `debt`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`reversal_event_id`) REFERENCES `ledger_event`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_debt_correction_debt_id` ON `debt_correction` (`debt_id`)",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_debt_correction_reversal_event_id` ON `debt_correction` (`reversal_event_id`)",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_debt_correction_settlement_id` ON `debt_correction` (`settlement_id`)",
+        )
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
-val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+val KOSHARI_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)

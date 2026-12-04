@@ -275,3 +275,51 @@ fun ExpectedIncomeEntity.toModel(snapshotVersion: Int): com.instinctappsv8.kosha
         snapshotVersion = snapshotVersion,
     )
 }
+
+// ---- Debts (P-08, Step 2.2a) ----
+
+/** The debt row plus settlement and correction rows. [boundAtSeq] comes from the ledger. */
+fun com.instinctappsv8.koshari.plans.Debt.toEntities(boundAtSeq: Int): Triple<DebtEntity, List<DebtSettlementEntity>, List<DebtCorrectionEntity>> = Triple(
+    DebtEntity(
+        id = id, direction = direction.name, counterparty = counterparty,
+        trackingAccountId = trackingAccountId, principalMinor = principal.minor,
+        currency = principal.currency.code, date = date.toString(), boundAtSeq = boundAtSeq,
+    ),
+    settlements.map {
+        DebtSettlementEntity(it.id, id, it.date.toString(), it.createdAt.toEpochMilli(), it.kind.name, it.amount.minor, it.eventId)
+    },
+    corrections.map {
+        DebtCorrectionEntity(it.id, id, it.settlementId, it.date.toString(), it.createdAt.toEpochMilli(), it.reason, it.reversalEventId)
+    },
+)
+
+fun DebtEntity.toModel(
+    settlementRows: List<DebtSettlementEntity>,
+    correctionRows: List<DebtCorrectionEntity>,
+    snapshotVersion: Int,
+): com.instinctappsv8.koshari.plans.Debt {
+    // P-12: a stored non-EGP row must fail loudly, never load as EGP.
+    require(currency == Currency.EGP.code) { "Koshari 1.0 is EGP only; debt $id stores $currency" }
+    return com.instinctappsv8.koshari.plans.Debt(
+        id = id,
+        direction = com.instinctappsv8.koshari.plans.DebtDirection.valueOf(direction),
+        counterparty = counterparty,
+        trackingAccountId = trackingAccountId,
+        principal = Money(principalMinor, Currency.EGP),
+        date = LocalDate.parse(date),
+        settlements = settlementRows.map {
+            com.instinctappsv8.koshari.plans.Settlement(
+                id = it.id, date = LocalDate.parse(it.date), createdAt = Instant.ofEpochMilli(it.createdAt),
+                kind = com.instinctappsv8.koshari.plans.SettlementKind.valueOf(it.kind),
+                amount = Money(it.amountMinor, Currency.EGP), eventId = it.eventId,
+            )
+        }.sortedWith(compareBy({ it.date }, { it.createdAt }, { it.id })),
+        snapshotVersion = snapshotVersion,
+        corrections = correctionRows.map {
+            com.instinctappsv8.koshari.plans.Correction(
+                id = it.id, settlementId = it.settlementId, date = LocalDate.parse(it.date),
+                createdAt = Instant.ofEpochMilli(it.createdAt), reason = it.reason, reversalEventId = it.reversalEventId,
+            )
+        },
+    )
+}

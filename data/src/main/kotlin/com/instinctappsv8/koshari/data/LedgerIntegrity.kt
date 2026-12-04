@@ -88,3 +88,24 @@ internal fun verifyExpectedIncomeIntegrity(
         }
     }
 }
+
+/**
+ * Debt row invariants checked on load before the ledger-side verification: one id
+ * namespace across every record kind (I6), a real tracking account, no account shared
+ * by two debts, and a valid snapshot version (a debt with none would accept stale copies).
+ */
+internal fun verifyDebtIntegrity(
+    debtRows: List<DebtEntity>,
+    accountIds: Set<String>,
+    versions: Map<String, Int>,
+    otherIds: List<String>,
+) {
+    val others = otherIds.toHashSet()
+    val seenAccounts = HashSet<String>()
+    for (d in debtRows) {
+        if (d.id in others) throw LedgerIntegrityException("integrity: id ${d.id} belongs to more than one record kind")
+        if (d.trackingAccountId !in accountIds) throw LedgerIntegrityException("integrity: debt ${d.id} names a missing account")
+        if (!seenAccounts.add(d.trackingAccountId)) throw LedgerIntegrityException("integrity: debt ${d.id} shares its tracking account")
+        if ((versions[d.id] ?: 0) <= 0) throw LedgerIntegrityException("integrity: debt ${d.id} has no valid snapshot version")
+    }
+}
