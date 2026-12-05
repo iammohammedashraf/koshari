@@ -17,6 +17,16 @@ android {
         versionName = "0.1.0-phase1"
     }
     buildFeatures { compose = true }
+    // The variant the macrobenchmark module drives. It mirrors the official benchmark template:
+    // debuggable (so the benchmark can profile the process) and signed with the debug key so it
+    // installs on CI. Frame numbers from it are diagnostic only, never a release smoothness claim.
+    buildTypes {
+        create("benchmark") {
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
+    }
     defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     testOptions {
         // Robolectric needs merged resources (strings, themes) on the unit-test classpath.

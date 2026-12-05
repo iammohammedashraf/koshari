@@ -69,6 +69,33 @@ class MotionLaneTest {
 
     private fun text(id: Int) = rule.activity.getString(id)
 
+    /** What the window manager thinks has focus, for the failure message. */
+    private fun focusedWindow(): String =
+        rule.activity.window.decorView.rootWindowInsets?.let { "ime=${it.isVisible(WindowInsets.Type.ime())}" } ?: "no insets"
+
+    /**
+     * Waits for the activity to be the focused window, dismissing the keyguard as often as it takes.
+     * The emulator re-locks itself between passes, and one dismiss that lands while it is re-locking
+     * leaves the activity unfocused and the keyboard unable to show at all.
+     */
+    private fun awaitFocus(required: Boolean = false) {
+        var focused = rule.activity.hasWindowFocus()
+        for (attempt in 0 until 6) {
+            if (focused) return
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+            val deadline = System.currentTimeMillis() + 5_000
+            while (!focused && System.currentTimeMillis() < deadline) {
+                rule.waitForIdle()
+                Thread.sleep(200)
+                focused = rule.activity.hasWindowFocus()
+            }
+        }
+        if (required) {
+            assertTrue("the activity must be the focused window before the journey starts", focused)
+        }
+    }
+
     /** A shell command run as the instrumentation's own automation, for device state, not app state. */
     private fun shell(command: String) {
         val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
@@ -145,9 +172,7 @@ class MotionLaneTest {
         // activity, which is what leaves it unfocused and the keyboard unable to show. Wake it and
         // dismiss the keyguard from inside the test, so the lane does not depend on how long ago the
         // script last did it.
-        shell("input keyevent KEYCODE_WAKEUP")
-        shell("wm dismiss-keyguard")
-        rule.waitUntil(timeoutMillis = 20_000) { rule.activity.hasWindowFocus() }
+        awaitFocus(required = false)
 
         // Start of the journey: the seeded cash account, at 360dp, animations running.
         rule.waitUntil(timeoutMillis = 20_000) {
@@ -160,10 +185,11 @@ class MotionLaneTest {
         // the pinned versions (PR 75), so this is the pair worth recording with animations on.
         rule.onNodeWithText(text(R.string.add_account_action)).performClick()
         rule.onNodeWithText(text(R.string.add_account_title)).assertExists()
-        // The IME cannot show while the activity's window is not the focused one (a keyguard in front
-        // is the usual cause on CI), so focus is waited for rather than assumed, and named in the
-        // failure so a red lane says which of the two it was.
-        rule.waitUntil(timeoutMillis = 20_000) { rule.activity.hasWindowFocus() }
+        // Focus is a proxy for what this lane actually needs, which is the keyboard: it is chased
+        // here but not asserted, because on the emulator the window can lose focus for reasons that
+        // have nothing to do with the app. The assertion below is on the keyboard itself, and the
+        // failure message still reports window focus so the two can be told apart.
+        awaitFocus(required = false)
         rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
         // The IME is asked for twice and then polled rather than waited on once: on the emulator's
         // software GPU it intermittently reports "onFailed at PHASE_SERVER_UPDATE_CLIENT_VISIBILITY"
@@ -179,7 +205,7 @@ class MotionLaneTest {
         }
         assertTrue(
             "the keyboard must be visible before the form is measured against it " +
-                "(window focus: ${rule.activity.hasWindowFocus()})",
+                "(activity window focus: ${rule.activity.hasWindowFocus()}, ${focusedWindow()})",
             imeVisible(),
         )
         shot("02-form-ime")

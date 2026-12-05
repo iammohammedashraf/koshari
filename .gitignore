@@ -5,3 +5,8 @@ local.properties
 *.iml
 .idea/
 out/
+
+# Build junk and secrets that must never be committed
+.kotlin/
+*.jks
+*.keystore
