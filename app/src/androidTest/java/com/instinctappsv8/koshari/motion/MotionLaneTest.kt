@@ -65,11 +65,9 @@ class MotionLaneTest {
     private fun text(id: Int) = rule.activity.getString(id)
 
     private fun shot(name: String) {
-        val dir = File(
-            InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)
-                ?: rule.activity.filesDir,
-            "motion-lane/$localeTag",
-        ).apply { mkdirs() }
+        // The app's internal files dir, not external storage: the lane pulls these through
+        // `run-as`, and adb's shell user cannot read /sdcard/Android/data on Android 11+.
+        val dir = File(rule.activity.filesDir, "motion-lane/$localeTag").apply { mkdirs() }
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

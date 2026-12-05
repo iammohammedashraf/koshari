@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Per-app languages (Android 13+). Koshari ships English and Arabic, so a user can set Koshari to
+  Arabic in system settings without changing the phone's language. It is also what the motion lane's
+  Arabic pass relies on: without a localeConfig the platform stores an app locale and never applies
+  it, which is exactly how the lane's first run reported LTR for an Arabic pass.
+-->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ar" />
+</locale-config>

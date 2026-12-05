@@ -12,6 +12,7 @@ set -uo pipefail
 
 PKG=com.instinctappsv8.koshari
 CLASS=com.instinctappsv8.koshari.motion.MotionLaneTest
+SHOTS=(01-accounts-start 02-form-ime 03-after-save 04-statements)
 OUT=${MOTION_LANE_OUT:-$PWD/motion-lane-artifacts}
 mkdir -p "$OUT"
 
@@ -41,23 +42,61 @@ adb shell settings put secure show_ime_with_hard_keyboard 1
   adb shell settings get global transition_animation_scale
   adb shell settings get global window_animation_scale
   adb shell settings get secure show_ime_with_hard_keyboard
+  echo "--- app locale (empty until a pass sets it) ---"
+  adb shell cmd locale get-app-locales "$PKG" || true
 } 2>&1 | tee "$OUT/environment.txt"
 
 fail=0
+
+# The app's own external files dir is not readable by the shell user on Android 11+, so the stills
+# are pulled through run-as as the app itself. Named files, not a directory copy: a missing still
+# has to fail loudly rather than quietly shrink the evidence.
+pull_stills() {
+  local tag=$1 dir="$OUT/screenshots-$1"
+  mkdir -p "$dir"
+  for name in "${SHOTS[@]}"; do
+    adb exec-out run-as "$PKG" cat "files/motion-lane/$tag/$name.png" > "$dir/$name.png" 2>/dev/null
+    if [ ! -s "$dir/$name.png" ]; then
+      echo "::error::missing motion-lane still: $tag/$name.png"
+      rm -f "$dir/$name.png"
+      fail=1
+    fi
+  done
+}
+
+# screenrecord dies occasionally on the emulator's software GPU ("Failed to bind to texture"), and a
+# dead recorder leaves no file at all, so the start is verified rather than assumed.
+start_recording() {
+  local tag=$1 file="/sdcard/motion-$tag.mp4"
+  adb shell rm -f "$file"
+  for attempt in 1 2; do
+    adb shell screenrecord --bit-rate 4000000 --time-limit 300 "$file" > /dev/null 2>&1 &
+    REC_PID=$!
+    sleep 4
+    if [ -n "$(adb shell pidof screenrecord || true)" ]; then
+      echo "recording $tag (attempt $attempt)"
+      return 0
+    fi
+    echo "screenrecord did not start for $tag (attempt $attempt); retrying"
+    wait "$REC_PID" 2>/dev/null || true
+  done
+  echo "::error::screenrecord never started for $tag"
+  fail=1
+  return 1
+}
 
 run_pass() {
   local tag=$1 dir=$2
   echo "::group::motion lane - $tag ($dir)"
   adb shell am force-stop "$PKG"
-  # Set the app's own locale: this is what moves the resources and the layout direction, and the
-  # test asserts the direction it was told to expect, so a no-op here fails rather than mislabels.
-  adb shell cmd locale set-app-locales "$PKG" --locales "$tag"
+  # The app's own locale: this is what moves the resources and the layout direction. It needs the
+  # app's localeConfig (res/xml/locales_config.xml), which is also what makes Arabic selectable in
+  # system settings. The test asserts the direction it was told to expect, so a no-op fails loudly.
+  adb shell cmd locale set-app-locales "$PKG" --locales "$tag" || echo "::warning::set-app-locales failed for $tag"
   adb shell am force-stop "$PKG"
+  echo "app locales now: $(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')"
 
-  adb shell rm -f "/sdcard/motion-$tag.mp4"
-  adb shell screenrecord --bit-rate 6000000 --time-limit 300 "/sdcard/motion-$tag.mp4" &
-  local rec=$!
-  sleep 2
+  start_recording "$tag" || true
 
   gradle --no-daemon :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class="$CLASS" \
@@ -71,22 +110,19 @@ run_pass() {
   fi
 
   adb shell pkill -2 screenrecord || true
-  wait "$rec" || true
+  wait "$REC_PID" 2>/dev/null || true
   adb pull "/sdcard/motion-$tag.mp4" "$OUT/motion-$tag.mp4" || true
-  adb pull "/sdcard/Android/data/$PKG/files/motion-lane/$tag" "$OUT/screenshots-$tag" || true
+  pull_stills "$tag"
 
   rm -rf "$OUT/reports-$tag"
   mkdir -p "$OUT/reports-$tag"
   cp -r app/build/reports/androidTests/connected "$OUT/reports-$tag/" 2>/dev/null || true
   cp -r app/build/outputs/androidTest-results/connected "$OUT/reports-$tag/" 2>/dev/null || true
-  # A pass that produced no recording or no stills is not evidence, whatever the test said.
-  for f in "$OUT/motion-$tag.mp4" "$OUT/screenshots-$tag/01-accounts-start.png" \
-           "$OUT/screenshots-$tag/02-form-ime.png"; do
-    if [ ! -s "$f" ]; then
-      echo "::error::missing motion-lane evidence: $f"
-      fail=1
-    fi
-  done
+  # A pass that produced no recording is not evidence, whatever the test said.
+  if [ ! -s "$OUT/motion-$tag.mp4" ]; then
+    echo "::error::missing motion-lane recording: $tag"
+    fail=1
+  fi
   echo "::endgroup::"
 }
 
@@ -94,7 +130,6 @@ run_pass en-US ltr
 run_pass ar-EG rtl
 
 # Leave the device as the other lanes expect it, in case this runs beside them.
-adb shell cmd locale set-app-locales "$PKG" --reset || true
 adb shell wm size reset || true
 adb shell wm density reset || true
 
