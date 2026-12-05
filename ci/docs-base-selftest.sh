@@ -46,7 +46,7 @@ expect() {
 }
 # Every case sets or clears both variables itself: the job exports DOCS_BASE and
 # DOCS_REQUIRE_BASE, and a case that inherited them would not test what it claims to.
-docs_check() { env DOCS_BASE="$base" DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"; }
+docs_check() { env DOCS_BASE="$1" DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"; }
 
 # 1. A pull request compares against its base branch.
 out=$(cd "$tree" && bash ci/resolve-docs-base.sh pull_request main "" 2>/dev/null)
@@ -87,10 +87,18 @@ mkdir -p "$tmp/root"
 expect 1 'a run with no usable comparison base fails instead of skipping' \
   bash -c "cd '$tmp/root' && bash '$tree/ci/resolve-docs-base.sh' push '' '$zeros'"
 
-# 5. A clean append to a governance file passes.
+# 5. A push to main resolves the previous tip, and that base is what the check then compares
+#    against: a clean append passes on that shape.
+push_base=$(cd "$tree" && bash ci/resolve-docs-base.sh push "" "$base" 2>/dev/null)
+if [ "$push_base" = "$base" ]; then
+  echo 'PASS: the push shape resolves the previous tip the check will use'
+else
+  echo "FAIL: the push shape resolved '$push_base' instead of the previous tip $base"
+  fail=1
+fi
 printf '\n- Selftest: an appended governance entry.\n' >> "$tree/decisions.md"
 git -C "$tree" $ident commit -qam 'selftest: append a governance entry'
-expect 0 'an appended governance entry passes the append-only check' docs_check
+expect 0 'an appended governance entry passes on the push-to-main shape' docs_check "$push_base"
 
 # 6. An edit to an existing line of a governance file fails, and names the file.
 python3 - "$tree/decisions.md" <<'PY'
@@ -106,7 +114,7 @@ else:
 open(path, 'w').write('\n'.join(lines))
 PY
 git -C "$tree" $ident commit -qam 'selftest: edit an existing governance line'
-expect 1 'an edit to an existing governance line fails the append-only check' docs_check
+expect 1 'an edit to an existing governance line fails on the push-to-main shape' docs_check "$push_base"
 if grep -q 'decisions.md changed existing lines' "$log"; then
   echo 'PASS: the failure names the governance file it caught'
 else
@@ -115,7 +123,11 @@ else
   fail=1
 fi
 
-# 7. CI with no base fails closed rather than passing on nothing.
+# 7. The same violating tree also fails on the pull-request shape, against the base branch.
+pr_base=$(cd "$tree" && bash ci/resolve-docs-base.sh pull_request main "" 2>/dev/null)
+expect 1 'the same violation fails on the pull-request shape' docs_check "$pr_base"
+
+# 8. CI with no base fails closed rather than passing on nothing.
 expect 1 'CI with no usable base fails closed' \
   env -u DOCS_BASE DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"
 if grep -q 'change-scoped checks cannot run' "$log"; then
@@ -126,7 +138,7 @@ else
   fail=1
 fi
 
-# 8. A local run without a base still works and says the checks were skipped.
+# 9. A local run without a base still works and says the checks were skipped.
 expect 0 'a local run without a base passes' \
   env -u DOCS_BASE -u DOCS_REQUIRE_BASE bash -c "cd '$tree' && bash ci/docs-check.sh"
 if grep -q 'change-scoped checks are skipped' "$log"; then
