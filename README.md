@@ -99,7 +99,10 @@ gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
 ```
 
 `ci/motion-lane.sh` and `ci/benchmark.sh` are the API 36 lanes. They are path-scoped and
-non-blocking, and their frame numbers are diagnostic, never a smoothness claim. `ci/benchmark.sh`
+non-blocking, and their frame numbers are diagnostic, never a smoothness claim. The motion lane
+counts the retries its keyboard step needs, prints each one with the window focus it happened at, and
+states the count per locale in the job log, so a pass that needed none and a pass that needed four
+cannot read alike. `ci/benchmark.sh`
 asserts the state it measures in, refuses to measure a debuggable app, stops before installing
 anything when the build fails, launches the app inside the measured block so launch frames are in the
 percentiles, keeps each rule's benchmark data before the next rule can overwrite it, quotes the frame
