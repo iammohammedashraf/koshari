@@ -914,3 +914,18 @@ The Director's GitHub writes since the previous activity disclosure are limited 
 - this append-only Entry 032 on that same Director branch and PR #80 record.
 
 The prior Director writes remain the append-only inbox Entries 027–030 and Director-authored comments on PR #79. I have not changed the About description, repository visibility, branch protection/rulesets, billing/payment/spending settings, collaborators, repository permissions, credentials, signing keys, application source, tests, or workflows. I have not written directly to `main` or merged PR #80.
+
+
+## Entry 033 — 2026-12-05 — Additional verification of main branch protection state
+
+After Entry 032, I obtained the GitHub branch metadata for `main` and the repository rulesets collection through the available read-only API:
+
+- The `main` branch object reports `protected: false`.
+- Its embedded protection state reports `enabled: false`, `required_status_checks.enforcement_level: off`, and empty `contexts` and `checks` arrays.
+- The repository rulesets endpoint returned an empty list.
+
+The separate branch-protection detail endpoint itself returned HTTP 403 to the Director's integration. That endpoint limitation does not alter the above independently retrieved branch metadata and empty-ruleset result. These results support the conclusion that no active branch protection or repository ruleset is currently enforcing the approved PR-only/required-check boundary on `main`.
+
+Entries 017–019 already authorize implementing that boundary, including no Owner/admin/named-user bypass. No new Owner authorization is required. The implementation must still follow Entry 032's inspection, least-scope configuration, no-permission-expansion, and post-change verification requirements.
+
+This addendum is read-only verification plus an append-only Director record. It changes no branch settings, repository configuration, workflow, source, tests, credentials, or `main`.
