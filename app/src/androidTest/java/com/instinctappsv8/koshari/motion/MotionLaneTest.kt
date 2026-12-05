@@ -142,7 +142,19 @@ class MotionLaneTest {
         rule.onNodeWithText(text(R.string.add_account_action)).performClick()
         rule.onNodeWithText(text(R.string.add_account_title)).assertExists()
         rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
-        rule.waitUntil(timeoutMillis = 20_000) { imeVisible() }
+        // The IME is asked for twice and then polled rather than waited on once: on the emulator's
+        // software GPU it intermittently reports "onFailed at PHASE_SERVER_UPDATE_CLIENT_VISIBILITY"
+        // and shows on the retry, which a single waitUntil turns into a 20s timeout and a red lane.
+        val imm = rule.activity.getSystemService(InputMethodManager::class.java)
+        rule.activity.runOnUiThread { imm.showSoftInput(rule.activity.currentFocus, 0) }
+        var waited = 0L
+        while (!imeVisible() && waited < 45_000) {
+            if (waited == 20_000L) rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
+            rule.waitForIdle()
+            Thread.sleep(250)
+            waited += 250
+        }
+        assertTrue("the keyboard must be visible before the form is measured against it", imeVisible())
         shot("02-form-ime")
 
         // The keyboard must not sit on the form's own Add button: that is what imePadding is for, and

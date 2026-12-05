@@ -27,6 +27,18 @@ adb shell settings put global transition_animation_scale 1
 adb shell settings put global window_animation_scale 1
 adb shell settings put secure show_ime_with_hard_keyboard 1
 
+# An enabled, selected IME. The lane's IME check is only meaningful if the device has one, and the
+# AOSP image has been seen to come up with none selected.
+echo "--- ime ---"
+adb shell ime list -s || true
+IME_ID=$(adb shell ime list -s 2>/dev/null | tr -d '\r' | head -1)
+if [ -n "$IME_ID" ]; then
+  adb shell ime enable "$IME_ID" > /dev/null || true
+  adb shell ime set "$IME_ID" || true
+else
+  echo "::warning::no IME is installed on this image; the IME check cannot pass"
+fi
+
 {
   echo "commit: ${GITHUB_SHA:-$(git rev-parse HEAD)}"
   echo "run: ${GITHUB_RUN_ID:-local} attempt ${GITHUB_RUN_ATTEMPT:-0}"
@@ -47,6 +59,17 @@ adb shell settings put secure show_ime_with_hard_keyboard 1
 } 2>&1 | tee "$OUT/environment.txt"
 
 fail=0
+
+# The APKs are built and installed once, before any locale is set, because the app's own locale is
+# keyed by package and cannot be set for a package that is not installed. connectedDebugAndroidTest
+# is then told to leave them installed, so the stills can be pulled afterwards and the second pass
+# inherits an installed app.
+gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tail -5
+
+install_apps() {
+  adb install -r -t app/build/outputs/apk/debug/app-debug.apk > /dev/null || echo "::error::could not install the app"
+  adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > /dev/null || echo "::error::could not install the test apk"
+}
 
 # The app's own external files dir is not readable by the shell user on Android 11+, so the stills
 # are pulled through run-as as the app itself. Named files, not a directory copy: a missing still
@@ -89,6 +112,7 @@ run_pass() {
   local tag=$1 dir=$2
   echo "::group::motion lane - $tag ($dir)"
   adb shell am force-stop "$PKG"
+  install_apps
   # The app's own locale: this is what moves the resources and the layout direction. It needs the
   # app's localeConfig (res/xml/locales_config.xml), which is also what makes Arabic selectable in
   # system settings. The test asserts the direction it was told to expect, so a no-op fails loudly.
@@ -102,6 +126,7 @@ run_pass() {
     -Pandroid.testInstrumentationRunnerArguments.class="$CLASS" \
     -Pandroid.testInstrumentationRunnerArguments.motionLane.locale="$tag" \
     -Pandroid.testInstrumentationRunnerArguments.motionLane.expectedDirection="$dir" \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
     2>&1 | tee "$OUT/test-output-$tag.txt"
   local status=${PIPESTATUS[0]}
   if [ "$status" -ne 0 ]; then
