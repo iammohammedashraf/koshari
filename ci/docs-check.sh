@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Deterministic documentation checks. No network, no new dependency, no write to the tree.
+#
+# Run in CI as its own job and locally as: bash ci/docs-check.sh
+# Optional: DOCS_BASE=<git ref> enables the two checks that need a merge base
+# (missing docs update for a relevant change, and append-only governance).
+set -eu
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+fail=0
+note() { printf '%s\n' "$*"; }
+bad() { printf 'FAIL: %s\n' "$*"; fail=1; }
+
+# 1. Generated documentation is not stale -------------------------------------
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+bash ci/gen-docs.sh "$tmp" >/dev/null
+if [ ! -d docs/generated ]; then
+  bad "docs/generated is missing; run ci/gen-docs.sh and commit the output"
+else
+  for f in "$tmp"/*.md; do
+    b=$(basename "$f")
+    if [ ! -f "docs/generated/$b" ]; then
+      bad "docs/generated/$b is missing"
+    elif ! diff -q "$f" "docs/generated/$b" >/dev/null; then
+      bad "docs/generated/$b is stale; run ci/gen-docs.sh"
+      diff -u "docs/generated/$b" "$f" | sed -n '1,40p'
+    fi
+  done
+fi
+
+# 2. Internal links resolve ----------------------------------------------------
+missing_links=$(git ls-files '*.md' | while IFS= read -r f; do
+  d=$(dirname "$f")
+  grep -oE '\]\([^)]+\)' "$f" 2>/dev/null | sed 's/^](//; s/)$//' | while IFS= read -r link; do
+    case "$link" in
+      http*|mailto:*|'#'*) continue ;;
+    esac
+    target=${link%%#*}
+    [ -z "$target" ] && continue
+    if [ ! -e "$d/$target" ] && [ ! -e "$target" ]; then
+      printf '%s -> %s\n' "$f" "$link"
+    fi
+  done
+done || true)
+if [ -n "$missing_links" ]; then
+  bad "broken internal links:"
+  printf '%s\n' "$missing_links"
+fi
+
+# 3. README states the current version -----------------------------------------
+version=$(sed -n 's/.*Version name | `\([^`]*\)`.*/\1/p' docs/generated/project-facts.md)
+if [ -f README.md ] && [ -n "$version" ]; then
+  grep -qF "$version" README.md || bad "README.md does not state the current version ($version)"
+fi
+
+# 4. Every module is described in the README -----------------------------------
+if [ -f README.md ]; then
+  for m in $(sed -n 's/^include(":\([^"]*\)").*/\1/p' settings.gradle.kts); do
+    grep -qF "\`$m\`" README.md || bad "README.md does not mention module \`$m\`"
+  done
+fi
+
+# 5. A relevant source change comes with its documentation ---------------------
+if [ -n "${DOCS_BASE:-}" ] && git rev-parse --verify --quiet "$DOCS_BASE^{commit}" >/dev/null; then
+  changed=$(git diff --name-only "$DOCS_BASE" HEAD)
+  touches_build=$(printf '%s\n' "$changed" | grep -E '^(settings\.gradle\.kts|build\.gradle\.kts|[^/]+/build\.gradle\.kts)$' || true)
+  touches_schema=$(printf '%s\n' "$changed" | grep -E '^data/schemas/' || true)
+  touches_ci=$(printf '%s\n' "$changed" | grep -E '^(\.github/workflows/|ci/)' || true)
+  docs_changed=$(printf '%s\n' "$changed" | grep -E '^(docs/generated/|README\.md)' || true)
+  if { [ -n "$touches_build" ] || [ -n "$touches_schema" ]; } && [ -z "$docs_changed" ]; then
+    bad "build configuration or schema changed without a matching documentation update"
+    printf '%s\n' "$touches_build" "$touches_schema" | sed '/^$/d'
+  fi
+  if [ -n "$touches_ci" ] && [ -z "$docs_changed" ]; then
+    bad "ci/ changed without a matching update to docs/generated/build-commands.md or README.md"
+  fi
+
+  # 6. Governance files are append-only ---------------------------------------
+  for g in decisions.md docs/inbox/director.md; do
+    [ -f "$g" ] || continue
+    removed=$(git diff --unified=0 "$DOCS_BASE" HEAD -- "$g" | grep -E '^-[^-]' || true)
+    if [ -n "$removed" ]; then
+      bad "$g changed existing lines; it is append-only"
+      printf '%s\n' "$removed" | sed -n '1,10p'
+    fi
+  done
+fi
+
+# 7. Every documented claim points at code and a test --------------------------
+if [ -f docs/claims.md ]; then
+  # A claim row is any table row whose first cell is an identifier. The pattern is not limited to
+  # F- ids, because the register also cites ruling ids such as D-026. A register with no rows fails
+  # instead of passing silently, and the loop reads from a file rather than a pipe so it is not a
+  # subshell.
+  grep -E '^\| *[A-Za-z]+-[0-9]{3}' docs/claims.md > "$tmp/claims.rows" || true
+  rows=$(wc -l < "$tmp/claims.rows" | tr -d ' ')
+  if [ "$rows" -eq 0 ]; then
+    bad "docs/claims.md has no claim rows; the register cannot be empty"
+  fi
+  while IFS='|' read -r _ fid _ _status impl test _; do
+    fid=$(printf '%s' "$fid" | tr -d ' `')
+    impl=$(printf '%s' "$impl" | tr -d ' `')
+    test=$(printf '%s' "$test" | tr -d ' `')
+    [ -z "$impl" ] && { echo "FAIL: claim $fid has no implementation path"; continue; }
+    case "$impl" in *"*"*) ;; *) [ -e "$impl" ] || echo "FAIL: claim $fid names a path that does not exist: $impl" ;; esac
+    [ -z "$test" ] && echo "FAIL: claim $fid has no test path"
+    case "$test" in *"*"*) ;; *) [ -e "$test" ] || echo "FAIL: claim $fid names a test that does not exist: $test" ;; esac
+  done < "$tmp/claims.rows" | tee "$tmp/claims.out"
+  if [ -s "$tmp/claims.out" ]; then fail=1; fi
+fi
+
+# 8. Every dependency has a notice entry ---------------------------------------
+if [ -f THIRD_PARTY_NOTICES.md ]; then
+  while IFS= read -r coord; do
+    base=$(printf '%s' "$coord" | sed 's/ (version from the Kotlin plugin)//')
+    grep -qF "$base" THIRD_PARTY_NOTICES.md || bad "dependency without a notice entry: $base"
+  done < <(grep -E '^\| `[^`]+` \| `[^`]+` \|' docs/generated/dependencies.md | sed 's/^| [^|]* | `\([^`]*\)` |$/\1/')
+else
+  note "note: THIRD_PARTY_NOTICES.md is absent, so the dependency-notice check is skipped"
+fi
+
+# 9. The licence file is the official text ------------------------------------
+# Delegated to ci/license-check.sh so there is exactly one implementation of this rule.
+if [ -f LICENSE ]; then
+  bash ci/license-check.sh >/dev/null || bad "ci/license-check.sh failed; the licence text is not the pinned official text"
+fi
+
+[ "$fail" -eq 0 ] && note "docs checks passed"
+exit "$fail"
