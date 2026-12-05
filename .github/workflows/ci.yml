@@ -133,11 +133,15 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # google_apis rather than the AOSP default image: the AOSP 16 image's LatinIME is installed and
+      # selected but never binds to the app window (ImeTracker: onFailed at
+      # PHASE_SERVER_UPDATE_CLIENT_VISIBILITY, "Ignoring showSoftInput() ... is not served"), and this
+      # lane exists to measure the form with the keyboard up.
       - name: Motion lane (API 36, 360dp, animations on, LTR then RTL)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
-          target: default
+          target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: false

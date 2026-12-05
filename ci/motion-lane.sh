@@ -60,6 +60,15 @@ fi
 
 fail=0
 
+# Whether the IME actually binds to the app is the difference between "the keyboard is slow" and "the
+# keyboard cannot appear on this image", and only dumpsys tells them apart. Printed before each pass
+# and again after the test, so a red lane carries its own diagnosis.
+ime_state() {
+  echo "--- input_method ($1) ---"
+  adb shell dumpsys input_method 2>/dev/null | grep -E 'mCurMethodId|mBoundToMethod|mInputShown|mCurClient|mCurFocusedWindow' | head -8
+  adb shell dumpsys window 2>/dev/null | grep -iE 'ime|InputMethod' | head -5
+}
+
 # The APKs are built and installed once, before any locale is set, because the app's own locale is
 # keyed by package and cannot be set for a package that is not installed. connectedDebugAndroidTest
 # is then told to leave them installed, so the stills can be pulled afterwards and the second pass
@@ -119,6 +128,7 @@ run_pass() {
   adb shell cmd locale set-app-locales "$PKG" --locales "$tag" || echo "::warning::set-app-locales failed for $tag"
   adb shell am force-stop "$PKG"
   echo "app locales now: $(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')"
+  ime_state "before $tag"
 
   start_recording "$tag" || true
 
@@ -134,6 +144,7 @@ run_pass() {
     fail=1
   fi
 
+  ime_state "after $tag"
   adb shell pkill -2 screenrecord || true
   wait "$REC_PID" 2>/dev/null || true
   adb pull "/sdcard/motion-$tag.mp4" "$OUT/motion-$tag.mp4" || true
