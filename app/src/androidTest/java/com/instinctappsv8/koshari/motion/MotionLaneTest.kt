@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.motion
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
@@ -102,6 +103,15 @@ class MotionLaneTest {
         ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
     }
 
+    /**
+     * A short text note beside the stills. The lane pulls it the same way it pulls a still, so a
+     * number the test knows can be stated in the job log without parsing a report or a logcat.
+     */
+    private fun note(name: String, body: String) {
+        val dir = File(rule.activity.filesDir, "motion-lane/$localeTag").apply { mkdirs() }
+        File(dir, name).writeText(body)
+    }
+
     private fun shot(name: String) {
         // The app's internal files dir, not external storage: the lane pulls these through
         // `run-as`, and adb's shell user cannot read /sdcard/Android/data on Android 11+.
@@ -111,6 +121,18 @@ class MotionLaneTest {
     }
 
     // Platform insets, not the compat library: this lane only ever runs on API 36.
+    /**
+     * Puts the app back in front when the emulator has surfaced something over it. Nothing about the
+     * app is reset: the activity is reordered to the front rather than restarted, so the form and the
+     * state this lane is measuring survive the retry.
+     */
+    private fun bringAppToFront() {
+        val intent = Intent(rule.activity, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        rule.activity.runOnUiThread { rule.activity.startActivity(intent) }
+        awaitFocus(required = false)
+    }
+
     private fun imeVisible(): Boolean =
         rule.activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) ?: false
 
@@ -199,23 +221,44 @@ class MotionLaneTest {
         // failure message still reports window focus so the two can be told apart.
         awaitFocus(required = false)
         rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
-        // The IME is asked for twice and then polled rather than waited on once: on the emulator's
-        // software GPU it intermittently reports "onFailed at PHASE_SERVER_UPDATE_CLIENT_VISIBILITY"
-        // and shows on the retry, which a single waitUntil turns into a 20s timeout and a red lane.
+        // The IME is polled rather than waited on once: on the emulator's software GPU it
+        // intermittently reports "onFailed at PHASE_SERVER_UPDATE_CLIENT_VISIBILITY" and shows on the
+        // next ask, which a single waitUntil turns into a timeout and a red lane.
+        //
+        // A retry here is counted and printed, never absorbed. The failure this lane actually sees is
+        // the activity losing window focus to something the emulator put in front of it - the Settings
+        // app, the keyguard - after which no amount of asking shows the keyboard. Each retry brings the
+        // app back to the front and asks again, and the run says how many it needed, so a first-attempt
+        // pass and a fourth-attempt pass do not read the same in the log.
         val imm = rule.activity.getSystemService(InputMethodManager::class.java)
-        rule.activity.runOnUiThread { imm.showSoftInput(rule.activity.currentFocus, 0) }
+        fun askForTheKeyboard() {
+            rule.activity.runOnUiThread { imm.showSoftInput(rule.activity.currentFocus, 0) }
+        }
+        askForTheKeyboard()
+        var retries = 0
         var waited = 0L
         while (!imeVisible() && waited < 45_000) {
-            if (waited == 20_000L) rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
+            if (waited > 0 && waited % 10_000L == 0L) {
+                retries++
+                println(
+                    "motion lane: keyboard retry $retries after ${waited}ms " +
+                        "(window focus: ${rule.activity.hasWindowFocus()}, ${focusedWindow()})",
+                )
+                bringAppToFront()
+                rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
+                askForTheKeyboard()
+            }
             rule.waitForIdle()
             Thread.sleep(250)
             waited += 250
         }
+        println("motion lane: keyboard visible after ${waited}ms, retries: $retries")
         assertTrue(
             "the keyboard must be visible before the form is measured against it " +
                 "(activity window focus: ${rule.activity.hasWindowFocus()}, ${focusedWindow()})",
             imeVisible(),
         )
+        note("keyboard-retries.txt", "retries=$retries waited=${waited}ms\n")
         shot("02-form-ime")
 
         // The keyboard must not sit on the form's own Add button: that is what imePadding is for, and

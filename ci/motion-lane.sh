@@ -104,6 +104,29 @@ pull_stills() {
   done
 }
 
+# How many keyboard retries the pass needed, pulled as a note beside the stills and stated in the job
+# log: a pass that needed none and a pass that needed four must not read alike. A pass that succeeded
+# and reported no count is an error, because a number nobody can see is what this is here to prevent;
+# a pass that already failed gets a warning instead of a second, less useful error.
+report_retries() {
+  local tag=$1 status=$2 file="$OUT/keyboard-retries-$tag.txt" line count
+  adb exec-out run-as "$PKG" cat "files/motion-lane/$tag/keyboard-retries.txt" > "$file" 2>/dev/null || true
+  line=$(tr -d '\r' < "$file" 2>/dev/null | head -1 || true)
+  if [ -z "$line" ]; then
+    rm -f "$file"
+    if [ "$status" -eq 0 ]; then
+      echo "::error::the $tag pass reported no keyboard retry count"
+      fail=1
+    else
+      echo "::warning::the $tag pass reported no keyboard retry count (it failed earlier)"
+    fi
+    return
+  fi
+  count=$(printf '%s\n' "$line" | sed -n 's/.*retries=\([0-9]*\).*/\1/p')
+  echo "keyboard retries for $tag: ${count:-unknown} ($line)"
+  echo "::notice::motion lane $tag: keyboard retries ${count:-unknown}"
+}
+
 # screenrecord dies occasionally on the emulator's software GPU ("Failed to bind to texture"), and a
 # dead recorder leaves no file at all, so the start is verified rather than assumed.
 start_recording() {
@@ -159,6 +182,7 @@ run_pass() {
   fi
 
   ime_state "after $tag"
+  report_retries "$tag" "$status"
   adb shell pkill -2 screenrecord || true
   wait "$REC_PID" 2>/dev/null || true
   adb pull "/sdcard/motion-$tag.mp4" "$OUT/motion-$tag.mp4" || true
