@@ -118,3 +118,81 @@ fun Ledger.monthlyTrend(first: YearMonth, last: YearMonth): List<MonthTotal> {
         MonthTotal(month, report.spending, report.income)
     }
 }
+
+/**
+ * F-104's figures over a set of months: the average and the median month, and the savings rate.
+ *
+ * [months] is the caller's list, not a period, because "how many months am I averaging over" is a
+ * question about the calendar rather than about the ledger: a whole past year has twelve, and a year
+ * still in progress has as many as have happened. An empty list is refused rather than answered with
+ * a zero, which would look like a month of no spending.
+ *
+ * The denominators, stated rather than implied:
+ * - [averagePerMonth] is [spending] divided by the number of months in [months], rounded half up. A
+ *   month in which nothing was recorded is a real zero and pulls the average down; it is not skipped.
+ * - [medianPerMonth] is the median of those same monthly totals, rounded half up when the count is
+ *   even. It is reported beside the average because one expensive month moves the average and barely
+ *   moves the median, and the pair is what says whether the mean is representative.
+ * - [savingsRatePercent] is (income - spending) / income, in whole percent, half up. The denominator
+ *   is the income recorded in those months, which is what the ledger counts as income: a leg on an
+ *   INCOME category. A transfer is neither income nor spending, so moving money between the user's own
+ *   accounts never changes the rate. When income is zero the rate is null rather than zero: there is
+ *   no denominator, and printing 0% would claim the user saved nothing when nothing came in.
+ * - [spending] follows the same rule as [spendingReport]: transfers and loan principal never count,
+ *   fees and interest do.
+ */
+data class SpendingStats(
+    val months: Int,
+    val spending: Money,
+    val income: Money,
+    val averagePerMonth: Money,
+    val medianPerMonth: Money,
+    val savingsRatePercent: Int?,
+) {
+    val savings: Money get() = income - spending
+}
+
+/** Average and median month, income and savings rate over [months]. */
+fun Ledger.spendingStats(months: List<YearMonth>): SpendingStats {
+    require(months.isNotEmpty()) { "stats need at least one month to average over" }
+    val totals = months.map { month ->
+        val report = spendingReport(ReportPeriod.ofMonth(month))
+        report.spending to report.income
+    }
+    val spending = totals.fold(zeroEgp()) { acc, pair -> acc + pair.first }
+    val income = totals.fold(zeroEgp()) { acc, pair -> acc + pair.second }
+    return SpendingStats(
+        months = months.size,
+        spending = spending,
+        income = income,
+        averagePerMonth = divideRounded(spending, months.size),
+        medianPerMonth = medianOf(totals.map { it.first }),
+        savingsRatePercent = if (income.minor > 0L) percentOf(income - spending, income) else null,
+    )
+}
+
+/** Half up, in whole minor units, for a positive divisor. */
+private fun divideRounded(amount: Money, divisor: Int): Money {
+    val d = divisor.toLong()
+    val raw = amount.minor
+    val rounded = if (raw >= 0) (raw + d / 2) / d else -((-raw + d / 2) / d)
+    return Money(rounded, amount.currency)
+}
+
+/** Median of a non-empty list, half up when the count is even. */
+private fun medianOf(values: List<Money>): Money {
+    val sorted = values.sortedBy { it.minor }
+    val middle = sorted.size / 2
+    return if (sorted.size % 2 == 1) {
+        sorted[middle]
+    } else {
+        divideRounded(sorted[middle - 1] + sorted[middle], 2)
+    }
+}
+
+/** [part] as whole percent of [whole], half up, when [whole] is positive. */
+private fun percentOf(part: Money, whole: Money): Int {
+    val raw = part.minor * 100
+    val rounded = if (raw >= 0) (raw + whole.minor / 2) / whole.minor else (raw - whole.minor / 2) / whole.minor
+    return rounded.toInt()
+}
