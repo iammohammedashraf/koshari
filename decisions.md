@@ -2,6 +2,8 @@
 
 An index of finalized rulings. Append only: a correction or replacement is a new entry that names the entry it supersedes and flips the old one's status to superseded. Specs, designs, visual assets and reports stay in their own documents. Only finalized decisions belong here. This log is not an approval gate.
 
+Numbers belong to the Director's written entries: an entry he writes in `docs/inbox/director.md` takes its number when he writes it, and an entry relayed by Main is numbered around his, never over his. A relayed entry that already carries a number his written entry claims is renumbered to the next free one, and his entries are never renumbered or moved to make room.
+
 Each entry: Decision ID, date, decision and authorized scope, authorizing role, conditions and explicit exclusions, related PR/issue/phase, reference, status (active, superseded, completed). Entries marked backfill were recorded from the builder's notes; where the original message id or authorizing role is not confirmed it says so.
 
 ## D-001
@@ -269,3 +271,25 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Packet: none (ruling issued in the Director's inbox, no packet opened)
 - Status: active
 - Transcription note: the Director wrote Entry 013 in docs/inbox/director.md and stated he changed nothing else, so this entry was transcribed by Instinct from that entry. Entry 015 confirmed the input half of the same ruling and states that the malformed-grouping correction it orders needs no new D number, so that correction is recorded in the PR 64 change record and its tests rather than here.
+
+## D-029
+- Date: 2026-12-05
+- Decision and authorized scope: F-020 status (Owner availability pause). F-020 (income and expense entry with date, note, category and account) is under a temporary pause pending Owner availability. It is not a product-scope hold, it is not a feature rejected from 1.0, and it has not been removed from the approved scope. Work on F-020 and on anything that depends on it does not start until the pause ends.
+- Authorizing role: Director, ruling after the Owner answered the Director directly (2026-12-05); the ruling was relayed to Instinct by Main.
+- Conditions and exclusions: Do not start F-020 or any work that depends on it yet. The exit condition is explicit and needs no further question: the pause ends when the Owner confirms he has finished his own work and is ready for work to continue, and nobody needs to ask him again in the meantime. Once it ends, the approved scope and sequencing stand exactly as they are - D-008's Step 2 order and D-025's ordered slices, which put expense and income entry in Slice 1 - and F-020 remains in Koshari 1.0 as the next vertical slice, per the Phase 0 feature inventory (F-020 class IN) and the feature map. The reason recorded is the Owner's own recollection that he asked for actions to be held until he had finished his own work and could respond; he is not certain that this was the original instruction, so the reason is recorded as his recollection and must not be read as a recovered written decision. No document in this repository recorded an F-020 hold before this entry: decisions.md, docs/inbox/director.md, the Phase 0 pack, docs/feature-map.md and every other governance file were searched on 2026-12-05 and none of them attributed a hold on F-020 to anyone. This entry is the record, and it exists because the Director asked for one after that search.
+- Related: F-020; F-021; F-029; F-030; F-108; D-007; D-008; D-025
+- Reference: relayed by Main to Instinct on 2026-12-05, after the Owner answered the Director directly; no inbox entry and no decision packet
+- Packet: none (ruling issued in conversation, no packet opened)
+- Status: active
+- Transcription note: the Director did not write this ruling in docs/inbox/director.md, and no packet carries it, so this entry was transcribed by Instinct from Main's relay of the Director's ruling. It names that source rather than implying a document that does not exist. The classification, the exit condition and the "reason is his recollection" caveat are the Director's; the note that no prior written record existed is Instinct's search result, added because it is the fact that made this entry necessary.
+
+## D-030
+- Date: 2026-12-05
+- Decision and authorized scope: Basic category creation from transaction entry (F-020). Authorised: a user may create a basic category from inside F-020's entry form, so a new user who has no categories can still record an expense or an income. The category selector shows only the existing categories that match the current transaction type. A clear "Create category" action inside the selector opens a minimal inline form: a name, and the kind preselected from the transaction type. The category is saved through the existing AddCategory use case, and the transaction form returns with every existing value preserved and the new category selected. On a fresh install the empty state explains that the user has to create a category before recording this transaction.
+- Authorizing role: Director, ruling on the question Instinct raised through Main on 2026-12-05, after the Owner confirmed that work had resumed.
+- Conditions and exclusions: AddCategory's default countsAsSpending is not to be relied on. It must be passed explicitly: true for EXPENSE and false for INCOME. The ledger's own category-kind validation stays authoritative, so an income category is never accepted for an expense, or the reverse. A category created and then abandoned by cancelling the transaction is kept, because a category is configuration, not a posted event. This ruling does not lift F-041 and does not reverse D-021. Authorised is user-initiated basic category creation from F-020 only. Not authorised: default or subcategory seeding, an automatic Uncategorized category, a category-management screen, trees or parent relationships or subcategory editing, colours, icons, ordering, renaming or deletion, and any redesign of the category system.
+- Related: F-020; F-021; F-040; F-041; D-019; D-021; D-025
+- Reference: relayed by Main to Instinct on 2026-12-05; no inbox entry and no decision packet
+- Packet: none (ruling issued in conversation, no packet opened)
+- Status: active
+- Transcription note: the Director did not write this ruling in docs/inbox/director.md and no packet carries it, so this entry was transcribed by Instinct from Main's relay of the Director's ruling. The constraints above are his, recorded here rather than only paraphrased into the pull request that implements them.

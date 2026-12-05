@@ -44,6 +44,7 @@ fun AccountsScreen(
     repo: LedgerRepository,
     onOpenSettings: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
+    onAddEntry: () -> Unit = {},
 ) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
@@ -98,6 +99,13 @@ fun AccountsScreen(
                 selected = false,
                 onClick = { adding = true },
                 label = { Text(stringResource(R.string.add_account_action)) },
+            )
+            // F-020's entry form opens over the shell, the same way Settings and Insights do, so
+            // D-020's two-item navigation stays exactly as it is until F-127 replaces it.
+            FilterChip(
+                selected = false,
+                onClick = onAddEntry,
+                label = { Text(stringResource(R.string.entry_add_action)) },
             )
         }
 
