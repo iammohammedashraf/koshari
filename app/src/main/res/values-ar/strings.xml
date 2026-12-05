@@ -133,4 +133,21 @@
     <string name="insights_savings_rate_none">لا يوجد دخل مسجل</string>
     <string name="insights_months_counted">عدد الأشهر المحتسبة: %1$d</string>
     <string name="insights_year_months">حسب الشهر</string>
+    <string name="entry_title">قيد جديد</string>
+    <string name="entry_kind_expense">مصروف</string>
+    <string name="entry_kind_income">دخل</string>
+    <string name="entry_amount">المبلغ</string>
+    <string name="entry_date">التاريخ</string>
+    <string name="entry_account">الحساب</string>
+    <string name="entry_note">ملاحظة (اختياري)</string>
+    <string name="entry_save">حفظ</string>
+    <string name="entry_add_action">إضافة قيد</string>
+    <string name="entry_error_amount_invalid">أدخل مبلغاً صحيحاً</string>
+    <string name="entry_error_amount_not_positive">يجب أن يكون المبلغ أكبر من صفر</string>
+    <string name="entry_error_account_missing">اختر حساباً</string>
+    <string name="entry_error_account_archived">هذا الحساب مؤرشف ولا يقبل قيوداً جديدة</string>
+    <string name="entry_error_category_missing">اختر تصنيفاً</string>
+    <string name="entry_error_category_wrong_kind">هذا التصنيف لا يصلح لهذا النوع من القيود</string>
+    <string name="entry_error_note_too_long">الملاحظة أطول من المسموح</string>
+    <string name="entry_category">التصنيف</string>
 </resources>

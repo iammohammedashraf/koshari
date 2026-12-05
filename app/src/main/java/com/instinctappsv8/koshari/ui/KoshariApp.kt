@@ -44,6 +44,7 @@ fun KoshariApp(
     var tab by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showInsights by remember { mutableStateOf(false) }
+    var showEntry by remember { mutableStateOf(false) }
     var seeded by remember { mutableStateOf(false) }
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
@@ -66,6 +67,16 @@ fun KoshariApp(
     // list rather than becoming a third tab.
     if (showInsights) {
         InsightsScreen(repo = repo, onClose = { showInsights = false })
+        return
+    }
+
+    if (showEntry) {
+        EntryScreen(
+            repo = repo,
+            settingsStore = settingsStore,
+            onSaved = { showEntry = false },
+            onCancel = { showEntry = false },
+        )
         return
     }
 
@@ -109,6 +120,7 @@ fun KoshariApp(
                         repo = repo,
                         onOpenSettings = { showSettings = true },
                         onOpenInsights = { showInsights = true },
+                        onAddEntry = { showEntry = true },
                     )
                     else -> CardStatementScreen(repo)
                 }

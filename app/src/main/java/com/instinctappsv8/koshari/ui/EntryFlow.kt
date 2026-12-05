@@ -1,0 +1,156 @@
+package com.instinctappsv8.koshari.ui
+
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.AddIncome
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+
+/** Which side of the ledger the user is recording: money out or money in (F-020). */
+enum class EntryKind { EXPENSE, INCOME }
+
+/** Why an entry was not saved, as something the screen can say in either language. */
+enum class EntryError {
+    AMOUNT_INVALID,
+    AMOUNT_NOT_POSITIVE,
+    ACCOUNT_MISSING,
+    ACCOUNT_ARCHIVED,
+    CATEGORY_MISSING,
+    CATEGORY_WRONG_KIND,
+    NOTE_TOO_LONG,
+}
+
+/**
+ * What the user has typed so far. A plain value, so the screen holds it and this file decides what
+ * it means; the screen never decides whether an entry is valid.
+ */
+data class EntryForm(
+    val kind: EntryKind = EntryKind.EXPENSE,
+    val amountText: String = "",
+    val accountId: String? = null,
+    val categoryId: String? = null,
+    val date: LocalDate,
+    val note: String = "",
+)
+
+sealed interface EntryOutcome {
+    data class Posted(val event: LedgerEvent) : EntryOutcome
+    data class Refused(val errors: List<EntryError>) : EntryOutcome
+}
+
+/**
+ * F-020, the screen's side of income and expense entry.
+ *
+ * The posting rules live in the ledger and are not repeated here: this decides only whether the
+ * form is complete enough to hand to [AddExpense] or [AddIncome], and it checks the things the
+ * ledger would otherwise refuse with an exception, so the screen can say which field is wrong
+ * instead of failing. An amount is a magnitude: the sign comes from the posting kind, so zero and
+ * negative amounts are refused rather than silently posted as the other direction.
+ */
+object EntryFlow {
+    /**
+     * A note is a short label, not a document. The limit is stated here rather than left to the
+     * database so the form can refuse it while the user is still typing.
+     */
+    const val NOTE_MAX_LENGTH = 200
+
+    /**
+     * The amount the user typed, or null when it is not one. This is the same parser the add-account
+     * form uses, deliberately: one syntax rule covers both screens, so a number accepted in one is
+     * accepted in the other and an amount can never be saved as a different one from what was typed.
+     */
+    fun parseAmount(text: String): Money? = AddAccountFlow.parseAmount(text)
+
+    /** The accounts an entry may post to: the live ones, in the order the account list shows them. */
+    fun selectableAccounts(ledger: Ledger): List<Account> =
+        ledger.accounts.values.filterNot { it.archived }.sortedBy { it.name.lowercase() }
+
+    /** The categories of the kind this entry needs. An opening balance is never a choice here. */
+    fun selectableCategories(ledger: Ledger, kind: EntryKind): List<Category> {
+        val wanted = when (kind) {
+            EntryKind.EXPENSE -> CategoryKind.EXPENSE
+            EntryKind.INCOME -> CategoryKind.INCOME
+        }
+        return ledger.categories.values.filter { it.kind == wanted }.sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * Every reason the form cannot be saved, in a fixed order, so a screen can show them all at
+     * once and a test can assert the list rather than the first message.
+     */
+    fun validate(form: EntryForm, ledger: Ledger): List<EntryError> {
+        val errors = mutableListOf<EntryError>()
+
+        val amount = parseAmount(form.amountText)
+        if (amount == null) {
+            errors += EntryError.AMOUNT_INVALID
+        } else if (amount.minor <= 0L) {
+            errors += EntryError.AMOUNT_NOT_POSITIVE
+        }
+
+        val account = form.accountId?.let { ledger.accounts[it] }
+        when {
+            account == null -> errors += EntryError.ACCOUNT_MISSING
+            account.archived -> errors += EntryError.ACCOUNT_ARCHIVED
+        }
+
+        val category = form.categoryId?.let { ledger.categories[it] }
+        if (category == null) {
+            errors += EntryError.CATEGORY_MISSING
+        } else {
+            val wanted = when (form.kind) {
+                EntryKind.EXPENSE -> CategoryKind.EXPENSE
+                EntryKind.INCOME -> CategoryKind.INCOME
+            }
+            if (category.kind != wanted) errors += EntryError.CATEGORY_WRONG_KIND
+        }
+
+        if (form.note.trim().length > NOTE_MAX_LENGTH) errors += EntryError.NOTE_TOO_LONG
+
+        return errors
+    }
+
+    /**
+     * The date as the user's language writes it, in the digits their setting asks for. A date is not
+     * a money value, but a reader of Arabic should not see one kind of numeral in the date field and
+     * another beside the amount.
+     */
+    fun dateLabel(date: LocalDate, locale: Locale, arabicDigits: Boolean): String {
+        val text = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+        return if (arabicDigits) toArabicIndicDigits(text) else text
+    }
+
+    /** The note as it will be stored: trimmed, and absent when the user typed nothing. */
+    fun storedNote(form: EntryForm): String? = form.note.trim().ifEmpty { null }
+
+    /**
+     * Posts the entry, or refuses it with every reason it could not be posted. The ledger is read
+     * once and the same ledger is validated and posted against, so a category deleted between the
+     * two cannot slip through as an exception.
+     */
+    fun submit(repo: LedgerRepository, form: EntryForm, createdAt: Instant): EntryOutcome {
+        val ledger = repo.load()
+        val errors = validate(form, ledger)
+        if (errors.isNotEmpty()) return EntryOutcome.Refused(errors)
+        val amount = requireNotNull(parseAmount(form.amountText))
+        val accountId = requireNotNull(form.accountId)
+        val categoryId = requireNotNull(form.categoryId)
+        val note = storedNote(form)
+        val event = when (form.kind) {
+            EntryKind.EXPENSE ->
+                AddExpense(repo)(accountId, categoryId, amount, form.date, createdAt, note)
+            EntryKind.INCOME ->
+                AddIncome(repo)(accountId, categoryId, amount, form.date, createdAt, note)
+        }
+        return EntryOutcome.Posted(event)
+    }
+}

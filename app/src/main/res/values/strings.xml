@@ -133,4 +133,21 @@
     <string name="insights_savings_rate_none">No income recorded</string>
     <string name="insights_months_counted">%1$d months counted</string>
     <string name="insights_year_months">By month</string>
+    <string name="entry_title">New entry</string>
+    <string name="entry_kind_expense">Expense</string>
+    <string name="entry_kind_income">Income</string>
+    <string name="entry_amount">Amount</string>
+    <string name="entry_date">Date</string>
+    <string name="entry_account">Account</string>
+    <string name="entry_note">Note (optional)</string>
+    <string name="entry_save">Save</string>
+    <string name="entry_add_action">Add entry</string>
+    <string name="entry_error_amount_invalid">Enter an amount</string>
+    <string name="entry_error_amount_not_positive">The amount must be more than zero</string>
+    <string name="entry_error_account_missing">Choose an account</string>
+    <string name="entry_error_account_archived">That account is archived and cannot take new entries</string>
+    <string name="entry_error_category_missing">Choose a category</string>
+    <string name="entry_error_category_wrong_kind">That category does not fit this kind of entry</string>
+    <string name="entry_error_note_too_long">The note is longer than allowed</string>
+    <string name="entry_category">Category</string>
 </resources>
