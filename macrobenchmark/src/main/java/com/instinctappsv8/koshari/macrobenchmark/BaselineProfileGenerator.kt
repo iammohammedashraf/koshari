@@ -28,6 +28,20 @@ class BaselineProfileGenerator {
     ) {
         pressHome()
         startActivityAndWait()
+        // F-125: a fresh install opens on the onboarding. Walk it here, before the journey the profile
+        // is for, so the profile describes the account list rather than the first-run chooser. The
+        // probe for the account list comes first, so an install already past the gate skips the wait.
+        if (!device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 3_000) &&
+            device.wait(Until.hasObject(By.text(ONBOARDING_START)), 10_000)
+        ) {
+            device.findObject(By.text(ONBOARDING_START)).click()
+            device.waitForIdle()
+            check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
+                "the first-run gate did not open onto the account list"
+            }
+        }
+        pressHome()
+        startActivityAndWait()
         // The waits are assertions, not pauses. A profile collected while the expected screen never
         // appeared would describe an empty screen, and the run would still look successful.
         check(device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) {
@@ -51,5 +65,6 @@ class BaselineProfileGenerator {
         const val ACCOUNTS_TAB = "Accounts"
         const val STATEMENTS_TAB = "Statements"
         const val SEEDED_ACCOUNT = "Cash"
+        const val ONBOARDING_START = "Start"
     }
 }

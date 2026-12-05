@@ -1,10 +1,8 @@
 package com.instinctappsv8.koshari.macrobenchmark
 
-import android.content.Context
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -37,6 +35,10 @@ class MotionBenchmarkTest {
     @get:Rule
     val rule = MacrobenchmarkRule()
 
+    // Only saves the wait: the gate's own record is the app's preference, which survives the process
+    // kills between iterations. This says "the first iteration already walked it".
+    private var onboardingPassed = false
+
     @Test
     fun accounts_to_statements_and_back() = rule.measureRepeated(
         packageName = PACKAGE,
@@ -45,16 +47,14 @@ class MotionBenchmarkTest {
         setupBlock = {
             // Only the starting position. The launch is the first thing in the measured block.
             pressHome()
-            // F-125: a fresh install opens on the onboarding, and this journey measures the account
-            // list. The flag is written before the app starts so every iteration begins on the same
-            // screen, rather than the first one paying for a screen the rest never see. The names are
-            // PrefsSettingsStore's (app/src/main/java/com/instinctappsv8/koshari/settings), which this
-            // module cannot import; if they change, the seeded-account check below fails loudly.
-            InstrumentationRegistry.getInstrumentation().targetContext
-                .getSharedPreferences("koshari_settings", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean("onboarding_done", true)
-                .commit()
+            // F-125 puts the first-run gate in front of a fresh install, and this journey measures the
+            // account list. The gate is walked here, once, in the setup block: outside the measured
+            // block, and the flag it writes lives in the app's own preferences, so every measured
+            // launch - the first one and the four after it - begins on the account list.
+            if (!onboardingPassed) {
+                passOnboarding()
+                onboardingPassed = true
+            }
         },
     ) {
         startActivityAndWait()
@@ -74,6 +74,27 @@ class MotionBenchmarkTest {
         }
     }
 
+    /**
+     * Walks the first-run gate the way a user does. The probe for the account list comes first, so an
+     * install that is already past the gate does not sit out the full wait for a button that is not
+     * there.
+     */
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.passOnboarding() {
+        startActivityAndWait()
+        if (!device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 3_000) &&
+            device.wait(Until.hasObject(By.text(ONBOARDING_START)), 10_000)
+        ) {
+            device.findObject(By.text(ONBOARDING_START)).click()
+            device.waitForIdle()
+            // The click is only half the work: the gate's record has to reach disk before the harness
+            // kills the process, so the wait is for the screen the gate opens rather than a pause.
+            check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
+                "the first-run gate did not open onto the account list"
+            }
+        }
+        pressHome()
+    }
+
     private fun androidx.benchmark.macro.MacrobenchmarkScope.tap(label: String) {
         check(device.wait(Until.hasObject(By.text(label)), 10_000)) { "no \"$label\" control on screen" }
         device.findObject(By.text(label)).click()
@@ -85,5 +106,6 @@ class MotionBenchmarkTest {
         const val ACCOUNTS_TAB = "Accounts"
         const val STATEMENTS_TAB = "Statements"
         const val SEEDED_ACCOUNT = "Cash"
+        const val ONBOARDING_START = "Start"
     }
 }
