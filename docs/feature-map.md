@@ -103,7 +103,7 @@ These two rows are Koshari's own additions. They are not rows in the pack's inve
 | ID | Feature | Class | Status | Implementation and persistence evidence | Tests | Remaining gap | Dependencies |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | F-139 | New in Koshari: shared motion layer and transition host | repo | Done | ui/motion: Motion.kt, MotionPress.kt, MotionTransform.kt, MotionHost.kt, MotionBoundsRegistry.kt | MotionPressTest.kt, MotionHostTest.kt; MotionLaneTest.kt on API 36 in two locales | Complete for the surfaces that exist. | none stated |
-| F-140 | New in Koshari: CI gates (verify, smoke, motion lane, benchmark) | repo | Done | .github/workflows/ci.yml; ci/*.sh; the CI workflow and its scripts | - | Benchmark follow-up findings are open in a separate PR, by design. | none stated |
+| F-140 | New in Koshari: CI gates (verify, smoke, motion lane, benchmark) | repo | Done | .github/workflows/ci.yml; ci/*.sh; the CI workflow and its scripts | - | Benchmark measurement-integrity findings are fixed in ci/benchmark.sh and proved by ci/benchmark-selftest.sh in the verify job. | none stated |
 
 ## What this map does not do
 

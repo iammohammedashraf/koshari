@@ -212,6 +212,30 @@ A transition is accepted on evidence, not on how it looks in a still:
 
 Emulator timing is diagnostic. No release-level smoothness claim is made from emulator numbers.
 
+### What the benchmark lane guarantees about its own numbers
+
+A number is only reported when the run is entitled to one. Each of these is a check in
+`ci/benchmark.sh`, and `ci/benchmark-selftest.sh` proves each one catches its failure against a fake
+device and a fake Gradle, without an emulator:
+
+- the app under test is not debuggable, because `androidx.benchmark` refuses to measure a debuggable
+  target and the run would otherwise record no frame timing at all;
+- the display size, density and animation scales are read back and compared with what was requested,
+  instead of being recorded as though the request had been applied. For size and density that means
+  the override line `wm` prints, not the hardware geometry above it: a pixel_6 reports 1080x2400 at
+  420 until the override lands, and reading the first line would fail the run on a device that is
+  actually configured correctly;
+- a failed assemble stops the run before anything is installed, so a reused workspace cannot be
+  measured against an APK from an earlier run;
+- every Gradle call runs under a timeout and its exit status is checked, so a build that fails and
+  then hangs fails the run rather than the job ceiling;
+- the artifact names the commit the event asked for, and says whether that commit resolves in the
+  checkout;
+- the launch is inside the measurement: `StartupMode.WARM` starts the activity for the rule, and the
+  setup block only returns to home.
+
+No frame-timing number is quoted anywhere in this repository from a run that predates these checks.
+
 ## 9. Ownership and scope
 
 Instinct owns this document and `app/src/main/java/com/instinctappsv8/koshari/ui/motion`. The spec
