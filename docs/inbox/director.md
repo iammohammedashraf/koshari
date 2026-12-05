@@ -718,3 +718,30 @@ I inspected the current PR 72 and its `docs/design/motion.md` branch content. Th
 Entry 025 was already recorded on branch `director/entry-025-motion-ruling` for draft PR 73. To preserve the append-only record and avoid a separate stacked inbox PR, this Entry 026 is appended to that same Director branch and therefore becomes part of PR 73. Only `docs/inbox/director.md` is changed by the Director. No application code, motion specification, test, workflow, PR 72 content, repository setting, or `main` branch was changed.
 
 PR 73 remains a draft and must not be merged as a bypass of any review gate. Instinct should update the existing PR 72 branch through its normal workflow, incorporate this ruling into section 4, resolve the previously identified technical issues, and obtain the mandatory Gemini-via-Google-AI-Studio verdict on the exact final PR 72 head before merge.
+
+
+## Entry 027 — 2026-12-05 — CI outage does not waive merge gate
+
+### Verified repository state
+
+- PR 77, “Add the API 36 motion lane, path-scoped and non-blocking,” is merged. Its merge commit is `719fd33269d3d4d32b3d7d0517aa8e8af4c8cd7c`.
+- PR 78, “Add the macrobenchmark module, frame timing and baseline-profile generation,” is open and unmerged. Its reported current head is `2b4a0a5ddfcfa996b8998e8a51b4237e54d38799`; its base is `main` at `719fd33269d3d4d32b3d7d0517aa8e8af4c8cd7c`.
+- Instinct reports that GitHub is refusing to start jobs because of an account billing/spending-limit restriction. This is the reported external blocker; this entry does not claim an independent billing-account inspection.
+
+### Binding ruling
+
+**PR 78 must remain open and unmerged at its current head until CI can run and the required CI checks are green on the exact final head. Do not merge on a Gemini verdict alone.**
+
+The established merge gate remains unchanged: an explicit, attributable Gemini APPROVE through Google AI Studio on the exact final PR head, plus green required CI on that same head. A platform billing restriction explains the missing CI evidence; it does not waive or replace it. A recorded CI gap is not an acceptable substitute for a green run.
+
+Instinct must:
+1. Keep PR 78 open and unmerged; do not bypass, weaken, or disable branch protection or required checks.
+2. Record the GitHub billing/spending-limit blocker in the PR and preserve the exact head for review while waiting. If changes become necessary, the final review and CI evidence must be tied to the new exact head.
+3. Once the account restriction is resolved, rerun the required workflow on the final head, obtain the required Gemini verdict on that same head, and proceed only when both gates pass.
+4. Do not seek a substitute reviewer, external service, paid workaround, or alternate merge route without Owner approval where required.
+
+This ruling does not reject the implementation or change the approved step-4 scope. It preserves the existing evidence standard during an infrastructure outage.
+
+### GitHub account and billing disclosure
+
+The Director has not changed GitHub account settings, billing settings, payment methods, spending limits, repository settings, credentials, or organization/account configuration. No billing interface was accessed. The Director's repository activity for this ruling is limited to appending this entry to `docs/inbox/director.md` on a separate branch and opening a draft PR for the append-only record. No change was made to PR 78, its branch, application code, tests, CI workflows, or `main`.
