@@ -20,11 +20,15 @@ The register this rule requires is [application-register.md](application-registe
 
 7. **Revocation is the owner's.** Nothing revokes or alters an existing authorisation except on the owner's word, or on authority the owner has expressly delegated and that is recorded and scoped.
 
-8. **Authority.** The owner holds ultimate authority over this matter. The Director may act only on authority the owner has expressly delegated, and the delegation is recorded and scoped to what it covers. A delegation for one decision is not a standing grant for the class.
+8. **Authority.** The owner holds ultimate authority over this matter. The Director may act only on authority the owner has expressly delegated, and the delegation is recorded and scoped to what it covers. A delegation for one decision is not a standing grant for the class. A delegation in force is recorded below, with its date and its scope.
 
 9. **What branch protection does not do.** Branch protection governs the protected branch under its rules. It does not neutralise a write-capable application. An application with write access can still push other branches, open pull requests, change workflows, or interfere with repository work. The exact-head review gate stays separate and is not a substitute for controlling what can write.
 
 10. **Record keeping.** Approval, narrowing and revocation are each recorded in the register with the date and the authority behind them. An application's permissions are re-read from GitHub's own pages when the register is reviewed, not taken from the application's documentation.
+
+## Delegations in force
+
+- **Third-party application matter.** Delegated by the owner to the Director (Telegram 62868849, 5 December 2026). The scope is the subject of this document: the register and its review, the classification of each existing grant, the recommendation on each one, and the decisions recorded in the register. It does not extend to any other repository setting and it is not authority over any other class of decision.
 
 ## Out of scope
 
