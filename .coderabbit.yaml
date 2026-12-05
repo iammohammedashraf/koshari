@@ -1,22 +1,90 @@
 # CodeRabbit configuration for koshari.
 #
-# Three settings, from CodeRabbit's own note on making reviews read like a senior
-# engineer's: a stricter review profile, review guidance aimed at this codebase's real
-# layout instead of a generic one, and a tone that matches how this repo is reviewed.
-# Nothing else is configured yet; add keys as they earn their place.
+# Role: first-pass engineering review partner, advisory only. It reviews early and
+# adversarially, before the mandatory Gemini review. It cannot approve, block or merge,
+# and it does not replace Gemini. Gemini's explicit verdict on the exact final head stays
+# the only independent gate (decisions.md D-002, D-009, D-012).
+#
+# Scope and boundaries: docs/governance/coderabbit-review-partner.md.
+# Installation and permissions: docs/governance/application-register.md.
+#
+# Free public-repository use only: no credits, no usage-based reviews, no Deep Scan, no
+# agent products. Nothing here asks for a new permission or a new required check.
 
-# How feedback is written. This repo reviews terse and evidence-first, and a verdict is
-# what merges, so the reviewer says what would block it.
+language: en-US
+
+# Concise and direct. Evidence first, no praise, no style opinions.
 tone_instructions: >-
-  You must be terse and evidence-first: name the file and line, say what breaks and when, skip praise and style opinions, and say plainly when a change is fine. A verdict is what merges here, so state the risk you would block on.
+  Be concise and direct. Cite file and line, say what breaks and when. Separate confirmed defects from speculative risks and label each. Skip praise and style-only remarks. Say plainly when a change is fine.
 
 reviews:
-  # More feedback per pull request, including comments that read as nitpicky. This repo
-  # merges only on an independent verdict tied to the exact head, so a reviewer that stays
-  # quiet is the expensive failure here, not a reviewer that says too much.
-  profile: assertive
+  # Balanced, high-signal. This does not mean fewer serious findings: correctness,
+  # financial integrity, data protection and security findings are always reported.
+  profile: chill
+
+  # Advisory only. Never a merge gate.
+  fail_commit_status: false
+  auto_approvals:
+    enabled: false
+
+  # Reduce noise that is not review.
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  auto_apply_labels: false
+
+  # Review only. Nothing here may write to a branch.
+  finishing_touches:
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+
+  # Warnings never gate. Docstring coverage is not a Koshari standard.
+  pre_merge_checks:
+    docstrings:
+      mode: "off"
 
   path_instructions:
+    # Standing instructions for every review, in priority order.
+    - path: "**"
+      instructions: |
+        Koshari is an offline-first, EGP-only personal finance app for Android (Kotlin, Compose,
+        Room, Arabic and English). You are the first-pass reviewer, before the mandatory Gemini
+        review. You are advisory: you do not approve, you do not decide policy, you do not change scope.
+
+        Priorities, highest first:
+        1. Financial correctness and ledger invariants. Amounts are integer piastres. Entries
+           balance. Posted entries are never mutated; a correction is a compensating reversal.
+        2. Persistence: atomic writes, migrations, backup and restore, fail-closed reads. A read
+           that cannot be trusted fails; it never invents an owner or a balance.
+        3. Security and privacy. No network permission, no telemetry, no secrets, no sensitive data
+           in logs or diagnostics.
+        4. Kotlin, coroutine, Android lifecycle and Compose correctness.
+        5. Arabic RTL, localization and date handling.
+        6. Regression coverage and failure-path tests. A behaviour fix needs a test that fails first.
+        7. Maintainability only where it affects reliability.
+
+        How to report:
+        - Label each finding "Confirmed" (you can show the input and the wrong result) or
+          "Speculative" (a plausible risk you could not confirm). Never present a guess as a defect.
+        - Lead with material findings. Do not comment on formatting, naming or style unless it hides a bug.
+        - Do not repeat a finding already made or already answered in the thread.
+        - Approved decisions are in decisions.md. Do not argue with an approved decision or propose
+          changing financial policy, scope or architecture; if code contradicts a decision, say which
+          decision and where.
+        - Documented claims are in docs/claims.md. Flag a claim the code or its test does not support.
     - path: "app/src/main/java/com/instinctappsv8/koshari/**"
       instructions: |
         Kotlin and Compose screens (minSdk 29, targetSdk 36, Arabic and English).
@@ -33,32 +101,80 @@ reviews:
       instructions: |
         Money arithmetic. Amounts are integer minor units in one currency (EGP), never floating
         point. Flag any Double or Float, rounding that is not explicit, a currency that is assumed
-        instead of passed, and any parse or format path that can lose a piastre.
+        instead of passed, overflow in addition, multiplication or splitting, and any parse or
+        format path that can lose a piastre.
     - path: "core-ledger/**"
       instructions: |
         The ledger. An entry must balance. Flag any path that can write one side of an entry, any
-        mutation of an already posted entry, and any invariant that is only documented and never
-        asserted in code or a test.
+        mutation of an already posted entry, a correction that is not a compensating reversal, and
+        any invariant that is only documented and never asserted in code or a test.
+    - path: "core-plans/**"
+      instructions: |
+        Plan models: budgets, goals, loans, instalments, card statements, recurring series. Money
+        stays integer minor units. A card statement cycle freezes on issue; flag anything that lets
+        a later change rewrite an issued statement. The minimum payment is recorded as the issuer
+        prints it and never calculated. Flag date arithmetic that depends on the device time zone
+        or locale, and month-end handling that skips or double-counts a day.
+    - path: "domain/**"
+      instructions: |
+        Use cases that drive the ledger and the store. Flag a use case that can post a partial
+        result, a failure swallowed instead of surfaced, a ledger write outside one transaction,
+        and a rule that lives here but belongs in core-ledger or core-plans.
     - path: "data/**"
       instructions: |
-        Persistence. Flag a schema change without a migration, a query whose row order the caller
-        assumes but does not ask for, and any disk or database work on the main thread.
+        Persistence. Flag a schema change without a migration and its test, a query whose row order
+        the caller assumes but does not ask for, any disk or database work on the main thread, and a
+        multi-step write that is not atomic. Backup and restore must validate before replacing data
+        and fail safely on a corrupt or incompatible file.
     - path: "core-importer/**"
       instructions: |
         Statement import. Treat every input as untrusted and possibly truncated: flag parsing that
         throws on a partial line, rows skipped without a reported reason, and duplicate detection
-        that depends on the order rows arrive in.
+        that depends on the order rows arrive in. Import must never silently discard or overwrite
+        financial records, and must not mutate the source file.
     - path: "**/src/test/**"
       instructions: |
         Tests are the behavioural gate; the emulator smoke lane only proves the app launches. Flag
         assertions that cannot fail, tests that pin an implementation detail instead of behaviour,
-        and a behaviour fix that arrives without a test that fails before it.
+        ignored tests presented as coverage, and a behaviour fix that arrives without a test that
+        fails before it. Money and ledger changes need failure-path tests, not only the happy path.
     - path: "**/*.gradle.kts"
       instructions: |
         Version pins and SDK levels are deliberate and commented; do not suggest upgrades. Flag a
         dependency that adds a permission or changes the merged manifest, and a version that
         duplicates what the Compose BOM already manages.
+    - path: "ci/**"
+      instructions: |
+        CI scripts are the repository's gates. Flag a change that weakens a check, makes a failing
+        step pass, or adds a new required check. Do not suggest changes to the Gemini exact-head gate.
+    - path: ".github/workflows/**"
+      instructions: |
+        Workflows. Flag widened token permissions, untrusted input used in a shell step, and any
+        step that could push, merge or approve. Do not suggest making any check required.
     - path: "docs/**"
       instructions: |
         Design and decision documents. Review for contradictions with a recorded decision and for
         claims the code does not support. Skip prose style.
+    - path: "decisions.md"
+      instructions: |
+        Append-only log of finalized rulings. Flag any edit to an existing entry other than a
+        status flip with a superseding entry, and any entry that records a ruling without an
+        authorizing role. Do not question the rulings themselves.
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  # Review pointers: approved decisions, documented claims, identity and governance.
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "decisions.md"
+      - "docs/claims.md"
+      - "docs/project-identity.md"
+      - "docs/governance/*.md"
+  learnings:
+    # Only Koshari's own learnings apply. Chat-sourced learnings wait 30 days (or until
+    # Instinct approves or rejects them on the Learnings dashboard) before they apply.
+    scope: local
+    approval_delay: 30
