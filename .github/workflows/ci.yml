@@ -47,6 +47,9 @@ jobs:
   docs-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Minimal scope: the job reads the checkout and, in the report-only step, repository metadata.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

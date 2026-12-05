@@ -90,7 +90,16 @@ fi
 
 # 7. Every documented claim points at code and a test --------------------------
 if [ -f docs/claims.md ]; then
-  tail -n +1 docs/claims.md | grep -E '^\| *F-[0-9]{3}' | while IFS='|' read -r _ fid _ _status impl test _; do
+  # A claim row is any table row whose first cell is an identifier. The pattern is not limited to
+  # F- ids, because the register also cites ruling ids such as D-026. A register with no rows fails
+  # instead of passing silently, and the loop reads from a file rather than a pipe so it is not a
+  # subshell.
+  grep -E '^\| *[A-Za-z]+-[0-9]{3}' docs/claims.md > "$tmp/claims.rows" || true
+  rows=$(wc -l < "$tmp/claims.rows" | tr -d ' ')
+  if [ "$rows" -eq 0 ]; then
+    bad "docs/claims.md has no claim rows; the register cannot be empty"
+  fi
+  while IFS='|' read -r _ fid _ _status impl test _; do
     fid=$(printf '%s' "$fid" | tr -d ' `')
     impl=$(printf '%s' "$impl" | tr -d ' `')
     test=$(printf '%s' "$test" | tr -d ' `')
@@ -98,8 +107,8 @@ if [ -f docs/claims.md ]; then
     case "$impl" in *"*"*) ;; *) [ -e "$impl" ] || echo "FAIL: claim $fid names a path that does not exist: $impl" ;; esac
     [ -z "$test" ] && echo "FAIL: claim $fid has no test path"
     case "$test" in *"*"*) ;; *) [ -e "$test" ] || echo "FAIL: claim $fid names a test that does not exist: $test" ;; esac
-  done | tee "$tmp/claims.out"
-  [ -s "$tmp/claims.out" ] && fail=1
+  done < "$tmp/claims.rows" | tee "$tmp/claims.out"
+  if [ -s "$tmp/claims.out" ]; then fail=1; fi
 fi
 
 # 8. Every dependency has a notice entry ---------------------------------------
