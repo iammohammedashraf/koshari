@@ -14,13 +14,13 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Parsing and validation of an Expensy backup file (docs/03-architecture.md 3.4).
+ * Parsing and validation of a legacy backup file (docs/03-architecture.md 3.4).
  *
- * Plain format (Expensy `AppDatabase.exportAll`): one JSON object keyed by table
+ * Plain format (the legacy app's full-table export): one JSON object keyed by table
  * name, each value a list of row objects, plus `version` (schema version int),
  * `settings` and `exported_at`. A `selective: true` flag marks a partial export.
  *
- * Encrypted format (Expensy `BackupEncryptionService`, magic EXPENSY_ENC_V1):
+ * Encrypted format (the legacy container, magic EXPENSY_ENC_V1):
  * [14-byte ASCII magic][16-byte salt][12-byte nonce][ciphertext + 16-byte GCM tag],
  * AES-256-GCM with a PBKDF2-HmacSHA256 key (100,000 iterations, 256 bits).
  *
@@ -42,7 +42,7 @@ sealed interface ImportBlock {
     /** A `selective: true` export is partial; importing it would skew balances. */
     data object SelectiveBackup : ImportBlock {
         override val message: String =
-            "this is a selective (partial) Expensy export; import needs a full backup"
+            "this is a selective (partial) backup; import needs a full backup"
     }
 
     /** The file is EXPENSY_ENC_V1 encrypted and no passphrase was given. */
@@ -56,8 +56,8 @@ sealed interface ImportBlock {
     }
 }
 
-/** Newest Expensy schema version this importer was written against. */
-const val EXPENSY_SCHEMA_VERSION = 37
+/** Newest legacy schema version this importer was written against. */
+const val LEGACY_SCHEMA_VERSION = 37
 
 private const val ENC_MAGIC = "EXPENSY_ENC_V1"
 private const val ENC_SALT_BYTES = 16
@@ -66,8 +66,8 @@ private const val ENC_TAG_BITS = 128
 private const val PBKDF2_ITERATIONS = 100_000
 private const val KEY_BITS = 256
 
-/** A validated Expensy backup: raw table rows plus header fields. */
-data class ExpensyBackup(
+/** A validated legacy backup: raw table rows plus header fields. */
+data class LegacyBackup(
     val version: Int,
     val tables: Map<String, List<JsonObject>>,
     val settings: JsonObject?,
@@ -75,7 +75,7 @@ data class ExpensyBackup(
     fun rows(table: String): List<JsonObject> = tables[table] ?: emptyList()
 }
 
-object ExpensyBackupParser {
+object LegacyBackupParser {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -85,7 +85,7 @@ object ExpensyBackupParser {
     }
 
     /** Parse a backup file, or report why the import is blocked. */
-    fun parse(bytes: ByteArray, passphrase: String? = null): Result<ExpensyBackup> = runCatching {
+    fun parse(bytes: ByteArray, passphrase: String? = null): Result<LegacyBackup> = runCatching {
         val plain: ByteArray = if (isEncrypted(bytes)) {
             if (passphrase.isNullOrEmpty()) return Result.failure(
                 ImportException(ImportBlock.PassphraseRequired),
@@ -134,9 +134,9 @@ object ExpensyBackupParser {
         if (version <= 0) {
             return Result.failure(ImportException(ImportBlock.CorruptFile("'version' must be positive, got $version")))
         }
-        if (version > EXPENSY_SCHEMA_VERSION) {
+        if (version > LEGACY_SCHEMA_VERSION) {
             return Result.failure(
-                ImportException(ImportBlock.NewerSchema(version, EXPENSY_SCHEMA_VERSION)),
+                ImportException(ImportBlock.NewerSchema(version, LEGACY_SCHEMA_VERSION)),
             )
         }
         val tables = mutableMapOf<String, List<JsonObject>>()
@@ -150,7 +150,7 @@ object ExpensyBackupParser {
             }
             tables[key] = rows
         }
-        ExpensyBackup(
+        LegacyBackup(
             version = version,
             tables = tables,
             settings = root["settings"] as? JsonObject,

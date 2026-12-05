@@ -25,7 +25,7 @@ class ImporterTest {
     @Test
     fun `corrupt file is blocked`() {
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse("not json".toByteArray()).getOrThrow()
+            LegacyBackupParser.parse("not json".toByteArray()).getOrThrow()
         }
         assertIs<ImportBlock.CorruptFile>(ex.block)
     }
@@ -33,7 +33,7 @@ class ImporterTest {
     @Test
     fun `non-object json is blocked`() {
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse("[1,2,3]".toByteArray()).getOrThrow()
+            LegacyBackupParser.parse("[1,2,3]".toByteArray()).getOrThrow()
         }
         assertIs<ImportBlock.CorruptFile>(ex.block)
     }
@@ -41,21 +41,21 @@ class ImporterTest {
     @Test
     fun `newer schema is blocked`() {
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse("""{"version": 38, "accounts": []}""".toByteArray()).getOrThrow()
+            LegacyBackupParser.parse("""{"version": 38, "accounts": []}""".toByteArray()).getOrThrow()
         }
-        assertEquals(ImportBlock.NewerSchema(38, EXPENSY_SCHEMA_VERSION), ex.block)
+        assertEquals(ImportBlock.NewerSchema(38, LEGACY_SCHEMA_VERSION), ex.block)
     }
 
     @Test
     fun `missing version defaults to 1`() {
-        val backup = ExpensyBackupParser.parse("""{"accounts": []}""".toByteArray()).getOrThrow()
+        val backup = LegacyBackupParser.parse("""{"accounts": []}""".toByteArray()).getOrThrow()
         assertEquals(1, backup.version)
     }
 
     @Test
     fun `selective export is blocked`() {
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse(
+            LegacyBackupParser.parse(
                 """{"version": 37, "selective": true, "accounts": []}""".toByteArray(),
             ).getOrThrow()
         }
@@ -65,7 +65,7 @@ class ImporterTest {
     @Test
     fun `non-object row in a table is blocked`() {
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse(
+            LegacyBackupParser.parse(
                 """{"version": 37, "accounts": [42]}""".toByteArray(),
             ).getOrThrow()
         }
@@ -88,8 +88,8 @@ class ImporterTest {
     @Test
     fun `encrypted backup round trips with the right passphrase`() {
         val bytes = encrypt("""{"version": 37, "accounts": []}""", "secret")
-        assertTrue(ExpensyBackupParser.isEncrypted(bytes))
-        val backup = ExpensyBackupParser.parse(bytes, "secret").getOrThrow()
+        assertTrue(LegacyBackupParser.isEncrypted(bytes))
+        val backup = LegacyBackupParser.parse(bytes, "secret").getOrThrow()
         assertEquals(37, backup.version)
     }
 
@@ -97,7 +97,7 @@ class ImporterTest {
     fun `encrypted backup without passphrase is blocked`() {
         val bytes = encrypt("""{"version": 37}""", "secret")
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse(bytes).getOrThrow()
+            LegacyBackupParser.parse(bytes).getOrThrow()
         }
         assertIs<ImportBlock.PassphraseRequired>(ex.block)
     }
@@ -106,7 +106,7 @@ class ImporterTest {
     fun `wrong passphrase is blocked`() {
         val bytes = encrypt("""{"version": 37}""", "secret")
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse(bytes, "wrong").getOrThrow()
+            LegacyBackupParser.parse(bytes, "wrong").getOrThrow()
         }
         assertIs<ImportBlock.WrongPassphrase>(ex.block)
     }
@@ -115,7 +115,7 @@ class ImporterTest {
     fun `truncated encrypted file is blocked as corrupt`() {
         val bytes = "EXPENSY_ENC_V1".toByteArray() + ByteArray(4)
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse(bytes, "secret").getOrThrow()
+            LegacyBackupParser.parse(bytes, "secret").getOrThrow()
         }
         assertIs<ImportBlock.CorruptFile>(ex.block)
     }
@@ -162,7 +162,7 @@ class ImporterTest {
         """{"version": 37, "accounts": [${accounts.joinToString(",")}], "categories": [${categories.joinToString(",")}], "transactions": [${transactions.joinToString(",")}]$extraTables}"""
 
     private fun plan(json: String): ImportPlan =
-        Importer.plan(ExpensyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
+        Importer.plan(LegacyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
 
     @Test
     fun `expense and income replay and reconcile`() {
@@ -325,13 +325,13 @@ class ImporterCodeRabbitRegressionTest {
     private val now: Instant = Instant.parse("2026-12-02T12:00:00Z")
 
     private fun plan(json: String): ImportPlan =
-        Importer.plan(ExpensyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
+        Importer.plan(LegacyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
 
     @Test
     fun `non-integer version is corrupt not default 1`() {
         for (v in listOf("3000000000", "38.0", "null", "\"37\"", "{}")) {
             val ex = assertFailsWith<ImportException> {
-                ExpensyBackupParser.parse("""{"version": $v, "accounts": []}""".toByteArray()).getOrThrow()
+                LegacyBackupParser.parse("""{"version": $v, "accounts": []}""".toByteArray()).getOrThrow()
             }
             assertIs<ImportBlock.CorruptFile>(ex.block, "version $v must be CorruptFile")
         }
@@ -340,7 +340,7 @@ class ImporterCodeRabbitRegressionTest {
     @Test
     fun `non-primitive selective flag is corrupt`() {
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse("""{"version": 37, "selective": {}, "accounts": []}""".toByteArray()).getOrThrow()
+            LegacyBackupParser.parse("""{"version": 37, "selective": {}, "accounts": []}""".toByteArray()).getOrThrow()
         }
         assertIs<ImportBlock.CorruptFile>(ex.block)
     }
@@ -402,7 +402,7 @@ class ImporterGeminiR1RegressionTest {
     private val now: Instant = Instant.parse("2026-12-02T12:00:00Z")
 
     private fun plan(json: String): ImportPlan =
-        Importer.plan(ExpensyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
+        Importer.plan(LegacyBackupParser.parse(json.toByteArray()).getOrThrow(), now)
 
     private val accounts = """"accounts": [{"id": "a1", "name": "Bank", "type": "bank", "balance": 0.0, "currency": "EGP"}, {"id": "a2", "name": "Wallet", "type": "wallet", "balance": 0.0, "currency": "EGP"}]"""
 
@@ -499,7 +499,7 @@ class ImporterGeminiR1RegressionTest {
     fun `version zero and negative are corrupt`() {
         for (v in listOf("0", "-1")) {
             val ex = assertFailsWith<ImportException> {
-                ExpensyBackupParser.parse("""{"version": $v, "accounts": []}""".toByteArray()).getOrThrow()
+                LegacyBackupParser.parse("""{"version": $v, "accounts": []}""".toByteArray()).getOrThrow()
             }
             assertIs<ImportBlock.CorruptFile>(ex.block, "version $v must be CorruptFile")
         }
@@ -508,7 +508,7 @@ class ImporterGeminiR1RegressionTest {
     @Test
     fun `non-boolean selective flag is corrupt`() {
         val ex = assertFailsWith<ImportException> {
-            ExpensyBackupParser.parse("""{"version": 37, "selective": 42, "accounts": []}""".toByteArray()).getOrThrow()
+            LegacyBackupParser.parse("""{"version": 37, "selective": 42, "accounts": []}""".toByteArray()).getOrThrow()
         }
         assertIs<ImportBlock.CorruptFile>(ex.block)
     }
