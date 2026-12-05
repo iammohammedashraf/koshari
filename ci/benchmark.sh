@@ -23,6 +23,10 @@
 #     BUILD FAILED and then does not exit used to hang the job until the job ceiling.
 #   - The artifact names the commit the event asked it to test, and says whether that commit resolves
 #     in this checkout, instead of recording whatever GITHUB_SHA happened to be.
+#   - Each rule's benchmark data is copied out before the next rule starts. Both rules write their
+#     additional test output into the same directory, so the baseline-profile rule deletes the
+#     frame-timing rule's benchmark JSON on its way in: the first run that actually measured lost its
+#     percentiles that way, and the artifact arrived with a pass and no number in it.
 #
 # ci/benchmark-selftest.sh runs this script against a fake adb and a fake Gradle to prove each of
 # those checks discriminates, without an emulator.
@@ -163,6 +167,27 @@ if adb_run shell dumpsys package "$PKG" 2>/dev/null | grep -q 'DEBUGGABLE'; then
   exit 1
 fi
 
+# FrameTimingMetric writes frameDurationCpuMs and frameOverrunMs as percentile objects in the
+# benchmark JSON. The percentiles are quoted in the run output as well as archived, so a reader of the
+# job log sees the numbers without downloading the artifact, and a rule that produced none says so
+# instead of passing silently.
+print_frame_metrics() {
+  local name=$1 dir=$2 found=0 f flat metric block
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    # The benchmark JSON is pretty-printed, so the percentiles of one metric span several lines: the
+    # file is flattened before the object is cut out, or the numbers would be there and unread.
+    flat=$(tr -d '\n' < "$f" 2>/dev/null)
+    for metric in frameDurationCpuMs frameOverrunMs; do
+      block=$(printf '%s' "$flat" | grep -oE "\"$metric\"[^}]*}" | head -1)
+      [ -n "$block" ] || continue
+      found=1
+      echo "== $name: $metric $(printf '%s' "$block" | grep -oE '"(P50|P90|P95|P99)": *[0-9.]+' | tr -d '"' | tr '\n' ' ')"
+    done
+  done <<< "$(find "$dir" -name '*.json' 2>/dev/null)"
+  [ "$found" -eq 1 ] || echo "::warning::$name produced no frame metrics in its benchmark data; whatever it did produce was kept"
+}
+
 run_rule() {
   local name=$1 class=$2
   shift 2
@@ -182,6 +207,12 @@ run_rule() {
     fi
     fail=1
   fi
+  # The benchmark data goes first, before anything else reads the directory: the next rule wipes it.
+  step "$name: keep the benchmark data"
+  rm -rf "$OUT/benchmark-data-$name"
+  mkdir -p "$OUT/benchmark-data-$name"
+  cp -r macrobenchmark/build/outputs/connected_android_test_additional_output/. "$OUT/benchmark-data-$name/" 2>/dev/null || true
+  print_frame_metrics "$name" "$OUT/benchmark-data-$name"
   # Each rule's reports are copied out immediately: both rules write to the same connected-test
   # output directory, so without this the second run silently overwrites the first one's failure.
   step "$name: keep the reports"
@@ -218,6 +249,7 @@ for d in app/build/outputs macrobenchmark/build/outputs app/build/reports macrob
     | while read -r f; do mkdir -p "$OUT/results/$(dirname "$d/$f")"; cp "$d/$f" "$OUT/results/$d/$f" 2>/dev/null || true; done
 done
 find "$OUT/results" -name 'baseline-prof*' -o -name '*benchmarkData*' | head -20
+find "$OUT" -maxdepth 3 -path "*benchmark-data-*" -name '*.json' | head -20
 
 # The profile has to be reviewable, so it is quoted in the run output as well as archived.
 find "$OUT/results" -name '*.txt' -path '*additional_output*' -exec sh -c 'echo "== $1"; head -20 "$1"' _ {} \; || true

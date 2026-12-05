@@ -69,9 +69,32 @@ case "$*" in
   *connectedBenchmarkAndroidTest*MotionBenchmarkTest*)
     [ "${FAKE_GRADLE_HANG_RULE1:-0}" = 0 ] || sleep 60
     [ "${FAKE_GRADLE_RULE1:-0}" = 0 ] || { echo "BUILD FAILED"; exit "${FAKE_GRADLE_RULE1}"; }
+    # Both rules write into this one directory, which is the whole problem: the second rule starts by
+    # wiping it, exactly as the real Gradle does.
+    rm -rf "$FAKE_DATA_ROOT"
+    mkdir -p "$FAKE_DATA_ROOT/test(AVD) - 16"
+    if [ "${FAKE_GRADLE_NO_METRICS:-0}" = 0 ]; then
+      # Pretty-printed, the way androidx.benchmark writes it: one percentile per line, so a reader that
+      # greps line by line finds nothing.
+      {
+        echo '{'
+        echo '  "frameDurationCpuMs": {'
+        echo '    "minimum": 3.1, "maximum": 44.2, "median": 6.4,'
+        echo '    "P50": 6.4, "P90": 9.8, "P95": 11.2, "P99": 16.9'
+        echo '  },'
+        echo '  "frameOverrunMs": {'
+        echo '    "minimum": -3.2, "maximum": 27.4, "median": 0.4,'
+        echo '    "P50": 0.4, "P90": 3.6, "P95": 5.1, "P99": 9.8'
+        echo '  }'
+        echo '}'
+      } > "$FAKE_DATA_ROOT/test(AVD) - 16/additionaltestoutput.benchmark.json"
+    fi
     echo "BUILD SUCCESSFUL" ;;
   *connectedBenchmarkAndroidTest*BaselineProfileGenerator*)
     [ "${FAKE_GRADLE_RULE2:-0}" = 0 ] || { echo "BUILD FAILED"; exit "${FAKE_GRADLE_RULE2}"; }
+    rm -rf "$FAKE_DATA_ROOT"
+    mkdir -p "$FAKE_DATA_ROOT/test(AVD) - 16"
+    printf '%s\n' 'HSPLfakeprofile' > "$FAKE_DATA_ROOT/test(AVD) - 16/additionaltestoutput.benchmark.message_...profile.txt"
     echo "BUILD SUCCESSFUL" ;;
   *) echo "BUILD SUCCESSFUL" ;;
 esac
@@ -94,6 +117,7 @@ run_case() {
   ( cd "$CASE_DIR" \
     && env PATH="$work/bin:$PATH" ADB="$work/bin/adb" GRADLE="$work/bin/gradle" \
            BENCHMARK_OUT="$CASE_OUT" FAKE_STATE="$CASE_STATE" \
+           FAKE_DATA_ROOT="$CASE_DIR/macrobenchmark/build/outputs/connected_android_test_additional_output/benchmark/connected" \
            FAKE_ADB_LOG="$CASE_ADB_LOG" FAKE_GRADLE_LOG="$CASE_GRADLE_LOG" \
            "$@" bash "$SCRIPT" > "$CASE_DIR/stdout.txt" 2>&1 )
   CASE_EXIT=$?
@@ -121,6 +145,27 @@ expect_contains "happy path" "$CASE_OUT/environment.txt" "size now: 1080x2340"
 expect_contains "happy path" "$CASE_OUT/environment.txt" "density now: 480"
 [ -f "$CASE_OUT/output-frame-timing.txt" ] && ok "happy path: frame-timing output kept" || bad "happy path: no frame-timing output"
 [ -f "$CASE_OUT/output-baseline-profile.txt" ] && ok "happy path: baseline-profile output kept" || bad "happy path: no baseline-profile output"
+
+# The percentiles have to survive the second rule. The fake Gradle wipes the shared directory when
+# the baseline-profile rule starts, so a copy taken at the end of the run finds nothing; the copy has
+# to happen per rule. This is the assertion that would have caught the run whose artifact arrived with
+# a pass and no number in it.
+FT_DATA="$CASE_OUT/benchmark-data-frame-timing/benchmark/connected/test(AVD) - 16/additionaltestoutput.benchmark.json"
+[ -f "$FT_DATA" ] && ok "kept metrics: frame-timing benchmark data survived the second rule" || bad "kept metrics: no frame-timing benchmark data in $FT_DATA"
+expect_contains "kept metrics" "$FT_DATA" '"P90": 9.8'
+expect_contains "kept metrics" "$CASE_DIR/stdout.txt" "frame-timing: frameDurationCpuMs P50: 6.4"
+expect_contains "kept metrics" "$CASE_DIR/stdout.txt" "frame-timing: frameOverrunMs P50: 0.4"
+if [ -f "$CASE_DIR/macrobenchmark/build/outputs/connected_android_test_additional_output/benchmark/connected/test(AVD) - 16/additionaltestoutput.benchmark.json" ]; then
+  bad "kept metrics: the second rule did not overwrite the shared directory, so this case proves nothing"
+else
+  ok "kept metrics: the shared directory really was overwritten by the second rule"
+fi
+BP_DATA="$CASE_OUT/benchmark-data-baseline-profile/benchmark/connected/test(AVD) - 16/additionaltestoutput.benchmark.message_...profile.txt"
+[ -f "$BP_DATA" ] && ok "kept metrics: baseline-profile output kept per rule" || bad "kept metrics: no baseline-profile data in $BP_DATA"
+
+# A rule that produced no metrics says so rather than passing silently.
+run_case "no metrics" zero FAKE_GRADLE_NO_METRICS=1
+expect_contains "no metrics" "$CASE_DIR/stdout.txt" "frame-timing produced no frame metrics"
 
 # 2. A device whose physical geometry already matches, with no override at all, is also accepted: the
 #    fallback line has to work too.

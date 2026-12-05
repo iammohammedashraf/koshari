@@ -102,9 +102,10 @@ gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
 non-blocking, and their frame numbers are diagnostic, never a smoothness claim. `ci/benchmark.sh`
 asserts the state it measures in, refuses to measure a debuggable app, stops before installing
 anything when the build fails, launches the app inside the measured block so launch frames are in the
-percentiles, and bounds every adb and Gradle call so a wedged device or build fails the run instead of
-hanging the job. `ci/benchmark-selftest.sh` proves those checks against a fake device and a fake
-Gradle, so they are tested in the `verify` job on every pull request.
+percentiles, keeps each rule's benchmark data before the next rule can overwrite it, quotes the frame
+percentiles in the job log, and bounds every adb and Gradle call so a wedged device or build fails
+the run instead of hanging the job. `ci/benchmark-selftest.sh` proves those checks against a fake
+device and a fake Gradle, so they are tested in the `verify` job on every pull request.
 
 `ci/docs-check.sh` is the documentation gate: generated files must match their generator, internal
 links must resolve, the claims register must point at code and a test, and the governance files must
