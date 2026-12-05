@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -99,7 +99,9 @@ class SettingsScreenTest {
         rule.onNodeWithText(ctx.getString(R.string.settings_hide_balance)).performScrollTo().performClick()
         rule.waitForIdle()
         assertTrue("the switch did not write hideBalance", s.settings.value.hideBalance)
-        rule.onNode(isToggleable()).assertIsOn()
+        // By text, not by "the only toggleable": the screen has three switches now, and the one that
+        // matters here is the row this test just tapped.
+        rule.onNode(hasText(ctx.getString(R.string.settings_hide_balance)) and isOn()).assertExists()
     }
 
     @Test
