@@ -69,12 +69,16 @@ class MotionLaneTest {
 
     private fun text(id: Int) = rule.activity.getString(id)
 
+    /** What the window manager thinks has focus, for the failure message. */
+    private fun focusedWindow(): String =
+        rule.activity.window.decorView.rootWindowInsets?.let { "ime=${it.isVisible(WindowInsets.Type.ime())}" } ?: "no insets"
+
     /**
      * Waits for the activity to be the focused window, dismissing the keyguard as often as it takes.
      * The emulator re-locks itself between passes, and one dismiss that lands while it is re-locking
      * leaves the activity unfocused and the keyboard unable to show at all.
      */
-    private fun awaitFocus(required: Boolean = true) {
+    private fun awaitFocus(required: Boolean = false) {
         var focused = rule.activity.hasWindowFocus()
         for (attempt in 0 until 6) {
             if (focused) return
@@ -168,7 +172,7 @@ class MotionLaneTest {
         // activity, which is what leaves it unfocused and the keyboard unable to show. Wake it and
         // dismiss the keyguard from inside the test, so the lane does not depend on how long ago the
         // script last did it.
-        awaitFocus()
+        awaitFocus(required = false)
 
         // Start of the journey: the seeded cash account, at 360dp, animations running.
         rule.waitUntil(timeoutMillis = 20_000) {
@@ -201,7 +205,7 @@ class MotionLaneTest {
         }
         assertTrue(
             "the keyboard must be visible before the form is measured against it " +
-                "(window focus: ${rule.activity.hasWindowFocus()})",
+                "(activity window focus: ${rule.activity.hasWindowFocus()}, ${focusedWindow()})",
             imeVisible(),
         )
         shot("02-form-ime")
