@@ -5,6 +5,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -37,6 +39,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,16 +90,22 @@ class EntryScreenTest {
         return store
     }
 
-    private fun show(store: LedgerStore, accountName: String = cashName(), onSaved: () -> Unit = {}) {
+    private fun show(
+        store: LedgerStore,
+        accountName: String = cashName(),
+        settingsStore: PrefsSettingsStore = settings(),
+        onSaved: () -> Unit = {},
+        onCancel: () -> Unit = {},
+    ) {
         rule.setContent {
             MaterialTheme {
                 Surface {
                     EntryScreen(
                         repo = store,
-                        settingsStore = settings(),
+                        settingsStore = settingsStore,
                         today = today,
                         onSaved = onSaved,
-                        onCancel = {},
+                        onCancel = onCancel,
                     )
                 }
             }
@@ -118,7 +127,7 @@ class EntryScreenTest {
     fun `an empty form cannot be saved and a filled one posts an expense`() {
         val store = store()
         val saved = java.util.concurrent.atomic.AtomicBoolean(false)
-        show(store) { saved.set(true) }
+        show(store, onSaved = { saved.set(true) })
 
         rule.onNodeWithText("Save").performScrollTo().assertIsNotEnabled()
 
@@ -148,6 +157,22 @@ class EntryScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
+    fun entry_screen_empty_english() {
+        showEmpty(emptyStore())
+        rule.onNodeWithText("Create category").performScrollTo().performClick()
+        capture("entry-empty-en")
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG-w360dp-h780dp-xxhdpi")
+    fun entry_screen_empty_arabic() {
+        showEmpty(emptyStore())
+        rule.onNodeWithText(ctx.getString(R.string.entry_category_create)).performScrollTo().performClick()
+        capture("entry-empty-ar")
+    }
+
+    @Test
     fun `the entry action is on the account list`() {
         // The screen is reached from the account list, over the shell: the two-item navigation is
         // unchanged, so the action has to be visible there rather than in the bar.
@@ -159,5 +184,183 @@ class EntryScreenTest {
             rule.onAllNodesWithText("Add entry").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Add entry").assertIsDisplayed()
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // D-028: creating a category from the entry form.
+    // ---------------------------------------------------------------------------------------
+
+    /** An account and no categories at all, which is what a fresh install has. */
+    private fun emptyStore(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        AddAccount(store)(cashName(), AccountKind.CASH, egp("0.00"), "o", LocalDate.of(2026, 6, 1), Instant.parse("2026-12-01T08:00:00Z"))
+        return store
+    }
+
+    private fun showEmpty(store: LedgerStore, onSaved: () -> Unit = {}) {
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    EntryScreen(
+                        repo = store,
+                        settingsStore = settings(),
+                        today = today,
+                        onSaved = onSaved,
+                        onCancel = {},
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** Types a category name into the inline form and saves it, the way a user would. */
+    private fun createCategoryInline(name: String) {
+        rule.onNodeWithText("Create category").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction())[1].performTextInput(name)
+        rule.onNodeWithText("Save category").performScrollTo().performClick()
+        // The inline form closes once the category is written and the ledger re-read, so that is
+        // the signal that the new category is on screen.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("Save category").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun `a fresh install says a category is needed and the one created from the form posts the entry`() {
+        val store = emptyStore()
+        val saved = java.util.concurrent.atomic.AtomicBoolean(false)
+        showEmpty(store, onSaved = { saved.set(true) })
+
+        rule.onNodeWithText("No category yet. Create one to record this entry.").assertIsDisplayed()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("120")
+        // With no category there is nothing to post to, so Save must stay unavailable.
+        rule.onNodeWithText("Save").performScrollTo().assertIsNotEnabled()
+
+        createCategoryInline("Food")
+
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 15_000) { saved.get() }
+        val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
+        assertEquals(egp("120.00"), report.spending)
+    }
+
+    @Test
+    fun `creating a category keeps what was typed and selects the new one`() {
+        val store = store()
+        show(store)
+
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("55")
+        rule.onAllNodes(hasSetTextAction())[1].performTextInput("lunch")
+        createCategoryInline("Coffee")
+
+        // Everything else the form held is still there, and the new category is the selected one.
+        rule.onNodeWithText("55").assertExists()
+        rule.onNodeWithText("lunch").assertExists()
+        rule.onNodeWithText("Coffee").assertExists().assertIsSelected()
+        rule.onNodeWithText("Food").assertIsNotSelected()
+
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun `cancelling the entry after creating a category posts nothing`() {
+        val store = emptyStore()
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    EntryScreen(
+                        repo = store,
+                        settingsStore = settings(),
+                        today = today,
+                        onSaved = {},
+                        onCancel = { cancelled.set(true) },
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
+        }
+        createCategoryInline("Food")
+        rule.onNodeWithText("Cancel").performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) { cancelled.get() }
+        assertEquals(0, store.load().events.size)
+        // The category itself stays: creating it was a real save, and only the entry was abandoned.
+        assertEquals(listOf("Food"), store.load().categories.values.filter { it.kind == CategoryKind.EXPENSE }.map { it.name })
+    }
+
+    @Test
+    fun `switching to income offers income categories and posts income`() {
+        val store = store()
+        val saved = java.util.concurrent.atomic.AtomicBoolean(false)
+        show(store, onSaved = { saved.set(true) })
+
+        rule.onNodeWithText("Income").performScrollTo().performClick()
+        rule.onNodeWithText("Salary").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("Food").fetchSemanticsNodes().size)
+
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("5000")
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 15_000) { saved.get() }
+        val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
+        assertEquals(egp("5000.00"), report.income)
+        assertEquals(egp("0.00"), report.spending)
+    }
+
+    @Test
+    fun `the form starts on the account the last entry used`() {
+        val store = store()
+        val bank = AddAccount(store)("Bank", AccountKind.BANK, egp("0.00"), "o", LocalDate.of(2026, 6, 1), Instant.parse("2026-12-01T08:00:00Z"))
+        val prefs = settings()
+        prefs.setLastUsedAccountId(bank.id)
+        show(store, settingsStore = prefs, accountName = "Bank")
+        rule.onNodeWithText("Bank").assertIsSelected()
+        rule.onNodeWithText(cashName()).assertIsNotSelected()
+    }
+
+    @Test
+    fun `a last used account that was archived since does not stay the default`() {
+        val store = store()
+        val bank = AddAccount(store)("Bank", AccountKind.BANK, egp("0.00"), "o", LocalDate.of(2026, 6, 1), Instant.parse("2026-12-01T08:00:00Z"))
+        store.setAccountArchived(bank.id, true)
+        val prefs = settings()
+        prefs.setLastUsedAccountId(bank.id)
+        show(store, settingsStore = prefs)
+        rule.onNodeWithText(cashName()).assertIsSelected()
+        assertEquals(0, rule.onAllNodesWithText("Bank").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `the date starts on today in the phone's own zone`() {
+        val store = store()
+        val before = LocalDate.now()
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    EntryScreen(
+                        repo = store,
+                        settingsStore = settings(),
+                        onSaved = {},
+                        onCancel = {},
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val after = LocalDate.now()
+        val shown = rule.onAllNodesWithText(EntryFlow.dateLabel(before, java.util.Locale.ENGLISH, false))
+            .fetchSemanticsNodes().isNotEmpty() ||
+            rule.onAllNodesWithText(EntryFlow.dateLabel(after, java.util.Locale.ENGLISH, false))
+                .fetchSemanticsNodes().isNotEmpty()
+        assertTrue("the date field does not show today", shown)
     }
 }

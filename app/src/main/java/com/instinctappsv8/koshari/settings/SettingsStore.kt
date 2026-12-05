@@ -25,6 +25,8 @@ interface SettingsStore {
     fun setDigits(value: Digits)
     fun setWeekStart(value: WeekStart)
     fun setHideBalance(value: Boolean)
+    /** F-020: the account the last entry used, so the next one starts there. */
+    fun setLastUsedAccountId(value: String?)
     fun setHapticsEnabled(value: Boolean)
     fun setReminderEnabled(value: Boolean)
     fun setReminderTime(hour: Int, minute: Int)
@@ -47,6 +49,7 @@ class PrefsSettingsStore(
         digits = enumOf(prefs.getString(KEY_DIGITS, null), Digits.FOLLOW_LANGUAGE),
         weekStart = enumOf(prefs.getString(KEY_WEEK_START, null), WeekStart.SATURDAY),
         hideBalance = prefs.getBoolean(KEY_HIDE_BALANCE, false),
+        lastUsedAccountId = prefs.getString(KEY_LAST_ACCOUNT, null),
         onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
         hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true),
         reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
@@ -64,6 +67,7 @@ class PrefsSettingsStore(
             .putString(KEY_DIGITS, next.digits.name)
             .putString(KEY_WEEK_START, next.weekStart.name)
             .putBoolean(KEY_HIDE_BALANCE, next.hideBalance)
+            .putString(KEY_LAST_ACCOUNT, next.lastUsedAccountId)
             .putBoolean(KEY_ONBOARDING_DONE, next.onboardingDone)
             .putBoolean(KEY_HAPTICS_ENABLED, next.hapticsEnabled)
             .putBoolean(KEY_REMINDER_ENABLED, next.reminderEnabled)
@@ -78,6 +82,7 @@ class PrefsSettingsStore(
     override fun setDigits(value: Digits) = write(state.value.copy(digits = value))
     override fun setWeekStart(value: WeekStart) = write(state.value.copy(weekStart = value))
     override fun setHideBalance(value: Boolean) = write(state.value.copy(hideBalance = value))
+    override fun setLastUsedAccountId(value: String?) = write(state.value.copy(lastUsedAccountId = value))
     override fun setHapticsEnabled(value: Boolean) = write(state.value.copy(hapticsEnabled = value))
     override fun setReminderEnabled(value: Boolean) = write(state.value.copy(reminderEnabled = value))
 
@@ -98,6 +103,7 @@ class PrefsSettingsStore(
         const val KEY_DIGITS = "digits"
         const val KEY_WEEK_START = "week_start"
         const val KEY_HIDE_BALANCE = "hide_balance"
+        const val KEY_LAST_ACCOUNT = "last_account"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
         const val KEY_HAPTICS_ENABLED = "haptics_enabled"
         const val KEY_REMINDER_ENABLED = "reminder_enabled"

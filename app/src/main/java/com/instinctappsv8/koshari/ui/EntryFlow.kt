@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.domain.AddCategory
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.AddIncome
 import com.instinctappsv8.koshari.domain.LedgerRepository
@@ -69,6 +70,37 @@ object EntryFlow {
      * accepted in the other and an amount can never be saved as a different one from what was typed.
      */
     fun parseAmount(text: String): Money? = AddAccountFlow.parseAmount(text)
+
+    /**
+     * The account the form should start on: the one the last entry used when it can still take a
+     * posting, otherwise the first account that can. An account that was archived or removed since
+     * the last entry must not leave the form pointing at nothing.
+     */
+    fun defaultAccount(ledger: Ledger, lastUsedAccountId: String?): String? {
+        val selectable = selectableAccounts(ledger)
+        return selectable.firstOrNull { it.id == lastUsedAccountId }?.id ?: selectable.firstOrNull()?.id
+    }
+
+    /**
+     * D-028: the category a new entry needs can be created from the entry form itself.
+     *
+     * The kind comes from the entry, and `countsAsSpending` is passed explicitly rather than left to
+     * AddCategory's default: an income category that counted as spending would corrupt every report
+     * that reads it. A blank name is refused here rather than by an exception the screen would have
+     * to catch, and nothing else about a category is offered: no parent, no colour, no order.
+     */
+    fun createCategory(repo: LedgerRepository, name: String, kind: EntryKind): Category? {
+        if (name.isBlank()) return null
+        val categoryKind = when (kind) {
+            EntryKind.EXPENSE -> CategoryKind.EXPENSE
+            EntryKind.INCOME -> CategoryKind.INCOME
+        }
+        return AddCategory(repo)(
+            name = name.trim(),
+            kind = categoryKind,
+            countsAsSpending = kind == EntryKind.EXPENSE,
+        )
+    }
 
     /** The accounts an entry may post to: the live ones, in the order the account list shows them. */
     fun selectableAccounts(ledger: Ledger): List<Account> =

@@ -150,4 +150,8 @@
     <string name="entry_error_category_wrong_kind">That category does not fit this kind of entry</string>
     <string name="entry_error_note_too_long">The note is longer than allowed</string>
     <string name="entry_category">Category</string>
+    <string name="entry_category_create">Create category</string>
+    <string name="entry_category_empty">No category yet. Create one to record this entry.</string>
+    <string name="entry_category_name">Category name</string>
+    <string name="entry_category_save">Save category</string>
 </resources>

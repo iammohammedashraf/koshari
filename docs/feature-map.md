@@ -1,6 +1,6 @@
 # Koshari Phase 1 feature map
 
-As of `main` at `a02a387f62828837a00af1fd8923eef3cafee29f` (5 December 2026), plus the F-128 row this change adds. Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit message or an intention.
+As of `main` at `421c15a` (5 December 2026), plus the F-020 row this change completes. Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit message or an intention.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new). The 7 LATER and 11 OUT rows are out of scope and are not listed.
 
@@ -14,7 +14,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 67 in-scope rows: **2 Done, 40 Partial, 25 Not started.**
+Current counts across the 67 in-scope rows: **3 Done, 39 Partial, 25 Not started.**
 
 ## Keeping this file current
 
@@ -34,7 +34,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-009 | Reconcile account or card balance against a real figure | IN* | Partial | ReconcileAccount UseCases.kt:351 | UseCasesTest.kt | No reconcile entry point in any screen. | none stated |
 | F-011 | Account detail: period strip, filters, search, linked items | IN | Not started | No account detail screen in app/src/main/java/.../ui (15 files, none for account detail) | - | Depends on the transaction query and filter layer, which does not exist. | none stated |
 | F-012 | Net worth with history chart and snapshots | IN* | Partial | NetWorthHistory UseCases.kt:415; Ledger.netWorth Ledger.kt:505; snapshot issuing Ledger.kt:176 | NetWorth tests in LedgerTest.kt | No chart, no snapshot screen. | none stated |
-| F-020 | Income and expense entry with date, note, category, account | IN | Partial | AddExpense UseCases.kt:48; AddIncome UseCases.kt:66; Posting.kt | UseCasesTest.kt | No entry screen, no keypad, no amount field in a transaction context. This is the next vertical slice. | none stated |
+| F-020 | Income and expense entry with date, note, category, account | IN | Done | AddExpense UseCases.kt:48; AddIncome UseCases.kt:66; Posting.kt; the form and its rules, ui/EntryFlow.kt; the screen, ui/EntryScreen.kt; inline category creation from the form (D-028); last used account remembered, settings/AppSettings.kt, settings/SettingsStore.kt | EntryFlowTest.kt, EntryScreenTest.kt, UseCasesTest.kt; both locales rendered in EntryScreenTest.kt | none. Amount entry is the plain amount field; F-021's keypad replaces it later without changing these rules. | none stated |
 | F-021 | Numeric keypad with an expression evaluator (12+30*2) | IN | Not started | No evaluator in main; AmountInput.kt handles plain amount entry only | - | Needs the evaluator in core-money with tests, then the keypad UI. | none stated |
 | F-022 | Transfers between accounts, one record, optional fee with fee account | IN* | Partial | AddTransfer UseCases.kt:88; Ledger.post/reverse Ledger.kt:187/231 | UseCasesTest.kt | No transfer screen. | none stated |
 | F-024 | Split transaction across categories | IN | Partial | AddSplitExpense UseCases.kt:369; Splits.kt | SplitsTest.kt; SplitPersistenceTest.kt | No split editor. | none stated |

@@ -48,6 +48,12 @@ data class AppSettings(
     /** Egypt starts the week on Saturday, so that is the default rather than the ISO Monday. */
     val weekStart: WeekStart = WeekStart.SATURDAY,
     val hideBalance: Boolean = false,
+    /**
+     * F-020: the account the last entry posted to. Remembering it is what makes recording several
+     * expenses in a row bearable; it is a preference, not a ledger fact, so it lives here and never
+     * in the events.
+     */
+    val lastUsedAccountId: String? = null,
     val onboardingDone: Boolean = false,
     /** Haptics on by default: a tap that answers is the expected feel of a phone app. */
     val hapticsEnabled: Boolean = true,

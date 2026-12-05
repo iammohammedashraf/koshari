@@ -58,9 +58,10 @@ import kotlinx.coroutines.withContext
  * post twice. The rules that decide whether the form is complete live in [EntryFlow], so the screen
  * only shows what it says.
  *
- * The category list is the categories that already exist. Creating one from here is deliberately not
- * built yet: that is a decision outside this screen's scope, and a form that invents categories
- * silently would be worse than one that says it needs a category.
+ * The category list is the categories that already exist, filtered to the kind being recorded. When
+ * there are none, or the right one is missing, the form offers to create one inline (D-028): a name
+ * and the kind, saved through the same use case the rest of the app uses, after which the form comes
+ * back with everything the user typed still there and the new category selected.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +89,9 @@ fun EntryScreen(
     var submitting by remember { mutableStateOf(false) }
     var saveRequested by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<List<EntryError>>(emptyList()) }
+    var creatingCategory by remember { mutableStateOf(false) }
+    var createCategoryRequested by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         ledger = withContext(Dispatchers.IO) { repo.load() }
@@ -97,11 +101,12 @@ fun EntryScreen(
     val accounts: List<Account> = current?.let(EntryFlow::selectableAccounts) ?: emptyList()
     val categories: List<Category> = current?.let { EntryFlow.selectableCategories(it, kind) } ?: emptyList()
 
-    // The first account is the default until the user picks another one, so a ledger with a single
-    // cash account needs no choice at all.
-    LaunchedEffect(accounts) {
+    // F-020: the form starts on the account the last entry used when it can still take a posting,
+    // and on the first one that can when it cannot (archived, or gone), so the default is never a
+    // dead account.
+    LaunchedEffect(accounts, settings.lastUsedAccountId) {
         if (accountId == null || accounts.none { it.id == accountId }) {
-            accountId = accounts.firstOrNull()?.id
+            accountId = current?.let { EntryFlow.defaultAccount(it, settings.lastUsedAccountId) }
         }
     }
     // Switching between expense and income changes which categories can be chosen, so a category of
@@ -122,13 +127,33 @@ fun EntryScreen(
     )
     val errors = current?.let { EntryFlow.validate(form, it) } ?: emptyList()
 
+    // D-028: the new category is created through the existing use case, then the ledger is re-read
+    // so the form sees it. Everything else the user typed stays exactly as it was, and the new
+    // category is the one selected.
+    LaunchedEffect(createCategoryRequested) {
+        if (!createCategoryRequested) return@LaunchedEffect
+        val name = newCategoryName
+        val kindToCreate = kind
+        val created = withContext(Dispatchers.IO) { EntryFlow.createCategory(repo, name, kindToCreate) }
+        if (created != null) {
+            ledger = withContext(Dispatchers.IO) { repo.load() }
+            categoryId = created.id
+        }
+        newCategoryName = ""
+        creatingCategory = false
+        createCategoryRequested = false
+    }
+
     // The posting runs in an effect rather than straight from the click: the store call is off the
     // main thread, and an effect is what Compose guarantees will finish its work and be waited for.
     LaunchedEffect(saveRequested) {
         if (!saveRequested) return@LaunchedEffect
         val outcome = withContext(Dispatchers.IO) { EntryFlow.submit(repo, form, Instant.now()) }
         when (outcome) {
-            is EntryOutcome.Posted -> onSaved()
+            is EntryOutcome.Posted -> {
+                form.accountId?.let { settingsStore.setLastUsedAccountId(it) }
+                onSaved()
+            }
             is EntryOutcome.Refused -> {
                 refused = outcome.errors
                 submitting = false
@@ -203,22 +228,51 @@ fun EntryScreen(
         }
 
         // The categories the entry can use: the ones that already exist, of the kind this entry
-        // needs. An opening balance is never a choice, and nothing is created from here.
+        // needs. An opening balance is never a choice.
         Text(stringResource(R.string.entry_category), style = MaterialTheme.typography.bodyMedium)
         if (categories.isEmpty()) {
+            // D-028: a fresh install has no categories, so the empty state says what to do rather
+            // than leaving a form that cannot be completed.
             Text(
-                stringResource(R.string.entry_error_category_missing),
+                stringResource(R.string.entry_category_empty),
                 style = MaterialTheme.typography.bodyMedium,
             )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                categories.forEach { category ->
-                    FilterChip(
-                        selected = category.id == categoryId,
-                        onClick = { categoryId = category.id },
-                        label = { Text(category.name) },
-                    )
-                }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            categories.forEach { category ->
+                FilterChip(
+                    selected = category.id == categoryId,
+                    onClick = { categoryId = category.id },
+                    label = { Text(category.name) },
+                )
+            }
+            // D-028: basic creation from the entry form, and nothing more than a name and a kind.
+            if (!creatingCategory) {
+                FilterChip(
+                    selected = false,
+                    onClick = { creatingCategory = true },
+                    label = { Text(stringResource(R.string.entry_category_create)) },
+                )
+            }
+        }
+
+        if (creatingCategory) {
+            OutlinedTextField(
+                value = newCategoryName,
+                onValueChange = { newCategoryName = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.entry_category_name)) },
+                singleLine = true,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = newCategoryName.isNotBlank(),
+                    onClick = { createCategoryRequested = true },
+                ) { Text(stringResource(R.string.entry_category_save)) }
+                TextButton(onClick = {
+                    creatingCategory = false
+                    newCategoryName = ""
+                }) { Text(stringResource(R.string.settle_cancel)) }
             }
         }
 

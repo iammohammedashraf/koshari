@@ -199,4 +199,125 @@ class EntryFlowTest {
         assertTrue(outcome is EntryOutcome.Refused)
         assertEquals(before, fx.store.load().events.size)
     }
+
+    // ---------------------------------------------------------------------------------------
+    // D-028: a category can be created from the entry form, and only that.
+    // ---------------------------------------------------------------------------------------
+
+    /** A ledger with an account and no categories at all, which is what a fresh install has. */
+    private fun emptyStore(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        AddAccount(store)("Cash", AccountKind.CASH, egp("0.00"), "o", LocalDate.of(2026, 6, 1), at)
+        return store
+    }
+
+    @Test fun `a category created for an expense counts as spending`() {
+        val fx = fixture()
+        val created = requireNotNull(EntryFlow.createCategory(fx.store, "  Coffee  ", EntryKind.EXPENSE))
+        assertEquals(CategoryKind.EXPENSE, created.kind)
+        assertEquals("Coffee", created.name)
+        assertTrue(created.countsAsSpending)
+    }
+
+    @Test fun `a category created for income does not count as spending`() {
+        val fx = fixture()
+        val created = requireNotNull(EntryFlow.createCategory(fx.store, "Refund", EntryKind.INCOME))
+        assertEquals(CategoryKind.INCOME, created.kind)
+        // AddCategory defaults countsAsSpending to true; the entry form must pass it, not inherit it.
+        assertEquals(false, created.countsAsSpending)
+    }
+
+    @Test fun `a blank category name creates nothing`() {
+        val fx = fixture()
+        val before = fx.store.load().categories.size
+        assertEquals(null, EntryFlow.createCategory(fx.store, "   ", EntryKind.EXPENSE))
+        assertEquals(before, fx.store.load().categories.size)
+    }
+
+    @Test fun `on a fresh install the form has no category, and the one it creates posts the entry`() {
+        val store = emptyStore()
+        val ledger = store.load()
+        assertEquals(emptyList<Category>(), EntryFlow.selectableCategories(ledger, EntryKind.EXPENSE))
+        val draft = EntryForm(
+            kind = EntryKind.EXPENSE,
+            amountText = "35.00",
+            accountId = EntryFlow.defaultAccount(ledger, null),
+            categoryId = null,
+            date = today,
+        )
+        assertEquals(listOf(EntryError.CATEGORY_MISSING), EntryFlow.validate(draft, ledger))
+
+        val created = requireNotNull(EntryFlow.createCategory(store, "Food", EntryKind.EXPENSE))
+        val after = store.load()
+        assertEquals(emptyList<EntryError>(), EntryFlow.validate(draft.copy(categoryId = created.id), after))
+        val outcome = EntryFlow.submit(store, draft.copy(categoryId = created.id), at)
+        assertTrue(outcome is EntryOutcome.Posted)
+        assertEquals(
+            created.id,
+            (outcome as EntryOutcome.Posted).event.legs.mapNotNull { it.categoryId }.single(),
+        )
+        assertEquals(
+            egp("35.00"),
+            store.load().spendingReport(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12))).spending,
+        )
+    }
+
+    @Test fun `creating a category posts nothing and leaves every balance alone`() {
+        val fx = fixture()
+        val before = fx.store.load()
+        EntryFlow.createCategory(fx.store, "Coffee", EntryKind.EXPENSE)
+        val after = fx.store.load()
+        assertEquals(before.events.size, after.events.size)
+        assertEquals(
+            before.accounts.keys.map { before.balanceOf(it) },
+            after.accounts.keys.map { after.balanceOf(it) },
+        )
+    }
+
+    @Test fun `the form starts on the account the last entry used`() {
+        val fx = fixture()
+        val bank = AddAccount(fx.store)("Bank", AccountKind.BANK, egp("0.00"), "o", LocalDate.of(2026, 6, 1), at)
+        val ledger = fx.store.load()
+        assertEquals(bank.id, EntryFlow.defaultAccount(ledger, bank.id))
+        // No last-used account yet, or one that no longer exists: the first live account, in the
+        // order the account list shows them.
+        assertEquals(bank.id, EntryFlow.defaultAccount(ledger, null))
+        assertEquals(bank.id, EntryFlow.defaultAccount(ledger, "gone"))
+    }
+
+    @Test fun `a last used account that was archived since falls back to one that can post`() {
+        val fx = fixture()
+        val bank = AddAccount(fx.store)("Bank", AccountKind.BANK, egp("0.00"), "o", LocalDate.of(2026, 6, 1), at)
+        fx.store.setAccountArchived(bank.id, true)
+        val ledger = fx.store.load()
+        assertEquals(fx.cashId, EntryFlow.defaultAccount(ledger, bank.id))
+        assertTrue(EntryFlow.selectableAccounts(ledger).none { it.id == bank.id })
+    }
+
+    @Test fun `an entry may be dated in the future`() {
+        val fx = fixture()
+        val later = today.plusDays(9)
+        val outcome = EntryFlow.submit(fx.store, form(fx).copy(date = later), at)
+        assertTrue(outcome is EntryOutcome.Posted)
+        assertEquals(later, (outcome as EntryOutcome.Posted).event.effectiveDate)
+    }
+
+    @Test fun `an entry to a category created from the form keeps the ledger invariants`() {
+        val fx = fixture()
+        val created = requireNotNull(EntryFlow.createCategory(fx.store, "Coffee", EntryKind.EXPENSE))
+        val before = fx.store.load()
+        val outcome = EntryFlow.submit(fx.store, form(fx, amount = "40.00").copy(categoryId = created.id), at)
+        assertTrue(outcome is EntryOutcome.Posted)
+        val after = fx.store.load()
+        // One event, one expense leg against the new category, and the account down by exactly the amount.
+        assertEquals(before.events.size + 1, after.events.size)
+        assertEquals(before.balanceOf(fx.cashId) - egp("40.00"), after.balanceOf(fx.cashId))
+        assertEquals(
+            created.id,
+            after.events.last().legs.mapNotNull { it.categoryId }.single(),
+        )
+    }
 }

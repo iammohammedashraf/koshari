@@ -150,4 +150,8 @@
     <string name="entry_error_category_wrong_kind">هذا التصنيف لا يصلح لهذا النوع من القيود</string>
     <string name="entry_error_note_too_long">الملاحظة أطول من المسموح</string>
     <string name="entry_category">التصنيف</string>
+    <string name="entry_category_create">إنشاء تصنيف</string>
+    <string name="entry_category_empty">لا يوجد تصنيف بعد. أنشئ تصنيفاً لتسجيل هذا القيد.</string>
+    <string name="entry_category_name">اسم التصنيف</string>
+    <string name="entry_category_save">حفظ التصنيف</string>
 </resources>
