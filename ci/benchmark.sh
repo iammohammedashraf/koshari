@@ -65,6 +65,17 @@ run_rule() {
     echo "::error::benchmark run '$name' failed, exit $status"
     fail=1
   fi
+  # Each rule's reports are copied out immediately: both rules write to the same connected-test
+  # output directory, so without this the second run silently overwrites the first one's failure.
+  rm -rf "$OUT/reports-$name"
+  mkdir -p "$OUT/reports-$name"
+  cp -r macrobenchmark/build/reports/androidTests/connected "$OUT/reports-$name/" 2>/dev/null || true
+  cp -r macrobenchmark/build/outputs/androidTest-results/connected "$OUT/reports-$name/" 2>/dev/null || true
+  for f in $(find "$OUT/reports-$name" -name 'TEST-*.xml' 2>/dev/null); do
+    echo "== $name report: $f"
+    grep -oE '<failure[^>]*>[^<]{0,600}' "$f" | head -5 || true
+  done
+  adb logcat -d -s TestRunner:* 2>/dev/null | tail -30 || true
   echo "::endgroup::"
 }
 
