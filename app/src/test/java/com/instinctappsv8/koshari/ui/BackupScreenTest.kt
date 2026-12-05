@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
@@ -88,6 +89,37 @@ class BackupScreenTest {
         show()
         val undo = ctx.getString(R.string.backup_undo)
         org.junit.Assert.assertEquals(0, rule.onAllNodesWithText(undo).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `the save dialog offers a clear backup and says what leaving the passphrase out means`() {
+        show()
+        rule.onNodeWithText(ctx.getString(R.string.backup_save)).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.backup_save_unencrypted))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.backup_save_unencrypted)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.backup_unencrypted_note)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `restore is not offered again while a restore is waiting to be kept or undone`() {
+        val snapshot = File(ctx.filesDir, "restore-snapshot")
+        snapshot.mkdirs()
+        File(snapshot, "previous.json").writeText("{}")
+        try {
+            show()
+            // The kept restore is read from the disk after the first frame, so the undo row is what
+            // says the screen has caught up.
+            rule.waitUntil(timeoutMillis = 10_000) {
+                rule.onAllNodesWithText(ctx.getString(R.string.backup_undo))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText(ctx.getString(R.string.backup_restore)).assertIsNotEnabled()
+        } finally {
+            snapshot.deleteRecursively()
+        }
     }
 
     @Test

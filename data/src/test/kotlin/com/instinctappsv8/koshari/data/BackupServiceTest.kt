@@ -199,6 +199,66 @@ class BackupServiceTest {
     }
 
     @Test
+    fun `a second restore is refused while the first one is waiting to be kept or undone`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val first = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(first), null)
+        assertTrue(service.takeDatabaseClosed())
+
+        // The ledger the second restore would be taken from is the one the first one installed.
+        val live1 = live()
+        val second = backupOf(live1)
+        val refusal = assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(live1, ByteArrayInputStream(second), null)
+        }
+        assertTrue(
+            refusal.message!!.contains("waiting for you to keep or undo"),
+            refusal.message!!,
+        )
+        assertFalse(service.takeDatabaseClosed(), "a refused restore never touches the live database")
+        assertEquals(egp("475.00"), LedgerStore(live1).load().balanceOf("acc-cash"))
+
+        // The kept ledger is still the one the first restore replaced, so undo still reaches it.
+        service.undoLastRestore(live1)
+        assertEquals(egp("975.00"), balanceOfLive())
+        assertFalse(service.canUndo())
+    }
+
+    @Test
+    fun `a rejected file never closes the live database, so the app keeps using it`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream("{ not a backup }".toByteArray()), null)
+        }
+        assertFalse(service.takeDatabaseClosed())
+        assertEquals(egp("975.00"), LedgerStore(db).load().balanceOf("acc-cash"))
+        db.close()
+    }
+
+    @Test
+    fun `a backup saved with a passphrase restores with it`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val out = ByteArrayOutputStream()
+        service.exportTo(src, out, appVersion = "0.1.0-phase1", passphrase = "right horse".toCharArray())
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(out.toByteArray()), "right horse".toCharArray())
+        assertTrue(service.takeDatabaseClosed())
+        assertEquals(egp("475.00"), balanceOfLive())
+        assertTrue(service.canUndo())
+        service.confirmRestore()
+    }
+
+    @Test
     fun `a selective export writes the groups the user chose`() = io {
         val db = live()
         seed(db)

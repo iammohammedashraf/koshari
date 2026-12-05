@@ -171,6 +171,10 @@
     <string name="backup_passphrase_title">تشفير هذه النسخة</string>
     <string name="backup_passphrase_explain">اختر عبارة مرور. بدونها لا يمكن فتح الملف، لا أنت ولا غيرك، فاحفظها في مكان آمن.</string>
     <string name="backup_passphrase">عبارة المرور</string>
+    <string name="backup_unencrypted_note">بدون عبارة مرور، أي شخص يجد الملف يستطيع قراءته.</string>
+    <string name="backup_save_unencrypted">حفظ بدون عبارة مرور</string>
+    <string name="backup_restore_passphrase_title">هذه النسخة مشفّرة</string>
+    <string name="backup_restore_passphrase_explain">أدخل عبارة المرور التي حُفظت بها هذه النسخة.</string>
     <string name="backup_cancel">إلغاء</string>
     <string name="backup_saved">تم حفظ النسخة الاحتياطية.</string>
     <string name="backup_restored">تمت الاستعادة. بياناتك السابقة محفوظة حتى تقرر: أبقِ البيانات المستعادة أو تراجع عن الاستعادة.</string>

@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +37,7 @@ import com.instinctappsv8.koshari.data.BackupService
 import com.instinctappsv8.koshari.data.KoshariBackup
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,7 +49,11 @@ import kotlinx.coroutines.withContext
  *
  * A restore is the one action here that can replace a ledger, so it is deliberately two-step: the
  * file is restored and the previous data is kept, and the screen then offers to keep the new data or
- * to put the old data back. Nothing is deleted until the user chooses.
+ * to put the old data back. Nothing is deleted until the user chooses, and a second restore is not
+ * offered until that choice is made, because it would overwrite the ledger being kept.
+ *
+ * The passphrase is asked for on the way out, and on the way in only when the file turns out to be
+ * encrypted: the container says whether it is, so a clear backup restores without a prompt.
  *
  * The work runs off the main thread, and a failure is reported with the container's own message
  * rather than a generic one, because "wrong passphrase" and "this file is from a newer app" need
@@ -64,10 +71,15 @@ fun BackupScreen(
     val context = LocalContext.current
     var groups by remember { mutableStateOf(KoshariBackup.Group.ALL) }
     var askingPassphrase by remember { mutableStateOf(false) }
+    var askingRestorePassphrase by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<Uri?>(null) }
     var passphrase by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var canUndo by remember { mutableStateOf(service.canUndo()) }
+    // Whether a restore is waiting to be kept or undone is a question for the disk, so the screen
+    // starts by assuming there is nothing to undo and asks once, off the main thread.
+    var canUndo by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { canUndo = withContext(Dispatchers.IO) { service.canUndo() } }
 
     val createBackup = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -87,25 +99,88 @@ fun BackupScreen(
         }
     }
 
-    val openBackup = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    /**
+     * One restore attempt.
+     *
+     * The service closes the database handle it is given just before it swaps the files, so the app
+     * has to reopen it whenever that happened, on the failure path as much as the success one. The
+     * reopen runs outside cancellation, because leaving the screen while a restore is in flight must
+     * not leave the app holding a closed database.
+     */
+    fun restoreFrom(uri: Uri, phrase: CharArray?) {
+        busy = true
+        scope.launch {
+            var text: String? = null
+            try {
+                withContext(Dispatchers.IO) { service.restore(db, uri, phrase) }
+                text = context.getString(R.string.backup_restored)
+            } catch (e: KoshariBackup.BackupException) {
+                if (e.passphraseRequired) {
+                    // The file is encrypted and nothing was typed: ask, then try the same file again.
+                    pendingRestore = uri
+                    askingRestorePassphrase = true
+                } else {
+                    text = context.getString(R.string.backup_failed, e.message ?: "")
+                }
+            } catch (e: Exception) {
+                text = context.getString(R.string.backup_failed, e.message ?: "")
+            } finally {
+                withContext(NonCancellable) {
+                    if (service.takeDatabaseClosed()) {
+                        onDataReplaced()
+                        canUndo = withContext(Dispatchers.IO) { service.canUndo() }
+                    }
+                }
+            }
+            message = text
+            passphrase = ""
+            busy = false
+        }
+    }
+
+    fun undo() {
+        busy = true
+        scope.launch {
+            val text = try {
+                withContext(Dispatchers.IO) { service.undoLastRestore(db) }
+                context.getString(R.string.backup_undone)
+            } catch (e: Exception) {
+                context.getString(R.string.backup_failed, e.message ?: "")
+            } finally {
+                withContext(NonCancellable) {
+                    if (service.takeDatabaseClosed()) {
+                        onDataReplaced()
+                        canUndo = withContext(Dispatchers.IO) { service.canUndo() }
+                    }
+                }
+            }
+            message = text
+            busy = false
+        }
+    }
+
+    fun confirm() {
         busy = true
         scope.launch {
             message = try {
                 withContext(Dispatchers.IO) {
-                    service.restore(db, uri, passphrase.takeIf { it.isNotEmpty() }?.toCharArray())
+                    service.confirmRestore()
+                    canUndo = service.canUndo()
                 }
-                canUndo = service.canUndo()
-                onDataReplaced()
-                context.getString(R.string.backup_restored)
+                context.getString(R.string.backup_confirmed)
             } catch (e: Exception) {
                 context.getString(R.string.backup_failed, e.message ?: "")
             }
-            passphrase = ""
             busy = false
         }
+    }
+
+    val openBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        passphrase = ""
+        restoreFrom(uri, null)
     }
 
     Column(
@@ -155,41 +230,22 @@ fun BackupScreen(
         ) { Text(stringResource(R.string.backup_save)) }
 
         Button(
-            enabled = !busy,
-            onClick = {
-                passphrase = ""
-                openBackup.launch(arrayOf("application/json", "text/plain", "*/*"))
-            },
+            // A restore replaces the ledger and keeps the one it replaced. A second one would
+            // overwrite that kept copy, so the user decides about the first restore before starting
+            // another.
+            enabled = !busy && !canUndo,
+            onClick = { openBackup.launch(arrayOf("application/json", "text/plain", "*/*")) },
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.backup_restore)) }
 
         if (canUndo) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = !busy,
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            message = try {
-                                withContext(Dispatchers.IO) { service.undoLastRestore(db) }
-                                canUndo = service.canUndo()
-                                onDataReplaced()
-                                context.getString(R.string.backup_undone)
-                            } catch (e: Exception) {
-                                context.getString(R.string.backup_failed, e.message ?: "")
-                            }
-                            busy = false
-                        }
-                    },
-                ) { Text(stringResource(R.string.backup_undo)) }
-                TextButton(
-                    enabled = !busy,
-                    onClick = {
-                        service.confirmRestore()
-                        canUndo = service.canUndo()
-                        message = context.getString(R.string.backup_confirmed)
-                    },
-                ) { Text(stringResource(R.string.backup_confirm)) }
+                Button(enabled = !busy, onClick = { undo() }) {
+                    Text(stringResource(R.string.backup_undo))
+                }
+                TextButton(enabled = !busy, onClick = { confirm() }) {
+                    Text(stringResource(R.string.backup_confirm))
+                }
             }
         }
 
@@ -198,12 +254,65 @@ fun BackupScreen(
 
     if (askingPassphrase) {
         AlertDialog(
-            onDismissRequest = { askingPassphrase = false },
+            onDismissRequest = { askingPassphrase = false; passphrase = "" },
             title = { Text(stringResource(R.string.backup_passphrase_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         stringResource(R.string.backup_passphrase_explain),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.backup_passphrase)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    // Encryption is optional in the container, so the screen offers the clear file
+                    // too, and says plainly what leaving the passphrase out means.
+                    Text(
+                        stringResource(R.string.backup_unencrypted_note),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(
+                        onClick = {
+                            askingPassphrase = false
+                            passphrase = ""
+                            createBackup.launch("koshari-backup.json")
+                        },
+                    ) { Text(stringResource(R.string.backup_save_unencrypted)) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = passphrase.isNotEmpty(),
+                    onClick = {
+                        askingPassphrase = false
+                        createBackup.launch("koshari-backup.json")
+                    },
+                ) { Text(stringResource(R.string.backup_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askingPassphrase = false; passphrase = "" }) {
+                    Text(stringResource(R.string.backup_cancel))
+                }
+            },
+        )
+    }
+
+    if (askingRestorePassphrase) {
+        AlertDialog(
+            onDismissRequest = {
+                askingRestorePassphrase = false
+                pendingRestore = null
+                passphrase = ""
+            },
+            title = { Text(stringResource(R.string.backup_restore_passphrase_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.backup_restore_passphrase_explain),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
@@ -219,15 +328,21 @@ fun BackupScreen(
                 TextButton(
                     enabled = passphrase.isNotEmpty(),
                     onClick = {
-                        askingPassphrase = false
-                        createBackup.launch("koshari-backup.json")
+                        val uri = pendingRestore
+                        askingRestorePassphrase = false
+                        pendingRestore = null
+                        if (uri != null) restoreFrom(uri, passphrase.toCharArray())
                     },
-                ) { Text(stringResource(R.string.backup_save)) }
+                ) { Text(stringResource(R.string.backup_restore)) }
             },
             dismissButton = {
-                TextButton(onClick = { askingPassphrase = false }) {
-                    Text(stringResource(R.string.backup_cancel))
-                }
+                TextButton(
+                    onClick = {
+                        askingRestorePassphrase = false
+                        pendingRestore = null
+                        passphrase = ""
+                    },
+                ) { Text(stringResource(R.string.backup_cancel)) }
             },
         )
     }

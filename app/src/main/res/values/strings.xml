@@ -171,6 +171,10 @@
     <string name="backup_passphrase_title">Encrypt this backup</string>
     <string name="backup_passphrase_explain">Choose a passphrase. Without it the file cannot be opened, by you or anyone else, so keep it somewhere safe.</string>
     <string name="backup_passphrase">Passphrase</string>
+    <string name="backup_unencrypted_note">Without a passphrase, anyone who finds the file can read it.</string>
+    <string name="backup_save_unencrypted">Save without a passphrase</string>
+    <string name="backup_restore_passphrase_title">This backup is encrypted</string>
+    <string name="backup_restore_passphrase_explain">Enter the passphrase this file was saved with.</string>
     <string name="backup_cancel">Cancel</string>
     <string name="backup_saved">Backup saved.</string>
     <string name="backup_restored">Restored. Your previous data is kept until you decide: keep the restored data, or undo the restore.</string>

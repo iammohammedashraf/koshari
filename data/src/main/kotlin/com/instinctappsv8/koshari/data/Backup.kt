@@ -42,9 +42,19 @@ object KoshariBackup {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
 
-    /** Any backup failure: unreadable file, newer schema, tampered hash,
-     * wrong passphrase, or data that fails the ledger integrity check. */
-    class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
+    /**
+     * Any backup failure: unreadable file, newer schema, tampered hash,
+     * wrong passphrase, or data that fails the ledger integrity check.
+     *
+     * [passphraseRequired] marks the one case the caller can answer: the file is encrypted and no
+     * passphrase was given. A screen asks for the passphrase and tries the same file again instead
+     * of showing it as a plain failure.
+     */
+    class BackupException(
+        message: String,
+        cause: Throwable? = null,
+        val passphraseRequired: Boolean = false,
+    ) : Exception(message, cause)
 
     @Serializable
     data class EncryptionHeader(
@@ -160,6 +170,18 @@ object KoshariBackup {
         // One read transaction: every table comes from the SAME ledger state,
         // so a posting that lands mid-export cannot orphan legs in the backup.
         val payload = db.runInTransaction(java.util.concurrent.Callable {
+            // F-130: once an expected income has been confirmed, its owner binding is part of the
+            // ledger rather than optional material. The confirmation event is always carried, and
+            // the integrity check refuses a protected income without its owner, so a file that left
+            // the group out would be a file that cannot be restored. The export refuses instead of
+            // writing it.
+            val owners = db.expectedIncomeDao().allOwners()
+            if (!has(Group.EXPECTED_INCOME) && owners.isNotEmpty()) {
+                throw BackupException(
+                    "this ledger has a confirmed expected income, which is part of the ledger: " +
+                        "expected income cannot be left out of a backup",
+                )
+            }
             Payload(
                 accounts = db.accountDao().all(),
                 categories = db.categoryDao().all(),
@@ -171,7 +193,7 @@ object KoshariBackup {
                 instalmentPlans = if (has(Group.PLANS)) db.planDao().allInstalmentPlans() else emptyList(),
                 instalmentRows = if (has(Group.PLANS)) db.planDao().allInstalmentRows() else emptyList(),
                 expectedIncomes = if (has(Group.EXPECTED_INCOME)) db.expectedIncomeDao().allRows() else emptyList(),
-                protectedEventOwners = if (has(Group.EXPECTED_INCOME)) db.expectedIncomeDao().allOwners() else emptyList(),
+                protectedEventOwners = if (has(Group.EXPECTED_INCOME)) owners else emptyList(),
                 debts = if (has(Group.DEBTS)) db.debtDao().allDebts() else emptyList(),
                 debtSettlements = if (has(Group.DEBTS)) db.debtDao().allSettlements() else emptyList(),
                 debtCorrections = if (has(Group.DEBTS)) db.debtDao().allCorrections() else emptyList(),
@@ -254,7 +276,12 @@ object KoshariBackup {
             json.encodeToString(JsonObject.serializer(), payload)
         } else {
             val enc = container.encryption
-            if (passphrase == null) throw BackupException("backup is encrypted: passphrase required")
+            if (passphrase == null) {
+                throw BackupException(
+                    "backup is encrypted: passphrase required",
+                    passphraseRequired = true,
+                )
+            }
             if (enc.kdf != KDF) throw BackupException("unsupported key derivation ${enc.kdf}")
             if (enc.cipher != "AES-256-GCM") {
                 throw BackupException("unsupported cipher ${enc.cipher}")

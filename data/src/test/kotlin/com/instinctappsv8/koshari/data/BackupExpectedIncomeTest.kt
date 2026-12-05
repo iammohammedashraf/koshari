@@ -120,6 +120,37 @@ class BackupExpectedIncomeTest {
         source.close(); target.close()
     }
 
+    /**
+     * F-130: the expected-income group can only be left out while nothing has been confirmed.
+     *
+     * A confirmation posts income into an account, so its event is ledger data, and the integrity
+     * check refuses a protected income without its owner. A selective file that dropped the group
+     * anyway would be a file that cannot be restored, so the export refuses to write one.
+     */
+    @Test fun a_selective_backup_cannot_leave_out_a_confirmed_expected_income() {
+        val (confirmed, _) = seeded(confirm = true)
+        val failure = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.export(
+                confirmed, appVersion = "", createdAtUtcMs = 0L, passphrase = null,
+                groups = setOf(KoshariBackup.Group.DEBTS),
+            )
+        }
+        assertTrue(
+            failure.message!!.contains("confirmed expected income"),
+            failure.message!!,
+        )
+
+        // With nothing confirmed the group is genuinely optional, and the file says so.
+        val (pending, _) = seeded(confirm = false)
+        val text = KoshariBackup.export(
+            pending, appVersion = "", createdAtUtcMs = 0L, passphrase = null,
+            groups = setOf(KoshariBackup.Group.DEBTS),
+        )
+        assertFalse(text.contains("protectedEventOwners"))
+        confirmed.close()
+        pending.close()
+    }
+
     @Test fun a_backup_without_expected_income_keeps_the_pre_1c_payload_shape_and_old_format_restores() {
         val source = newDb()
         val store = LedgerStore(source)
