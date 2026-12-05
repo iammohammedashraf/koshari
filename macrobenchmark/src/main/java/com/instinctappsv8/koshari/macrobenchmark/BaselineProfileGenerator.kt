@@ -25,7 +25,6 @@ class BaselineProfileGenerator {
     @Test
     fun profile() = rule.collect(
         packageName = PACKAGE,
-        iterations = 3,
     ) {
         pressHome()
         startActivityAndWait()
