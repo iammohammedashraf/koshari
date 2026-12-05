@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.motion
 
 import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -63,6 +64,12 @@ class MotionLaneTest {
     private val expectedDirection: String = args.getString("motionLane.expectedDirection") ?: "ltr"
 
     private fun text(id: Int) = rule.activity.getString(id)
+
+    /** A shell command run as the instrumentation's own automation, for device state, not app state. */
+    private fun shell(command: String) {
+        val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+    }
 
     private fun shot(name: String) {
         // The app's internal files dir, not external storage: the lane pulls these through
@@ -129,6 +136,14 @@ class MotionLaneTest {
             rtl,
             accountsLabel != englishAccounts,
         )
+
+        // Device state, not app state: the emulator's keyguard comes back between passes and pauses the
+        // activity, which is what leaves it unfocused and the keyboard unable to show. Wake it and
+        // dismiss the keyguard from inside the test, so the lane does not depend on how long ago the
+        // script last did it.
+        shell("input keyevent KEYCODE_WAKEUP")
+        shell("wm dismiss-keyguard")
+        rule.waitUntil(timeoutMillis = 20_000) { rule.activity.hasWindowFocus() }
 
         // Start of the journey: the seeded cash account, at 360dp, animations running.
         rule.waitUntil(timeoutMillis = 20_000) {
