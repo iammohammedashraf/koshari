@@ -1,0 +1,229 @@
+package com.instinctappsv8.koshari.motion
+
+import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
+import android.graphics.Bitmap
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import android.view.WindowInsets
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import com.instinctappsv8.koshari.MainActivity
+import com.instinctappsv8.koshari.R
+import java.io.File
+import java.io.FileOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The API 36 motion lane (Director Entry 025, step 3; docs/design/motion.md, section 8).
+ *
+ * This lane exists so a motion change is judged against evidence taken on a device with animations
+ * actually running: an effective 360dp width, the keyboard up, English LTR and Arabic RTL, with a
+ * recording and stills archived next to the test output.
+ *
+ * Two things are checked rather than assumed. The lane first asserts its own preconditions - the
+ * width is 360dp and the three animation scales are 1 - so a mis-set emulator fails here instead of
+ * quietly producing a smooth-looking recording of snap animations. And the direction it asserts is
+ * passed in from the workflow (`-e motionLane.expectedDirection`), matched against both the
+ * configuration and the strings on screen, so an app-locale command that silently did nothing shows
+ * up as a failure rather than as an English run filed under Arabic.
+ *
+ * It is diagnostic evidence, not a smoothness claim: emulator frame timing says nothing about a
+ * release build on a phone (motion.md, section 8). Frame timing proper is step 4's macrobenchmark.
+ */
+@RunWith(AndroidJUnit4::class)
+// API 36 only. Without this the API 29 smoke lane picks the class up and fails on the 360dp
+// precondition, which is a real gate turning red for a lane that does not apply to it. The test
+// also reads platform insets APIs that do not exist below 30.
+@SdkSuppress(minSdkVersion = 36)
+class MotionLaneTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val args = InstrumentationRegistry.getArguments()
+    private val localeTag: String = args.getString("motionLane.locale") ?: "en"
+    private val expectedDirection: String = args.getString("motionLane.expectedDirection") ?: "ltr"
+
+    // Each pass names its own account, so neither depends on the database being empty: the APKs stay
+    // installed between passes (pm clear is what broke window focus and with it the keyboard).
+    private val accountName: String = if (expectedDirection.equals("rtl", ignoreCase = true)) "Wallet-AR" else "Wallet-EN"
+
+    private fun text(id: Int) = rule.activity.getString(id)
+
+    /** A shell command run as the instrumentation's own automation, for device state, not app state. */
+    private fun shell(command: String) {
+        val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+    }
+
+    private fun shot(name: String) {
+        // The app's internal files dir, not external storage: the lane pulls these through
+        // `run-as`, and adb's shell user cannot read /sdcard/Android/data on Android 11+.
+        val dir = File(rule.activity.filesDir, "motion-lane/$localeTag").apply { mkdirs() }
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    // Platform insets, not the compat library: this lane only ever runs on API 36.
+    private fun imeVisible(): Boolean =
+        rule.activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) ?: false
+
+    private fun imeBottomPx(): Int =
+        rule.activity.window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+
+    private fun dismissKeyboard() {
+        val imm = rule.activity.getSystemService(InputMethodManager::class.java)
+        rule.activity.runOnUiThread {
+            imm.hideSoftInputFromWindow(rule.activity.window.decorView.windowToken, 0)
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun motion_lane_journey() {
+        // Preconditions first: this lane is worthless if the emulator handed back a different width
+        // or the platform's animator scale is zero, because every motion assertion then measures snap.
+        val config: Configuration = rule.activity.resources.configuration
+        assertEquals("effective width must be 360dp (wm size 1080x2340 at density 480)", 360, config.screenWidthDp)
+
+        val resolver = rule.activity.contentResolver
+        assertEquals(
+            "animator_duration_scale must be 1: this lane measures animation, not snap",
+            1f,
+            Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f),
+            0.001f,
+        )
+        assertEquals(
+            "transition_animation_scale must be 1",
+            1f,
+            Settings.Global.getFloat(resolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 0f),
+            0.001f,
+        )
+        assertEquals(
+            "window_animation_scale must be 1",
+            1f,
+            Settings.Global.getFloat(resolver, Settings.Global.WINDOW_ANIMATION_SCALE, 0f),
+            0.001f,
+        )
+
+        // The direction the workflow asked for, as the platform resolved it and as the app rendered it.
+        val rtl = expectedDirection.equals("rtl", ignoreCase = true)
+        assertEquals(
+            "configuration layout direction must be ${if (rtl) "RTL" else "LTR"} for locale $localeTag",
+            if (rtl) android.view.View.LAYOUT_DIRECTION_RTL else android.view.View.LAYOUT_DIRECTION_LTR,
+            config.layoutDirection,
+        )
+        // Localised text proves the app-locale switch reached the resources, not just the configuration.
+        val accountsLabel = text(R.string.nav_accounts)
+        val englishAccounts = "Accounts"
+        assertEquals(
+            "the app must render $localeTag resources; the accounts tab reads \"$accountsLabel\"",
+            rtl,
+            accountsLabel != englishAccounts,
+        )
+
+        // Device state, not app state: the emulator's keyguard comes back between passes and pauses the
+        // activity, which is what leaves it unfocused and the keyboard unable to show. Wake it and
+        // dismiss the keyguard from inside the test, so the lane does not depend on how long ago the
+        // script last did it.
+        shell("input keyevent KEYCODE_WAKEUP")
+        shell("wm dismiss-keyguard")
+        rule.waitUntil(timeoutMillis = 20_000) { rule.activity.hasWindowFocus() }
+
+        // Start of the journey: the seeded cash account, at 360dp, animations running.
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(text(R.string.accounts_show_archived)).assertExists()
+        shot("01-accounts-start")
+
+        // Open the form and put the keyboard up. The form is the screen that moved under the IME on
+        // the pinned versions (PR 75), so this is the pair worth recording with animations on.
+        rule.onNodeWithText(text(R.string.add_account_action)).performClick()
+        rule.onNodeWithText(text(R.string.add_account_title)).assertExists()
+        // The IME cannot show while the activity's window is not the focused one (a keyguard in front
+        // is the usual cause on CI), so focus is waited for rather than assumed, and named in the
+        // failure so a red lane says which of the two it was.
+        rule.waitUntil(timeoutMillis = 20_000) { rule.activity.hasWindowFocus() }
+        rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
+        // The IME is asked for twice and then polled rather than waited on once: on the emulator's
+        // software GPU it intermittently reports "onFailed at PHASE_SERVER_UPDATE_CLIENT_VISIBILITY"
+        // and shows on the retry, which a single waitUntil turns into a 20s timeout and a red lane.
+        val imm = rule.activity.getSystemService(InputMethodManager::class.java)
+        rule.activity.runOnUiThread { imm.showSoftInput(rule.activity.currentFocus, 0) }
+        var waited = 0L
+        while (!imeVisible() && waited < 45_000) {
+            if (waited == 20_000L) rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
+            rule.waitForIdle()
+            Thread.sleep(250)
+            waited += 250
+        }
+        assertTrue(
+            "the keyboard must be visible before the form is measured against it " +
+                "(window focus: ${rule.activity.hasWindowFocus()})",
+            imeVisible(),
+        )
+        shot("02-form-ime")
+
+        // The keyboard must not sit on the form's own Add button: that is what imePadding is for, and
+        // at 360dp x 780dp there is little room to hide it.
+        val addButton = rule.onNodeWithText(text(R.string.account_add)).fetchSemanticsNode()
+        val windowHeight = rule.activity.window.decorView.height
+        // A status bar's worth of tolerance, because the compose root and the window need not share an
+        // origin. The failure this catches is the keyboard covering the button by a few hundred px.
+        val keyboardTop = windowHeight - imeBottomPx() + 100
+        assertTrue(
+            "the Add button (bottom ${addButton.boundsInRoot.bottom}px) must sit above the keyboard " +
+                "(top ${keyboardTop}px) with the IME visible",
+            addButton.boundsInRoot.bottom <= keyboardTop,
+        )
+
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput(accountName)
+        rule.onAllNodes(hasSetTextAction())[1].performTextInput("150")
+        dismissKeyboard()
+        rule.onNodeWithText(text(R.string.account_add)).performScrollTo().performClick()
+
+        // The form closing is what makes the next assertion mean the row and not the kind chip.
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText(text(R.string.add_account_title)).fetchSemanticsNodes().isEmpty()
+        }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()
+        }
+        shot("03-after-save")
+
+        // A tab change: the navigation bar item's press and the destination swap, in this direction.
+        rule.onNode(hasText(text(R.string.nav_statements)) and isSelectable()).performClick()
+        rule.waitForIdle()
+        shot("04-statements")
+        rule.onNode(hasText(text(R.string.nav_accounts)) and isSelectable()).performClick()
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Any row, not exactly one: this asserts the account survived the round trip through the
+        // other destination, not how many rows the database happens to hold.
+        assertTrue(
+            "the created account must still be listed after the round trip",
+            rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+}

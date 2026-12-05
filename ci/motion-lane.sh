@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# The API 36 motion lane (Director Entry 025, step 3; docs/design/motion.md, section 8).
+#
+# Runs one instrumented journey twice on a 360dp-wide API 36 emulator with animations left ON:
+# English LTR, then Arabic RTL. Each pass gets its own screen recording, its own stills, and its
+# own test output, and the environment that produced them is written next to them, because a
+# recording without the exact device state is not evidence of anything.
+#
+# Deliberately separate from the API 29 smoke lane: that one disables animations on purpose, and
+# sharing its config would silently turn every motion check here into a check of snap behaviour.
+set -uo pipefail
+
+PKG=com.instinctappsv8.koshari
+CLASS=com.instinctappsv8.koshari.motion.MotionLaneTest
+SHOTS=(01-accounts-start 02-form-ime 03-after-save 04-statements)
+OUT=${MOTION_LANE_OUT:-$PWD/motion-lane-artifacts}
+mkdir -p "$OUT"
+
+# The 360dp width, made rather than assumed: 1080px at density 480 is 360dp x 780dp, the reference
+# width motion.md asks for. The test asserts the same number from inside the app.
+adb shell wm size 1080x2340
+adb shell wm density 480
+
+# Animations on, all three scales, and a soft keyboard even though the AVD has a hardware one.
+adb shell settings put global animator_duration_scale 1
+adb shell settings put global transition_animation_scale 1
+adb shell settings put global window_animation_scale 1
+adb shell settings put secure show_ime_with_hard_keyboard 1
+
+# A keyguard in front of the app is enough to keep the IME from ever showing: the activity's window is
+# not the focused one, InputMethodManager has no served view, and the request fails at
+# PHASE_SERVER_UPDATE_CLIENT_VISIBILITY. Wake the device, dismiss the keyguard, keep the screen on.
+adb shell input keyevent KEYCODE_WAKEUP || true
+adb shell wm dismiss-keyguard || true
+adb shell svc power stayon true || true
+adb shell settings put secure lock_screen_lock_after_timeout 0 || true
+
+# An enabled, selected IME. The lane's IME check is only meaningful if the device has one, and the
+# AOSP image has been seen to come up with none selected.
+echo "--- ime ---"
+adb shell ime list -s || true
+IME_ID=$(adb shell ime list -s 2>/dev/null | tr -d '\r' | head -1)
+if [ -n "$IME_ID" ]; then
+  adb shell ime enable "$IME_ID" > /dev/null || true
+  adb shell ime set "$IME_ID" || true
+else
+  echo "::warning::no IME is installed on this image; the IME check cannot pass"
+fi
+
+{
+  echo "commit: ${GITHUB_SHA:-$(git rev-parse HEAD)}"
+  echo "run: ${GITHUB_RUN_ID:-local} attempt ${GITHUB_RUN_ATTEMPT:-0}"
+  echo "runner: ${ImageOS:-unknown} ${ImageVersion:-}"
+  echo "--- device ---"
+  adb shell getprop ro.build.version.sdk
+  adb shell getprop ro.build.version.release
+  adb shell getprop ro.build.fingerprint
+  adb shell getprop ro.product.model
+  adb shell wm size
+  adb shell wm density
+  adb shell settings get global animator_duration_scale
+  adb shell settings get global transition_animation_scale
+  adb shell settings get global window_animation_scale
+  adb shell settings get secure show_ime_with_hard_keyboard
+  echo "--- app locale (empty until a pass sets it) ---"
+  adb shell cmd locale get-app-locales "$PKG" || true
+} 2>&1 | tee "$OUT/environment.txt"
+
+fail=0
+
+# Whether the IME actually binds to the app is the difference between "the keyboard is slow" and "the
+# keyboard cannot appear on this image", and only dumpsys tells them apart. Printed before each pass
+# and again after the test, so a red lane carries its own diagnosis.
+ime_state() {
+  echo "--- input_method ($1) ---"
+  adb shell dumpsys input_method 2>/dev/null | grep -E 'mCurMethodId|mBoundToMethod|mInputShown|mCurClient|mCurFocusedWindow' | head -8
+  adb shell dumpsys window 2>/dev/null | grep -iE 'ime|InputMethod' | head -5
+}
+
+# The APKs are built and installed once, before any locale is set, because the app's own locale is
+# keyed by package and cannot be set for a package that is not installed. connectedDebugAndroidTest
+# is then told to leave them installed, so the stills can be pulled afterwards and the second pass
+# inherits an installed app.
+gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tail -5
+
+install_apps() {
+  adb install -r -t app/build/outputs/apk/debug/app-debug.apk > /dev/null || echo "::error::could not install the app"
+  adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > /dev/null || echo "::error::could not install the test apk"
+}
+
+# The app's own external files dir is not readable by the shell user on Android 11+, so the stills
+# are pulled through run-as as the app itself. Named files, not a directory copy: a missing still
+# has to fail loudly rather than quietly shrink the evidence.
+pull_stills() {
+  local tag=$1 dir="$OUT/screenshots-$1"
+  mkdir -p "$dir"
+  for name in "${SHOTS[@]}"; do
+    adb exec-out run-as "$PKG" cat "files/motion-lane/$tag/$name.png" > "$dir/$name.png" 2>/dev/null
+    if [ ! -s "$dir/$name.png" ]; then
+      echo "::error::missing motion-lane still: $tag/$name.png"
+      rm -f "$dir/$name.png"
+      fail=1
+    fi
+  done
+}
+
+# screenrecord dies occasionally on the emulator's software GPU ("Failed to bind to texture"), and a
+# dead recorder leaves no file at all, so the start is verified rather than assumed.
+start_recording() {
+  local tag=$1 file="/sdcard/motion-$tag.mp4"
+  adb shell rm -f "$file"
+  for attempt in 1 2; do
+    adb shell screenrecord --bit-rate 4000000 --time-limit 300 "$file" > /dev/null 2>&1 &
+    REC_PID=$!
+    sleep 4
+    if [ -n "$(adb shell pidof screenrecord || true)" ]; then
+      echo "recording $tag (attempt $attempt)"
+      return 0
+    fi
+    echo "screenrecord did not start for $tag (attempt $attempt); retrying"
+    wait "$REC_PID" 2>/dev/null || true
+  done
+  echo "::error::screenrecord never started for $tag"
+  fail=1
+  return 1
+}
+
+run_pass() {
+  local tag=$1 dir=$2
+  echo "::group::motion lane - $tag ($dir)"
+  adb shell am force-stop "$PKG"
+  # No pm clear between passes: it stops the app and leaves the window unfocused, which costs the IME
+  # entirely (both passes timed out waiting for window focus when it was there). The passes are told
+  # apart by their account names instead, so neither depends on the database being empty.
+  install_apps
+  adb shell input keyevent KEYCODE_WAKEUP || true
+  adb shell wm dismiss-keyguard || true
+  adb shell svc power stayon true || true
+  # The app's own locale: this is what moves the resources and the layout direction. It needs the
+  # app's localeConfig (res/xml/locales_config.xml), which is also what makes Arabic selectable in
+  # system settings. The test asserts the direction it was told to expect, so a no-op fails loudly.
+  adb shell cmd locale set-app-locales "$PKG" --locales "$tag" || echo "::warning::set-app-locales failed for $tag"
+  adb shell am force-stop "$PKG"
+  echo "app locales now: $(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')"
+  ime_state "before $tag"
+
+  start_recording "$tag" || true
+
+  gradle --no-daemon :app:connectedDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class="$CLASS" \
+    -Pandroid.testInstrumentationRunnerArguments.motionLane.locale="$tag" \
+    -Pandroid.testInstrumentationRunnerArguments.motionLane.expectedDirection="$dir" \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
+    2>&1 | tee "$OUT/test-output-$tag.txt"
+  local status=${PIPESTATUS[0]}
+  if [ "$status" -ne 0 ]; then
+    echo "::error::motion lane failed for $tag ($dir), exit $status"
+    fail=1
+  fi
+
+  ime_state "after $tag"
+  adb shell pkill -2 screenrecord || true
+  wait "$REC_PID" 2>/dev/null || true
+  adb pull "/sdcard/motion-$tag.mp4" "$OUT/motion-$tag.mp4" || true
+  pull_stills "$tag"
+
+  rm -rf "$OUT/reports-$tag"
+  mkdir -p "$OUT/reports-$tag"
+  cp -r app/build/reports/androidTests/connected "$OUT/reports-$tag/" 2>/dev/null || true
+  cp -r app/build/outputs/androidTest-results/connected "$OUT/reports-$tag/" 2>/dev/null || true
+  # A pass that produced no recording is not evidence, whatever the test said.
+  if [ ! -s "$OUT/motion-$tag.mp4" ]; then
+    echo "::error::missing motion-lane recording: $tag"
+    fail=1
+  fi
+  echo "::endgroup::"
+}
+
+run_pass en-US ltr
+run_pass ar-EG rtl
+
+# Leave the device as the other lanes expect it, in case this runs beside them.
+adb shell wm size reset || true
+adb shell wm density reset || true
+
+ls -R "$OUT" | head -60
+exit "$fail"

@@ -74,3 +74,82 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
           retention-days: 14
+
+  # Director Entry 025, step 3: the motion lane is path-scoped, so this cheap job decides whether the
+  # emulator work below runs at all. It never fails the workflow: an unknown base means the lane runs,
+  # because a missed motion check is worse than a spare one.
+  motion-paths:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      motion: ${{ steps.filter.outputs.motion }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: filter
+        name: Scope to motion and UI changes
+        run: |
+          set -uo pipefail
+          case "${{ github.event_name }}" in
+            workflow_dispatch)
+              echo "motion=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            pull_request)
+              base="origin/${{ github.base_ref }}" ;;
+            *)
+              base="${{ github.event.before }}" ;;
+          esac
+          if ! git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
+            echo "base $base is not resolvable; running the lane"
+            echo "motion=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git diff --name-only "$base" HEAD > /tmp/changed.txt || true
+          cat /tmp/changed.txt
+          if grep -qE '^(app/src/main/java/com/instinctappsv8/koshari/ui/|app/src/main/res/|app/src/androidTest/|app/src/main/java/com/instinctappsv8/koshari/MainActivity\.kt|app/build\.gradle\.kts|build\.gradle\.kts|gradle/|gradlew|gradle\.properties|\.github/workflows/ci\.yml|ci/motion-lane\.sh)' /tmp/changed.txt; then
+            echo "motion=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "motion=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Director Entry 025, step 3: motion evidence on API 36 at an effective 360dp width, animations on,
+  # English LTR and Arabic RTL, with recordings, stills and test output archived. Diagnostic only:
+  # emulator frame timing is not a smoothness claim (docs/design/motion.md, section 8).
+  #
+  # Non-blocking by design: continue-on-error keeps a red lane visible without making it a merge gate.
+  # The API 29 smoke lane above is unchanged and keeps its animations disabled on purpose.
+  motion-lane:
+    needs: motion-paths
+    if: needs.motion-paths.outputs.motion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.9.3' }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # google_apis rather than the AOSP default image: the AOSP 16 image's LatinIME is installed and
+      # selected but never binds to the app window (ImeTracker: onFailed at
+      # PHASE_SERVER_UPDATE_CLIENT_VISIBILITY, "Ignoring showSoftInput() ... is not served"), and this
+      # lane exists to measure the form with the keyboard up.
+      - name: Motion lane (API 36, 360dp, animations on, LTR then RTL)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash ci/motion-lane.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motion-lane-artifacts
+          path: motion-lane-artifacts/
+          retention-days: 14
