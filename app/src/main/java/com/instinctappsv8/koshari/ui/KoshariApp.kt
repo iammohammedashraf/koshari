@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.SeedDefaultAccount
+import com.instinctappsv8.koshari.ui.motion.MotionHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -36,29 +37,33 @@ fun KoshariApp(repo: LedgerRepository, defaultCashAccountName: String) {
         withContext(Dispatchers.IO) { SeedDefaultAccount(repo)(defaultCashAccountName) }
         seeded = true
     }
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = {},
-                    label = { Text(stringResource(R.string.nav_accounts)) },
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = {},
-                    label = { Text(stringResource(R.string.nav_statements)) },
-                )
-            }
-        },
-    ) { inner ->
-        Box(modifier = Modifier.fillMaxSize().padding(inner)) {
-            if (seeded) {
-                when (tab) {
-                    0 -> AccountsScreen(repo)
-                    else -> CardStatementScreen(repo)
+    // The transition host (docs/design/motion.md): hosting alone shares no bounds, so the tabs
+    // below behave exactly as before until a screen opts in.
+    MotionHost {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        icon = {},
+                        label = { Text(stringResource(R.string.nav_accounts)) },
+                    )
+                    NavigationBarItem(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        icon = {},
+                        label = { Text(stringResource(R.string.nav_statements)) },
+                    )
+                }
+            },
+        ) { inner ->
+            Box(modifier = Modifier.fillMaxSize().padding(inner)) {
+                if (seeded) {
+                    when (tab) {
+                        0 -> AccountsScreen(repo)
+                        else -> CardStatementScreen(repo)
+                    }
                 }
             }
         }
