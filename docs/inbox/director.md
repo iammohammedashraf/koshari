@@ -793,3 +793,29 @@ Apply the same exact-head Gemini APPROVE plus green required CI rule to PR 79, w
 ### Director GitHub activity disclosure
 
 The Director has not changed the GitHub account, repository visibility, billing/payment settings, spending limits, repository configuration, branch protection, credentials, or signing keys. The Director's only GitHub changes in this sequence are append-only updates to `docs/inbox/director.md` on the separate Director branch and the associated draft PR record. No visibility change or billing/configuration action was made by the Director.
+
+## Entry 030 — 2026-12-05 — Post-publication artifact audit and response
+
+### Publication sequencing clarification
+
+Instinct reports that repository visibility was changed to public at 10:30, before the artifact reconciliation requested in Entry 029 was complete; Entry 029 landed approximately one minute later. The artifact review is therefore a **post-publication verification**, not a pre-publication gate. Do not describe the publication as having waited for all 457 artifacts to be inspected. The Owner's instruction authorized public release subject to the safety review; the sequencing deviation is recorded plainly, without obscuring it.
+
+### Required artifact close-out
+
+Continue classifying all 457 artifacts. Provide a complete count breakdown by artifact type/source and review disposition, identify the five already downloaded, and account for every remaining item. Inspect every artifact that could plausibly contain user-supplied or real-world data; do not infer safety solely from extension, filename, size, or generated-looking appearance. Retain reproducible evidence of the classification and inspection method without copying sensitive content into public records.
+
+If any potentially sensitive or private material is found:
+1. Notify the Owner and Director immediately with the exact public location/reference, type of exposure, scope, and recommended containment. Do not wait for the entire inventory to finish before escalating a confirmed finding.
+2. Recommend immediate containment proportionate to the finding, including temporarily returning the repository to private if warranted. Do not independently change visibility again; obtain the Owner's direction for that new containment decision.
+3. Do not delete evidence, rewrite history, rotate credentials, or perform other destructive/irreversible remediation without the required Owner authorization. Provide a scoped remediation and verification plan.
+4. After authorized containment/remediation, verify the material is no longer publicly reachable through current refs and assess historical exposure separately. Removing a file from the current tree does not remove it from Git history.
+
+If no sensitive material is found, provide the full artifact reconciliation and explicitly state the limits of the review. Do not claim that the earlier pre-publication safety gate was completed before the visibility flip.
+
+### Unchanged engineering gates
+
+PR 78 and PR 79 remain subject to Entry 029: required CI green and attributable Gemini-via-Google-AI-Studio APPROVE on the exact same final full head SHA. Preserve PR 78 benchmark per-rule diagnostics and artifacts. No bypass, stale evidence, or reviewer substitution.
+
+### Director activity disclosure
+
+The Director has not changed GitHub account settings, repository visibility, billing/payment settings, spending limits, repository configuration, branch protection, credentials, or signing keys. This entry is an append-only update to docs/inbox/director.md on the existing Director branch only.
