@@ -53,12 +53,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Resolve the comparison base
+        # A pull request compares against its base branch; a push to main compares against the
+        # commit that was there before the push, so the run validates the changes it carried.
+        # The script fails when no base can be resolved, which stops the job instead of letting
+        # the change-scoped checks skip.
+        run: |
+          set -euo pipefail
+          base=$(bash ci/resolve-docs-base.sh "${{ github.event_name }}" "${{ github.base_ref }}" "${{ github.event.before }}")
+          echo "comparison base: $base"
+          echo "DOCS_BASE=$base" >> "$GITHUB_ENV"
       - name: Documentation checks
         env:
-          # Enables the two checks that need a merge base: a relevant source change must come
-          # with its documentation, and the governance files must stay append-only.
-          DOCS_BASE: origin/${{ github.base_ref || 'main' }}
+          # Two checks need a merge base: a relevant source change must come with its
+          # documentation, and the governance files must stay append-only. CI requires the base,
+          # so a run that cannot compare its own changes fails rather than passing on nothing.
+          DOCS_REQUIRE_BASE: '1'
         run: bash ci/docs-check.sh
+      - name: Base resolution and append-only self-test
+        # Proves the checks discriminate: the same gate passes a clean append and fails an edit to
+        # an existing line, for both the pull-request and push shapes.
+        run: bash ci/docs-base-selftest.sh
       - name: About drift
         # Report-only on purpose: a network failure must never block a pull request, and the
         # description cannot be written from CI anyway.

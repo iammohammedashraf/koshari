@@ -101,6 +101,15 @@ gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
 `ci/motion-lane.sh` and `ci/benchmark.sh` are the API 36 lanes. They are path-scoped and
 non-blocking, and their frame numbers are diagnostic, never a smoothness claim.
 
+`ci/docs-check.sh` is the documentation gate: generated files must match their generator, internal
+links must resolve, the claims register must point at code and a test, and the governance files must
+stay append-only. Two of those checks need a comparison base. `ci/resolve-docs-base.sh` picks it: a
+pull request compares against its base branch, a push to `main` against the commit that was there
+before it. A run that cannot resolve a base fails instead of skipping the checks, and
+`ci/docs-base-selftest.sh` proves the gate still discriminates by passing a clean append and failing
+an edit to an existing governance line. Run it locally with `bash ci/docs-check.sh`; without a base
+it skips those two checks and says so.
+
 ## Offline-first and your data
 
 - The database lives in the app's private storage. On Android 10 and later it sits behind file-based
