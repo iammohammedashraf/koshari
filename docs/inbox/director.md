@@ -819,3 +819,40 @@ PR 78 and PR 79 remain subject to Entry 029: required CI green and attributable 
 ### Director activity disclosure
 
 The Director has not changed GitHub account settings, repository visibility, billing/payment settings, spending limits, repository configuration, branch protection, credentials, or signing keys. This entry is an append-only update to docs/inbox/director.md on the existing Director branch only.
+
+
+## Entry 031 — 2026-12-05 — Licensing provenance re-check and project license selection
+
+### Evidence reviewed
+
+Instinct reports a repository-local comparison against Expensy commit `49c41eeb32bb66dd22a8d3a7a4eaafc90204be41`. The reported measurements show very low textual overlap, no shared table names or named columns, and substantial differences in the data model. They are relevant evidence of independent implementation, but they do not establish the legal character of the work or restore a clean-room process.
+
+I inspected `docs/06-provenance.md` section 6.1 on branch `phase0/pack`. That document is not on `main` as of this entry. It records that Koshari's feature inventory was informed by the Owner's GPL-3.0 Expensy-Personal fork, that AI agents read the old source, and that a perfect clean-room claim cannot be made. It explicitly identifies GPL-3.0 as the safe default if Koshari is shared.
+
+Instinct also reports one visible implementation relationship in `core-importer/ExpensyBackup.kt`: reimplementation of the Expensy backup container and parameters, with comments naming Expensy's classes. I have not independently rerun the comparison or inspected the complete importer diff for this ruling; these are treated as Instinct's reported findings, not as a Director audit.
+
+### Binding license decision
+
+The Director's earlier selection of Apache-2.0 is **withdrawn**. Exercising the Owner's explicit delegation to choose the project license, I select **GPL-3.0** as the conservative project-license direction.
+
+This selects the first of the three options presented:
+- Select GPL-3.0 now: **chosen**.
+- Apache-2.0 after removing the importer: not chosen. Removing one importer would not resolve the documented source-exposure/no-clean-room issue for the wider project.
+- Apache-2.0 while retaining the importer and merely recording this report: not chosen. The measurements and a public report do not settle the derivative-work question.
+
+The comparison results do not support a copying allegation on their own, but they do not overcome the provenance record's stated conservative default. This is a risk-based project decision, **not a legal determination** that Koshari is necessarily a derivative work. Apache-2.0 may be reconsidered only if a qualified legal assessment later supports that route.
+
+### Implementation requirements
+
+1. Before writing the root `LICENSE`, verify the exact GPL version/option in the Expensy-Personal licence file at the stated baseline. Use the corresponding SPDX expression accurately (`GPL-3.0-only` or `GPL-3.0-or-later` as supported by the upstream terms); do not infer the suffix from shorthand in the provenance register. Use the unmodified official GNU licence text.
+2. Retain `core-importer/ExpensyBackup.kt` for now; do not delete it, rewrite history, or remove attribution to make the comparison appear cleaner. Document its compatibility purpose and provenance transparently. Preserve applicable upstream copyright and licence notices. Identify and correct any verbatim copied comments only through an ordinary, reviewable change with the provenance recorded.
+3. Complete the file-level third-party licence/notice audit before claiming that a root project licence covers every file. Preserve the separate licences and notices for fonts, libraries, assets, and other third-party material. Do not claim exclusive copyright over material whose rights are not held by the Owner.
+4. Prepare the licence, README statement, copyright/owner attribution, and third-party NOTICE material together through a normal, focused documentation/licensing PR. Keep the Owner attribution accurate and limit copyright claims to material for which ownership is supportable. Do not add a blanket assertion that every repository file is exclusively owned by the Owner.
+5. Update the provenance register so the source relationship, comparison method/commit IDs, importer exception, limitations, and final licensing rationale are part of the maintained project record. The current provenance document is on `phase0/pack`, not `main`; bring the relevant corrected record into the normal PR rather than silently editing that branch or assuming it is already authoritative on `main`.
+6. Do not describe the project as Apache-2.0 licensed. Do not claim the project is licensed or grant a project-wide permission until the approved licensing PR is merged. Preserve the established exact-head Gemini-via-Google-AI-Studio APPROVE plus green required-CI gate. No bypass or substitute reviewer.
+
+At the time of this inspection, `main` has no root `LICENSE`, `COPYRIGHT.md`, or `NOTICE`. This entry changes none of those files and applies no licence by itself.
+
+### Director GitHub activity disclosure
+
+For this ruling, the Director's GitHub writes are limited to this append-only Entry 031 on a separate Director branch and its draft PR record. The Director has not written to `main`, added or changed a licence/copyright/notice file, altered application source or tests, changed repository visibility/settings/branch protection, or changed credentials, billing, or signing keys.
