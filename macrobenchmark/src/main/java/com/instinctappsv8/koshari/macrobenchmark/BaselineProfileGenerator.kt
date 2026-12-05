@@ -34,7 +34,7 @@ class BaselineProfileGenerator {
         if (!device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 3_000) &&
             device.wait(Until.hasObject(By.text(ONBOARDING_START)), 10_000)
         ) {
-            device.findObject(By.text(ONBOARDING_START)).click()
+            clickText(ONBOARDING_START)
             device.waitForIdle()
             check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
                 "the first-run gate did not open onto the account list"
@@ -56,8 +56,25 @@ class BaselineProfileGenerator {
 
     private fun androidx.benchmark.macro.MacrobenchmarkScope.tap(label: String) {
         check(device.wait(Until.hasObject(By.text(label)), 10_000)) { "no \"$label\" control on screen" }
-        device.findObject(By.text(label)).click()
+        clickText(label)
         device.waitForIdle()
+    }
+
+    /**
+     * A click that survives a tree swap. Compose replaces the whole hierarchy when the gate opens or
+     * the destination changes, and a tap dispatched into a node that is replaced mid-gesture fails
+     * with StaleObjectException even though the tap landed. Retrying is safe because the caller waits
+     * for the screen it expects either way.
+     */
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.clickText(label: String) {
+        repeat(2) {
+            try {
+                device.findObject(By.text(label))?.click()
+                return
+            } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                device.waitForIdle()
+            }
+        }
     }
 
     private companion object {
