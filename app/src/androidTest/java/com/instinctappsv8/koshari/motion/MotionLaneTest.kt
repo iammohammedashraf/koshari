@@ -174,6 +174,14 @@ class MotionLaneTest {
         // script last did it.
         awaitFocus(required = false)
 
+        // F-125: a fresh install opens on the onboarding. Walk it the way a user does, so the lane
+        // records the screens it is about rather than the first-run chooser.
+        val onboardingStart = text(R.string.onboarding_start)
+        if (rule.onAllNodesWithText(onboardingStart).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithText(onboardingStart).performScrollTo().performClick()
+            rule.waitForIdle()
+        }
+
         // Start of the journey: the seeded cash account, at 360dp, animations running.
         rule.waitUntil(timeoutMillis = 20_000) {
             rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()

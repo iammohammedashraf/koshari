@@ -35,6 +35,10 @@ class MotionBenchmarkTest {
     @get:Rule
     val rule = MacrobenchmarkRule()
 
+    // Only saves the wait: the gate's own record is the app's preference, which survives the process
+    // kills between iterations. This says "the first iteration already walked it".
+    private var onboardingPassed = false
+
     @Test
     fun accounts_to_statements_and_back() = rule.measureRepeated(
         packageName = PACKAGE,
@@ -43,6 +47,14 @@ class MotionBenchmarkTest {
         setupBlock = {
             // Only the starting position. The launch is the first thing in the measured block.
             pressHome()
+            // F-125 puts the first-run gate in front of a fresh install, and this journey measures the
+            // account list. The gate is walked here, once, in the setup block: outside the measured
+            // block, and the flag it writes lives in the app's own preferences, so every measured
+            // launch - the first one and the four after it - begins on the account list.
+            if (!onboardingPassed) {
+                passOnboarding()
+                onboardingPassed = true
+            }
         },
     ) {
         startActivityAndWait()
@@ -62,10 +74,48 @@ class MotionBenchmarkTest {
         }
     }
 
+    /**
+     * Walks the first-run gate the way a user does. The probe for the account list comes first, so an
+     * install that is already past the gate does not sit out the full wait for a button that is not
+     * there.
+     */
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.passOnboarding() {
+        startActivityAndWait()
+        if (!device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 3_000) &&
+            device.wait(Until.hasObject(By.text(ONBOARDING_START)), 10_000)
+        ) {
+            clickText(ONBOARDING_START)
+            device.waitForIdle()
+            // The click is only half the work: the gate's record has to reach disk before the harness
+            // kills the process, so the wait is for the screen the gate opens rather than a pause.
+            check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
+                "the first-run gate did not open onto the account list"
+            }
+        }
+        pressHome()
+    }
+
     private fun androidx.benchmark.macro.MacrobenchmarkScope.tap(label: String) {
         check(device.wait(Until.hasObject(By.text(label)), 10_000)) { "no \"$label\" control on screen" }
-        device.findObject(By.text(label)).click()
+        clickText(label)
         device.waitForIdle()
+    }
+
+    /**
+     * A click that survives a tree swap. Compose replaces the whole hierarchy when the gate opens or
+     * the destination changes, and a tap dispatched into a node that is replaced mid-gesture fails
+     * with StaleObjectException even though the tap landed. Retrying is safe because the caller waits
+     * for the screen it expects either way; without this the run died on the first-run gate's button.
+     */
+    private fun androidx.benchmark.macro.MacrobenchmarkScope.clickText(label: String) {
+        repeat(2) {
+            try {
+                device.findObject(By.text(label))?.click()
+                return
+            } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                device.waitForIdle()
+            }
+        }
     }
 
     private companion object {
@@ -73,5 +123,6 @@ class MotionBenchmarkTest {
         const val ACCOUNTS_TAB = "Accounts"
         const val STATEMENTS_TAB = "Statements"
         const val SEEDED_ACCOUNT = "Cash"
+        const val ONBOARDING_START = "Start"
     }
 }

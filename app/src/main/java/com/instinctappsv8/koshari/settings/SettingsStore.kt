@@ -1,0 +1,88 @@
+package com.instinctappsv8.koshari.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Where the user's settings live (F-120, F-124, F-125).
+ *
+ * A settings screen that writes into a store nothing reads is a control that lies, so the store is
+ * the single source: the theme, the digits, the hidden balances and the first-run flag all read
+ * from here, and every write is persisted before the flow changes.
+ *
+ * Persistence is SharedPreferences on purpose. The values are six small primitives that must be
+ * readable before the first composition and before the database opens (the locale has to be applied
+ * in attachBaseContext), and that is the case SharedPreferences exists for. Nothing here holds money
+ * or anything that belongs in the ledger.
+ */
+interface SettingsStore {
+    val settings: StateFlow<AppSettings>
+    fun setTheme(value: ThemeChoice)
+    fun setLanguage(value: LanguageChoice)
+    fun setDigits(value: Digits)
+    fun setWeekStart(value: WeekStart)
+    fun setHideBalance(value: Boolean)
+    fun finishOnboarding()
+}
+
+class PrefsSettingsStore(
+    context: Context,
+    fileName: String = FILE,
+) : SettingsStore {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+    private val state = MutableStateFlow(read())
+    override val settings: StateFlow<AppSettings> = state.asStateFlow()
+
+    private fun read(): AppSettings = AppSettings(
+        theme = enumOf(prefs.getString(KEY_THEME, null), ThemeChoice.SYSTEM),
+        language = enumOf(prefs.getString(KEY_LANGUAGE, null), LanguageChoice.SYSTEM),
+        digits = enumOf(prefs.getString(KEY_DIGITS, null), Digits.FOLLOW_LANGUAGE),
+        weekStart = enumOf(prefs.getString(KEY_WEEK_START, null), WeekStart.SATURDAY),
+        hideBalance = prefs.getBoolean(KEY_HIDE_BALANCE, false),
+        onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
+    )
+
+    private inline fun <reified T : Enum<T>> enumOf(raw: String?, fallback: T): T =
+        raw?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: fallback
+
+    private fun write(next: AppSettings) {
+        prefs.edit()
+            .putString(KEY_THEME, next.theme.name)
+            .putString(KEY_LANGUAGE, next.language.name)
+            .putString(KEY_DIGITS, next.digits.name)
+            .putString(KEY_WEEK_START, next.weekStart.name)
+            .putBoolean(KEY_HIDE_BALANCE, next.hideBalance)
+            .putBoolean(KEY_ONBOARDING_DONE, next.onboardingDone)
+            .apply()
+        state.value = next
+    }
+
+    override fun setTheme(value: ThemeChoice) = write(state.value.copy(theme = value))
+    override fun setLanguage(value: LanguageChoice) = write(state.value.copy(language = value))
+    override fun setDigits(value: Digits) = write(state.value.copy(digits = value))
+    override fun setWeekStart(value: WeekStart) = write(state.value.copy(weekStart = value))
+    override fun setHideBalance(value: Boolean) = write(state.value.copy(hideBalance = value))
+    override fun finishOnboarding() = write(state.value.copy(onboardingDone = true))
+
+    companion object {
+        const val FILE = "koshari_settings"
+        const val KEY_THEME = "theme"
+        const val KEY_LANGUAGE = "language"
+        const val KEY_DIGITS = "digits"
+        const val KEY_WEEK_START = "week_start"
+        const val KEY_HIDE_BALANCE = "hide_balance"
+        const val KEY_ONBOARDING_DONE = "onboarding_done"
+
+        /** The saved language, readable before the store is built (see SettingsLocales). */
+        fun savedLanguage(context: Context, fileName: String = FILE): LanguageChoice {
+            val prefs = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_LANGUAGE, null)
+            return LanguageChoice.entries.firstOrNull { it.name == raw } ?: LanguageChoice.SYSTEM
+        }
+    }
+}

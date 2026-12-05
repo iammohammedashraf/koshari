@@ -1,0 +1,72 @@
+package com.instinctappsv8.koshari.settings
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * The settings a user can change (F-120, F-124), and the pure rules that turn them into behaviour.
+ *
+ * Every value here is stored, so every value here has to do something: a preference that is kept
+ * and never read is the defect this file exists to avoid. The rules are pure functions rather than
+ * screen code so they can be tested without a device.
+ *
+ * The currency is deliberately not a choice. 1.0 is EGP only (P-12), and the screen shows that as a
+ * fact rather than as a control the user could set to something the app cannot honour.
+ */
+enum class ThemeChoice { SYSTEM, LIGHT, DARK, AMOLED }
+
+/**
+ * The app's language. SYSTEM follows the device, which is what an Arabic phone will pick anyway;
+ * the explicit choices are for a user who wants the app in one language regardless of the phone.
+ */
+enum class LanguageChoice(val tag: String?) {
+    SYSTEM(null),
+    ENGLISH("en"),
+    ARABIC("ar"),
+}
+
+/**
+ * How digits are drawn. FOLLOW_LANGUAGE keeps the D-026 convention (Arabic shows Arabic-Indic
+ * digits, English shows Western ones); the explicit choices exist because a reader of Arabic may
+ * still prefer Western digits for money.
+ */
+enum class Digits { FOLLOW_LANGUAGE, WESTERN, ARABIC_INDIC }
+
+/** The first day of the week, for every surface that draws a week. */
+enum class WeekStart(val day: DayOfWeek) {
+    SATURDAY(DayOfWeek.SATURDAY),
+    SUNDAY(DayOfWeek.SUNDAY),
+    MONDAY(DayOfWeek.MONDAY),
+}
+
+data class AppSettings(
+    val theme: ThemeChoice = ThemeChoice.SYSTEM,
+    val language: LanguageChoice = LanguageChoice.SYSTEM,
+    val digits: Digits = Digits.FOLLOW_LANGUAGE,
+    /** Egypt starts the week on Saturday, so that is the default rather than the ISO Monday. */
+    val weekStart: WeekStart = WeekStart.SATURDAY,
+    val hideBalance: Boolean = false,
+    val onboardingDone: Boolean = false,
+)
+
+/** Whether the dark colour scheme applies, given the choice and what the system currently says. */
+fun isDarkTheme(choice: ThemeChoice, systemDark: Boolean): Boolean = when (choice) {
+    ThemeChoice.SYSTEM -> systemDark
+    ThemeChoice.LIGHT -> false
+    ThemeChoice.DARK, ThemeChoice.AMOLED -> true
+}
+
+/** AMOLED means a true black background, which is the whole reason the option exists. */
+fun usesBlackBackground(choice: ThemeChoice): Boolean = choice == ThemeChoice.AMOLED
+
+/** Whether an amount is drawn in Arabic-Indic digits, given the choice and the language on screen. */
+fun usesArabicIndicDigits(digits: Digits, language: String): Boolean = when (digits) {
+    Digits.FOLLOW_LANGUAGE -> language == "ar"
+    Digits.WESTERN -> false
+    Digits.ARABIC_INDIC -> true
+}
+
+/** The first day of the week that contains [date], under the user's choice. */
+fun startOfWeek(date: LocalDate, weekStart: WeekStart): LocalDate =
+    date.with(TemporalAdjusters.previousOrSame(weekStart.day))

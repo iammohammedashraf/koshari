@@ -14,7 +14,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 67 in-scope rows: **0 Done, 38 Partial, 29 Not started.**
+Current counts across the 67 in-scope rows: **2 Done, 39 Partial, 26 Not started.**
 
 ## Keeping this file current
 
@@ -81,9 +81,9 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-106 | Excel export | IN | Not started | No export code; KoshariBackup exports JSON only, Backup.kt:106 | - | Needs a writer and a share flow. | none stated |
 | F-107 | PDF statement export | IN | Not started | Nothing in main | - | Needs a renderer and a share flow. | none stated |
 | F-108 | CSV export | IN (new) | Not started | No CSV writer in main; KoshariBackup exports JSON only, Backup.kt:106 | - | Needs a CSV writer, a share flow and a column contract (depends on F-020's list surface). | F-020 |
-| F-120 | Theme: system, light, dark, AMOLED | IN | Not started | Material theme is applied in MainActivity.kt; no user setting | - | Needs a settings store and a theme selector. | none stated |
-| F-124 | Language, number format, week start, default currency, hide balance | IN | Not started | Locale config and Arabic resources exist, res/xml/locales_config.xml; no settings store | - | Needs a settings store; number formatting already centralised in MoneyText.kt. | none stated |
-| F-125 | Onboarding | IN | Not started | Nothing in main | - | Depends on settings and the first-run flow. | none stated |
+| F-120 | Theme: system, light, dark, AMOLED | IN | Done | ThemeChoice and isDarkTheme, settings/AppSettings.kt:17; persisted store, settings/SettingsStore.kt:31; three schemes with AMOLED as dark plus a black background and surface, ui/theme/KoshariTheme.kt:25; selector, ui/SettingsScreen.kt:42; applied at the root, MainActivity.kt:44 | AppSettingsTest.kt, SettingsStoreTest.kt, SettingsScreenTest.kt | none | none stated |
+| F-124 | Language, number format, week start, default currency, hide balance | IN | Partial | Per-app locale in settings/SettingsLocales.kt:21 (LocaleManager on API 33+, resources in attachBaseContext below); Digits read by ui/MoneyText.kt:29; WeekStart with startOfWeek, settings/AppSettings.kt:71; hideBalance masks every amount, ui/MoneyText.kt:26; currency stated as EGP-only rather than chosen, ui/SettingsScreen.kt:134 | AppSettingsTest.kt, SettingsStoreTest.kt, SettingsScreenTest.kt, DisplaySettingsTest.kt | Week start is stored and has a tested helper, but no weekly surface reads it until the calendar (F-101); the currency is fixed by P-12 rather than chosen. | none stated |
+| F-125 | Onboarding | IN | Done | First-run screen with language and theme, ui/OnboardingScreen.kt:36; onboardingDone gate in ui/KoshariApp.kt:53 | OnboardingTest.kt, SettingsStoreTest.kt | none | none stated |
 | F-126 | Customisable Home dashboard | IN | Not started | KoshariApp.kt has a fixed shell | - | Deliberately after the transaction surface exists. | none stated |
 | F-127 | Customisable bottom navigation | IN | Not started | Held by D-020: temporary Accounts/Statements navigation stays | - | Do not pull forward. | none stated |
 | F-128 | Haptics, daily reminder, notification channels | IN | Not started | No notification or haptic code in main | - | Prerequisite for F-045, F-067, F-084. | F-045, F-067, F-084 |
