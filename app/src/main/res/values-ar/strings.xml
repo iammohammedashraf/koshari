@@ -112,4 +112,17 @@
     <string name="notification_channel_daily_reminder_help">تذكير مرة واحدة يوميًا لتسجيل مصروفاتك.</string>
     <string name="notification_daily_reminder_title">سجّل مصروف اليوم</string>
     <string name="notification_daily_reminder_text">دقيقة الآن توفّر عليك جمع الفواتير لاحقًا.</string>
+    <string name="insights_open">التحليلات</string>
+    <string name="insights_title">التحليلات</string>
+    <string name="insights_close">تم</string>
+    <string name="insights_previous_month">الشهر السابق</string>
+    <string name="insights_next_month">الشهر التالي</string>
+    <string name="insights_spending">المصروفات</string>
+    <string name="insights_income">الدخل</string>
+    <string name="insights_empty">لا يوجد شيء مسجّل في هذا الشهر.</string>
+    <string name="insights_by_category">حسب التصنيف</string>
+    <string name="insights_trend">آخر ستة أشهر</string>
+    <string name="insights_share">%1$d٪</string>
+    <string name="insights_drill_title">%1$s شهرًا بشهر</string>
+    <string name="insights_all_categories">كل التصنيفات</string>
 </resources>

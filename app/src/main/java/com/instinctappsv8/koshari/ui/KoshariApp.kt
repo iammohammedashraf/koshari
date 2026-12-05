@@ -43,6 +43,7 @@ fun KoshariApp(
     val haptics = rememberHaptics(settings)
     var tab by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var showInsights by remember { mutableStateOf(false) }
     var seeded by remember { mutableStateOf(false) }
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
@@ -57,6 +58,14 @@ fun KoshariApp(
             onStart = {},
             onLanguageChanged = onLanguageChanged,
         )
+        return
+    }
+
+    // Insights opens over the shell for the same reason Settings does: D-020 keeps the two
+    // destinations until F-127 replaces the navigation, so a report is reached from the account
+    // list rather than becoming a third tab.
+    if (showInsights) {
+        InsightsScreen(repo = repo, onClose = { showInsights = false })
         return
     }
 
@@ -96,7 +105,11 @@ fun KoshariApp(
         Box(modifier = Modifier.fillMaxSize().padding(inner)) {
             if (seeded) {
                 when (tab) {
-                    0 -> AccountsScreen(repo = repo, onOpenSettings = { showSettings = true })
+                    0 -> AccountsScreen(
+                        repo = repo,
+                        onOpenSettings = { showSettings = true },
+                        onOpenInsights = { showInsights = true },
+                    )
                     else -> CardStatementScreen(repo)
                 }
             }
