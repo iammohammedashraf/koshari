@@ -27,6 +27,14 @@ adb shell settings put global transition_animation_scale 1
 adb shell settings put global window_animation_scale 1
 adb shell settings put secure show_ime_with_hard_keyboard 1
 
+# A keyguard in front of the app is enough to keep the IME from ever showing: the activity's window is
+# not the focused one, InputMethodManager has no served view, and the request fails at
+# PHASE_SERVER_UPDATE_CLIENT_VISIBILITY. Wake the device, dismiss the keyguard, keep the screen on.
+adb shell input keyevent KEYCODE_WAKEUP || true
+adb shell wm dismiss-keyguard || true
+adb shell svc power stayon true || true
+adb shell settings put secure lock_screen_lock_after_timeout 0 || true
+
 # An enabled, selected IME. The lane's IME check is only meaningful if the device has one, and the
 # AOSP image has been seen to come up with none selected.
 echo "--- ime ---"
@@ -121,6 +129,7 @@ run_pass() {
   local tag=$1 dir=$2
   echo "::group::motion lane - $tag ($dir)"
   adb shell am force-stop "$PKG"
+  adb shell wm dismiss-keyguard || true
   install_apps
   # The app's own locale: this is what moves the resources and the layout direction. It needs the
   # app's localeConfig (res/xml/locales_config.xml), which is also what makes Arabic selectable in

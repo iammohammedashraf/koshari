@@ -141,6 +141,10 @@ class MotionLaneTest {
         // the pinned versions (PR 75), so this is the pair worth recording with animations on.
         rule.onNodeWithText(text(R.string.add_account_action)).performClick()
         rule.onNodeWithText(text(R.string.add_account_title)).assertExists()
+        // The IME cannot show while the activity's window is not the focused one (a keyguard in front
+        // is the usual cause on CI), so focus is waited for rather than assumed, and named in the
+        // failure so a red lane says which of the two it was.
+        rule.waitUntil(timeoutMillis = 10_000) { rule.activity.hasWindowFocus() }
         rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
         // The IME is asked for twice and then polled rather than waited on once: on the emulator's
         // software GPU it intermittently reports "onFailed at PHASE_SERVER_UPDATE_CLIENT_VISIBILITY"
@@ -154,7 +158,11 @@ class MotionLaneTest {
             Thread.sleep(250)
             waited += 250
         }
-        assertTrue("the keyboard must be visible before the form is measured against it", imeVisible())
+        assertTrue(
+            "the keyboard must be visible before the form is measured against it " +
+                "(window focus: ${rule.activity.hasWindowFocus()})",
+            imeVisible(),
+        )
         shot("02-form-ime")
 
         // The keyboard must not sit on the form's own Add button: that is what imePadding is for, and
