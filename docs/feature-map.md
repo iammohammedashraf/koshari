@@ -1,6 +1,6 @@
 # Koshari Phase 1 feature map
 
-As of `main` at `b59daa1aaf161625c81f21c011ac80906aba690f` (5 December 2026). Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit message or an intention.
+As of `main` at `a02a387f62828837a00af1fd8923eef3cafee29f` (5 December 2026), plus the F-128 row this change adds. Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit message or an intention.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new). The 7 LATER and 11 OUT rows are out of scope and are not listed.
 
@@ -14,7 +14,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 67 in-scope rows: **2 Done, 39 Partial, 26 Not started.**
+Current counts across the 67 in-scope rows: **2 Done, 40 Partial, 25 Not started.**
 
 ## Keeping this file current
 
@@ -26,7 +26,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | F-001 | Cash, bank, wallet and savings accounts; opening balance; colour; order; archive | IN | Partial | AccountKind CASH/BANK/WALLET/SAVINGS/DEPOSIT, Model.kt:12; Account fields and archived flag, Model.kt:14; AddAccount UseCases.kt:118; ArchiveAccount UseCases.kt:425; AccountsScreen.kt; AddAccountFlow.kt | AddAccountFlowTest.kt, SeedDefaultAccountTest.kt | No colour, no user-defined order. Archive is engine-only: no archive action in the UI. | none stated |
 | F-002 | Debit card linked to a bank account, shares its balance | IN* | Partial | CARD kind Model.kt:12; Cards.kt; CardStatements.kt; CardStatementScreen.kt | CardCyclePersistenceTest.kt | No debit-card-as-view-of-the-linked-account model; no link between a card and a bank account in Account. | none stated |
-| F-003 | Credit cards: limit, statement day, due day, minimum payment, reminders | IN* | Partial | creditLimit/statementDay/dueDay on Account Model.kt:14; SetCardCycle UseCases.kt:532; SetStatementMinimum UseCases.kt:579; GetCardStatement UseCases.kt:598; IssueStatement UseCases.kt:616; CardStatements.kt; CardStatementScreen.kt | - | Reminders absent (no notification code anywhere in main). Minimum-payment UI not present. | none stated |
+| F-003 | Credit cards: limit, statement day, due day, minimum payment, reminders | IN* | Partial | creditLimit/statementDay/dueDay on Account Model.kt:14; SetCardCycle UseCases.kt:532; SetStatementMinimum UseCases.kt:579; GetCardStatement UseCases.kt:598; IssueStatement UseCases.kt:616; CardStatements.kt; CardStatementScreen.kt | - | No card reminder is scheduled yet: the notification channel and the daily reminder exist (F-128), the statement-cycle reminder does not. Minimum-payment UI not present. | none stated |
 | F-004 | Pay-later accounts (Valu, Fawry+) with parent link and grouping | IN | Partial | PAYLATER kind Model.kt:12; AddCardPurchase UseCases.kt:386; Debts.kt | DebtPersistenceTest.kt | Parent link and grouping not confirmed in the Account model; treat as unverified rather than present. | none stated |
 | F-005 | Mobile wallet phone number field | IN | Not started | Account has no phone field, Model.kt:14-24 | - | Needs a field, a migration and the add-account input. | none stated |
 | F-006 | Exclude account from totals / from bank total | IN | Not started | No exclusion flag in Account, Model.kt:14; no reference in Ledger totals, Ledger.kt:505 | - | Needs a flag, migration and every total to honour it. | none stated |
@@ -86,7 +86,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-125 | Onboarding | IN | Done | First-run screen with language and theme, ui/OnboardingScreen.kt:36; onboardingDone gate in ui/KoshariApp.kt:53 | OnboardingTest.kt, SettingsStoreTest.kt | none | none stated |
 | F-126 | Customisable Home dashboard | IN | Not started | KoshariApp.kt has a fixed shell | - | Deliberately after the transaction surface exists. | none stated |
 | F-127 | Customisable bottom navigation | IN | Not started | Held by D-020: temporary Accounts/Statements navigation stays | - | Do not pull forward. | none stated |
-| F-128 | Haptics, daily reminder, notification channels | IN | Not started | No notification or haptic code in main | - | Prerequisite for F-045, F-067, F-084. | F-045, F-067, F-084 |
+| F-128 | Haptics, daily reminder, notification channels | IN | Partial | Daily reminder on/off and time in AppSettings.kt:60, persisted in SettingsStore.kt:31; the schedule rule (next occurrence strictly after now, one-shot re-armed by the worker) in reminders/DailyReminderScheduler.kt:41 and reminders/DailyReminderWorker.kt:20; channel and notification in notifications/KoshariNotifications.kt:31, created on every start, MainActivity.kt:60; POST_NOTIFICATIONS requested when the reminder is switched on, MainActivity.kt:47; haptics gate in ui/Haptics.kt:22, used at the shell's navigation ui/KoshariApp.kt:79, the settings switches ui/SettingsScreen.kt:119 and the onboarding's Start ui/OnboardingScreen.kt:92 | DailyReminderSchedulerTest.kt, KoshariNotificationsTest.kt, HapticsTest.kt, AppSettingsTest.kt, SettingsStoreTest.kt, SettingsScreenTest.kt | Haptics are wired at navigation, the settings switches and Start, not yet at the form save and error moments; one channel exists, and the alerts that will use the others (F-045, F-067, F-084) are not built. WorkManager's own enqueue is not unit-tested: the decision it is handed is. | F-045, F-067, F-084 |
 | F-130 | JSON backup, encrypted backup, selective backup, restore, undo | IN* | Partial | KoshariBackup.export Backup.kt:106; restore :182; schema-backed store LedgerStore.kt | BackupTest.kt, BackupExpectedIncomeTest.kt | No backup screen; encrypted and selective backup not confirmed in code. | none stated |
 | F-131 | Scheduled auto-backup to a chosen local folder | IN | Not started | Nothing in main | - | Depends on F-130's screen and the storage-access flow. | F-130 |
 | F-132 | Importer for the legacy backup format | IN | Partial | Importer.kt; LegacyBackup.kt | ImporterTest.kt (524 lines) | Engine only; no import screen. | none stated |

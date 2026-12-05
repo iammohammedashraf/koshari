@@ -39,6 +39,7 @@ fun OnboardingScreen(
     onLanguageChanged: () -> Unit = {},
 ) {
     val settings by settingsStore.settings.collectAsState()
+    val haptics = rememberHaptics(settings)
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -89,6 +90,7 @@ fun OnboardingScreen(
 
         Button(
             onClick = {
+                haptics.confirm()
                 settingsStore.finishOnboarding()
                 onStart()
             },

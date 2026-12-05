@@ -103,4 +103,13 @@
     <string name="onboarding_language">اختر لغتك</string>
     <string name="onboarding_theme">اختر المظهر</string>
     <string name="onboarding_start">ابدأ</string>
+    <string name="settings_haptics">الاهتزاز</string>
+    <string name="settings_haptics_help">اهتزازة قصيرة عند التنقل بين الشاشات وعند حفظ شيء.</string>
+    <string name="settings_reminder">تذكير يومي</string>
+    <string name="settings_reminder_help">إشعار واحد كل يوم، في الوقت الذي تختاره، لتسجيل ما أنفقته.</string>
+    <string name="settings_reminder_time">وقت التذكير</string>
+    <string name="notification_channel_daily_reminder">تذكير يومي</string>
+    <string name="notification_channel_daily_reminder_help">تذكير مرة واحدة يوميًا لتسجيل مصروفاتك.</string>
+    <string name="notification_daily_reminder_title">سجّل مصروف اليوم</string>
+    <string name="notification_daily_reminder_text">دقيقة الآن توفّر عليك جمع الفواتير لاحقًا.</string>
 </resources>

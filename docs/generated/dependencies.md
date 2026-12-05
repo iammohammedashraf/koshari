@@ -61,6 +61,7 @@ authority for that wider list.
 | `implementation` | `androidx.compose.animation:animation` |
 | `implementation` | `androidx.compose.material3:material3` |
 | `implementation` | `androidx.activity:activity-compose:1.13.0` |
+| `implementation` | `androidx.work:work-runtime:2.10.0` |
 | `testImplementation` | `junit:junit:4.13.2` |
 | `testImplementation` | `org.robolectric:robolectric:4.15.1` |
 | `testImplementation` | `androidx.test:core:1.6.1` |

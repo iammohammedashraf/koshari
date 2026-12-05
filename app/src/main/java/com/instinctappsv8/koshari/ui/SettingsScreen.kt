@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -29,9 +31,10 @@ import com.instinctappsv8.koshari.settings.LanguageChoice
 import com.instinctappsv8.koshari.settings.SettingsStore
 import com.instinctappsv8.koshari.settings.ThemeChoice
 import com.instinctappsv8.koshari.settings.WeekStart
+import java.util.Locale
 
 /**
- * F-120 and F-124: the settings a user can change.
+ * F-120, F-124 and F-128: the settings a user can change.
  *
  * Every control here writes to the store the rest of the app reads, so nothing on this screen is
  * decorative. The currency is shown as a fact, not a control: 1.0 is EGP only (P-12), and a picker
@@ -47,6 +50,8 @@ fun SettingsScreen(
     onLanguageChanged: () -> Unit = {},
 ) {
     val settings by settingsStore.settings.collectAsState()
+    val haptics = rememberHaptics(settings)
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -111,27 +116,63 @@ fun SettingsScreen(
 
         HorizontalDivider()
 
-        // The whole row toggles, not just the switch: a label beside a switch that does nothing when
-        // tapped is a control that half-works, and it is the first thing a screen reader lands on.
+        ToggleRow(
+            title = stringResource(R.string.settings_hide_balance),
+            help = stringResource(R.string.settings_hide_balance_help),
+            checked = settings.hideBalance,
+            onCheckedChange = {
+                settingsStore.setHideBalance(it)
+                haptics.tap()
+            },
+        )
+
+        HorizontalDivider()
+
+        ToggleRow(
+            title = stringResource(R.string.settings_haptics),
+            help = stringResource(R.string.settings_haptics_help),
+            checked = settings.hapticsEnabled,
+            onCheckedChange = {
+                // The switch is felt as it moves: a haptics setting that cannot be felt while being
+                // switched on is asking the user to take it on trust.
+                settingsStore.setHapticsEnabled(it)
+                if (it) haptics.tap()
+            },
+        )
+
+        HorizontalDivider()
+
+        ToggleRow(
+            title = stringResource(R.string.settings_reminder),
+            help = stringResource(R.string.settings_reminder_help),
+            checked = settings.reminderEnabled,
+            onCheckedChange = {
+                settingsStore.setReminderEnabled(it)
+                haptics.tap()
+            },
+        )
+
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(
-                    value = settings.hideBalance,
-                    onValueChange = { settingsStore.setHideBalance(it) },
-                    role = Role.Switch,
-                ),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.settings_hide_balance), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    stringResource(R.string.settings_hide_balance_help),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+            Text(stringResource(R.string.settings_reminder_time), style = MaterialTheme.typography.titleMedium)
+            // The platform picker on purpose: it is the dialog the user's own phone uses for a time,
+            // in their language and their 12- or 24-hour convention, and it needs no state of ours.
+            Button(
+                onClick = {
+                    TimePickerDialog(
+                        context,
+                        { _, hour, minute -> settingsStore.setReminderTime(hour, minute) },
+                        settings.reminderHour,
+                        settings.reminderMinute,
+                        true,
+                    ).show()
+                },
+            ) {
+                Text(reminderTimeLabel(settings.reminderHour, settings.reminderMinute))
             }
-            Switch(checked = settings.hideBalance, onCheckedChange = null)
         }
 
         HorizontalDivider()
@@ -164,5 +205,35 @@ private fun <T> ChoiceRow(
                 )
             }
         }
+    }
+}
+
+/** The reminder time as the screen shows it. Digits stay Western: this is a clock, not money. */
+internal fun reminderTimeLabel(hour: Int, minute: Int): String =
+    String.format(Locale.US, "%02d:%02d", hour, minute)
+
+/**
+ * A labelled switch whose whole row is the control. A label beside a switch that does nothing when
+ * tapped is a control that half-works, and the row is the first thing a screen reader lands on.
+ */
+@Composable
+private fun ToggleRow(
+    title: String,
+    help: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(help, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

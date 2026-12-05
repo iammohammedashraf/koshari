@@ -20,6 +20,7 @@ These are distributed to anyone who installs Koshari.
 | Compose Material 3 | `androidx.compose.material3:material3` (BOM-managed) | Apache-2.0 |
 | Activity Compose | `androidx.activity:activity-compose:1.13.0` | Apache-2.0 |
 | Room runtime | `androidx.room:room-runtime:2.8.5` | Apache-2.0 |
+| WorkManager runtime | `androidx.work:work-runtime:2.10.0` | Apache-2.0 |
 | kotlinx-serialization-json | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0` | Apache-2.0 |
 
 Every shipped component is Apache-2.0. The project's own `LICENSE` is the GNU GPL v3, so it does not

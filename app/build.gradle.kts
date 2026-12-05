@@ -49,6 +49,9 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // Reminders (F-128). The Phase 0 architecture names WorkManager as the mechanism for reminders
+    // and scheduled local backup, and for nothing else; this is the reminders use.
+    implementation("androidx.work:work-runtime:2.10.0")
 
     // Test-only tooling: JVM rendering of Compose screens with Robolectric, so the
     // screens can be inspected as images without an emulator. None of this ships.
