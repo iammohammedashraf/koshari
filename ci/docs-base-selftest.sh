@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Regression test for the change-scoped documentation checks and the comparison base they use.
+#
+# Proves, for both event shapes, that the gate compares real changes: a pull request against its
+# base branch, and a push to main against the commit that was there before the push. It also
+# proves the gate discriminates, by passing a clean append to decisions.md and failing an edit to
+# an existing line, and that a run with no usable base fails closed in CI instead of skipping the
+# checks. A local run without a base keeps its old behaviour and says that it skipped them.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+repo=$(pwd)
+tmp=$(mktemp -d)
+branch="docs-base-selftest-$$"
+cleanup() {
+  git -C "$repo" worktree remove --force "$tmp/tree" >/dev/null 2>&1
+  git -C "$repo" branch -D "$branch" >/dev/null 2>&1
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+fail=0
+log="$tmp/out.log"
+zeros=0000000000000000000000000000000000000000
+ident="-c user.name=docs-base-selftest -c user.email=selftest@example.invalid"
+
+if ! git worktree add -q --detach "$tmp/tree" HEAD; then
+  echo 'FAIL: could not create the scratch worktree the test needs'
+  exit 1
+fi
+tree="$tmp/tree"
+base=$(git -C "$tree" rev-parse HEAD)
+git -C "$tree" checkout -q -b "$branch" || { echo 'FAIL: could not create the scratch branch'; exit 1; }
+
+# expect <wanted exit 0|1> <description> <command...>
+expect() {
+  want=$1
+  desc=$2
+  shift 2
+  if "$@" > "$log" 2>&1; then got=0; else got=1; fi
+  if [ "$got" -eq "$want" ]; then
+    echo "PASS: $desc"
+  else
+    echo "FAIL: $desc (exit $got, wanted $want)"
+    sed -n '1,12p' "$log"
+    fail=1
+  fi
+}
+# Every case sets or clears both variables itself: the job exports DOCS_BASE and
+# DOCS_REQUIRE_BASE, and a case that inherited them would not test what it claims to.
+docs_check() { env DOCS_BASE="$1" DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"; }
+
+# 1. A pull request compares against its base branch.
+out=$(cd "$tree" && bash ci/resolve-docs-base.sh pull_request main "" 2>/dev/null)
+if [ "$out" = "origin/main" ]; then
+  echo 'PASS: a pull request resolves the base branch (origin/main)'
+else
+  echo "FAIL: a pull request resolved '$out' instead of origin/main"
+  fail=1
+fi
+
+# 2. A push compares against the commit that was there before it, not against itself.
+out=$(cd "$tree" && bash ci/resolve-docs-base.sh push "" "$base" 2>/dev/null)
+if [ "$out" = "$base" ]; then
+  echo "PASS: a push resolves the previous tip ($base), not the pushed commit"
+else
+  echo "FAIL: a push resolved '$out' instead of the previous tip $base"
+  fail=1
+fi
+
+# 3. A push whose event base is missing (new branch, force push) still compares real changes.
+out=$(cd "$tree" && bash ci/resolve-docs-base.sh push "" "$zeros" 2>/dev/null)
+if [ "$out" = "HEAD^1" ]; then
+  echo 'PASS: a push with an unusable event base falls back to the pushed commit parent'
+else
+  echo "FAIL: a push with an unusable event base resolved '$out' instead of HEAD^1"
+  fail=1
+fi
+
+# 4. With nothing to compare against, the resolver fails rather than letting the job skip.
+mkdir -p "$tmp/root"
+(
+  cd "$tmp/root" || exit 1
+  git init -q .
+  printf 'root\n' > f
+  git add f
+  git $ident commit -qm 'root commit'
+) >/dev/null 2>&1
+expect 1 'a run with no usable comparison base fails instead of skipping' \
+  bash -c "cd '$tmp/root' && bash '$tree/ci/resolve-docs-base.sh' push '' '$zeros'"
+
+# 5. A push to main resolves the previous tip, and that base is what the check then compares
+#    against: a clean append passes on that shape.
+push_base=$(cd "$tree" && bash ci/resolve-docs-base.sh push "" "$base" 2>/dev/null)
+if [ "$push_base" = "$base" ]; then
+  echo 'PASS: the push shape resolves the previous tip the check will use'
+else
+  echo "FAIL: the push shape resolved '$push_base' instead of the previous tip $base"
+  fail=1
+fi
+printf '\n- Selftest: an appended governance entry.\n' >> "$tree/decisions.md"
+git -C "$tree" $ident commit -qam 'selftest: append a governance entry'
+expect 0 'an appended governance entry passes on the push-to-main shape' docs_check "$push_base"
+
+# 6. An edit to an existing line of a governance file fails, and names the file.
+python3 - "$tree/decisions.md" <<'PY'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split('\n')
+for i, line in enumerate(lines):
+    if line.strip() and not line.startswith('---') and not line.startswith('#'):
+        lines[i] = line + ' (selftest edit)'
+        break
+else:
+    raise SystemExit('no editable line found in decisions.md')
+open(path, 'w').write('\n'.join(lines))
+PY
+git -C "$tree" $ident commit -qam 'selftest: edit an existing governance line'
+expect 1 'an edit to an existing governance line fails on the push-to-main shape' docs_check "$push_base"
+if grep -q 'decisions.md changed existing lines' "$log"; then
+  echo 'PASS: the failure names the governance file it caught'
+else
+  echo 'FAIL: the failure did not name decisions.md'
+  sed -n '1,12p' "$log"
+  fail=1
+fi
+
+# 7. The same violating tree also fails on the pull-request shape, against the base branch.
+pr_base=$(cd "$tree" && bash ci/resolve-docs-base.sh pull_request main "" 2>/dev/null)
+expect 1 'the same violation fails on the pull-request shape' docs_check "$pr_base"
+
+# 8. CI with no base fails closed rather than passing on nothing.
+expect 1 'CI with no usable base fails closed' \
+  env -u DOCS_BASE DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"
+if grep -q 'change-scoped checks cannot run' "$log"; then
+  echo 'PASS: the fail-closed message says the change-scoped checks could not run'
+else
+  echo 'FAIL: the fail-closed run did not say why it failed'
+  sed -n '1,12p' "$log"
+  fail=1
+fi
+
+# 9. A local run without a base still works and says the checks were skipped.
+expect 0 'a local run without a base passes' \
+  env -u DOCS_BASE -u DOCS_REQUIRE_BASE bash -c "cd '$tree' && bash ci/docs-check.sh"
+if grep -q 'change-scoped checks are skipped' "$log"; then
+  echo 'PASS: a local run says the change-scoped checks were skipped'
+else
+  echo 'FAIL: a local run skipped them without saying so'
+  sed -n '1,12p' "$log"
+  fail=1
+fi
+
+exit $fail

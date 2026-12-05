@@ -2,8 +2,10 @@
 # Deterministic documentation checks. No network, no new dependency, no write to the tree.
 #
 # Run in CI as its own job and locally as: bash ci/docs-check.sh
-# Optional: DOCS_BASE=<git ref> enables the two checks that need a merge base
-# (missing docs update for a relevant change, and append-only governance).
+# DOCS_BASE=<git ref> enables the two checks that need a merge base (missing docs update for a
+# relevant change, and append-only governance). CI sets DOCS_REQUIRE_BASE=1, which makes a missing
+# or unusable base fail instead of skipping: a run that cannot compare its own changes proves
+# nothing about them. A local run leaves it unset and says so.
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,7 +65,18 @@ if [ -f README.md ]; then
 fi
 
 # 5. A relevant source change comes with its documentation ---------------------
+base_usable=0
 if [ -n "${DOCS_BASE:-}" ] && git rev-parse --verify --quiet "$DOCS_BASE^{commit}" >/dev/null; then
+  base_usable=1
+fi
+if [ "$base_usable" -eq 0 ]; then
+  if [ "${DOCS_REQUIRE_BASE:-0}" = "1" ]; then
+    bad "DOCS_BASE is unset or is not a commit in this checkout, so the change-scoped checks cannot run"
+  else
+    note "note: no usable DOCS_BASE, so the two change-scoped checks are skipped (local run)"
+  fi
+fi
+if [ "$base_usable" -eq 1 ]; then
   changed=$(git diff --name-only "$DOCS_BASE" HEAD)
   touches_build=$(printf '%s\n' "$changed" | grep -E '^(settings\.gradle\.kts|build\.gradle\.kts|[^/]+/build\.gradle\.kts)$' || true)
   touches_schema=$(printf '%s\n' "$changed" | grep -E '^data/schemas/' || true)
