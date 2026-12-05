@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import android.view.WindowInsets
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.instinctappsv8.koshari.MainActivity
 import com.instinctappsv8.koshari.R
@@ -48,6 +49,10 @@ import org.junit.runner.RunWith
  * release build on a phone (motion.md, section 8). Frame timing proper is step 4's macrobenchmark.
  */
 @RunWith(AndroidJUnit4::class)
+// API 36 only. Without this the API 29 smoke lane picks the class up and fails on the 360dp
+// precondition, which is a real gate turning red for a lane that does not apply to it. The test
+// also reads platform insets APIs that do not exist below 30.
+@SdkSuppress(minSdkVersion = 36)
 class MotionLaneTest {
 
     @get:Rule
