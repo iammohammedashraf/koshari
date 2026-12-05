@@ -6,13 +6,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
@@ -105,11 +108,7 @@ class InsightsScreenTest {
 
     private fun render(name: String, foodName: String = "Food", homeName: String = "Home") {
         show(store(foodName, homeName), homeName)
-        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        val out = File("build/reports/screenshots/$name.png")
-        out.parentFile?.mkdirs()
-        FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        check(out.length() > 0) { "screenshot $name was not written" }
+        capture("$name.png")
     }
 
     @Test
@@ -119,4 +118,77 @@ class InsightsScreenTest {
     @Test
     @Config(qualifiers = "ar-rEG-w360dp-h780dp-xxhdpi")
     fun insights_screen_arabic() = render("insights-ar", foodName = "طعام", homeName = "منزل")
+
+    private fun showYear(
+        store: LedgerStore,
+        homeName: String = "Home",
+        yearChip: String = "Year",
+        averageLabel: String = "Average month",
+    ) {
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(store, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(homeName).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(yearChip).performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(averageLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun `the year view shows the year's figures and says how many months it counted`() {
+        showYear(store())
+        rule.onNodeWithText("Average month").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Median month").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Savings rate").performScrollTo().assertIsDisplayed()
+        // No income is recorded in this ledger, so the rate is absent rather than 0%.
+        rule.onNodeWithText("No income recorded").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("12 months counted").performScrollTo().assertIsDisplayed()
+        // 120 + 480 + 60 over the year.
+        rule.onAllNodesWithText("660.00", substring = true).onFirst().assertIsDisplayed()
+    }
+
+    private fun renderYear(
+        name: String,
+        foodName: String = "Food",
+        homeName: String = "Home",
+        yearChip: String = "Year",
+        averageLabel: String = "Average month",
+        monthsLabel: String = "By month",
+    ) {
+        showYear(store(foodName, homeName), homeName, yearChip, averageLabel)
+        capture("$name.png")
+        // The screen scrolls, and the twelve month bars sit below the fold: swiping to the bottom and
+        // shooting again is the only way to look at them rather than assume them. Swipes rather than
+        // a scroll-to-node because the last row's label is a localized month name.
+        rule.onNodeWithText(monthsLabel).performScrollTo()
+        repeat(4) {
+            rule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        }
+        rule.waitForIdle()
+        capture("$name-trend.png")
+    }
+
+    private fun capture(fileName: String) {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val out = File("build/reports/screenshots/$fileName")
+        out.parentFile?.mkdirs()
+        FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        check(out.length() > 0) { "screenshot $fileName was not written" }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
+    fun year_view_english() = renderYear("insights-year-en")
+
+    @Test
+    @Config(qualifiers = "ar-rEG-w360dp-h780dp-xxhdpi")
+    fun year_view_arabic() = renderYear(
+            "insights-year-ar",
+            foodName = "طعام",
+            homeName = "منزل",
+            yearChip = "سنة",
+            averageLabel = "متوسط الشهر",
+            monthsLabel = "حسب الشهر",
+        )
 }

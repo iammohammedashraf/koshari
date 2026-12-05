@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.YearMonth
@@ -78,11 +80,18 @@ fun InsightsScreen(
     val previousLabel = stringResource(R.string.insights_previous_month)
     val nextLabel = stringResource(R.string.insights_next_month)
     var month by remember { mutableStateOf(today) }
+    var year by remember { mutableStateOf(today.year) }
+    var yearMode by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<InsightsView?>(null) }
+    var yearView by remember { mutableStateOf<YearInsights?>(null) }
 
-    LaunchedEffect(month, selected) {
-        view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
+    LaunchedEffect(month, selected, yearMode, year) {
+        if (yearMode) {
+            yearView = withContext(Dispatchers.IO) { InsightsViewBuilder.buildYear(repo.load(), year, today) }
+        } else {
+            view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
+        }
     }
 
     val current = view
@@ -99,83 +108,184 @@ fun InsightsScreen(
             Button(onClick = onClose) { Text(stringResource(R.string.insights_close)) }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Arrows rather than words: "Previous month" and "Next month" beside the month name do not
-            // fit a 360dp phone, and a wrapped button reads as two buttons.
-            TextButton(
+        // F-103's year view sits behind the same screen rather than a second entry point: the shell
+        // keeps its two destinations (D-020), and one report surface with two spans is easier to
+        // find than two.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !yearMode,
                 onClick = {
                     haptics.tap()
-                    month = month.minusMonths(1)
-                    selected = null
+                    yearMode = false
                 },
-                modifier = Modifier.semantics { contentDescription = previousLabel },
-            ) { Text(if (rtl) "\u203A" else "\u2039", style = MaterialTheme.typography.titleLarge) }
-            Text(
-                monthLabel(month, locale, arabicDigits),
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleMedium,
+                label = { Text(stringResource(R.string.insights_view_month)) },
             )
-            TextButton(
-                enabled = current?.canGoForward ?: false,
+            FilterChip(
+                selected = yearMode,
                 onClick = {
                     haptics.tap()
-                    month = month.plusMonths(1)
-                    selected = null
+                    yearMode = true
                 },
-                modifier = Modifier.semantics { contentDescription = nextLabel },
-            ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
+                label = { Text(stringResource(R.string.insights_view_year)) },
+            )
         }
 
-        if (current != null) {
-            Totals(current)
-            if (current.isEmpty) {
-                Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Pie(current.slices)
-                Text(stringResource(R.string.insights_by_category), style = MaterialTheme.typography.titleMedium)
-                current.slices.forEachIndexed { index, slice ->
-                    SliceRow(
-                        slice = slice,
-                        color = sliceColor(index),
-                        onClick = {
-                            haptics.tap()
-                            selected = if (selected == slice.categoryId) null else slice.categoryId
-                        },
-                    )
-                }
-            }
-            val drill = current.drillDown
-            if (drill != null) {
-                HorizontalDivider()
+        if (yearMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        haptics.tap()
+                        year -= 1
+                    },
+                    modifier = Modifier.semantics { contentDescription = previousLabel },
+                ) { Text(if (rtl) "\u203A" else "\u2039", style = MaterialTheme.typography.titleLarge) }
                 Text(
-                    stringResource(R.string.insights_drill_title, drill.name),
+                    yearLabel(year, arabicDigits),
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                TrendRows(drill.months, locale, arabicDigits)
-                TextButton(onClick = { selected = null }) { Text(stringResource(R.string.insights_all_categories)) }
+                TextButton(
+                    enabled = yearView?.canGoForward ?: false,
+                    onClick = {
+                        haptics.tap()
+                        year += 1
+                    },
+                    modifier = Modifier.semantics { contentDescription = nextLabel },
+                ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
             }
-            HorizontalDivider()
-            Text(stringResource(R.string.insights_trend), style = MaterialTheme.typography.titleMedium)
-            TrendRows(current.trend, locale, arabicDigits)
+
+            val y = yearView
+            if (y != null) {
+                Totals(y.spending, y.income)
+                YearStats(y)
+                if (y.isEmpty) {
+                    Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Pie(y.slices)
+                    Text(stringResource(R.string.insights_by_category), style = MaterialTheme.typography.titleMedium)
+                    y.slices.forEachIndexed { index, slice ->
+                        SliceRow(slice = slice, color = sliceColor(index), onClick = {})
+                    }
+                }
+                HorizontalDivider()
+                // Twelve bars are not "last six months": the year view names its own list.
+                Text(stringResource(R.string.insights_year_months), style = MaterialTheme.typography.titleMedium)
+                TrendRows(y.months, locale, arabicDigits)
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Arrows rather than words: "Previous month" and "Next month" beside the month name do
+                // not fit a 360dp phone, and a wrapped button reads as two buttons.
+                TextButton(
+                    onClick = {
+                        haptics.tap()
+                        month = month.minusMonths(1)
+                        selected = null
+                    },
+                    modifier = Modifier.semantics { contentDescription = previousLabel },
+                ) { Text(if (rtl) "\u203A" else "\u2039", style = MaterialTheme.typography.titleLarge) }
+                Text(
+                    monthLabel(month, locale, arabicDigits),
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                TextButton(
+                    enabled = current?.canGoForward ?: false,
+                    onClick = {
+                        haptics.tap()
+                        month = month.plusMonths(1)
+                        selected = null
+                    },
+                    modifier = Modifier.semantics { contentDescription = nextLabel },
+                ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
+            }
+
+            if (current != null) {
+                Totals(current.spending, current.income)
+                if (current.isEmpty) {
+                    Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Pie(current.slices)
+                    Text(stringResource(R.string.insights_by_category), style = MaterialTheme.typography.titleMedium)
+                    current.slices.forEachIndexed { index, slice ->
+                        SliceRow(
+                            slice = slice,
+                            color = sliceColor(index),
+                            onClick = {
+                                haptics.tap()
+                                selected = if (selected == slice.categoryId) null else slice.categoryId
+                            },
+                        )
+                    }
+                }
+                val drill = current.drillDown
+                if (drill != null) {
+                    HorizontalDivider()
+                    Text(
+                        stringResource(R.string.insights_drill_title, drill.name),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    TrendRows(drill.months, locale, arabicDigits)
+                    TextButton(onClick = { selected = null }) { Text(stringResource(R.string.insights_all_categories)) }
+                }
+                HorizontalDivider()
+                Text(stringResource(R.string.insights_trend), style = MaterialTheme.typography.titleMedium)
+                TrendRows(current.trend, locale, arabicDigits)
+            }
         }
     }
 }
 
+/**
+ * F-104's figures on the year view. The months they cover are stated, because "average month" over
+ * a year still in progress is an average over the months that have happened, not over twelve.
+ */
 @Composable
-private fun Totals(view: InsightsView) {
+private fun YearStats(view: YearInsights) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column {
+            Text(stringResource(R.string.insights_average_month), style = MaterialTheme.typography.labelLarge)
+            Text(moneyText(view.averageMonth), style = MaterialTheme.typography.titleMedium)
+        }
+        Column {
+            Text(stringResource(R.string.insights_median_month), style = MaterialTheme.typography.labelLarge)
+            Text(moneyText(view.medianMonth), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+    Column {
+        Text(stringResource(R.string.insights_savings_rate), style = MaterialTheme.typography.labelLarge)
+        val rate = view.savingsRatePercent
+        Text(
+            if (rate == null) stringResource(R.string.insights_savings_rate_none) else stringResource(R.string.insights_share, rate),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            stringResource(R.string.insights_months_counted, view.monthsCounted),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun Totals(spending: Money, income: Money) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column {
             Text(stringResource(R.string.insights_spending), style = MaterialTheme.typography.labelLarge)
-            Text(moneyText(view.spending), style = MaterialTheme.typography.titleLarge)
+            Text(moneyText(spending), style = MaterialTheme.typography.titleLarge)
         }
         Column {
             Text(stringResource(R.string.insights_income), style = MaterialTheme.typography.labelLarge)
-            Text(moneyText(view.income), style = MaterialTheme.typography.titleLarge)
+            Text(moneyText(income), style = MaterialTheme.typography.titleLarge)
         }
     }
 }

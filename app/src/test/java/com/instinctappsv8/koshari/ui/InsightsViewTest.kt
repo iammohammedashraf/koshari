@@ -108,4 +108,61 @@ class InsightsViewTest {
         assertTrue(arabic.contains("٢٠٢٦"))
         assertEquals("ديسمبر 2026", monthLabel(YearMonth.of(2026, 12), Locale("ar"), arabicDigits = false))
     }
+
+    // ---- F-103: the year view over the same engine ----
+
+    @Test fun `a year counts twelve months and totals every category in it`() {
+        val view = InsightsViewBuilder.buildYear(fixture(), 2026, YearMonth.of(2026, 12))
+        assertEquals(2026, view.year)
+        assertEquals(egp("450.00"), view.spending)
+        assertEquals(egp("5000.00"), view.income)
+        assertEquals(12, view.monthsCounted)
+        assertEquals(listOf(food.id, fuel.id), view.slices.map { it.categoryId })
+        assertEquals(listOf(egp("350.00"), egp("100.00")), view.slices.map { it.amount })
+        assertEquals(listOf(78, 22), view.slices.map { it.sharePercent })
+        // 450 over twelve months. The median of ten empty months, 50 and 400 is 0: with an even
+        // count it is the mean of the two middle months, and both of those are empty.
+        assertEquals(egp("37.50"), view.averageMonth)
+        assertEquals(egp("0.00"), view.medianMonth)
+        assertEquals(91, view.savingsRatePercent)
+        assertFalse(view.isEmpty)
+        assertFalse(view.canGoForward)
+    }
+
+    @Test fun `a year still in progress counts only the months that have happened`() {
+        val view = InsightsViewBuilder.buildYear(fixture(), 2026, YearMonth.of(2026, 11))
+        assertEquals(11, view.monthsCounted)
+        // December's 50 has not happened yet in this reading, so it is not in the year either: the
+        // total, the average and the bars all cover the same eleven months.
+        assertEquals(egp("400.00"), view.spending)
+        assertEquals(egp("0.00"), view.income)
+        assertEquals(listOf(75, 25), view.slices.map { it.sharePercent })
+        // No income in the counted months means no denominator, not a 0% rate.
+        assertNull(view.savingsRatePercent)
+        assertEquals(egp("36.36"), view.averageMonth)
+        assertEquals(YearMonth.of(2026, 1), view.months.first().month)
+        assertEquals(YearMonth.of(2026, 11), view.months.last().month)
+    }
+
+    @Test fun `a year before this one counts all twelve months and can move forward`() {
+        val view = InsightsViewBuilder.buildYear(fixture(), 2025, YearMonth.of(2026, 12))
+        assertEquals(12, view.monthsCounted)
+        assertEquals(12, view.months.size)
+        assertTrue(view.isEmpty)
+        assertEquals(egp("0.00"), view.spending)
+        assertTrue(view.canGoForward)
+    }
+
+    @Test fun `the year's bars are relative to its own most expensive month`() {
+        val view = InsightsViewBuilder.buildYear(fixture(), 2026, YearMonth.of(2026, 12))
+        assertEquals(12, view.months.size)
+        assertEquals(1f, view.months.first { it.month == YearMonth.of(2026, 11) }.bar, 0.0001f)
+        assertEquals(0.125f, view.months.first { it.month == YearMonth.of(2026, 12) }.bar, 0.0001f)
+        assertEquals(0f, view.months.first { it.month == YearMonth.of(2026, 1) }.bar, 0.0001f)
+    }
+
+    @Test fun `the year label follows the digit setting`() {
+        assertEquals("2026", yearLabel(2026, arabicDigits = false))
+        assertEquals("٢٠٢٦", yearLabel(2026, arabicDigits = true))
+    }
 }
