@@ -17,14 +17,19 @@ Security boundary, held by the workflow and by this script:
     script never invokes one, and every value it writes is escaped first.
   * Only the automation's own sticky comment, identified by both its marker and
     the bot's own login, is ever edited.
-  * API failures report UNVERIFIED. Nothing here reports success it did not see.
+  * Failures fail closed. A read that times out, is cut short, or cannot reach the
+    end of the history reports UNVERIFIED and overwrites the status comment this
+    workflow already has, so an earlier approval is never left standing as if it
+    still applied. Nothing here reports a verdict it did not read.
 
 Run locally with the same environment the workflow supplies, or through
 ci/gemini-verdict-selftest.py, which exercises it against a fake GitHub.
 """
+import http.client
 import json
 import os
 import re
+import socket
 import sys
 import urllib.error
 import urllib.parse
@@ -41,6 +46,7 @@ STICKY_MARKER = "<!-- gemini-verdict-check:v1 -->"
 STICKY_AUTHOR = os.environ.get("STICKY_AUTHOR", "github-actions[bot]")
 ALLOWED_AUTHORS = [a.strip().lower() for a in os.environ.get("ALLOWED_AUTHORS", "").split(",") if a.strip()]
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
+REQUEST_TIMEOUT = 20
 MAX_PAGES = 10
 PAGE_SIZE = 100
 FINDINGS_LIMIT = 800
@@ -55,10 +61,22 @@ SHA40 = re.compile(r"^[0-9a-fA-F]{40}$")
 # GitHub
 # --------------------------------------------------------------------------- #
 class ApiError(Exception):
-    def __init__(self, status, detail=""):
+    """A failure to reach GitHub, or to read what GitHub sent back.
+
+    ``partial`` carries whatever had already been read when the failure happened,
+    so a caller that must report UNVERIFIED can still find the existing status
+    comment and overwrite it instead of leaving an old verdict in place.
+    """
+
+    def __init__(self, status, detail="", partial=None):
         super().__init__("HTTP %s %s" % (status, detail))
         self.status = status
+        self.detail = detail
+        self.partial = partial
 
+
+class HistoryIncomplete(ApiError):
+    """The comment history could not be read to the end, so no verdict is knowable."""
 
 def api(method, path, payload=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -70,27 +88,47 @@ def api(method, path, payload=None):
         "Content-Type": "application/json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            body = r.read().decode("utf-8")
-            return json.loads(body) if body.strip() else None
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as r:
+            raw = r.read()
     except urllib.error.HTTPError as e:
-        raise ApiError(e.code, e.read().decode("utf-8", "replace")[:200])
+        raise ApiError(e.code, e.read().decode("utf-8", "replace")[:200]) from None
     except urllib.error.URLError as e:
-        raise ApiError(0, str(e.reason)[:200])
-
+        raise ApiError(0, "the request failed (%s)" % str(e.reason)[:200]) from None
+    except (socket.timeout, http.client.HTTPException, OSError) as e:
+        # A socket timeout, a reset connection, or a read cut short inside r.read()
+        # is not a URLError, so it used to escape this function entirely and end the
+        # run with the previous verdict still showing on the pull request. It is a
+        # failure to read, and it has to reach the caller as one.
+        detail = "%s%s" % (type(e).__name__, (": " + str(e)) if str(e) else "")
+        raise ApiError(0, "the response could not be read (%s)" % detail[:200]) from None
+    if not raw.strip():
+        return None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as e:
+        # A body cut short without an exception looks exactly like this.
+        raise ApiError(0, "the response body was not readable JSON (%s)"
+                       % type(e).__name__) from None
 
 def list_comments(number):
-    """Every comment on the pull request, or ApiError if that cannot be known."""
+    """Every comment on the pull request, or ApiError if that cannot be known.
+
+    Whatever was read travels with the error, so a caller that must report
+    UNVERIFIED still has the comments it needs to find the status comment.
+    """
     out = []
     for page in range(1, MAX_PAGES + 1):
-        batch = api("GET", "/repos/%s/issues/%d/comments?per_page=%d&page=%d"
-                    % (REPO, number, PAGE_SIZE, page))
+        try:
+            batch = api("GET", "/repos/%s/issues/%d/comments?per_page=%d&page=%d"
+                        % (REPO, number, PAGE_SIZE, page))
+        except ApiError as e:
+            raise ApiError(e.status, e.detail, partial=out) from None
         out.extend(batch)
         if len(batch) < PAGE_SIZE:
             return out
-    raise ApiError(0, "more than %d comments; the history was not read to the end"
-                   % (MAX_PAGES * PAGE_SIZE))
-
+    raise HistoryIncomplete(0, "more than %d comments; the history was not read to the end, "
+                            "so no verdict can be established" % (MAX_PAGES * PAGE_SIZE),
+                            partial=out)
 
 # --------------------------------------------------------------------------- #
 # Verdict parsing
@@ -285,21 +323,41 @@ def write_summary(text):
     sys.stdout.write(text)
 
 
-def report_error(number, message):
-    body = ("%s\n### Gemini verdict check: UNVERIFIED\n\n%s\n\n"
-            "No verdict was evaluated. This is an advisory comment and nothing is blocked.\n"
-            % (STICKY_MARKER, message))
+def locate_sticky(number, partial=None):
+    """The existing status comment, from what was already read when possible."""
+    if partial:
+        return pick_sticky(partial)
     try:
-        comments = list_comments(number)
-        sticky = pick_sticky(comments)
+        sticky = pick_sticky(list_comments(number))
         if sticky:
+            return sticky
+    except ApiError:
+        pass
+    try:
+        first = api("GET", "/repos/%s/issues/%d/comments?per_page=%d&page=1"
+                    % (REPO, number, PAGE_SIZE))
+        return pick_sticky(first or [])
+    except ApiError:
+        return None
+
+
+def report_error(number, message, partial=None):
+    body = ("%s\n### Gemini verdict check: UNVERIFIED\n\n%s\n\n"
+            "No verdict was evaluated. Any verdict an earlier comment from this workflow shows\n"
+            "is no longer asserted for the current head. This is an advisory comment and\n"
+            "nothing is blocked.\n" % (STICKY_MARKER, message))
+    sticky = locate_sticky(number, partial)
+    if sticky:
+        try:
             api("PATCH", "/repos/%s/issues/comments/%s" % (REPO, sticky["id"]), {"body": body})
             return "the existing status comment now says UNVERIFIED"
+        except ApiError:
+            pass
+    try:
         api("POST", "/repos/%s/issues/%d/comments" % (REPO, number), {"body": body})
         return "a status comment saying UNVERIFIED was posted"
-    except Exception as e:  # noqa: BLE001 - reporting a failure must not raise
+    except ApiError as e:
         return "the status comment could not be updated (%s)" % e
-
 
 def pick_sticky(comments):
     stickies = [c for c in comments
@@ -339,31 +397,55 @@ def pr_number(event_name, event):
     return None
 
 
+class CheckError(Exception):
+    """The check cannot proceed, for a reason that is not an API failure."""
+
+    def __init__(self, message, partial=None):
+        super().__init__(message)
+        self.partial = partial
+
+
 def main():
-    event_name = os.environ.get("GITHUB_EVENT_NAME", "")
-    with open(os.environ["GITHUB_EVENT_PATH"]) as f:
-        event = json.load(f)
-
-    number = pr_number(event_name, event)
-    if number is None:
-        write_summary("Gemini verdict check: not applicable (the event is not on a pull request).\n")
-        return 0
-
+    number = None
     try:
-        pr = api("GET", "/repos/%s/pulls/%d" % (REPO, number))
-        comments = list_comments(number)
-    except ApiError as e:
-        detail = "GitHub returned %s." % e
-        outcome = report_error(number, detail)
-        write_summary("Gemini verdict check: UNVERIFIED for #%s. %s %s\n" % (number, detail, outcome))
-        return 0
+        event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+        with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+            event = json.load(f)
+        number = pr_number(event_name, event)
+        if number is None:
+            write_summary("Gemini verdict check: not applicable (the event is not on a pull request).\n")
+            return 0
+        return recalculate(number)
+    except (ApiError, CheckError) as e:
+        if number is None:
+            write_summary("Gemini verdict check: UNVERIFIED. The event could not be read (%s).\n" % e)
+            return 0
+        detail = ("GitHub returned %s." % e) if isinstance(e, ApiError) else str(e)
+        return unverified(number, detail, getattr(e, "partial", None))
+    except Exception as e:  # noqa: BLE001 - a crash must not leave an old verdict standing
+        if number is None:
+            write_summary("Gemini verdict check: UNVERIFIED. The check failed unexpectedly (%s).\n"
+                          % type(e).__name__)
+            return 0
+        return unverified(number, "the check failed unexpectedly (%s)." % type(e).__name__, None)
+
+
+def unverified(number, detail, partial=None):
+    """Report UNVERIFIED wherever the write is still possible, then say what happened."""
+    outcome = report_error(number, detail, partial)
+    write_summary("Gemini verdict check: UNVERIFIED for #%s. %s %s\n" % (number, detail, outcome))
+    return 0
+
+
+def recalculate(number):
+    pr = api("GET", "/repos/%s/pulls/%d" % (REPO, number))
+    comments = list_comments(number)
 
     head_sha = ((pr.get("head") or {}).get("sha") or "").lower()
     if not SHA40.match(head_sha):
-        detail = "the pull request's head could not be read as a full commit SHA."
-        outcome = report_error(number, detail)
-        write_summary("Gemini verdict check: UNVERIFIED for #%s. %s %s\n" % (number, detail, outcome))
-        return 0
+        raise CheckError("the pull request's head could not be read as a full commit SHA.",
+                         partial=comments)
+
     candidates, (status, note, latest) = evaluate(comments, head_sha)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     body = sticky_body(number, pr, status, note, latest, candidates, now)
@@ -381,8 +463,11 @@ def main():
             api("POST", "/repos/%s/issues/%d/comments" % (REPO, number), {"body": body})
             action = "created"
     except ApiError as e:
+        # The verdict was decided but could not be written. Report UNVERIFIED through
+        # the other route rather than leaving the previous verdict standing.
+        outcome = report_error(number, "the status comment could not be written (%s)." % e, comments)
         write_summary("Gemini verdict check: %s for #%s, but the status comment could not be "
-                      "written (%s). Nothing is blocked.\n" % (status, number, e))
+                      "written (%s). %s Nothing is blocked.\n" % (status, number, e, outcome))
         return 0
 
     write_summary("Gemini verdict check: %s for #%s at head %s; status comment %s.\n"
