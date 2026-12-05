@@ -112,4 +112,17 @@
     <string name="notification_channel_daily_reminder_help">The once-a-day reminder to record your spending.</string>
     <string name="notification_daily_reminder_title">Record today\'s spending</string>
     <string name="notification_daily_reminder_text">A minute now saves collecting the receipts later.</string>
+    <string name="insights_open">Insights</string>
+    <string name="insights_title">Insights</string>
+    <string name="insights_close">Done</string>
+    <string name="insights_previous_month">Previous month</string>
+    <string name="insights_next_month">Next month</string>
+    <string name="insights_spending">Spending</string>
+    <string name="insights_income">Income</string>
+    <string name="insights_empty">Nothing recorded in this month.</string>
+    <string name="insights_by_category">By category</string>
+    <string name="insights_trend">Last six months</string>
+    <string name="insights_share">%1$d%%</string>
+    <string name="insights_drill_title">%1$s by month</string>
+    <string name="insights_all_categories">All categories</string>
 </resources>

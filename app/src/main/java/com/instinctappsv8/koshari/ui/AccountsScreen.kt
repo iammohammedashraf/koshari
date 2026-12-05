@@ -40,7 +40,11 @@ import kotlinx.coroutines.withContext
  * The ledger read happens off the main thread (Room refuses main-thread queries).
  */
 @Composable
-fun AccountsScreen(repo: LedgerRepository, onOpenSettings: () -> Unit = {}) {
+fun AccountsScreen(
+    repo: LedgerRepository,
+    onOpenSettings: () -> Unit = {},
+    onOpenInsights: () -> Unit = {},
+) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -74,7 +78,10 @@ fun AccountsScreen(repo: LedgerRepository, onOpenSettings: () -> Unit = {}) {
             Text(stringResource(R.string.accounts_title), style = MaterialTheme.typography.headlineSmall)
             // Settings opens over the shell rather than as a third destination: D-020 keeps the
             // temporary navigation until F-127 replaces it.
-            TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_open)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onOpenInsights) { Text(stringResource(R.string.insights_open)) }
+                TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_open)) }
+            }
         }
 
         if (current != null && current.isEmpty && !showArchived) {

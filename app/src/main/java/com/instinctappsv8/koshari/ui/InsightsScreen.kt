@@ -1,0 +1,282 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
+import java.time.Instant
+import java.time.YearMonth
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * F-102's surface: one month's spending as a pie and a list, the income beside it, and the last six
+ * months as a trend. Tapping a category drills into that category's own months.
+ *
+ * It reads the reporting engine through InsightsViewBuilder and computes nothing itself: the
+ * amounts arrive as Money and are drawn by moneyText, so the digit and hide-balance rules are the
+ * same ones every other screen obeys.
+ *
+ * The screen opens over the shell rather than as a third bottom-bar destination, the same way
+ * Settings does: D-020 keeps the temporary two-destination navigation until F-127 replaces it.
+ * The drill-down stops at a category's months. Opening the transactions behind a slice needs
+ * F-020's list surface, which is held.
+ */
+@Composable
+fun InsightsScreen(
+    repo: LedgerRepository,
+    onClose: () -> Unit,
+    today: YearMonth = YearMonth.from(localDate(Instant.now())),
+) {
+    val settings = LocalSettings.current
+    val haptics = rememberHaptics(settings)
+    val language = LocalConfiguration.current.locales[0].language
+    val arabicDigits = usesArabicIndicDigits(settings.digits, language)
+    val locale = Locale(language)
+    // In Arabic the row reads right to left, so "back" has to point at the start of the reading
+    // direction, which is the right-hand side.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val previousLabel = stringResource(R.string.insights_previous_month)
+    val nextLabel = stringResource(R.string.insights_next_month)
+    var month by remember { mutableStateOf(today) }
+    var selected by remember { mutableStateOf<String?>(null) }
+    var view by remember { mutableStateOf<InsightsView?>(null) }
+
+    LaunchedEffect(month, selected) {
+        view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
+    }
+
+    val current = view
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.insights_title), style = MaterialTheme.typography.headlineSmall)
+            Button(onClick = onClose) { Text(stringResource(R.string.insights_close)) }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Arrows rather than words: "Previous month" and "Next month" beside the month name do not
+            // fit a 360dp phone, and a wrapped button reads as two buttons.
+            TextButton(
+                onClick = {
+                    haptics.tap()
+                    month = month.minusMonths(1)
+                    selected = null
+                },
+                modifier = Modifier.semantics { contentDescription = previousLabel },
+            ) { Text(if (rtl) "\u203A" else "\u2039", style = MaterialTheme.typography.titleLarge) }
+            Text(
+                monthLabel(month, locale, arabicDigits),
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            TextButton(
+                enabled = current?.canGoForward ?: false,
+                onClick = {
+                    haptics.tap()
+                    month = month.plusMonths(1)
+                    selected = null
+                },
+                modifier = Modifier.semantics { contentDescription = nextLabel },
+            ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
+        }
+
+        if (current != null) {
+            Totals(current)
+            if (current.isEmpty) {
+                Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Pie(current.slices)
+                Text(stringResource(R.string.insights_by_category), style = MaterialTheme.typography.titleMedium)
+                current.slices.forEachIndexed { index, slice ->
+                    SliceRow(
+                        slice = slice,
+                        color = sliceColor(index),
+                        onClick = {
+                            haptics.tap()
+                            selected = if (selected == slice.categoryId) null else slice.categoryId
+                        },
+                    )
+                }
+            }
+            val drill = current.drillDown
+            if (drill != null) {
+                HorizontalDivider()
+                Text(
+                    stringResource(R.string.insights_drill_title, drill.name),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                TrendRows(drill.months, locale, arabicDigits)
+                TextButton(onClick = { selected = null }) { Text(stringResource(R.string.insights_all_categories)) }
+            }
+            HorizontalDivider()
+            Text(stringResource(R.string.insights_trend), style = MaterialTheme.typography.titleMedium)
+            TrendRows(current.trend, locale, arabicDigits)
+        }
+    }
+}
+
+@Composable
+private fun Totals(view: InsightsView) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column {
+            Text(stringResource(R.string.insights_spending), style = MaterialTheme.typography.labelLarge)
+            Text(moneyText(view.spending), style = MaterialTheme.typography.titleLarge)
+        }
+        Column {
+            Text(stringResource(R.string.insights_income), style = MaterialTheme.typography.labelLarge)
+            Text(moneyText(view.income), style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+/**
+ * The pie. Only positive slices are drawn: a category that nets negative for the month is real and
+ * stays in the list below with its sign, but an arc cannot say "less than nothing" without lying
+ * about the others' proportions.
+ */
+@Composable
+private fun Pie(slices: List<InsightSlice>) {
+    val positive = slices.filter { it.amount.minor > 0L }
+    val total = positive.sumOf { it.amount.minor }
+    if (total <= 0L) return
+    Canvas(modifier = Modifier.size(180.dp)) {
+        var start = -90f
+        positive.forEach { slice ->
+            val index = slices.indexOf(slice)
+            val sweep = 360f * (slice.amount.minor.toFloat() / total.toFloat())
+            drawArc(
+                color = sliceColor(index),
+                startAngle = start,
+                sweepAngle = sweep,
+                useCenter = true,
+                size = Size(size.width, size.height),
+            )
+            start += sweep
+        }
+    }
+}
+
+@Composable
+private fun SliceRow(slice: InsightSlice, color: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(color))
+        Text(slice.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(R.string.insights_share, slice.sharePercent),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.End,
+        )
+        Text(moneyText(slice.amount), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun TrendRows(months: List<InsightMonth>, locale: Locale, arabicDigits: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        months.forEach { entry ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    monthLabel(entry.month, locale, arabicDigits),
+                    modifier = Modifier.weight(1.2f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(10.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(entry.bar)
+                            .height(10.dp)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+                Text(
+                    moneyText(entry.spending),
+                    modifier = Modifier.weight(1.2f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Eight colours for the slices, in the order they are drawn. Fixed rather than derived from the
+ * category id: two categories must never share a colour in one pie, and the order is stable because
+ * the engine sorts the slices before this screen sees them.
+ */
+private val SLICE_COLORS = listOf(
+    Color(0xFF2E7D32),
+    Color(0xFF1565C0),
+    Color(0xFFC62828),
+    Color(0xFF6A1B9A),
+    Color(0xFFEF6C00),
+    Color(0xFF00838F),
+    Color(0xFF4E342E),
+    Color(0xFF37474F),
+)
+
+private fun sliceColor(index: Int): Color = SLICE_COLORS[Math.floorMod(index, SLICE_COLORS.size)]
