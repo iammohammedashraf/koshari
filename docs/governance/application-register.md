@@ -6,6 +6,8 @@ Snapshot of the owner's GitHub account, taken 5 December 2026 from GitHub's own 
 
 An entry stays in the register after its authorisation is revoked, because the rule requires what was granted and what happened to it, not only what is authorised today. GitShine is that case: four OAuth apps were authorised when this snapshot was taken, three are now.
 
+Two installation selections were read back on GitHub's own installation pages after a fresh reload on 5 December 2026 at about 12:51 EET, and section (d) records that read-back. Nothing else in this register changed because of it.
+
 The register keeps four things apart, because they are established in four different ways and they fail differently: what GitHub states, what a scope definition implies, what an installation is configured to reach, and what has actually been decided and done.
 
 ## (a) Permissions confirmed by GitHub
@@ -33,8 +35,8 @@ Inference, not a statement on the page. Each line names the label GitHub shows, 
 
 For a GitHub App installation, this is set on GitHub's installation page and is not inferred.
 
-- **ChatGPT Codex Connector:** all repositories, current and future. At the time of this snapshot that includes this repository.
-- **coderabbitai:** selected repositories, two: `iammohammedashraf/koshari` and one other repository.
+- **ChatGPT Codex Connector:** selected repositories, this repository only: `iammohammedashraf/koshari` is the single selection, read back on GitHub's installation page after a fresh reload on 2026-12-05 at about 12:51 EET. It was all repositories, current and future, when the snapshot above was taken. Restricting an installation's reach is not a reduction of its permissions: the permission set in section (a) is unchanged, because GitHub's interface does not lower an installed app's permissions.
+- **coderabbitai:** selected repositories, this repository only, read back on GitHub's installation page after a fresh reload on 2026-12-05 at about 12:51 EET. It was two selected repositories when the snapshot above was taken, this one and one other; the other was removed. Its permission set in section (a) is unchanged for the same reason, so the write permissions it holds remain recorded as residual capability.
 - **OAuth apps:** repository access is not configured per installation. It follows the scope, which is why section (b) carries the weight for those four.
 
 ## (d) Actions status
@@ -44,28 +46,30 @@ What has been decided, and whether it has been verified as done. A decision is n
 | Application | Decision | Status |
 | --- | --- | --- |
 | GitShine | Revoked by owner authorisation | **Completed**, verified absent from the authorised list 2026-12-05 12:48 EET |
-| ChatGPT Codex Connector | Narrowed to this repository only; approved exception; review-only role, and its write permissions do not expand that role | **Pending**: the repository selection has not been read back after the change |
-| coderabbitai GitHub App | Narrowed to this repository only, removing the other repository; approved advisory exception; never a merge gate; residual write capability recorded rather than assumed away | **Pending**: the repository selection has not been read back after the change |
-| Instinct OAuth App | High-risk temporary exception; used only for approved work on this repository; migration to a repository-limited route to be investigated | **Exception recorded; migration pending investigation** |
-| GitHub Android | Retained as a first-party exception | **Decided**; no change made |
-| coderabbitai OAuth App | Retained, carried in the monthly review | **Decided**; no change made |
+| ChatGPT Codex Connector | Narrowed to this repository only; approved exception; review-only role, and its write permissions do not expand that role | **Completed**: selected repositories, this repository only, read back 2026-12-05 about 12:51 EET. Permissions unchanged, so its write permissions remain residual capability |
+| coderabbitai GitHub App | Narrowed to this repository only, removing the other repository; approved advisory exception; never a merge gate; residual write capability recorded rather than assumed away | **Completed**: selected repositories, this repository only, the other repository removed, read back 2026-12-05 about 12:51 EET. Permissions unchanged, so residual write capability remains |
+| Instinct OAuth App | High-risk temporary exception, retained; operating restriction in force from 2026-12-05 that its use is limited to work on this repository; migration to a repository-limited route to be investigated | **Exception recorded, operating restriction in force; migration pending investigation.** Technical access is not restricted by it: `repo` scope, inferred, which is read and write on all of the account's public and private repositories |
+| GitHub Android | Retained as a first-party exception, with its broad permissions recorded in section (a) | **Decided**; no change made |
+| coderabbitai OAuth App | Retained, carried in the monthly review; no repository access listed in its permissions | **Decided**; no change made |
 
 ## Decisions in detail
 
-**ChatGPT Codex Connector.** Approved as an exception, with its repository access narrowed to this repository alone. Its role is review only: it reads code and comments. The write permissions it holds do not widen that role, and nothing in the approved purpose needs them. The narrowing is a decision that has not yet been verified on GitHub's installation page, so the status above stays pending until it is read back.
+**ChatGPT Codex Connector.** Approved as an exception, with its repository access narrowed to this repository alone. Its role is review only: it reads code and comments. The write permissions it holds do not widen that role, and nothing in the approved purpose needs them. The narrowing was read back on GitHub's installation page on 2026-12-05 at about 12:51 EET: the installation is set to selected repositories with this repository as the single selection. Its permissions were not reduced by that change, and GitHub's interface does not offer a way to reduce them, so it still holds the write permissions in section (a). Those remain residual capability outside the review-only role it is approved for.
 
-**coderabbitai GitHub App.** Approved as an advisory exception, narrowed to this repository alone; the second repository is removed from its selection. It is never a merge gate and no merge depends on it. Its write permissions are recorded as residual capability rather than treated as harmless, because the approved advisory role does not require them and they remain until GitHub's permission model offers something narrower.
+**coderabbitai GitHub App.** Approved as an advisory exception, narrowed to this repository alone; the second repository was removed from its selection and that was read back on GitHub's installation page on 2026-12-05 at about 12:51 EET. It is never a merge gate and no merge depends on it. Its write permissions are recorded as residual capability rather than treated as harmless, because the approved advisory role does not require them and they remain until GitHub's permission model offers something narrower.
 
-**Instinct OAuth App.** A high-risk temporary exception. The grant is `repo`, which is full control of private repositories, and it is the broadest thing in this register. It is used only for approved work on this repository. Migrating to a route that is limited to this repository is to be investigated; until that investigation lands, the exception is temporary and not settled.
+**Instinct OAuth App.** A high-risk temporary exception, retained. The grant is `repo`, which is full control of private repositories, and it is the broadest thing in this register. Its technical reach is every public and private repository on the account. The label GitHub shows is confirmed; the mapping from that label to `repo` is inferred from GitHub's scope documentation, because no raw scope string is shown.
+
+An operating restriction is in force from 2026-12-05: this authorisation is used only for work on this repository. That is an operating rule, not a technical boundary. It limits what the authorised client is permitted to do; it does not stop the grant from reaching other repositories, and nothing here should be read as if it did. Migrating to a route that is limited to this repository is to be investigated; until that investigation lands, the exception is temporary and not settled.
 
 **GitHub Android.** Retained as a first-party exception, on the basis that it is GitHub's own client.
 
 **coderabbitai OAuth App.** Retained and carried in the monthly review. It shows no repository scope, so the review is about whether it should exist at all rather than about narrowing it.
 
-**GitShine.** Revoked. Its `public_repo` scope was write-capable, it could not be narrowed through GitHub's authorisation interface, and the feature it was authorised for does not need the authorisation.
+**GitShine.** Revoked. Its `public_repo` scope was write-capable, it could not be narrowed through GitHub's authorisation interface, and the feature it was authorised for does not need the authorisation. Its card was checked after the revocation and works without signing in, so the authorisation was not carrying anything the owner needs (verified by the Director, Telegram 62895644).
 
 ## Open questions
 
-- Whether the Codex Connector and coderabbitai repository selections have actually been changed. Both decisions are recorded and neither is verified.
-- Whether a repository-limited route exists for the Instinct OAuth App, and what it would cost in capability.
-- Nothing open for GitShine: the authorisation is gone from the list, and the entry records when that was verified.
+- Whether a repository-limited route exists for the Instinct OAuth App, and what it would cost in capability. This is the one open question about that grant; the operating restriction above holds while it is open.
+- Nothing open for the Codex Connector and the coderabbitai GitHub App: both selections were read back on 2026-12-05 at about 12:51 EET, and both permission sets are unchanged and recorded above.
+- Nothing open for GitShine: the authorisation is gone from the list, the entry records when that was verified, and its card works without it.
