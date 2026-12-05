@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.monthlyTrend
 import com.instinctappsv8.koshari.ledger.spendingReport
+import com.instinctappsv8.koshari.ledger.spendingStats
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.YearMonth
@@ -94,14 +95,14 @@ object InsightsViewBuilder {
     }
 
     /** Half up, in whole percent, from minor units: no floating point touches an amount. */
-    private fun sharePercent(amount: Money, total: Money): Int {
+    internal fun sharePercent(amount: Money, total: Money): Int {
         if (total.minor <= 0L) return 0
         val raw = amount.minor * 100
         val rounded = if (raw >= 0) (raw + total.minor / 2) / total.minor else (raw - total.minor / 2) / total.minor
         return rounded.toInt().coerceIn(-100, 100)
     }
 
-    private fun bars(values: List<Pair<YearMonth, Money>>): List<InsightMonth> {
+    internal fun bars(values: List<Pair<YearMonth, Money>>): List<InsightMonth> {
         val max = values.maxOfOrNull { it.second.minor } ?: 0L
         return values.map { (month, amount) ->
             val bar = if (max <= 0L) 0f else (amount.minor.toFloat() / max.toFloat()).coerceIn(0f, 1f)
@@ -120,3 +121,57 @@ fun monthLabel(month: YearMonth, locale: Locale, arabicDigits: Boolean): String 
     val year = month.year.toString()
     return "$name ${if (arabicDigits) toArabicIndicDigits(year) else year}"
 }
+
+/**
+ * F-103's year view: the year's spending and income, the average and median month from F-104's
+ * engine, the savings rate, the year's categories and one bar per month that has happened.
+ *
+ * [monthsCounted] is how many months the average and the median cover, and it is shown rather than
+ * implied: a year still in progress has fewer than twelve, and a reader who is told "average month"
+ * without being told the count will assume twelve.
+ */
+data class YearInsights(
+    val year: Int,
+    val spending: Money,
+    val income: Money,
+    val averageMonth: Money,
+    val medianMonth: Money,
+    val savingsRatePercent: Int?,
+    val monthsCounted: Int,
+    val slices: List<InsightSlice>,
+    val months: List<InsightMonth>,
+    val canGoForward: Boolean,
+) {
+    val isEmpty: Boolean get() = slices.isEmpty()
+}
+
+/** The year view for [year], counting only months that have happened by [today]. */
+fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): YearInsights {
+    val lastCounted = if (year < today.year) 12 else today.monthValue
+    val counted = (1..lastCounted).map { YearMonth.of(year, it) }
+    // A year still in progress reports the months that have happened, in the totals as well as in
+    // the averages. A total spanning all twelve months while the average divided by eleven would
+    // disagree with itself, and a December entry dated after today is not this year's figure yet.
+    val report = ledger.spendingReport(ReportPeriod(counted.first().atDay(1), counted.last().atEndOfMonth()))
+    val stats = ledger.spendingStats(counted)
+    val slices = report.slices.mapNotNull { slice ->
+        val category = ledger.categories[slice.categoryId] ?: return@mapNotNull null
+        InsightSlice(category.id, category.name, slice.amount, sharePercent(slice.amount, report.spending))
+    }
+    return YearInsights(
+        year = year,
+        spending = report.spending,
+        income = report.income,
+        averageMonth = stats.averagePerMonth,
+        medianMonth = stats.medianPerMonth,
+        savingsRatePercent = stats.savingsRatePercent,
+        monthsCounted = counted.size,
+        slices = slices,
+        months = bars(ledger.monthlyTrend(YearMonth.of(year, 1), YearMonth.of(year, lastCounted)).map { it.month to it.spending }),
+        canGoForward = year < today.year,
+    )
+}
+
+/** The year in the digits the setting asks for. */
+fun yearLabel(year: Int, arabicDigits: Boolean): String =
+    if (arabicDigits) toArabicIndicDigits(year.toString()) else year.toString()

@@ -125,4 +125,12 @@
     <string name="insights_share">%1$d٪</string>
     <string name="insights_drill_title">%1$s شهرًا بشهر</string>
     <string name="insights_all_categories">كل التصنيفات</string>
+    <string name="insights_view_month">شهر</string>
+    <string name="insights_view_year">سنة</string>
+    <string name="insights_average_month">متوسط الشهر</string>
+    <string name="insights_median_month">الوسيط الشهري</string>
+    <string name="insights_savings_rate">نسبة التوفير</string>
+    <string name="insights_savings_rate_none">لا يوجد دخل مسجل</string>
+    <string name="insights_months_counted">عدد الأشهر المحتسبة: %1$d</string>
+    <string name="insights_year_months">حسب الشهر</string>
 </resources>

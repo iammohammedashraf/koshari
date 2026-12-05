@@ -125,4 +125,12 @@
     <string name="insights_share">%1$d%%</string>
     <string name="insights_drill_title">%1$s by month</string>
     <string name="insights_all_categories">All categories</string>
+    <string name="insights_view_month">Month</string>
+    <string name="insights_view_year">Year</string>
+    <string name="insights_average_month">Average month</string>
+    <string name="insights_median_month">Median month</string>
+    <string name="insights_savings_rate">Savings rate</string>
+    <string name="insights_savings_rate_none">No income recorded</string>
+    <string name="insights_months_counted">%1$d months counted</string>
+    <string name="insights_year_months">By month</string>
 </resources>
