@@ -24,3 +24,11 @@ This file is append-only. It is deliberately separate from `decisions.md`, which
 - What it means: F-020 is the next slice, ahead of F-130. Its approved scope and sequencing are unchanged (D-008, D-025), and it stays in Koshari 1.0 as the next vertical slice.
 - What it does not mean: nothing about F-020 was ever a scope hold or a rejection, and this entry changes no scope. D-027 remains the ruling; this records the event that ended the pause.
 - Related: D-027; F-020
+
+## O-004 - 2026-12-05 - CodeRabbit set up as first-pass engineering review partner
+
+- What changed: CodeRabbit, already installed on this repository only, was given the role First-Pass Engineering Review Partner, advisory only, and `.coderabbit.yaml` was changed to match: Chill profile, concise evidence-first tone, standing and path instructions, learnings scoped to this repository with a 30-day approval delay, code-writing finishing touches off. The Owner approved it and the Director relayed it on 5 December 2026. Role, scope and exclusions: `docs/governance/coderabbit-review-partner.md`. Register entry updated in `docs/governance/application-register.md`.
+- Verified: CodeRabbit's own Repositories page lists one repository, `koshari`. `@coderabbitai configuration` on the pull request showed the new configuration loaded, with the profile reported as Chill.
+- Not re-read: the installation's permission list on GitHub. GitHub requires an Owner approval on the phone before it shows that page, and none was given. The permissions in the register are the 12:51 EET read-back carried forward. They are unchanged because nothing was done to the installation, not because they were read again tonight.
+- Plan, as seen on CodeRabbit's billing page on 5 December 2026: the organization is on CodeRabbit's default 14-day Advanced trial, ending 15 December 2026, and the page says it then moves to Free and nothing is charged. The usage-based products show as not enabled. Whether public-repository reviews continue after the trial is not proven. It is checked on 16 December 2026.
+- Not changed: no merge authority, no independent approval, no policy authority, no new permission or repository selection, no spending. Gemini on the exact final head stays the only independent gate.
