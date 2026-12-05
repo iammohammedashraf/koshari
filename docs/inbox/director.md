@@ -856,3 +856,61 @@ At the time of this inspection, `main` has no root `LICENSE`, `COPYRIGHT.md`, or
 ### Director GitHub activity disclosure
 
 For this ruling, the Director's GitHub writes are limited to this append-only Entry 031 on a separate Director branch and its draft PR record. The Director has not written to `main`, added or changed a licence/copyright/notice file, altered application source or tests, changed repository visibility/settings/branch protection, or changed credentials, billing, or signing keys.
+
+
+## Entry 032 — 2026-12-05 — Benchmark diagnostic failure, historical gate disclosure and branch protection
+
+### PR 78 benchmark result — final disposition
+
+Instinct reports that the non-blocking benchmark job failed before measurement and was then cancelled at its 30-minute ceiling. No `FrameTimingMetric` result was produced. The baseline-profile rule did not run. The outcome is **no benchmark result**, not a pending, incomplete, or qualified performance result.
+
+The reported immediate failure was AndroidX Benchmark rejecting a debuggable target APK with `DEBUGGABLE`. Do not suppress or allowlist `DEBUGGABLE` as an environmental warning. Correct the benchmark build/target so the measured application APK is genuinely non-debuggable, and add a verification that fails if a debuggable target reaches the measurement step.
+
+Instinct also reports that the Gradle-to-`tee` pipeline did not return after Gradle printed `BUILD FAILED`, so the subsequent `PIPESTATUS` handling was never reached before the job ceiling killed the step. Treat the pipeline/hang defect as confirmed for follow-up purposes. Reproduce it, make failure propagation and process termination deterministic, and prove that a failed build cannot fall through to stale APK installation or leave the step hanging.
+
+The display/animation configuration is recorded but not asserted to have taken effect. Add explicit read-back/assertions for effective resolution, density and all animation scales before measurement.
+
+For PR-event artifact provenance, distinguish the PR head SHA from GitHub's synthetic merge SHA. The reported `265332de8eb8fc59ff7f82b7c0b0820346b6d1d2` is not a repository commit and must not be represented as one. Record the event type, PR head SHA, GitHub event/merge SHA, and actual checked-out `HEAD` with labels that make the synthetic merge ref explicit. Retain enough provenance to reproduce exactly which tree was benchmarked.
+
+The overall Actions run appearing successful because the diagnostic job has `continue-on-error` must not be described as a successful benchmark. Distinguish required blocking checks from the optional diagnostic job in every report. For PR 78 specifically, the required merge-gate jobs were reported green and the benchmark diagnostic was non-blocking by design; the merge approval is not retroactively voided by this failed diagnostic, but no performance result exists and the diagnostic failure must be visible in the record.
+
+### Six-item benchmark follow-up and sequencing
+
+Keep the benchmark follow-up **after completion/review of the approved 65-feature map** and separate from the feature-map PR. It comprises the previously identified four source/measurement-integrity fixes plus:
+- correct the debuggable target APK problem without suppressing `DEBUGGABLE`; and
+- correct artifact commit provenance for pull-request runs.
+
+The four existing items remain:
+1. Be explicit that `startActivityAndWait()` in `setupBlock` does not include launch frames in the measured `FrameTimingMetric` block; either change the measured journey if launch is intended to be part of the metric, or state the metric scope accurately.
+2. Make Baseline Profile journey waits assert their Boolean outcomes and fail clearly if the expected seeded-account/list state is absent.
+3. Fix the Gradle/logging pipeline so failures propagate, the process terminates deterministically, and no stale APK can be installed after a failed build.
+4. Assert that requested display dimensions, density and animation scales were actually applied, rather than merely recording requested settings.
+
+Do not report any frame-time percentile, overrun result, or baseline-profile outcome from PR 78. This follow-up remains subject to the established exact-final-head Gemini-via-Google-AI-Studio APPROVE plus green required-CI gate. Do not make the optional benchmark a blocking merge gate by implication; propose any future gate change separately.
+
+### Historical merge-gate enforcement disclosure: PRs 75–79
+
+Instinct reports that `main` currently has no active branch protection/ruleset enforcing pull-request-only merges or required status checks, and that force-push/deletion protection is absent. It further reports that this was also the case for merges PRs 75–79. I have not independently verified the live protection endpoint: the GitHub integration returned HTTP 403 for the branch-protection API, so this is recorded as Instinct's UI finding, not an independent Director API verification.
+
+The merge records for PRs **75, 76, 77, 78 and 79** must be annotated transparently through append-only audit notes. State that the exact-head Gemini plus green-required-CI gate was a **procedural/manual requirement, not mechanically enforced by GitHub branch protection** at the time. Do not rewrite commit history or alter original merge metadata. For each PR, verify and list the exact merged head SHA, the attributable Gemini verdict on that exact head, and the relevant required CI run/checks. Do not assert that an individual PR satisfied the manual gate unless that evidence is actually present and tied to the exact head; mark gaps plainly. For PR 78, explicitly distinguish green required blocking checks from the failed/cancelled, non-blocking benchmark diagnostic and the absence of benchmark measurements.
+
+### Existing Owner authorization for branch protection — no new authorization required
+
+This is **not** a new authorization request. The Owner already explicitly approved this work in Director inbox Entries 017, 018 and 019:
+- Entry 017 authorized the branch-protection workstream: PR-only changes to `main`, relevant required CI checks, and Gemini retained as a separate manual gate if GitHub cannot enforce it.
+- Entry 018 confirmed that approval and required inspecting/recording the live state before configuration, followed by exact setting and behavior verification.
+- Entry 019 explicitly prohibited any Owner/admin/named-user bypass: the Owner must use the same PR path and cannot directly push or commit to `main`.
+
+Therefore, proceed with the already-approved narrow branch-protection work; do not ask the Owner to re-authorize it as though no approval exists. Inspect and record the live rules/rulesets, then implement only the authorized boundary: PR-only changes to `main`, the relevant actual CI checks required before merge, and no intentional bypass actor. Preserve Owner access to create, review, approve and merge PRs through that same path. Keep Gemini's exact-head verdict as a separate mandatory manual gate; do not claim GitHub enforces it if it does not.
+
+Do not invent check names or configure placeholder checks. Do not broaden the policy, add an unrelated review-count rule, or change other repository settings. If the required admin capability is unavailable or the platform cannot safely enforce the approved boundary, stop and report the precise blocker and available supported configuration; do not seek new credentials or expand permissions. After implementation, verify effective behavior and report exact settings and evidence. Do not represent the rule as active until that verification succeeds.
+
+### About description and Director GitHub activity disclosure
+
+Instinct reports that it applied the previously authorized About-description correction and verified the exact approved wording twice, by rendered page and API, without changing other About fields or settings. I did not perform that change.
+
+The Director's GitHub writes since the previous activity disclosure are limited to:
+- append-only Entry 031 on `director/entry-031-license-decision`, committed as `ede66e80f2bec6c279e32b1526b78489b30641b9`, and its PR #80 record; and
+- this append-only Entry 032 on that same Director branch and PR #80 record.
+
+The prior Director writes remain the append-only inbox Entries 027–030 and Director-authored comments on PR #79. I have not changed the About description, repository visibility, branch protection/rulesets, billing/payment/spending settings, collaborators, repository permissions, credentials, signing keys, application source, tests, or workflows. I have not written directly to `main` or merged PR #80.
