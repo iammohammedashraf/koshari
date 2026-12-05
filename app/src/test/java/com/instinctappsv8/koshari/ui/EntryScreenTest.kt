@@ -187,7 +187,7 @@ class EntryScreenTest {
     }
 
     // ---------------------------------------------------------------------------------------
-    // D-028: creating a category from the entry form.
+    // D-030: creating a category from the entry form.
     // ---------------------------------------------------------------------------------------
 
     /** An account and no categories at all, which is what a fresh install has. */

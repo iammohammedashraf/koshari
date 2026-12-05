@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
  * only shows what it says.
  *
  * The category list is the categories that already exist, filtered to the kind being recorded. When
- * there are none, or the right one is missing, the form offers to create one inline (D-028): a name
+ * there are none, or the right one is missing, the form offers to create one inline (D-030): a name
  * and the kind, saved through the same use case the rest of the app uses, after which the form comes
  * back with everything the user typed still there and the new category selected.
  */
@@ -127,7 +127,7 @@ fun EntryScreen(
     )
     val errors = current?.let { EntryFlow.validate(form, it) } ?: emptyList()
 
-    // D-028: the new category is created through the existing use case, then the ledger is re-read
+    // D-030: the new category is created through the existing use case, then the ledger is re-read
     // so the form sees it. Everything else the user typed stays exactly as it was, and the new
     // category is the one selected.
     LaunchedEffect(createCategoryRequested) {
@@ -231,7 +231,7 @@ fun EntryScreen(
         // needs. An opening balance is never a choice.
         Text(stringResource(R.string.entry_category), style = MaterialTheme.typography.bodyMedium)
         if (categories.isEmpty()) {
-            // D-028: a fresh install has no categories, so the empty state says what to do rather
+            // D-030: a fresh install has no categories, so the empty state says what to do rather
             // than leaving a form that cannot be completed.
             Text(
                 stringResource(R.string.entry_category_empty),
@@ -246,7 +246,7 @@ fun EntryScreen(
                     label = { Text(category.name) },
                 )
             }
-            // D-028: basic creation from the entry form, and nothing more than a name and a kind.
+            // D-030: basic creation from the entry form, and nothing more than a name and a kind.
             if (!creatingCategory) {
                 FilterChip(
                     selected = false,

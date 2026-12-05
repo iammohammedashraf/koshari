@@ -201,7 +201,7 @@ class EntryFlowTest {
     }
 
     // ---------------------------------------------------------------------------------------
-    // D-028: a category can be created from the entry form, and only that.
+    // D-030: a category can be created from the entry form, and only that.
     // ---------------------------------------------------------------------------------------
 
     /** A ledger with an account and no categories at all, which is what a fresh install has. */

@@ -82,7 +82,7 @@ object EntryFlow {
     }
 
     /**
-     * D-028: the category a new entry needs can be created from the entry form itself.
+     * D-030: the category a new entry needs can be created from the entry form itself.
      *
      * The kind comes from the entry, and `countsAsSpending` is passed explicitly rather than left to
      * AddCategory's default: an income category that counted as spending would corrupt every report
