@@ -52,7 +52,7 @@ case "$*" in
   "shell settings get global"*) echo "${FAKE_ANIM:-1}" ;;
   "shell dumpsys package"*) echo "flags=[ ${FAKE_FLAGS:-HAS_CODE} ]" ;;
   "shell getprop"*) echo "fake" ;;
-  "logcat"*) : ;;
+  "logcat"*) [ "${FAKE_ADB_HANG_LOGCAT:-0}" = 0 ] || sleep 60 ;;
   install*) : ;;
   *) : ;;
 esac
@@ -67,6 +67,7 @@ case "$*" in
     [ "${FAKE_GRADLE_ASSEMBLE:-0}" = 0 ] || { echo "BUILD FAILED"; exit "${FAKE_GRADLE_ASSEMBLE}"; }
     echo "BUILD SUCCESSFUL" ;;
   *connectedBenchmarkAndroidTest*MotionBenchmarkTest*)
+    [ "${FAKE_GRADLE_HANG_RULE1:-0}" = 0 ] || sleep 60
     [ "${FAKE_GRADLE_RULE1:-0}" = 0 ] || { echo "BUILD FAILED"; exit "${FAKE_GRADLE_RULE1}"; }
     echo "BUILD SUCCESSFUL" ;;
   *connectedBenchmarkAndroidTest*BaselineProfileGenerator*)
@@ -150,6 +151,16 @@ expect_contains "rule failure" "$CASE_DIR/stdout.txt" "benchmark run 'frame-timi
 # 7. A debuggable app under test is refused, because androidx.benchmark would report no frame timing.
 run_case "debuggable target" nonzero FAKE_FLAGS=DEBUGGABLE
 expect_contains "debuggable target" "$CASE_DIR/stdout.txt" "is debuggable"
+
+# 8. A Gradle that never returns is killed by the per-call timeout, and the second rule still runs.
+run_case "rule hang" nonzero GRADLE_TIMEOUT=2 FAKE_GRADLE_HANG_RULE1=1
+expect_contains "rule hang" "$CASE_DIR/stdout.txt" "timed out after 2s"
+[ -f "$CASE_OUT/output-baseline-profile.txt" ] && ok "rule hang: the second rule still ran" || bad "rule hang: the second rule never ran"
+
+# 9. A wedged adb must not be able to hold the shell: the device-log step is bounded, so a hung
+#    logcat leaves the run to finish and report what it found.
+run_case "adb hang" zero ADB_TIMEOUT=2 LOGCAT_TIMEOUT=2 FAKE_ADB_HANG_LOGCAT=1
+[ -f "$CASE_OUT/output-baseline-profile.txt" ] && ok "adb hang: both rules still completed" || bad "adb hang: the run did not reach the second rule"
 
 echo
 echo "benchmark selftest: $pass passed, $fail failed"

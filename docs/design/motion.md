@@ -231,8 +231,12 @@ device and a fake Gradle, without an emulator:
   then hangs fails the run rather than the job ceiling;
 - the artifact names the commit the event asked for, and says whether that commit resolves in the
   checkout;
-- the launch is inside the measurement: `StartupMode.WARM` starts the activity for the rule, and the
-  setup block only returns to home.
+- the launch is inside the measurement: `startActivityAndWait()` is the first statement of the
+  measured block, and the setup block only returns to home. Left in setup, the launch frames sit
+  outside the measurement, and the first real run of the lane showed the worse failure: with the
+  launch left to setup, no app was on screen at all and the journey failed on its first assertion;
+- every adb call is bounded, and the device log is written to a file and then tailed rather than
+  piped, because a wedged adb server hung the lane until the job's ceiling;
 
 No frame-timing number is quoted anywhere in this repository from a run that predates these checks.
 

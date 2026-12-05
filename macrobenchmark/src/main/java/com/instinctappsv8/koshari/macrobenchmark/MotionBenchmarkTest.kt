@@ -1,7 +1,6 @@
 package com.instinctappsv8.koshari.macrobenchmark
 
 import androidx.benchmark.macro.FrameTimingMetric
-import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -18,10 +17,12 @@ import org.junit.runner.RunWith
  * the other destination and back. Every iteration does the same three taps in the same order, so a
  * change in the numbers is a change in the app rather than in the script.
  *
- * Where the launch happens matters. [StartupMode.WARM] makes the rule start the activity inside the
- * measurement, so launch frames are part of the reported percentiles. The setup block does not start
- * the activity itself: a launch performed there sits outside the measured block, and its frames would
- * be missing from the numbers while the report still read like a launch measurement.
+ * Where the launch happens matters, and the lane got it wrong once. A launch in the setup block sits
+ * outside the measured block, so its frames are missing from the numbers while the report still reads
+ * like a launch measurement. The launch therefore happens here, as the first statement of the
+ * measured block, so launch frames are in the percentiles. That is also the only version of this test
+ * that has ever put the app on screen: with the launch left to setup, the first real run found no app
+ * at all and failed on the seeded-account check below.
  *
  * Two honest limits. These are emulator numbers: they say whether a change made things better or
  * worse, and they never support a release smoothness claim. And the selectors are the English labels
@@ -39,13 +40,15 @@ class MotionBenchmarkTest {
         packageName = PACKAGE,
         metrics = listOf(FrameTimingMetric()),
         iterations = 5,
-        startupMode = StartupMode.WARM,
         setupBlock = {
-            // Only the starting position. The launch belongs to the rule, inside the measurement.
+            // Only the starting position. The launch is the first thing in the measured block.
             pressHome()
         },
     ) {
-        device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)
+        startActivityAndWait()
+        check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
+            "the app never came up; nothing after this would be measuring the app"
+        }
         // The seeded account is the proof the list rendered, not just the shell.
         check(device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) {
             "the seeded account never appeared; the journey would measure an empty screen"
