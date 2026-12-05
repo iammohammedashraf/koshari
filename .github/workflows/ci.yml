@@ -15,6 +15,10 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.9.3' }
+      # The project licence must be the official GPL-3.0 text. A pinned hash makes an edit
+      # to it fail here instead of passing review unnoticed.
+      - name: Licence text is the official GPL-3.0 text
+        run: bash ci/license-check.sh
       - name: Manifest and policy checks (source pre-check)
         run: bash ci/manifest-check.sh
       - name: Manifest-check self-test (proves the gate discriminates)
