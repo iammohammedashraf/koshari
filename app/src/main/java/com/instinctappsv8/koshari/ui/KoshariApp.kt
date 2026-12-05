@@ -39,7 +39,7 @@ fun KoshariApp(repo: LedgerRepository, defaultCashAccountName: String) {
     }
     // The transition host (docs/design/motion.md): hosting alone shares no bounds, so the tabs
     // below behave exactly as before until a screen opts in.
-    MotionHost {
+    run {
         Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -58,11 +58,13 @@ fun KoshariApp(repo: LedgerRepository, defaultCashAccountName: String) {
                 }
             },
         ) { inner ->
-            Box(modifier = Modifier.fillMaxSize().padding(inner)) {
-                if (seeded) {
-                    when (tab) {
-                        0 -> AccountsScreen(repo)
-                        else -> CardStatementScreen(repo)
+            MotionHost(modifier = Modifier.fillMaxSize().padding(inner)) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (seeded) {
+                        when (tab) {
+                            0 -> AccountsScreen(repo)
+                            else -> CardStatementScreen(repo)
+                        }
                     }
                 }
             }

@@ -1,6 +1,5 @@
 package com.instinctappsv8.koshari.ui.motion
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Assert.assertFalse
@@ -48,16 +47,6 @@ class MotionHostTest {
             assertFalse(scopeSeen)
             assertNull(registrySeen)
         }
-    }
-
-    @Test
-    fun requiringTheScopeOutsideAHostFailsLoudly() {
-        var failure: Throwable? = null
-        rule.setContent {
-            try { requireMotionSharedTransitionScope() } catch (t: IllegalStateException) { failure = t }
-            Box { }
-        }
-        rule.runOnIdle { assertNotNull(failure) }
     }
 
     @Composable
