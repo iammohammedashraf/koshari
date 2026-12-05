@@ -44,6 +44,8 @@ expect() {
     fail=1
   fi
 }
+# Every case sets or clears both variables itself: the job exports DOCS_BASE and
+# DOCS_REQUIRE_BASE, and a case that inherited them would not test what it claims to.
 docs_check() { env DOCS_BASE="$base" DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"; }
 
 # 1. A pull request compares against its base branch.
@@ -115,7 +117,7 @@ fi
 
 # 7. CI with no base fails closed rather than passing on nothing.
 expect 1 'CI with no usable base fails closed' \
-  env DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"
+  env -u DOCS_BASE DOCS_REQUIRE_BASE=1 bash -c "cd '$tree' && bash ci/docs-check.sh"
 if grep -q 'change-scoped checks cannot run' "$log"; then
   echo 'PASS: the fail-closed message says the change-scoped checks could not run'
 else
@@ -125,7 +127,8 @@ else
 fi
 
 # 8. A local run without a base still works and says the checks were skipped.
-expect 0 'a local run without a base passes' bash -c "cd '$tree' && bash ci/docs-check.sh"
+expect 0 'a local run without a base passes' \
+  env -u DOCS_BASE -u DOCS_REQUIRE_BASE bash -c "cd '$tree' && bash ci/docs-check.sh"
 if grep -q 'change-scoped checks are skipped' "$log"; then
   echo 'PASS: a local run says the change-scoped checks were skipped'
 else
