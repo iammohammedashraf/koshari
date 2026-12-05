@@ -72,4 +72,35 @@
     <string name="err_days_invalid">Statement day and due day must both be between 1 and 31.</string>
     <string name="err_account_refused">The account was not created. Nothing changed.</string>
     <string name="amount_with_currency">EGP %1$s</string>
+    <!-- F-120, F-124, F-125: settings, formats and the first run. -->
+    <string name="settings_open">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_done">Done</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">Follow the phone</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_amoled">AMOLED black</string>
+    <string name="settings_language">Language</string>
+    <string name="language_system">Follow the phone</string>
+    <string name="language_english">English</string>
+    <string name="language_arabic">Arabic</string>
+    <string name="settings_digits">Numbers</string>
+    <string name="digits_follow_language">Match the language</string>
+    <string name="digits_western">Western 1 2 3</string>
+    <string name="digits_arabic_indic">Arabic-Indic digits</string>
+    <string name="settings_week_start">Week starts on</string>
+    <string name="week_saturday">Saturday</string>
+    <string name="week_sunday">Sunday</string>
+    <string name="week_monday">Monday</string>
+    <string name="settings_hide_balance">Hide balances</string>
+    <string name="settings_hide_balance_help">Every amount is drawn as dots until you turn this off.</string>
+    <string name="settings_currency">Currency</string>
+    <string name="settings_currency_value">Egyptian pound. This version has no other currency.</string>
+    <string name="amount_hidden">••••</string>
+    <string name="onboarding_title">Welcome to Koshari</string>
+    <string name="onboarding_intro">Your money stays on this phone. No account, no internet, no cloud.</string>
+    <string name="onboarding_language">Choose your language</string>
+    <string name="onboarding_theme">Choose how it looks</string>
+    <string name="onboarding_start">Start</string>
 </resources>

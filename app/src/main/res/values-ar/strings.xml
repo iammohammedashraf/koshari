@@ -72,4 +72,35 @@
     <string name="err_days_invalid">يوم كشف الحساب ويوم الاستحقاق يجب أن يكونا بين 1 و31.</string>
     <string name="err_account_refused">لم يُنشأ الحساب. لم يتغير شيء.</string>
     <string name="amount_with_currency">%1$s جنيه</string>
+    <!-- F-120, F-124, F-125: settings, formats and the first run. -->
+    <string name="settings_open">الإعدادات</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_done">تم</string>
+    <string name="settings_theme">المظهر</string>
+    <string name="theme_system">حسب الهاتف</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="theme_amoled">أسود AMOLED</string>
+    <string name="settings_language">اللغة</string>
+    <string name="language_system">حسب الهاتف</string>
+    <string name="language_english">الإنجليزية</string>
+    <string name="language_arabic">العربية</string>
+    <string name="settings_digits">الأرقام</string>
+    <string name="digits_follow_language">حسب اللغة</string>
+    <string name="digits_western">غربية 1 2 3</string>
+    <string name="digits_arabic_indic">عربية ١ ٢ ٣</string>
+    <string name="settings_week_start">بداية الأسبوع</string>
+    <string name="week_saturday">السبت</string>
+    <string name="week_sunday">الأحد</string>
+    <string name="week_monday">الاثنين</string>
+    <string name="settings_hide_balance">إخفاء الأرصدة</string>
+    <string name="settings_hide_balance_help">يُعرض كل مبلغ كنقاط حتى توقف هذا الخيار.</string>
+    <string name="settings_currency">العملة</string>
+    <string name="settings_currency_value">الجنيه المصري. لا توجد عملة أخرى في هذا الإصدار.</string>
+    <string name="amount_hidden">••••</string>
+    <string name="onboarding_title">أهلاً بك في كشري</string>
+    <string name="onboarding_intro">أموالك تبقى على هذا الهاتف. لا حساب، ولا إنترنت، ولا نسخ سحابي.</string>
+    <string name="onboarding_language">اختر لغتك</string>
+    <string name="onboarding_theme">اختر المظهر</string>
+    <string name="onboarding_start">ابدأ</string>
 </resources>

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +40,7 @@ import kotlinx.coroutines.withContext
  * The ledger read happens off the main thread (Room refuses main-thread queries).
  */
 @Composable
-fun AccountsScreen(repo: LedgerRepository) {
+fun AccountsScreen(repo: LedgerRepository, onOpenSettings: () -> Unit = {}) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -65,7 +66,16 @@ fun AccountsScreen(repo: LedgerRepository) {
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.accounts_title), style = MaterialTheme.typography.headlineSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.accounts_title), style = MaterialTheme.typography.headlineSmall)
+            // Settings opens over the shell rather than as a third destination: D-020 keeps the
+            // temporary navigation until F-127 replaces it.
+            TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_open)) }
+        }
 
         if (current != null && current.isEmpty && !showArchived) {
             Text(stringResource(R.string.accounts_empty), style = MaterialTheme.typography.bodyLarge)

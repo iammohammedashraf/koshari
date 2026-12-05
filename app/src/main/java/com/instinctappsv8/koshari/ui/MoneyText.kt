@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 
 /**
  * Money as the locale writes it.
@@ -19,16 +20,25 @@ import com.instinctappsv8.koshari.money.Money
  */
 @Composable
 fun moneyText(money: Money): String {
+    val settings = LocalSettings.current
+    // F-124: hiding balances is a display rule, so it applies wherever an amount is drawn rather
+    // than only on the one screen that was written after the setting existed.
+    if (settings.hideBalance) return stringResource(R.string.amount_hidden)
     val language = LocalConfiguration.current.locales[0].language
-    return amountText(money.format(), language, stringResource(R.string.amount_with_currency))
+    val arabicDigits = usesArabicIndicDigits(settings.digits, language)
+    return amountText(money.format(), arabicDigits, stringResource(R.string.amount_with_currency))
 }
 
 /**
  * The whole displayed amount: the pattern from the string files, the digits of the locale, and the
  * isolate around the number. Pure, so the digit rules can be tested without a screen.
  */
-fun amountText(formatted: String, language: String, pattern: String): String {
-    val digits = if (language == "ar") toArabicIndicDigits(formatted) else formatted
+fun amountText(formatted: String, language: String, pattern: String): String =
+    amountText(formatted, arabicDigits = language == "ar", pattern = pattern)
+
+/** The same, with the digit set decided by the setting rather than by the language (F-124). */
+fun amountText(formatted: String, arabicDigits: Boolean, pattern: String): String {
+    val digits = if (arabicDigits) toArabicIndicDigits(formatted) else formatted
     return pattern.format("\u2066" + digits + "\u2069")
 }
 

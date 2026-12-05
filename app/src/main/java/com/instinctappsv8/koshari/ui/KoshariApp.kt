@@ -9,6 +9,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,17 +19,29 @@ import androidx.compose.ui.res.stringResource
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.SeedDefaultAccount
+import com.instinctappsv8.koshari.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * The Phase 1 shell: two destinations so far, the account list and the card statements. The full
- * customisable navigation of F-127 comes later; this exists so a second real screen can be
- * reached without inventing navigation the pack has not specified yet.
+ * customisable navigation of F-127 comes later; this exists so a second real screen can be reached
+ * without inventing navigation the pack has not specified yet.
+ *
+ * Two gates sit in front of it. A first run shows the onboarding (F-125) until the user finishes it,
+ * and Settings (F-120, F-124) opens over the shell rather than as a third destination, so the
+ * temporary navigation D-020 keeps stays exactly as it is.
  */
 @Composable
-fun KoshariApp(repo: LedgerRepository, defaultCashAccountName: String) {
+fun KoshariApp(
+    repo: LedgerRepository,
+    defaultCashAccountName: String,
+    settingsStore: SettingsStore,
+    onLanguageChanged: () -> Unit = {},
+) {
+    val settings by settingsStore.settings.collectAsState()
     var tab by remember { mutableStateOf(0) }
+    var showSettings by remember { mutableStateOf(false) }
     var seeded by remember { mutableStateOf(false) }
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
@@ -36,6 +49,25 @@ fun KoshariApp(repo: LedgerRepository, defaultCashAccountName: String) {
         withContext(Dispatchers.IO) { SeedDefaultAccount(repo)(defaultCashAccountName) }
         seeded = true
     }
+
+    if (!settings.onboardingDone) {
+        OnboardingScreen(
+            settingsStore = settingsStore,
+            onStart = {},
+            onLanguageChanged = onLanguageChanged,
+        )
+        return
+    }
+
+    if (showSettings) {
+        SettingsScreen(
+            settingsStore = settingsStore,
+            onClose = { showSettings = false },
+            onLanguageChanged = onLanguageChanged,
+        )
+        return
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -57,7 +89,7 @@ fun KoshariApp(repo: LedgerRepository, defaultCashAccountName: String) {
         Box(modifier = Modifier.fillMaxSize().padding(inner)) {
             if (seeded) {
                 when (tab) {
-                    0 -> AccountsScreen(repo)
+                    0 -> AccountsScreen(repo = repo, onOpenSettings = { showSettings = true })
                     else -> CardStatementScreen(repo)
                 }
             }
