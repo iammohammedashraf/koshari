@@ -27,7 +27,6 @@ android {
             matchingFallbacks += listOf("release")
         }
     }
-    testBuildType = "benchmark"
     defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     testOptions {
         // Robolectric needs merged resources (strings, themes) on the unit-test classpath.

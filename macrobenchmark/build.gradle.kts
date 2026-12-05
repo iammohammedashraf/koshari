@@ -30,6 +30,9 @@ android {
     }
 }
 
+// This module has no unit tests, and `gradle test` in the verify job walks every module.
+tasks.withType<Test>().configureEach { enabled = false }
+
 dependencies {
     implementation("androidx.test.ext:junit:1.3.0")
     implementation("androidx.test:runner:1.7.0")
