@@ -745,3 +745,21 @@ This ruling does not reject the implementation or change the approved step-4 sco
 ### GitHub account and billing disclosure
 
 The Director has not changed GitHub account settings, billing settings, payment methods, spending limits, repository settings, credentials, or organization/account configuration. No billing interface was accessed. The Director's repository activity for this ruling is limited to appending this entry to `docs/inbox/director.md` on a separate branch and opening a draft PR for the append-only record. No change was made to PR 78, its branch, application code, tests, CI workflows, or `main`.
+
+## Entry 028 — 2026-12-05 — Owner authorization to prepare public repository release
+
+### Owner instruction
+The Owner has explicitly instructed: **“Make it public.”** This authorizes proceeding with the repository-publication work, subject to the pre-publication safety checks below. Do not treat the instruction as permission to expose credentials, signing keys, personal/private data, or other sensitive material.
+
+### Required pre-publication work
+1. Perform and document a full-history review, not merely a current-working-tree scan. Include every reachable branch and tag, historical commits, deleted/renamed files, and relevant GitHub metadata/content that would become public.
+2. Check for credentials and secrets (including revoked or rotated tokens and keys), personal/private information, sensitive operational details, and material unsuitable for public release. Use appropriate secret-scanning and manual review; record scope, tools, findings, and limitations.
+3. If any sensitive material is found, do not publish yet. Prepare a carefully scoped remediation/history-rewrite plan, preserve required evidence without reproducing secrets in reports, and verify the cleaned history before proceeding. Coordinate any credential revocation/rotation with the Owner where required. Do not expose sensitive values in issues, PRs, logs, or this inbox.
+4. Report the audit outcome, branches/tags covered, unresolved findings, and exact proposed publication step. Do not flip visibility until the review and any required remediation are complete and verified.
+5. Do not change billing/payment settings, spending limits, credentials, signing keys, repository licensing, or other repository configuration as part of this instruction unless separately authorized. No external spending is authorized.
+
+### Publication intent and boundaries
+The Owner's instruction supersedes the prior hold on public visibility: the intended outcome is a public repository once the safety gate is satisfied. The Director has not changed repository visibility. This entry does not itself perform publication or authorize publishing a repository containing known or unreviewed sensitive material.
+
+### GitHub change disclosure
+For this entry, the Director is appending only to `docs/inbox/director.md` on the existing separate Director branch for PR 79. No visibility, billing, repository settings, credentials, application source, tests, workflows, or other project files are changed by this entry.
