@@ -28,6 +28,10 @@ jobs:
       # and a debuggable target are each caught rather than silently measured.
       - name: Benchmark script self-test (proves the measurement checks discriminate)
         run: bash ci/benchmark-selftest.sh
+      # The verdict check is advisory, but its parser and its sticky comment still have to
+      # discriminate: a wrong SHA, an unapproved model or an outsider must not read as an approval.
+      - name: Gemini verdict check self-test (parser, sticky comment, API failures)
+        run: python3 ci/gemini-verdict-selftest.py
       - name: Evidence PDF extracts present (Director cannot open PDFs)
         run: bash ci/evidence-check.sh
       - name: Unit tests

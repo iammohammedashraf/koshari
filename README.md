@@ -119,6 +119,28 @@ before it. A run that cannot resolve a base fails instead of skipping the checks
 an edit to an existing governance line. Run it locally with `bash ci/docs-check.sh`; without a base
 it skips those two checks and says so.
 
+`.github/workflows/gemini-verdict-check.yml` keeps one comment on each pull request in step with the
+Gemini exact-head verdict. It is advisory: not a required check, not a merge gate, and it cannot
+block or allow a merge. It reads the pull request's current head and its complete comment history,
+and edits a single comment of its own rather than posting a new one each time. It reports CURRENT
+APPROVAL, CURRENT REJECTION, STALE, CONFLICT, INCOMPLETE, INVALID, PENDING or UNVERIFIED, and it
+reports UNVERIFIED when it cannot read the history rather than implying a verdict it did not see.
+It fails closed. A read that times out, is cut short, or stops at the 1,000-comment pagination limit
+means the history cannot be established, and the check then publishes UNVERIFIED and overwrites the
+status comment it already has, so an earlier approval is never left standing as if it still applied
+to the current head. When the comments cannot be read at all it posts a fresh UNVERIFIED comment
+saying that any earlier one is no longer asserted. Only a failure to write the comment itself ends
+with the run summary carrying the failure and nothing on the pull request changed, because there is
+then nowhere left to say it. The authorised transcriber is also the repository owner and the pull
+request author, so the allowlist establishes who may post a verdict, not that Gemini produced it.
+`ci/gemini-verdict-selftest.py` runs in the `verify` job and proves the parser against the two real
+PR 90 verdict comments, the sticky comment's creation, update, recreation and duplicate collapse, the
+stale and conflict transitions, concurrent runs, the pagination limits, the API failure paths, the
+transport failures that used to escape (`IncompleteRead`, a socket timeout, a reset connection, a
+body cut short without an exception), and the transition from an existing CURRENT APPROVAL to
+UNVERIFIED in each of those cases. It also asserts the workflow's security boundary from the
+workflow file itself.
+
 ## Offline-first and your data
 
 - The database lives in the app's private storage. On Android 10 and later it sits behind file-based

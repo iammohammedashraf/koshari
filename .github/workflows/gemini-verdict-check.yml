@@ -1,0 +1,46 @@
+name: Gemini verdict check
+
+# Advisory only. This workflow keeps one comment on a pull request in step with
+# the Gemini exact-head verdict. It is not a required check, it is not a merge
+# gate, and it cannot block or allow a merge.
+#
+# Security boundary:
+#   - Both triggers are default-branch events, so the definition that runs is the
+#     one on the default branch and a pull request cannot change it.
+#   - The only checkout is the default branch tip. Pull request code is never
+#     checked out, built or executed.
+#   - No value from the event payload or from a comment is placed in a shell
+#     command. The script reads the event from a file and the API, and escapes
+#     everything it writes.
+on:
+  issue_comment:
+    types: [created, edited, deleted]
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+
+concurrency:
+  group: gemini-verdict-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  verdict:
+    if: >-
+      github.event_name == 'pull_request_target' || github.event.issue.pull_request != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read        # the check script, from the default branch
+      pull-requests: write  # the single status comment, created once and edited in place
+    steps:
+      - name: Check out the default branch, never the pull request
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Recalculate the verdict status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALLOWED_AUTHORS: iammohammedashraf
+          ALLOWED_MODELS: 'Gemini 3.5 Flash Lite|gemini-3.5-flash-lite'
+        run: python3 ci/gemini-verdict-check.py
