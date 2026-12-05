@@ -129,11 +129,9 @@ run_pass() {
   local tag=$1 dir=$2
   echo "::group::motion lane - $tag ($dir)"
   adb shell am force-stop "$PKG"
-  # A fresh database per pass. Without it the Arabic pass inherits the English pass's account (the
-  # APKs are installed with -r and left in place) and its assertions see two rows where it expects one.
-  # Clearing first, then waking and dismissing the keyguard: pm clear stops the app and can leave the
-  # launcher in front, and an unfocused window is what stopped the keyboard from showing at all.
-  adb shell pm clear "$PKG" > /dev/null || true
+  # No pm clear between passes: it stops the app and leaves the window unfocused, which costs the IME
+  # entirely (both passes timed out waiting for window focus when it was there). The passes are told
+  # apart by their account names instead, so neither depends on the database being empty.
   install_apps
   adb shell input keyevent KEYCODE_WAKEUP || true
   adb shell wm dismiss-keyguard || true

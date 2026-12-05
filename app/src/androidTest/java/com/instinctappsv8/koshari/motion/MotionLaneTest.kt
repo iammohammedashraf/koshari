@@ -63,6 +63,10 @@ class MotionLaneTest {
     private val localeTag: String = args.getString("motionLane.locale") ?: "en"
     private val expectedDirection: String = args.getString("motionLane.expectedDirection") ?: "ltr"
 
+    // Each pass names its own account, so neither depends on the database being empty: the APKs stay
+    // installed between passes (pm clear is what broke window focus and with it the keyboard).
+    private val accountName: String = if (expectedDirection.equals("rtl", ignoreCase = true)) "Wallet-AR" else "Wallet-EN"
+
     private fun text(id: Int) = rule.activity.getString(id)
 
     /** A shell command run as the instrumentation's own automation, for device state, not app state. */
@@ -193,7 +197,7 @@ class MotionLaneTest {
             addButton.boundsInRoot.bottom <= keyboardTop,
         )
 
-        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Wallet")
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput(accountName)
         rule.onAllNodes(hasSetTextAction())[1].performTextInput("150")
         dismissKeyboard()
         rule.onNodeWithText(text(R.string.account_add)).performScrollTo().performClick()
@@ -203,7 +207,7 @@ class MotionLaneTest {
             rule.onAllNodesWithText(text(R.string.add_account_title)).fetchSemanticsNodes().isEmpty()
         }
         rule.waitUntil(timeoutMillis = 20_000) {
-            rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()
         }
         shot("03-after-save")
 
@@ -213,13 +217,13 @@ class MotionLaneTest {
         shot("04-statements")
         rule.onNode(hasText(text(R.string.nav_accounts)) and isSelectable()).performClick()
         rule.waitUntil(timeoutMillis = 20_000) {
-            rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()
         }
         // Any row, not exactly one: this asserts the account survived the round trip through the
         // other destination, not how many rows the database happens to hold.
         assertTrue(
             "the created account must still be listed after the round trip",
-            rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty(),
+            rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty(),
         )
     }
 }
