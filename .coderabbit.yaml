@@ -22,9 +22,10 @@ reviews:
         Kotlin and Compose screens (minSdk 29, targetSdk 36, Arabic and English).
         - Flag state that survives recomposition by accident, work done in composition that
           belongs in a ViewModel or a coroutine, and a LazyColumn whose keys can change identity.
-        - Check RTL and Arabic: no hardcoded start/end padding or gravity, no string concatenation
-          where a resource with a placeholder belongs, and numbers and dates through the app's own
-          helpers rather than String.format with a default locale.
+        - Check RTL and Arabic: flag absolute left/right padding, alignment or gravity where
+          start/end would mirror correctly, flag string concatenation where a resource with a
+          placeholder belongs, and check numbers and dates go through the app's own helpers rather
+          than String.format with a default locale.
         - Money on a screen comes from core-money as minor units. A Double or a Float is a bug.
         - A form that hides its primary action behind the keyboard is a bug. The form screens use
           imePadding outside verticalScroll with adjustResize on purpose; do not "simplify" it.
