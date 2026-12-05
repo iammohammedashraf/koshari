@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Proves that ci/benchmark.sh's measurement-integrity checks discriminate, without an emulator.
+#
+# The benchmark lane itself needs KVM, an API 36 image and about fifteen minutes, so a broken check in
+# it is invisible until the next real run - which is exactly how the first run of the lane reported a
+# commit it never tested and then measured nothing. This test drives the script against a fake adb and
+# a fake Gradle and asserts what it does: that a device which did not reach the requested state stops
+# the run before anything is measured, that a failed assemble stops it before anything is installed,
+# that a failed rule does not take the second rule with it, that a debuggable target is refused, and
+# that the artifact names the commit it was asked to test.
+#
+# The fake adb reproduces the shape of real `wm` output: a physical line, and an override line once an
+# override has been accepted. Reading the wrong line is a mistake this test exists to catch, so the
+# fake device's physical geometry deliberately differs from the reference width.
+#
+# It runs in a temporary directory, so it never touches a real build output.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$PWD
+SCRIPT=$ROOT/ci/benchmark.sh
+
+pass=0
+fail=0
+ok() { echo "PASS: $*"; pass=$((pass + 1)); }
+bad() { echo "FAIL: $*"; fail=$((fail + 1)); }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+mkdir -p "$work/bin"
+
+cat > "$work/bin/adb" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${FAKE_ADB_LOG:-/dev/null}"
+state=${FAKE_STATE:-/nonexistent}
+case "$*" in
+  "shell wm size")
+    echo "Physical size: ${FAKE_PHYS_SIZE:-1080x2400}"
+    [ -f "$state/size" ] && echo "Override size: $(cat "$state/size")"
+    ;;
+  "shell wm size "*)
+    # A device that rejects the override simply keeps reporting the physical geometry.
+    [ "${FAKE_REJECT_SETTING:-0}" = 1 ] || printf '%s' "${4}" > "$state/size"
+    ;;
+  "shell wm density")
+    echo "Physical density: ${FAKE_PHYS_DENSITY:-420}"
+    [ -f "$state/density" ] && echo "Override density: $(cat "$state/density")"
+    ;;
+  "shell wm density "*)
+    [ "${FAKE_REJECT_SETTING:-0}" = 1 ] || printf '%s' "${4}" > "$state/density"
+    ;;
+  "shell settings get global"*) echo "${FAKE_ANIM:-1}" ;;
+  "shell dumpsys package"*) echo "flags=[ ${FAKE_FLAGS:-HAS_CODE} ]" ;;
+  "shell getprop"*) echo "fake" ;;
+  "logcat"*) : ;;
+  install*) : ;;
+  *) : ;;
+esac
+exit 0
+FAKE
+
+cat > "$work/bin/gradle" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${FAKE_GRADLE_LOG:-/dev/null}"
+case "$*" in
+  *:app:assembleBenchmark*)
+    [ "${FAKE_GRADLE_ASSEMBLE:-0}" = 0 ] || { echo "BUILD FAILED"; exit "${FAKE_GRADLE_ASSEMBLE}"; }
+    echo "BUILD SUCCESSFUL" ;;
+  *connectedBenchmarkAndroidTest*MotionBenchmarkTest*)
+    [ "${FAKE_GRADLE_RULE1:-0}" = 0 ] || { echo "BUILD FAILED"; exit "${FAKE_GRADLE_RULE1}"; }
+    echo "BUILD SUCCESSFUL" ;;
+  *connectedBenchmarkAndroidTest*BaselineProfileGenerator*)
+    [ "${FAKE_GRADLE_RULE2:-0}" = 0 ] || { echo "BUILD FAILED"; exit "${FAKE_GRADLE_RULE2}"; }
+    echo "BUILD SUCCESSFUL" ;;
+  *) echo "BUILD SUCCESSFUL" ;;
+esac
+exit 0
+FAKE
+chmod +x "$work/bin/adb" "$work/bin/gradle"
+
+# run_case <name> <expected-exit: zero|nonzero> [env assignments...]
+run_case() {
+  local name=$1 want=$2
+  shift 2
+  CASE_DIR=$(mktemp -d "$work/case-XXXXXX")
+  CASE_OUT=$CASE_DIR/out
+  CASE_STATE=$CASE_DIR/state
+  CASE_ADB_LOG=$CASE_DIR/adb.log
+  CASE_GRADLE_LOG=$CASE_DIR/gradle.log
+  mkdir -p "$CASE_STATE"
+  : > "$CASE_ADB_LOG"
+  : > "$CASE_GRADLE_LOG"
+  ( cd "$CASE_DIR" \
+    && env PATH="$work/bin:$PATH" ADB="$work/bin/adb" GRADLE="$work/bin/gradle" \
+           BENCHMARK_OUT="$CASE_OUT" FAKE_STATE="$CASE_STATE" \
+           FAKE_ADB_LOG="$CASE_ADB_LOG" FAKE_GRADLE_LOG="$CASE_GRADLE_LOG" \
+           "$@" bash "$SCRIPT" > "$CASE_DIR/stdout.txt" 2>&1 )
+  CASE_EXIT=$?
+  if [ "$want" = zero ]; then
+    [ "$CASE_EXIT" -eq 0 ] && ok "$name: exits 0" || bad "$name: expected exit 0, got $CASE_EXIT"
+  else
+    [ "$CASE_EXIT" -ne 0 ] && ok "$name: exits non-zero" || bad "$name: expected a non-zero exit, got 0"
+  fi
+}
+
+expect_contains() {
+  local name=$1 file=$2 needle=$3
+  if grep -qF -- "$needle" "$file"; then ok "$name: says '$needle'"; else bad "$name: missing '$needle' in $(basename "$file")"; fi
+}
+expect_absent() {
+  local name=$1 path=$2
+  if [ -e "$path" ]; then bad "$name: $(basename "$path") should not exist"; else ok "$name: $(basename "$path") absent"; fi
+}
+
+# 1. The happy path: the device accepts the override, so the read-back sees the reference width even
+#    though the hardware geometry is different, and both rules run.
+run_case "happy path" zero BENCHMARK_COMMIT=0123456789abcdef0123456789abcdef01234567
+expect_contains "happy path" "$CASE_OUT/environment.txt" "tested commit: 0123456789abcdef0123456789abcdef01234567"
+expect_contains "happy path" "$CASE_OUT/environment.txt" "size now: 1080x2340"
+expect_contains "happy path" "$CASE_OUT/environment.txt" "density now: 480"
+[ -f "$CASE_OUT/output-frame-timing.txt" ] && ok "happy path: frame-timing output kept" || bad "happy path: no frame-timing output"
+[ -f "$CASE_OUT/output-baseline-profile.txt" ] && ok "happy path: baseline-profile output kept" || bad "happy path: no baseline-profile output"
+
+# 2. A device whose physical geometry already matches, with no override at all, is also accepted: the
+#    fallback line has to work too.
+run_case "physical matches" zero FAKE_REJECT_SETTING=1 FAKE_PHYS_SIZE=1080x2340 FAKE_PHYS_DENSITY=480
+expect_contains "physical matches" "$CASE_OUT/environment.txt" "density now: 480"
+
+# 3. A commit that is not in this checkout is recorded as such rather than presented as the tested one.
+run_case "unresolvable commit" zero BENCHMARK_COMMIT=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+expect_contains "unresolvable commit" "$CASE_OUT/environment.txt" "tested commit resolves in this checkout: no"
+
+# 4. A device that never applied the density stops the run before the build, so no number is produced
+#    off the reference width. The physical line still reads 420, which is the mistake this catches.
+run_case "density not applied" nonzero FAKE_REJECT_SETTING=1
+expect_contains "density not applied" "$CASE_DIR/stdout.txt" "display density reads 420"
+expect_absent "density not applied" "$CASE_OUT/assemble.txt"
+
+# 5. A failed assemble stops the run before anything is installed.
+run_case "assemble failure" nonzero FAKE_GRADLE_ASSEMBLE=1
+expect_contains "assemble failure" "$CASE_DIR/stdout.txt" "the benchmark assemble failed"
+expect_contains "assemble failure" "$CASE_DIR/stdout.txt" "nothing was installed"
+if grep -q '^install' "$CASE_ADB_LOG"; then bad "assemble failure: an install was attempted"; else ok "assemble failure: no install attempted"; fi
+
+# 6. A failed first rule is reported, and the second rule still runs.
+run_case "rule failure" nonzero FAKE_GRADLE_RULE1=1
+expect_contains "rule failure" "$CASE_DIR/stdout.txt" "benchmark run 'frame-timing' failed"
+[ -f "$CASE_OUT/output-baseline-profile.txt" ] && ok "rule failure: the second rule still ran" || bad "rule failure: the second rule never ran"
+
+# 7. A debuggable app under test is refused, because androidx.benchmark would report no frame timing.
+run_case "debuggable target" nonzero FAKE_FLAGS=DEBUGGABLE
+expect_contains "debuggable target" "$CASE_DIR/stdout.txt" "is debuggable"
+
+echo
+echo "benchmark selftest: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

@@ -17,12 +17,16 @@ android {
         versionName = "0.1.0-phase1"
     }
     buildFeatures { compose = true }
-    // The variant the macrobenchmark module drives. It mirrors the official benchmark template:
-    // debuggable (so the benchmark can profile the process) and signed with the debug key so it
-    // installs on CI. Frame numbers from it are diagnostic only, never a release smoothness claim.
+    // The variant the macrobenchmark module drives. It follows the official benchmark template:
+    // not debuggable, and signed with the debug key so it installs on CI. androidx.benchmark refuses
+    // to measure a debuggable target - it fails with "ERRORS (not suppressed): DEBUGGABLE" before any
+    // frame is recorded - so a debuggable app here means a lane that reports no numbers at all. The
+    // benchmark test APK in :macrobenchmark stays debuggable; only the app under test must not be.
+    // Frame numbers from it are diagnostic only, never a release smoothness claim.
     buildTypes {
         create("benchmark") {
-            isDebuggable = true
+            initWith(getByName("release"))
+            isDebuggable = false
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }

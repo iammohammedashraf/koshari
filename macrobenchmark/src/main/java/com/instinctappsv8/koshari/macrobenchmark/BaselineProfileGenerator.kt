@@ -28,10 +28,16 @@ class BaselineProfileGenerator {
     ) {
         pressHome()
         startActivityAndWait()
-        device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)
+        // The waits are assertions, not pauses. A profile collected while the expected screen never
+        // appeared would describe an empty screen, and the run would still look successful.
+        check(device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) {
+            "the seeded account never appeared; a profile from this run would describe an empty screen"
+        }
         tap(STATEMENTS_TAB)
         tap(ACCOUNTS_TAB)
-        device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)
+        check(device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) {
+            "the account list did not come back after the round trip; the profile would be partial"
+        }
     }
 
     private fun androidx.benchmark.macro.MacrobenchmarkScope.tap(label: String) {

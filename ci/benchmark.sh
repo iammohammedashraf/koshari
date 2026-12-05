@@ -8,61 +8,170 @@
 # The journey is the one the motion lane records - launch, the seeded account, the other destination
 # and back - at the same 360dp reference width, with animations on and the app pinned to en-US so the
 # selectors in the benchmark describe the screen the app actually shows.
+#
+# Measurement integrity (Director's follow-up findings, Entry 029 close-out). Each of these is a way
+# the lane could have produced a number that does not mean what it says, and each is now a check
+# rather than a comment:
+#   - The app under test must not be debuggable. androidx.benchmark refuses to measure a debuggable
+#     target (AssertionError: ERRORS (not suppressed): DEBUGGABLE), so the build type sets
+#     isDebuggable = false and this script fails if the installed package is debuggable anyway.
+#   - The requested display size, density and animation scales are read back and asserted. Recording
+#     a setting is not evidence that it was applied.
+#   - A failed assemble stops the run before anything is installed, so a reused workspace cannot be
+#     measured against a stale APK.
+#   - Every Gradle call runs under a timeout and its exit status is checked. A Gradle that prints
+#     BUILD FAILED and then does not exit used to hang the job until the job ceiling.
+#   - The artifact names the commit the event asked it to test, and says whether that commit resolves
+#     in this checkout, instead of recording whatever GITHUB_SHA happened to be.
+#
+# ci/benchmark-selftest.sh runs this script against a fake adb and a fake Gradle to prove each of
+# those checks discriminates, without an emulator.
 set -uo pipefail
 
 PKG=com.instinctappsv8.koshari
+ADB=${ADB:-adb}
+GRADLE=${GRADLE:-gradle}
+GIT=${GIT:-git}
 OUT=${BENCHMARK_OUT:-$PWD/benchmark-artifacts}
+GRADLE_TIMEOUT=${GRADLE_TIMEOUT:-900}
+LOGCAT_TIMEOUT=${LOGCAT_TIMEOUT:-60}
+WANT_SIZE=${WANT_SIZE:-1080x2340}
+WANT_DENSITY=${WANT_DENSITY:-480}
+# The commit the event asked for: the pull-request head, not the synthetic merge commit that
+# GITHUB_SHA names on a pull_request event.
+COMMIT=${BENCHMARK_COMMIT:-${GITHUB_SHA:-$($GIT rev-parse HEAD 2>/dev/null || echo unknown)}}
+
 mkdir -p "$OUT"
 
-adb shell wm size 1080x2340
-adb shell wm density 480
-adb shell settings put global animator_duration_scale 1
-adb shell settings put global transition_animation_scale 1
-adb shell settings put global window_animation_scale 1
-adb shell input keyevent KEYCODE_WAKEUP || true
-adb shell wm dismiss-keyguard || true
-adb shell svc power stayon true || true
+fail=0
+err() { echo "::error::$*"; fail=1; }
 
+read_setting() { $ADB shell "$@" 2>/dev/null | tr -d '\r' | awk '{print $NF}' | head -1; }
+
+# `wm` prints the hardware geometry on one line and, once an override is set, the override on the
+# next. Reading the first line alone reads the device, not the state the app is measured in: a
+# pixel_6 reports 1080x2400 and 420 until the override is applied. Prefer the override, fall back to
+# the physical line only when no override exists.
+wm_now() {
+  local out override
+  out=$($ADB shell wm "$1" 2>/dev/null | tr -d '\r')
+  override=$(printf '%s\n' "$out" | awk '/Override/{print $NF}' | head -1)
+  if [ -n "$override" ]; then
+    printf '%s' "$override"
+  else
+    printf '%s\n' "$out" | awk 'NF{print $NF; exit}'
+  fi
+}
+
+# --- provenance ------------------------------------------------------------
 {
-  echo "commit: ${GITHUB_SHA:-$(git rev-parse HEAD)}"
+  echo "tested commit: $COMMIT"
+  echo "event: ${GITHUB_EVENT_NAME:-local}"
+  echo "checkout HEAD: $($GIT rev-parse HEAD 2>/dev/null || echo unknown)"
+  # A pull request checks out the merge commit at depth 1, so the head is not in the checkout until
+  # it is asked for. Fetch it rather than reporting a commit the artifact cannot point at.
+  if ! $GIT cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+    $GIT fetch --quiet --depth=1 origin "$COMMIT" > /dev/null 2>&1 || true
+  fi
+  if $GIT cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+    echo "tested commit resolves in this checkout: yes"
+  else
+    echo "tested commit resolves in this checkout: no (a shallow checkout of the merge commit, and the fetch did not bring it in)"
+  fi
   echo "run: ${GITHUB_RUN_ID:-local} attempt ${GITHUB_RUN_ATTEMPT:-0}"
   echo "runner: ${ImageOS:-unknown} ${ImageVersion:-}"
   echo "note: emulator frame timing is diagnostic; no release smoothness claim is made from it"
-  echo "--- device ---"
-  adb shell getprop ro.build.version.sdk
-  adb shell getprop ro.build.version.release
-  adb shell getprop ro.build.fingerprint
-  adb shell getprop ro.product.model
-  adb shell wm size
-  adb shell wm density
-  adb shell settings get global animator_duration_scale
-  adb shell settings get global transition_animation_scale
-  adb shell settings get global window_animation_scale
+  echo "--- requested device state ---"
+  echo "size: $WANT_SIZE"
+  echo "density: $WANT_DENSITY"
+  echo "animation scales: 1 1 1"
 } 2>&1 | tee "$OUT/environment.txt"
 
-fail=0
+# --- device state, applied then asserted -----------------------------------
+$ADB shell wm size "$WANT_SIZE" > /dev/null 2>&1
+$ADB shell wm density "$WANT_DENSITY" > /dev/null 2>&1
+$ADB shell settings put global animator_duration_scale 1 > /dev/null 2>&1
+$ADB shell settings put global transition_animation_scale 1 > /dev/null 2>&1
+$ADB shell settings put global window_animation_scale 1 > /dev/null 2>&1
+$ADB shell input keyevent KEYCODE_WAKEUP || true
+$ADB shell wm dismiss-keyguard || true
+$ADB shell svc power stayon true || true
 
-# The benchmark build type is signed with the debug key and installs like any debug build. Installing
-# it before the locale is set is what makes the locale apply: an app locale needs an installed package.
-gradle --no-daemon :app:assembleBenchmark :macrobenchmark:assembleBenchmark 2>&1 | tail -5
-adb install -r -t app/build/outputs/apk/benchmark/app-benchmark.apk > /dev/null || { echo "::error::could not install the benchmark APK"; fail=1; }
-adb install -r -t macrobenchmark/build/outputs/apk/benchmark/macrobenchmark-benchmark.apk > /dev/null || { echo "::error::could not install the benchmark test APK"; fail=1; }
-adb shell cmd locale set-app-locales "$PKG" --locales en-US || echo "::warning::could not pin the app locale to en-US"
-adb shell am force-stop "$PKG"
-echo "app locales now: $(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')"
+size_now=$(wm_now size)
+[ "$size_now" = "$WANT_SIZE" ] || err "display size reads $size_now, expected $WANT_SIZE; the journey would not be measured at the reference width"
+density_now=$(wm_now density)
+[ "$density_now" = "$WANT_DENSITY" ] || err "display density reads $density_now, expected $WANT_DENSITY"
+for scale in animator_duration_scale transition_animation_scale window_animation_scale; do
+  case "$(read_setting settings get global "$scale")" in
+    1|1.0) ;;
+    *) err "$scale reads $(read_setting settings get global "$scale"), expected 1; the measured frames would not include the animations" ;;
+  esac
+done
+
+{
+  echo "--- device ---"
+  $ADB shell getprop ro.build.version.sdk
+  $ADB shell getprop ro.build.version.release
+  $ADB shell getprop ro.build.fingerprint
+  $ADB shell getprop ro.product.model
+  echo "size now: $size_now"
+  echo "density now: $density_now"
+  for scale in animator_duration_scale transition_animation_scale window_animation_scale; do
+    echo "$scale now: $(read_setting settings get global "$scale")"
+  done
+} 2>&1 | tee -a "$OUT/environment.txt"
+
+[ "$fail" -eq 0 ] || { echo "::error::the device did not reach the requested state; not measuring"; exit 1; }
+
+# --- build, and stop before installing anything stale ----------------------
+# The benchmark build type is signed with the debug key so it installs on CI, and it is not
+# debuggable so androidx.benchmark will measure it. Installing it before the locale is set is what
+# makes the locale apply: an app locale needs an installed package.
+rm -f app/build/outputs/apk/benchmark/app-benchmark.apk \
+      macrobenchmark/build/outputs/apk/benchmark/macrobenchmark-benchmark.apk
+timeout "$GRADLE_TIMEOUT" $GRADLE --no-daemon :app:assembleBenchmark :macrobenchmark:assembleBenchmark \
+  > "$OUT/assemble.txt" 2>&1
+assemble_status=$?
+tail -5 "$OUT/assemble.txt"
+if [ "$assemble_status" -ne 0 ]; then
+  if [ "$assemble_status" -eq 124 ]; then
+    echo "::error::the benchmark assemble timed out after ${GRADLE_TIMEOUT}s"
+  else
+    echo "::error::the benchmark assemble failed, exit $assemble_status"
+  fi
+  echo "::error::nothing was installed, so no APK from an earlier run can be measured by mistake"
+  exit 1
+fi
+
+$ADB install -r -t app/build/outputs/apk/benchmark/app-benchmark.apk > /dev/null || { echo "::error::could not install the benchmark APK"; exit 1; }
+$ADB install -r -t macrobenchmark/build/outputs/apk/benchmark/macrobenchmark-benchmark.apk > /dev/null || { echo "::error::could not install the benchmark test APK"; exit 1; }
+$ADB shell cmd locale set-app-locales "$PKG" --locales en-US || echo "::warning::could not pin the app locale to en-US"
+$ADB shell am force-stop "$PKG"
+echo "app locales now: $($ADB shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')"
+
+if $ADB shell dumpsys package "$PKG" 2>/dev/null | grep -q 'DEBUGGABLE'; then
+  err "the installed app under test is debuggable; androidx.benchmark refuses to measure it, so a run here would report no frame timing at all"
+  echo "::error::not measuring a debuggable target"
+  exit 1
+fi
 
 run_rule() {
   local name=$1 class=$2
   shift 2
   echo "::group::benchmark - $name"
-  gradle --no-daemon :macrobenchmark:connectedBenchmarkAndroidTest \
+  timeout "$GRADLE_TIMEOUT" $GRADLE --no-daemon :macrobenchmark:connectedBenchmarkAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class="$class" \
     -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR,LOW-BATTERY,UNLOCKED \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
-    "$@" 2>&1 | tee "$OUT/output-$name.txt"
-  local status=${PIPESTATUS[0]}
+    "$@" > "$OUT/output-$name.txt" 2>&1
+  local status=$?
+  tail -20 "$OUT/output-$name.txt"
   if [ "$status" -ne 0 ]; then
-    echo "::error::benchmark run '$name' failed, exit $status"
+    if [ "$status" -eq 124 ]; then
+      echo "::error::benchmark run '$name' timed out after ${GRADLE_TIMEOUT}s"
+    else
+      echo "::error::benchmark run '$name' failed, exit $status"
+    fi
     fail=1
   fi
   # Each rule's reports are copied out immediately: both rules write to the same connected-test
@@ -75,7 +184,7 @@ run_rule() {
     echo "== $name report: $f"
     grep -oE '<failure[^>]*>[^<]{0,600}' "$f" | head -5 || true
   done
-  adb logcat -d -s TestRunner:* 2>/dev/null | tail -30 || true
+  timeout "$LOGCAT_TIMEOUT" $ADB logcat -d -s TestRunner:* 2>/dev/null | tail -30 || true
   echo "::endgroup::"
 }
 
@@ -99,7 +208,7 @@ find "$OUT/results" -name 'baseline-prof*' -o -name '*benchmarkData*' | head -20
 # The profile has to be reviewable, so it is quoted in the run output as well as archived.
 find "$OUT/results" -name '*.txt' -path '*additional_output*' -exec sh -c 'echo "== $1"; head -20 "$1"' _ {} \; || true
 
-adb shell wm size reset || true
-adb shell wm density reset || true
+$ADB shell wm size reset || true
+$ADB shell wm density reset || true
 
 exit "$fail"

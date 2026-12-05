@@ -23,6 +23,11 @@ jobs:
         run: bash ci/manifest-check.sh
       - name: Manifest-check self-test (proves the gate discriminates)
         run: bash ci/manifest-check-selftest.sh
+      # The benchmark lane needs KVM and fifteen minutes, so its own checks are proved here instead:
+      # a fake adb and a fake Gradle show that a wrong display state, a failed assemble, a failed rule
+      # and a debuggable target are each caught rather than silently measured.
+      - name: Benchmark script self-test (proves the measurement checks discriminate)
+        run: bash ci/benchmark-selftest.sh
       - name: Evidence PDF extracts present (Director cannot open PDFs)
         run: bash ci/evidence-check.sh
       - name: Unit tests
@@ -259,6 +264,10 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Benchmark (API 36, 360dp, animations on)
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # The commit the event asked for. On a pull request GITHUB_SHA is GitHub's synthetic merge
+          # commit, so without this the artifact names a commit that is not the tested one.
+          BENCHMARK_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         with:
           api-level: 36
           target: google_apis

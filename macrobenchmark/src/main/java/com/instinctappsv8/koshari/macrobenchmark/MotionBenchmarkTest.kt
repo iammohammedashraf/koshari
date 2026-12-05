@@ -18,6 +18,11 @@ import org.junit.runner.RunWith
  * the other destination and back. Every iteration does the same three taps in the same order, so a
  * change in the numbers is a change in the app rather than in the script.
  *
+ * Where the launch happens matters. [StartupMode.WARM] makes the rule start the activity inside the
+ * measurement, so launch frames are part of the reported percentiles. The setup block does not start
+ * the activity itself: a launch performed there sits outside the measured block, and its frames would
+ * be missing from the numbers while the report still read like a launch measurement.
+ *
  * Two honest limits. These are emulator numbers: they say whether a change made things better or
  * worse, and they never support a release smoothness claim. And the selectors are the English labels
  * because the job pins the app locale to en-US; a locale change fails this loudly rather than
@@ -36,8 +41,8 @@ class MotionBenchmarkTest {
         iterations = 5,
         startupMode = StartupMode.WARM,
         setupBlock = {
+            // Only the starting position. The launch belongs to the rule, inside the measurement.
             pressHome()
-            startActivityAndWait()
         },
     ) {
         device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)
