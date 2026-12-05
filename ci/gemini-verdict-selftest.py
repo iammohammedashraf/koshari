@@ -60,6 +60,8 @@ class Fake:
         self.posts = 0
         self.patches = 0
         self.deletes = 0
+        self.truncate_once = set()     # ("comments", page) -> truncated on the next request only
+        self.truncate_always = set()   # ("comments", page) -> truncated on every request
 
     def add_pr(self, number, head, state="open", merged=False, author="iammohammedashraf"):
         self.prs[number] = {
@@ -93,7 +95,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        if body and self._truncated():
+            # Announce the full length, then send half of it and close: the client
+            # sees IncompleteRead, or a body that will not parse.
+            self.wfile.write(body[: max(1, len(body) // 2)])
+            self.wfile.flush()
+            self.close_connection = True
+            return
         self.wfile.write(body)
+
+    def _truncated(self):
+        f = self.fake
+        key = "comments" if "/comments" in self.path else "pulls"
+        page = 1
+        m = re.search(r"[?&]page=(\d+)", self.path)
+        if m:
+            page = int(m.group(1))
+        if (key, page) in f.truncate_always:
+            return True
+        if (key, page) in f.truncate_once:
+            f.truncate_once.discard((key, page))
+            return True
+        return False
 
     def _fail(self, key):
         code = self.fake.fail.get((self.command, key))
@@ -458,6 +481,152 @@ def _env(api_url, event_name, event):
 
 
 # --------------------------------------------------------------------------- #
+# 4. Fail-closed: a read that fails must never leave an approval standing
+# --------------------------------------------------------------------------- #
+def api_unit_tests():
+    import http.client as _httpclient
+    import importlib.util
+    import socket as _socket
+
+    spec = importlib.util.spec_from_file_location("gvc_api", SCRIPT)
+    g = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(g)
+    orig = g.urllib.request.urlopen
+
+    class Resp:
+        def __init__(self, body):
+            self.body = body
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def raises(exc):
+        def f(*a, **k):
+            raise exc
+        return f
+
+    try:
+        for name, exc in (
+            ("a socket timeout", _socket.timeout("timed out")),
+            ("an incomplete read", _httpclient.IncompleteRead(b"x", 100)),
+            ("a reset connection", ConnectionResetError("reset by peer")),
+        ):
+            g.urllib.request.urlopen = raises(exc)
+            try:
+                g.api("GET", "/repos/o/r/pulls/1")
+                ok, detail = False, "no exception was raised"
+            except g.ApiError as e:
+                ok, detail = True, str(e)
+            except Exception as e:  # noqa: BLE001
+                ok, detail = False, "escaped as %s" % type(e).__name__
+            check("api: %s becomes ApiError, not a crash" % name, ok, detail)
+
+        g.urllib.request.urlopen = lambda *a, **k: Resp(b'{"id": 1, "body": "cut')
+        try:
+            g.api("GET", "/repos/o/r/pulls/1")
+            ok, detail = False, "no exception was raised"
+        except g.ApiError as e:
+            ok, detail = True, str(e)
+        except Exception as e:  # noqa: BLE001
+            ok, detail = False, "escaped as %s" % type(e).__name__
+        check("api: a body cut short without an exception becomes ApiError", ok, detail)
+
+        g.urllib.request.urlopen = lambda *a, **k: Resp(b"")
+        check("api: an empty body is None, not an error", g.api("GET", "/x") is None)
+    finally:
+        g.urllib.request.urlopen = orig
+
+
+def failclosed_tests():
+    api_unit_tests()
+
+    # A transient read failure must still end with the sticky saying UNVERIFIED.
+    fake = Fake()
+    fake.add_pr(31, HEAD)
+    fake.add_comment(verdict())
+    srv, url = start_fake(fake)
+    try:
+        run(url, "pull_request_target", pr_target_event(31))
+        body = fake.sticky()[0]["body"] if fake.sticky() else ""
+        check("fail-closed: starts from CURRENT APPROVAL", "CURRENT APPROVAL" in body, body[:120])
+
+        fake.truncate_once = {("comments", 1)}
+        proc, out = run(url, "pull_request_target", pr_target_event(31))
+        body = fake.sticky()[0]["body"] if fake.sticky() else ""
+        check("fail-closed: a truncated read exits 0", proc.returncode == 0, proc.stderr[-300:])
+        check("fail-closed: a truncated read replaces the approval with UNVERIFIED",
+              "UNVERIFIED" in body, body[:200])
+        check("fail-closed: the old approval is no longer displayed",
+              "CURRENT APPROVAL" not in body, body[:200])
+        check("fail-closed: no second status comment was created", len(fake.sticky()) == 1,
+              "found %d" % len(fake.sticky()))
+    finally:
+        srv.shutdown()
+
+    # History beyond the cap: UNVERIFIED, never a standing approval.
+    fake = Fake()
+    fake.add_pr(32, HEAD)
+    fake.add_comment(verdict())
+    srv, url = start_fake(fake)
+    try:
+        run(url, "pull_request_target", pr_target_event(32))
+        for i in range(1010):
+            fake.add_comment("filler %d" % i, author="coderabbitai[bot]")
+        proc, out = run(url, "pull_request_target", pr_target_event(32))
+        body = fake.sticky()[0]["body"] if fake.sticky() else ""
+        check("cap: exits 0", proc.returncode == 0, proc.stderr[-300:])
+        check("cap: the existing status comment now says UNVERIFIED", "UNVERIFIED" in body, body[:200])
+        check("cap: the approval it used to show is gone", "CURRENT APPROVAL" not in body, body[:200])
+        check("cap: still one status comment", len(fake.sticky()) == 1, "found %d" % len(fake.sticky()))
+        check("cap: the summary names the reason", "history was not read to the end" in out, out[:200])
+    finally:
+        srv.shutdown()
+
+    # A read that dies part way through still overwrites the status comment.
+    fake = Fake()
+    fake.add_pr(33, HEAD)
+    fake.add_comment(verdict())
+    srv, url = start_fake(fake)
+    try:
+        run(url, "pull_request_target", pr_target_event(33))
+        for i in range(250):
+            fake.add_comment("filler %d" % i, author="coderabbitai[bot]")
+        fake.truncate_always = {("comments", 3)}
+        proc, out = run(url, "pull_request_target", pr_target_event(33))
+        body = fake.sticky()[0]["body"] if fake.sticky() else ""
+        check("partial read: exits 0", proc.returncode == 0, proc.stderr[-300:])
+        check("partial read: the status comment becomes UNVERIFIED", "UNVERIFIED" in body, body[:200])
+        check("partial read: the earlier approval is gone", "CURRENT APPROVAL" not in body, body[:200])
+    finally:
+        srv.shutdown()
+
+    # The worst case: no read works at all. It must still publish UNVERIFIED and
+    # say that an earlier comment is no longer asserted.
+    fake = Fake()
+    fake.add_pr(34, HEAD)
+    fake.add_comment(verdict())
+    srv, url = start_fake(fake)
+    try:
+        run(url, "pull_request_target", pr_target_event(34))
+        fake.truncate_always = {("comments", 1)}
+        proc, out = run(url, "pull_request_target", pr_target_event(34))
+        bodies = [c["body"] for c in fake.sticky()]
+        check("no read at all: exits 0", proc.returncode == 0, proc.stderr[-300:])
+        check("no read at all: UNVERIFIED is published", any("UNVERIFIED" in b for b in bodies),
+              "%d stickies" % len(bodies))
+        check("no read at all: the new comment says the earlier one is no longer asserted",
+              any("no longer" in b and "asserted" in b for b in bodies))
+    finally:
+        srv.shutdown()
+
+
+# --------------------------------------------------------------------------- #
 # 4. Injection and the static security boundary
 # --------------------------------------------------------------------------- #
 def injection_tests():
@@ -527,6 +696,7 @@ def main():
     parser_tests()
     sticky_tests()
     robustness_tests()
+    failclosed_tests()
     injection_tests()
     workflow_tests()
     failed = [r for r in results if not r[1]]
