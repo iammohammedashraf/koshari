@@ -1,0 +1,151 @@
+# Koshari
+
+An offline-first, EGP-focused personal finance app for Android.
+
+Koshari is a manual-first money tracker for people who keep their accounts in Egyptian pounds. It
+holds the whole picture locally: accounts, a balanced ledger, credit-card statements and settlements.
+It has no network permission at all, so nothing leaves the phone and there is no sync, no analytics
+and no cloud backup.
+
+**Status: pre-1.0, Phase 1.** The version is `0.1.0-phase1` and only debug builds exist. There is no
+release build, no signed release, and no release key in this repository. Do not treat anything here as
+release-ready.
+
+## What it is for
+
+Most personal finance apps assume a bank-connected, multi-currency, cloud-synced life. Koshari assumes
+the opposite: you type what you spent, in one currency, on one phone, and the app keeps a record that
+adds up. Every amount is an integer number of piastres, every entry balances, and a correction is a
+reversal rather than an edit, so history stays honest.
+
+Arabic and English are both first-class. The app ships a per-app locale, so Koshari can be in Arabic
+while the rest of the phone is in English.
+
+## Principles
+
+- **Local only.** The manifest declares no `INTERNET` permission, and `ci/manifest-check.sh` fails the
+  build if that permission or cloud auto-backup ever appears. There is no telemetry and no crash
+  reporting service.
+- **Money is never floating point.** Amounts are integer minor units with an explicit currency. A
+  `Double` in a money path is a bug.
+- **The ledger balances.** Entries post balanced legs. Posted entries are not mutated; corrections are
+  compensating reversals.
+- **Fail closed.** A read that cannot be trusted fails rather than inventing an owner or a balance.
+- **Nothing is claimed that is not tested.** Behaviour is covered by unit tests, Robolectric tests on
+  the JVM, and an emulator smoke lane.
+
+## What works today
+
+Verified against the current tree:
+
+- Account list, with archived accounts kept out of new postings but still in net worth.
+- Add account for six kinds: cash, bank, wallet, savings, credit card and pay-later. The ledger
+  model also defines a deposit kind, which no screen offers yet.
+- Credit-card statements: draft, issue, and a cycle that freezes on issue so later changes to the
+  card's cycle days cannot rewrite an issued statement.
+- Settle a card as a transfer from a funding account, including the case where the payment exceeds the
+  statement's remaining due.
+- Minimum payment recorded exactly as the issuer prints it. Koshari never calculates it.
+- English and Arabic, with RTL, and Arabic-Indic digits in Arabic money formatting.
+- The shared motion layer and transition host.
+
+## What is not built yet
+
+This is not a complete app, and the gap is large. Not built: transaction entry and the numeric keypad,
+transfers, split transactions, edit and delete with trash, bulk edit, filters and search, categories
+and budgets, savings goals, debts, loans and instalment screens, recurring payments, reports and
+exports, settings, backup and restore, statement import as a screen, and the customisable navigation
+of F-127. The current two-item Accounts / Statements bar is a temporary placeholder by ruling, not a
+navigation design.
+
+The approved 1.0 scope is 65 of the 85 inventoried features, plus two features added during planning (F-104 and F-108). The full inventory, with every feature
+classified as in scope, deferred or excluded, is `docs/01-feature-inventory.md`.
+
+## Architecture
+
+Eight Gradle modules, with a strict dependency direction: UI depends on domain; domain depends on the
+core modules and the data layer; the core modules depend on nothing.
+
+| Module | Purpose |
+| --- | --- |
+| `core-money` | Money as integer minor units, exact decimal rates, rounding and splitting. Pure Kotlin. |
+| `core-ledger` | Ledger events, posting rules, balance rebuild, integrity check. Pure Kotlin. |
+| `core-plans` | Plan models in pure Kotlin: budgets, goals, loans, instalments, card statements, recurring series, outlook. |
+| `domain` | Use cases that drive the ledger and the store. |
+| `data` | Room entities, DAOs, migrations, the backup container, the schema history. |
+| `core-importer` | Reading and validating a backup file for migration. |
+| `app` | Compose screens, the theme and typography, the motion layer, the transition host. |
+| `macrobenchmark` | Instrumentation-only frame timing and baseline-profile generation. Never shipped. |
+
+Stack: Kotlin, Jetpack Compose with Material 3, Room over SQLite, kotlinx-serialization, Gradle.
+Exact versions, module inventory and SDK levels are generated from the build files into
+`docs/generated/project-facts.md`; that file is the authority, not this paragraph.
+
+## Building from source
+
+Requirements: JDK 21, Android SDK platform 37 and build-tools, and Gradle 9.9.3. **The repository does
+not carry a Gradle wrapper**, so Gradle has to be installed separately; CI supplies 9.9.3 through
+`gradle/actions/setup-gradle`.
+
+```bash
+gradle --no-daemon test                  # unit tests, every module
+gradle --no-daemon assembleDebug         # debug APK at app/build/outputs/apk/debug/
+```
+
+The instrumented lanes need KVM and an emulator image:
+
+```bash
+gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
+```
+
+`ci/motion-lane.sh` and `ci/benchmark.sh` are the API 36 lanes. They are path-scoped and
+non-blocking, and their frame numbers are diagnostic, never a smoothness claim.
+
+## Offline-first and your data
+
+- The database lives in the app's private storage. On Android 10 and later it sits behind file-based
+  encryption tied to the device screen lock. That protects a powered-off or stolen phone. It does not
+  protect anything once the phone is unlocked, and the app has no lock of its own, by choice.
+- Android cloud backup is disabled in the manifest, and data-extraction rules exclude the app's data.
+- No `INTERNET` permission means no sync, no remote crash reporting and no third-party SDK phoning
+  home. It also means there is no server-side copy if you lose the phone.
+- Koshari does not describe itself as secure, bank-grade or safe, because none of those words would be
+  accurate. `docs/04-threat-model.md` states what the protections do and do not cover.
+
+## Roadmap
+
+Sequencing is ruled, not improvised. The order is: finish the accounts slice; local backup and restore
+before users accumulate real data; debts and instalments; Gam3ya; the backup import; the month at a
+glance; then budgets. The rulings and their conditions are in `decisions.md` (D-025 in particular).
+
+## Contributing
+
+This project is not accepting outside contributions yet. When it does, the rules are already fixed:
+
+- `main` is PR-only. No direct pushes.
+- A PR merges only with green required CI and an explicit, attributable Gemini-via-Google-AI-Studio
+  APPROVE on the exact same final head commit. A green run never substitutes for the review, and a
+  review of an earlier head is not a review of the current one.
+- Documentation changes travel with the code change that makes them necessary.
+
+## Licence
+
+Koshari is licensed under the **GNU General Public License, version 3 only** (SPDX: `GPL-3.0-only`).
+The full text is in [`LICENSE`](LICENSE).
+
+In plain terms: you may use, study, share and modify this code, and if you distribute a modified
+version you must make its source available under the same licence. It is copyleft, so it cannot be
+folded into a proprietary product. Version 3 only, not "or later": the project grants no option to
+relicense under a later version.
+
+## Copyright
+
+Copyright © 2026 Mohamed Ashraf, for the original Koshari materials whose rights the project owner
+holds. Third-party components keep their own licences and notices; see `THIRD_PARTY_NOTICES.md` and
+`COPYRIGHT.md`. The notice is deliberately limited: it does not claim every file, and it does not
+claim authorship the record cannot support.
+
+## Trademarks
+
+The licence covers the software, not the name. No permission is granted to use the Koshari name or
+logo as a mark, or to imply endorsement. No trademark registration is claimed.
