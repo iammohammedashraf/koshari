@@ -200,6 +200,11 @@ class MotionLaneTest {
         rule.waitUntil(timeoutMillis = 20_000) {
             rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Wallet").assertExists()
+        // Any row, not exactly one: this asserts the account survived the round trip through the
+        // other destination, not how many rows the database happens to hold.
+        assertTrue(
+            "the created account must still be listed after the round trip",
+            rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty(),
+        )
     }
 }

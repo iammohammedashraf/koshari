@@ -131,6 +131,9 @@ run_pass() {
   adb shell am force-stop "$PKG"
   adb shell wm dismiss-keyguard || true
   install_apps
+  # A fresh database per pass. Without it the Arabic pass inherits the English pass's account (the
+  # APKs are installed with -r and left in place) and its assertions see two rows where it expects one.
+  adb shell pm clear "$PKG" > /dev/null || true
   # The app's own locale: this is what moves the resources and the layout direction. It needs the
   # app's localeConfig (res/xml/locales_config.xml), which is also what makes Arabic selectable in
   # system settings. The test asserts the direction it was told to expect, so a no-op fails loudly.
