@@ -40,6 +40,7 @@ fun KoshariApp(
     onLanguageChanged: () -> Unit = {},
 ) {
     val settings by settingsStore.settings.collectAsState()
+    val haptics = rememberHaptics(settings)
     var tab by remember { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var seeded by remember { mutableStateOf(false) }
@@ -73,13 +74,19 @@ fun KoshariApp(
             NavigationBar {
                 NavigationBarItem(
                     selected = tab == 0,
-                    onClick = { tab = 0 },
+                    onClick = {
+                        tab = 0
+                        haptics.tap()
+                    },
                     icon = {},
                     label = { Text(stringResource(R.string.nav_accounts)) },
                 )
                 NavigationBarItem(
                     selected = tab == 1,
-                    onClick = { tab = 1 },
+                    onClick = {
+                        tab = 1
+                        haptics.tap()
+                    },
                     icon = {},
                     label = { Text(stringResource(R.string.nav_statements)) },
                 )

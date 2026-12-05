@@ -85,4 +85,38 @@ class SettingsStoreTest {
             PrefsSettingsStore.savedLanguage(ApplicationProvider.getApplicationContext(), file),
         )
     }
+
+    @Test
+    fun a_fresh_install_has_haptics_on_and_the_reminder_off_at_eight_in_the_evening() {
+        val s = store(newFile()).settings.value
+        assertTrue("haptics default to on", s.hapticsEnabled)
+        assertFalse("an app that notifies uninvited is rude", s.reminderEnabled)
+        assertEquals(20, s.reminderHour)
+        assertEquals(0, s.reminderMinute)
+    }
+
+    @Test
+    fun haptics_and_the_reminder_survive_a_restart() {
+        val file = newFile()
+        val first = store(file)
+        first.setHapticsEnabled(false)
+        first.setReminderEnabled(true)
+        first.setReminderTime(7, 30)
+
+        val second = store(file).settings.value
+        assertFalse(second.hapticsEnabled)
+        assertTrue(second.reminderEnabled)
+        assertEquals(7, second.reminderHour)
+        assertEquals(30, second.reminderMinute)
+    }
+
+    @Test
+    fun a_reminder_time_outside_a_day_is_clamped_rather_than_stored() {
+        val file = newFile()
+        val first = store(file)
+        first.setReminderTime(25, 61)
+        val saved = store(file).settings.value
+        assertEquals(23, saved.reminderHour)
+        assertEquals(59, saved.reminderMinute)
+    }
 }

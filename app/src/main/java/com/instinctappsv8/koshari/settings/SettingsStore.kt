@@ -25,6 +25,9 @@ interface SettingsStore {
     fun setDigits(value: Digits)
     fun setWeekStart(value: WeekStart)
     fun setHideBalance(value: Boolean)
+    fun setHapticsEnabled(value: Boolean)
+    fun setReminderEnabled(value: Boolean)
+    fun setReminderTime(hour: Int, minute: Int)
     fun finishOnboarding()
 }
 
@@ -45,6 +48,10 @@ class PrefsSettingsStore(
         weekStart = enumOf(prefs.getString(KEY_WEEK_START, null), WeekStart.SATURDAY),
         hideBalance = prefs.getBoolean(KEY_HIDE_BALANCE, false),
         onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
+        hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true),
+        reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
+        reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 20),
+        reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
     )
 
     private inline fun <reified T : Enum<T>> enumOf(raw: String?, fallback: T): T =
@@ -58,6 +65,10 @@ class PrefsSettingsStore(
             .putString(KEY_WEEK_START, next.weekStart.name)
             .putBoolean(KEY_HIDE_BALANCE, next.hideBalance)
             .putBoolean(KEY_ONBOARDING_DONE, next.onboardingDone)
+            .putBoolean(KEY_HAPTICS_ENABLED, next.hapticsEnabled)
+            .putBoolean(KEY_REMINDER_ENABLED, next.reminderEnabled)
+            .putInt(KEY_REMINDER_HOUR, next.reminderHour)
+            .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
             .apply()
         state.value = next
     }
@@ -67,6 +78,17 @@ class PrefsSettingsStore(
     override fun setDigits(value: Digits) = write(state.value.copy(digits = value))
     override fun setWeekStart(value: WeekStart) = write(state.value.copy(weekStart = value))
     override fun setHideBalance(value: Boolean) = write(state.value.copy(hideBalance = value))
+    override fun setHapticsEnabled(value: Boolean) = write(state.value.copy(hapticsEnabled = value))
+    override fun setReminderEnabled(value: Boolean) = write(state.value.copy(reminderEnabled = value))
+
+    /** The time is clamped rather than rejected: a stored 25:00 is a bug, not a user intention. */
+    override fun setReminderTime(hour: Int, minute: Int) = write(
+        state.value.copy(
+            reminderHour = hour.coerceIn(0, 23),
+            reminderMinute = minute.coerceIn(0, 59),
+        ),
+    )
+
     override fun finishOnboarding() = write(state.value.copy(onboardingDone = true))
 
     companion object {
@@ -77,6 +99,10 @@ class PrefsSettingsStore(
         const val KEY_WEEK_START = "week_start"
         const val KEY_HIDE_BALANCE = "hide_balance"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
+        const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+        const val KEY_REMINDER_ENABLED = "reminder_enabled"
+        const val KEY_REMINDER_HOUR = "reminder_hour"
+        const val KEY_REMINDER_MINUTE = "reminder_minute"
 
         /** The saved language, readable before the store is built (see SettingsLocales). */
         fun savedLanguage(context: Context, fileName: String = FILE): LanguageChoice {

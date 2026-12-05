@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.settings
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.temporal.TemporalAdjusters
 
 /**
@@ -48,6 +49,16 @@ data class AppSettings(
     val weekStart: WeekStart = WeekStart.SATURDAY,
     val hideBalance: Boolean = false,
     val onboardingDone: Boolean = false,
+    /** Haptics on by default: a tap that answers is the expected feel of a phone app. */
+    val hapticsEnabled: Boolean = true,
+    /** The daily reminder is off until the user asks for it: an app that notifies uninvited is rude. */
+    val reminderEnabled: Boolean = false,
+    /**
+     * 20:00. Evening is when a day's spending is finished and still memorable, and it is late enough
+     * that a morning reminder does not fire while the day is still being written.
+     */
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0,
 )
 
 /** Whether the dark colour scheme applies, given the choice and what the system currently says. */
@@ -70,3 +81,15 @@ fun usesArabicIndicDigits(digits: Digits, language: String): Boolean = when (dig
 /** The first day of the week that contains [date], under the user's choice. */
 fun startOfWeek(date: LocalDate, weekStart: WeekStart): LocalDate =
     date.with(TemporalAdjusters.previousOrSame(weekStart.day))
+
+/**
+ * The next time the daily reminder is due, strictly after [now].
+ *
+ * Strictly after matters: a reminder computed at 20:00:00 for 20:00 must be tomorrow's, not one that
+ * fires immediately and then again in a minute. The rule is pure so the schedule can be tested
+ * without a scheduler, a clock or a device.
+ */
+fun nextReminderAt(now: LocalDateTime, hour: Int, minute: Int): LocalDateTime {
+    val today = now.toLocalDate().atTime(hour, minute)
+    return if (today.isAfter(now)) today else today.plusDays(1)
+}

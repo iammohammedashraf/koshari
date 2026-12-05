@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.settings
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,5 +69,23 @@ class AppSettingsTest {
         assertNull(LanguageChoice.SYSTEM.tag)
         assertEquals("en", LanguageChoice.ENGLISH.tag)
         assertEquals("ar", LanguageChoice.ARABIC.tag)
+    }
+
+    @Test
+    fun the_next_reminder_is_later_today_when_its_time_has_not_come() {
+        val now = LocalDateTime.of(2026, 12, 5, 19, 0)
+        assertEquals(LocalDateTime.of(2026, 12, 5, 20, 0), nextReminderAt(now, 20, 0))
+    }
+
+    @Test
+    fun the_next_reminder_is_tomorrow_when_its_time_has_passed() {
+        val now = LocalDateTime.of(2026, 12, 5, 21, 0)
+        assertEquals(LocalDateTime.of(2026, 12, 6, 20, 0), nextReminderAt(now, 20, 0))
+    }
+
+    @Test
+    fun the_next_reminder_is_tomorrow_when_it_is_due_exactly_now() {
+        val now = LocalDateTime.of(2026, 12, 5, 20, 0)
+        assertEquals(LocalDateTime.of(2026, 12, 6, 20, 0), nextReminderAt(now, 20, 0))
     }
 }

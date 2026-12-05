@@ -20,6 +20,7 @@ import com.instinctappsv8.koshari.settings.ThemeChoice
 import com.instinctappsv8.koshari.settings.WeekStart
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -105,5 +106,31 @@ class SettingsScreenTest {
     fun the_currency_is_stated_rather_than_offered_as_a_choice() {
         render(store())
         rule.onNodeWithText(ctx.getString(R.string.settings_currency_value)).assertExists()
+    }
+
+    @Test
+    fun the_haptics_switch_writes_the_setting_it_is_on_by_default() {
+        val s = store()
+        render(s)
+        rule.onNodeWithText(ctx.getString(R.string.settings_haptics)).performScrollTo().performClick()
+        rule.waitForIdle()
+        assertFalse("the default is on, so the first tap turns it off", s.settings.value.hapticsEnabled)
+    }
+
+    @Test
+    fun the_reminder_toggle_writes_the_setting() {
+        val s = store()
+        render(s)
+        rule.onNodeWithText(ctx.getString(R.string.settings_reminder)).performScrollTo().performClick()
+        rule.waitForIdle()
+        assertTrue("the reminder toggle did not write reminderEnabled", s.settings.value.reminderEnabled)
+    }
+
+    @Test
+    fun the_reminder_time_is_shown_as_the_store_holds_it() {
+        val s = store()
+        s.setReminderTime(7, 30)
+        render(s)
+        rule.onNodeWithText("07:30").performScrollTo().assertExists()
     }
 }
