@@ -53,7 +53,13 @@ class InsightsScreenTest {
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
-    private fun store(): LedgerStore {
+    /**
+     * @param foodName the category names as the user typed them. A category name is data, not a
+     *   resource: there are no seeded categories (F-041 is held), so the only names a real ledger
+     *   holds are the ones its owner wrote, and the Arabic render is given Arabic ones for exactly
+     *   that reason.
+     */
+    private fun store(foodName: String = "Food", homeName: String = "Home"): LedgerStore {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
         ).allowMainThreadQueries().build()
@@ -61,8 +67,8 @@ class InsightsScreenTest {
         store.saveCategories(
             listOf(
                 Category("o", "Opening", CategoryKind.OPENING_BALANCE),
-                Category("f", "Food", CategoryKind.EXPENSE),
-                Category("h", "Home", CategoryKind.EXPENSE),
+                Category("f", foodName, CategoryKind.EXPENSE),
+                Category("h", homeName, CategoryKind.EXPENSE),
             ),
         )
         val t = Instant.parse("2026-12-01T08:00:00Z")
@@ -73,12 +79,12 @@ class InsightsScreenTest {
         return store
     }
 
-    private fun show(store: LedgerStore) {
+    private fun show(store: LedgerStore, homeName: String = "Home") {
         rule.setContent { MaterialTheme { Surface { InsightsScreen(store, onClose = {}, today = shownMonth) } } }
         // The ledger read happens off the main thread; every assertion waits for a node that only
         // exists once it has landed, so nothing here depends on a fixed number of frames.
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(homeName).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -97,8 +103,8 @@ class InsightsScreenTest {
         rule.onNodeWithText("Food by month").performScrollTo().assertIsDisplayed()
     }
 
-    private fun render(name: String) {
-        show(store())
+    private fun render(name: String, foodName: String = "Food", homeName: String = "Home") {
+        show(store(foodName, homeName), homeName)
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         val out = File("build/reports/screenshots/$name.png")
         out.parentFile?.mkdirs()
@@ -112,5 +118,5 @@ class InsightsScreenTest {
 
     @Test
     @Config(qualifiers = "ar-rEG-w360dp-h780dp-xxhdpi")
-    fun insights_screen_arabic() = render("insights-ar")
+    fun insights_screen_arabic() = render("insights-ar", foodName = "طعام", homeName = "منزل")
 }
