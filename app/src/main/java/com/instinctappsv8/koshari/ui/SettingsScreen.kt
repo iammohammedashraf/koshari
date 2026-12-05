@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ fun SettingsScreen(
     settingsStore: SettingsStore,
     onClose: () -> Unit,
     onLanguageChanged: () -> Unit = {},
+    onOpenBackup: (() -> Unit)? = null,
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -63,7 +65,15 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
-            Button(onClick = onClose) { Text(stringResource(R.string.settings_done)) }
+            TextButton(onClick = onClose) { Text(stringResource(R.string.settings_done)) }
+        }
+
+        // F-130: the backup screen is reached from here rather than from the bar, so the two
+        // destinations D-020 keeps are unchanged.
+        if (onOpenBackup != null) {
+            Button(onClick = onOpenBackup, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.backup_open))
+            }
         }
 
         ChoiceRow(

@@ -1,6 +1,6 @@
 # Koshari Phase 1 feature map
 
-As of `main` at `421c15a` (5 December 2026), plus the F-020 row this change completes. Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit message or an intention.
+As of `main` at `d9d726c` (6 December 2026), plus the F-130 row this change completes. Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit message or an intention.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new). The 7 LATER and 11 OUT rows are out of scope and are not listed.
 
@@ -14,7 +14,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 67 in-scope rows: **3 Done, 39 Partial, 25 Not started.**
+Current counts across the 67 in-scope rows: **4 Done, 38 Partial, 25 Not started.**
 
 ## Keeping this file current
 
@@ -87,7 +87,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-126 | Customisable Home dashboard | IN | Not started | KoshariApp.kt has a fixed shell | - | Deliberately after the transaction surface exists. | none stated |
 | F-127 | Customisable bottom navigation | IN | Not started | Held by D-020: temporary Accounts/Statements navigation stays | - | Do not pull forward. | none stated |
 | F-128 | Haptics, daily reminder, notification channels | IN | Partial | Daily reminder on/off and time in AppSettings.kt:60, persisted in SettingsStore.kt:31; the schedule rule (next occurrence strictly after now, one-shot re-armed by the worker) in reminders/DailyReminderScheduler.kt:41 and reminders/DailyReminderWorker.kt:20; channel and notification in notifications/KoshariNotifications.kt:31, created on every start, MainActivity.kt:60; POST_NOTIFICATIONS requested when the reminder is switched on, MainActivity.kt:47; haptics gate in ui/Haptics.kt:22, used at the shell's navigation ui/KoshariApp.kt:79, the settings switches ui/SettingsScreen.kt:119 and the onboarding's Start ui/OnboardingScreen.kt:92 | DailyReminderSchedulerTest.kt, KoshariNotificationsTest.kt, HapticsTest.kt, AppSettingsTest.kt, SettingsStoreTest.kt, SettingsScreenTest.kt | Haptics are wired at navigation, the settings switches and Start, not yet at the form save and error moments; one channel exists, and the alerts that will use the others (F-045, F-067, F-084) are not built. WorkManager's own enqueue is not unit-tested: the decision it is handed is. | F-045, F-067, F-084 |
-| F-130 | JSON backup, encrypted backup, selective backup, restore, undo | IN* | Partial | KoshariBackup.export Backup.kt:106; restore :182; schema-backed store LedgerStore.kt | BackupTest.kt, BackupExpectedIncomeTest.kt | No backup screen; encrypted and selective backup not confirmed in code. | none stated |
+| F-130 | JSON backup, encrypted backup, selective backup, restore, undo | IN* | Done | KoshariBackup container, export and restore Backup.kt; selective groups and the group promise restore enforces, Backup.kt; the app's file side, restore into a temporary database, kept ledger and undo, BackupService.kt; the screen, ui/BackupScreen.kt; reached from Settings, ui/KoshariApp.kt | BackupTest.kt, BackupExpectedIncomeTest.kt, BackupSelectiveTest.kt, BackupServiceTest.kt, BackupScreenTest.kt; both locales rendered in BackupScreenTest.kt | none. A restore replaces the database file and the app reopens it; the restored data is not merged into an existing ledger, which is what the container's empty-target rule requires. | none stated |
 | F-131 | Scheduled auto-backup to a chosen local folder | IN | Not started | Nothing in main | - | Depends on F-130's screen and the storage-access flow. | F-130 |
 | F-132 | Importer for the legacy backup format | IN | Partial | Importer.kt; LegacyBackup.kt | ImporterTest.kt (524 lines) | Engine only; no import screen. | none stated |
 | F-138 | Diagnostics | IN | Not started | Ledger.integrityCheck Ledger.kt:495 exists as an engine check; no diagnostics surface | - | Needs a screen and a report format. | none stated |
