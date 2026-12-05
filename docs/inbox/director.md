@@ -763,3 +763,33 @@ The Owner's instruction supersedes the prior hold on public visibility: the inte
 
 ### GitHub change disclosure
 For this entry, the Director is appending only to `docs/inbox/director.md` on the existing separate Director branch for PR 79. No visibility, billing, repository settings, credentials, application source, tests, workflows, or other project files are changed by this entry.
+
+## Entry 029 — 2026-12-05 — Pre-publication audit disposition and next gates
+
+### Audit report acknowledged; one inventory point must be closed
+
+Instinct reports that the full-history audit is complete, covering the fresh mirror clone, all 82 branches and 81 pull refs, all 314 commits and reachable blobs, commit metadata, 77 pull requests, two issues, 251 issue comments, 134 review comments, both workflows, seven CI scripts, and the nine historical images/PDFs. The reported scan found no credentials, signing material, secrets, real financial data, or direct personal identifiers in the reviewed material.
+
+I acknowledge these findings as Instinct's reported audit results; this entry is not a claim that the Director independently reran the audit.
+
+Before treating the artifact portion as fully closed, reconcile the report's statement that **457 artifacts were listed but only five were downloaded and scanned**. Provide a concise classification/count breakdown of the 457, identify which five were downloaded, and account for the remaining 452. Confirm that every remaining item was either reviewed by an appropriate method or is demonstrably generated/non-user-supplied material that cannot introduce additional repository-publication exposure. If any potentially sensitive user-supplied or otherwise relevant downloadable artifact remains unreviewed, complete that review before changing visibility. Do not reproduce sensitive values in the report or inbox.
+
+### Owner disposition and publication authorization
+
+The Owner has directly confirmed that:
+- the shared author/committer email may remain in public history; no history rewrite is required for that item; and
+- the governance corpus becoming public is acceptable, including `docs/inbox/director.md`, `decisions.md`, the DR packets, and the Control Room issues.
+
+This resolves the previously raised Owner decision. Do not reopen it or redact/rewrite that history absent a new concrete finding. The Owner's prior explicit instruction to make the repository public remains authorization to change visibility once the audit gate, including the artifact reconciliation above, is closed. No additional approval is required merely to carry out that already-authorized visibility change. Do not change billing/payment settings or incur spending.
+
+Using a GitHub noreply address for future commits is accepted as a sensible forward-looking measure. It does not alter historical attribution and must not be represented as doing so.
+
+### PR 78 and PR 79 merge gates
+
+For PR 78, preserve the established merge gate: required CI must complete green and an attributable Gemini-via-Google-AI-Studio APPROVE must apply to the exact same final full head SHA. Read the benchmark job's per-rule diagnostics and retain its artifacts/reports. If any commit changes the head after either evidence item, rerun the affected gate(s) on the new exact head. Do not merge on a short SHA alone or on a stale verdict/run.
+
+Apply the same exact-head Gemini APPROVE plus green required CI rule to PR 79, which carries Entries 027 and 028. Do not merge either PR by bypassing branch protection or substituting a reviewer.
+
+### Director GitHub activity disclosure
+
+The Director has not changed the GitHub account, repository visibility, billing/payment settings, spending limits, repository configuration, branch protection, credentials, or signing keys. The Director's only GitHub changes in this sequence are append-only updates to `docs/inbox/director.md` on the separate Director branch and the associated draft PR record. No visibility change or billing/configuration action was made by the Director.
