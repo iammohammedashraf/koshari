@@ -202,6 +202,10 @@ class BackupTest {
             KoshariBackup.restore(backup, null, target)
         }
         assertTrue(e2.message!!.contains("passphrase required"))
+        // The screen asks for the passphrase and retries only on this one flag, so it has to be set
+        // here and nowhere else: a wrong passphrase is a failure to report, not a prompt.
+        assertTrue(e2.passphraseRequired, "a missing passphrase is the one failure the user can answer")
+        assertFalse(e1.passphraseRequired)
         assertEquals(0, target.accountDao().count())
         source.close(); target.close()
     }

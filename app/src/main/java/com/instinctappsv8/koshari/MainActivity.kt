@@ -13,8 +13,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.data.BackupService
 import com.instinctappsv8.koshari.data.openKoshariDatabase
 import com.instinctappsv8.koshari.notifications.KoshariNotifications
 import com.instinctappsv8.koshari.reminders.DailyReminderScheduler
@@ -54,10 +57,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val settingsStore = PrefsSettingsStore(applicationContext)
-        val store = LedgerStore(openKoshariDatabase(applicationContext))
         KoshariNotifications.createChannels(applicationContext)
         val reminderScheduler = DailyReminderScheduler(WorkManagerReminderQueue(applicationContext))
         setContent {
+            // F-130: a restore replaces the database file, so the open handle is part of the state
+            // and is opened again when the data underneath it changes.
+            val db = remember { mutableStateOf(openKoshariDatabase(applicationContext)) }
+            val store = remember(db.value) { LedgerStore(db.value) }
+            val backupService = remember { BackupService(applicationContext) }
+            val appVersion = remember {
+                applicationContext.packageManager
+                    .getPackageInfo(applicationContext.packageName, 0).versionName ?: ""
+            }
             val settings by settingsStore.settings.collectAsState()
             // F-128: the reminder is re-armed whenever the setting changes and on every start, which
             // is also what puts a queued reminder back after a reboot or a fresh install.
@@ -80,6 +91,14 @@ class MainActivity : ComponentActivity() {
                             onLanguageChanged = {
                                 SettingsLocales.apply(applicationContext, settings.language)
                                 if (SettingsLocales.needsManualRecreate()) recreate()
+                            },
+                            backupService = backupService,
+                            db = db.value,
+                            appVersion = appVersion,
+                            onDataReplaced = {
+                                // The service closed the handle it was given; the file it left is
+                                // the new ledger, so it is opened again rather than reused.
+                                db.value = openKoshariDatabase(applicationContext)
                             },
                         )
                     }

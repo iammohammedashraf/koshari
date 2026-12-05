@@ -38,6 +38,10 @@ fun KoshariApp(
     defaultCashAccountName: String,
     settingsStore: SettingsStore,
     onLanguageChanged: () -> Unit = {},
+    backupService: com.instinctappsv8.koshari.data.BackupService? = null,
+    db: com.instinctappsv8.koshari.data.KoshariDatabase? = null,
+    appVersion: String = "",
+    onDataReplaced: () -> Unit = {},
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -45,6 +49,7 @@ fun KoshariApp(
     var showSettings by remember { mutableStateOf(false) }
     var showInsights by remember { mutableStateOf(false) }
     var showEntry by remember { mutableStateOf(false) }
+    var showBackup by remember { mutableStateOf(false) }
     var seeded by remember { mutableStateOf(false) }
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
@@ -80,11 +85,29 @@ fun KoshariApp(
         return
     }
 
+    // F-130: backup opens over the shell, the way Settings and Insights do, so the two-item
+    // navigation D-020 keeps stays exactly as it is.
+    if (showBackup && backupService != null && db != null) {
+        BackupScreen(
+            service = backupService,
+            db = db,
+            appVersion = appVersion,
+            onClose = { showBackup = false },
+            onDataReplaced = onDataReplaced,
+        )
+        return
+    }
+
     if (showSettings) {
         SettingsScreen(
             settingsStore = settingsStore,
             onClose = { showSettings = false },
             onLanguageChanged = onLanguageChanged,
+            onOpenBackup = if (backupService != null && db != null) {
+                { showBackup = true }
+            } else {
+                null
+            },
         )
         return
     }

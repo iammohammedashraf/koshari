@@ -42,9 +42,19 @@ object KoshariBackup {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
 
-    /** Any backup failure: unreadable file, newer schema, tampered hash,
-     * wrong passphrase, or data that fails the ledger integrity check. */
-    class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
+    /**
+     * Any backup failure: unreadable file, newer schema, tampered hash,
+     * wrong passphrase, or data that fails the ledger integrity check.
+     *
+     * [passphraseRequired] marks the one case the caller can answer: the file is encrypted and no
+     * passphrase was given. A screen asks for the passphrase and tries the same file again instead
+     * of showing it as a plain failure.
+     */
+    class BackupException(
+        message: String,
+        cause: Throwable? = null,
+        val passphraseRequired: Boolean = false,
+    ) : Exception(message, cause)
 
     @Serializable
     data class EncryptionHeader(
@@ -55,6 +65,30 @@ object KoshariBackup {
         val iv: String,
     )
 
+    /**
+     * F-130: the optional record groups a selective backup may leave out.
+     *
+     * The ledger itself is never optional: accounts, categories, events, legs and entity versions
+     * are what make a file a ledger at all, and a backup without them could not be restored or
+     * checked. What can be left out is the material that sits on top of the ledger and that a user
+     * may not want in a copy kept on a shared folder: debts and their settlements and corrections,
+     * loan and instalment plans, expected income and its owner bindings, the trash, and card
+     * statement snapshots.
+     */
+    enum class Group(val key: String) {
+        DEBTS("debts"),
+        PLANS("plans"),
+        EXPECTED_INCOME("expectedIncome"),
+        TRASH("trash"),
+        STATEMENTS("statements"),
+        ;
+
+        companion object {
+            val ALL: Set<Group> = entries.toSet()
+            fun ofKey(key: String): Group? = entries.firstOrNull { it.key == key }
+        }
+    }
+
     @Serializable
     data class Container(
         val format: Int,
@@ -63,6 +97,13 @@ object KoshariBackup {
         val createdAtUtcMs: Long,
         val encryption: EncryptionHeader? = null,
         val payloadSha256: String,
+        /**
+         * F-130: present only on a selective backup, and it names the groups the file DOES carry.
+         * Absent (null) means a complete backup, which is what every file written before this
+         * field existed is; an empty list means the ledger alone, with no optional group at all. Restore refuses a selective file that carries data from a group it
+         * does not list, so a truncated or hand-edited file cannot pass as selective.
+         */
+        val groups: List<String>? = null,
         /** Present when encryption is null. */
         val payload: JsonObject? = null,
         /** Base64 AES-256-GCM ciphertext of the payload JSON, present when encrypted. */
@@ -108,30 +149,58 @@ object KoshariBackup {
         appVersion: String,
         createdAtUtcMs: Long,
         passphrase: CharArray? = null,
+    ): String = export(db, appVersion, createdAtUtcMs, passphrase, Group.ALL)
+
+    /**
+     * F-130: serializes the ledger plus the chosen optional [groups].
+     *
+     * Passing [Group.ALL] writes exactly the file [export] writes, with no `groups` field, so a
+     * complete backup keeps its old shape and an older app can still read it.
+     */
+    fun export(
+        db: KoshariDatabase,
+        appVersion: String,
+        createdAtUtcMs: Long,
+        passphrase: CharArray?,
+        groups: Set<Group>,
     ): String {
         require(passphrase == null || passphrase.isNotEmpty()) { "passphrase must not be empty" }
+        val selective = groups != Group.ALL
+        fun has(group: Group): Boolean = groups.contains(group)
         // One read transaction: every table comes from the SAME ledger state,
         // so a posting that lands mid-export cannot orphan legs in the backup.
         val payload = db.runInTransaction(java.util.concurrent.Callable {
+            // F-130: once an expected income has been confirmed, its owner binding is part of the
+            // ledger rather than optional material. The confirmation event is always carried, and
+            // the integrity check refuses a protected income without its owner, so a file that left
+            // the group out would be a file that cannot be restored. The export refuses instead of
+            // writing it.
+            val owners = db.expectedIncomeDao().allOwners()
+            if (!has(Group.EXPECTED_INCOME) && owners.isNotEmpty()) {
+                throw BackupException(
+                    "this ledger has a confirmed expected income, which is part of the ledger: " +
+                        "expected income cannot be left out of a backup",
+                )
+            }
             Payload(
                 accounts = db.accountDao().all(),
                 categories = db.categoryDao().all(),
                 events = db.eventDao().allEvents(),
                 legs = db.eventDao().allLegs(),
                 entityVersions = db.versionDao().all(),
-                loans = db.planDao().allLoans(),
-                loanRows = db.planDao().allLoanRows(),
-                instalmentPlans = db.planDao().allInstalmentPlans(),
-                instalmentRows = db.planDao().allInstalmentRows(),
-                expectedIncomes = db.expectedIncomeDao().allRows(),
-                protectedEventOwners = db.expectedIncomeDao().allOwners(),
-                debts = db.debtDao().allDebts(),
-                debtSettlements = db.debtDao().allSettlements(),
-                debtCorrections = db.debtDao().allCorrections(),
-                trashEntries = db.trashDao().allEntries(),
-                trashEntryEvents = db.trashDao().allLinks(),
-                statementMinimums = db.statementMinimumDao().all(),
-                issuedStatements = db.issuedStatementDao().all(),
+                loans = if (has(Group.PLANS)) db.planDao().allLoans() else emptyList(),
+                loanRows = if (has(Group.PLANS)) db.planDao().allLoanRows() else emptyList(),
+                instalmentPlans = if (has(Group.PLANS)) db.planDao().allInstalmentPlans() else emptyList(),
+                instalmentRows = if (has(Group.PLANS)) db.planDao().allInstalmentRows() else emptyList(),
+                expectedIncomes = if (has(Group.EXPECTED_INCOME)) db.expectedIncomeDao().allRows() else emptyList(),
+                protectedEventOwners = if (has(Group.EXPECTED_INCOME)) owners else emptyList(),
+                debts = if (has(Group.DEBTS)) db.debtDao().allDebts() else emptyList(),
+                debtSettlements = if (has(Group.DEBTS)) db.debtDao().allSettlements() else emptyList(),
+                debtCorrections = if (has(Group.DEBTS)) db.debtDao().allCorrections() else emptyList(),
+                trashEntries = if (has(Group.TRASH)) db.trashDao().allEntries() else emptyList(),
+                trashEntryEvents = if (has(Group.TRASH)) db.trashDao().allLinks() else emptyList(),
+                statementMinimums = if (has(Group.STATEMENTS)) db.statementMinimumDao().all() else emptyList(),
+                issuedStatements = if (has(Group.STATEMENTS)) db.issuedStatementDao().all() else emptyList(),
             )
         })
         // The payload string is hashed and embedded verbatim (or encrypted),
@@ -147,6 +216,7 @@ object KoshariBackup {
                 createdAtUtcMs = createdAtUtcMs,
                 payloadSha256 = sha,
                 payload = json.parseToJsonElement(payloadText) as JsonObject,
+                groups = if (selective) groups.map { it.key }.sorted() else null,
             )
         } else {
             val salt = randomBytes(SALT_BYTES)
@@ -169,6 +239,7 @@ object KoshariBackup {
                 ),
                 payloadSha256 = sha,
                 payloadEncrypted = Base64.getEncoder().encodeToString(ciphertext),
+                groups = if (selective) groups.map { it.key }.sorted() else null,
             )
         }
         return json.encodeToString(Container.serializer(), container)
@@ -205,7 +276,12 @@ object KoshariBackup {
             json.encodeToString(JsonObject.serializer(), payload)
         } else {
             val enc = container.encryption
-            if (passphrase == null) throw BackupException("backup is encrypted: passphrase required")
+            if (passphrase == null) {
+                throw BackupException(
+                    "backup is encrypted: passphrase required",
+                    passphraseRequired = true,
+                )
+            }
             if (enc.kdf != KDF) throw BackupException("unsupported key derivation ${enc.kdf}")
             if (enc.cipher != "AES-256-GCM") {
                 throw BackupException("unsupported cipher ${enc.cipher}")
@@ -269,6 +345,53 @@ object KoshariBackup {
 
         if (container.dbVersion < 8 && payload.issuedStatements.isNotEmpty()) {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries issued statements")
+        }
+
+        // F-130: a selective backup names the groups it carries. Every group it does not name must
+        // be empty in the payload, so a file cannot quietly drop a group it claims to hold, and a
+        // hand-edited file cannot pass a partial copy off as a complete one. An absent list means a
+        // complete backup, which is what every file written before this field existed is.
+        val declared = container.groups
+        if (declared != null) {
+            val carried = mutableSetOf<Group>()
+            for (key in declared) {
+                val group = Group.ofKey(key)
+                    ?: throw BackupException("selective backup names an unknown group '$key'")
+                if (!carried.add(group)) {
+                    throw BackupException("selective backup lists the group '$key' twice")
+                }
+            }
+            fun refuseIfPresent(group: Group, present: Boolean, what: String) {
+                if (!carried.contains(group) && present) {
+                    throw BackupException("selective backup leaves out ${group.key} but carries $what")
+                }
+            }
+            refuseIfPresent(
+                Group.DEBTS,
+                payload.debts.isNotEmpty() || payload.debtSettlements.isNotEmpty() || payload.debtCorrections.isNotEmpty(),
+                "debt data",
+            )
+            refuseIfPresent(
+                Group.PLANS,
+                payload.loans.isNotEmpty() || payload.loanRows.isNotEmpty() ||
+                    payload.instalmentPlans.isNotEmpty() || payload.instalmentRows.isNotEmpty(),
+                "plan data",
+            )
+            refuseIfPresent(
+                Group.EXPECTED_INCOME,
+                payload.expectedIncomes.isNotEmpty() || payload.protectedEventOwners.isNotEmpty(),
+                "expected-income data",
+            )
+            refuseIfPresent(
+                Group.TRASH,
+                payload.trashEntries.isNotEmpty() || payload.trashEntryEvents.isNotEmpty(),
+                "trash data",
+            )
+            refuseIfPresent(
+                Group.STATEMENTS,
+                payload.statementMinimums.isNotEmpty() || payload.issuedStatements.isNotEmpty(),
+                "statement data",
+            )
         }
 
         // ONE transaction holding the empty-target guard, every row write AND
