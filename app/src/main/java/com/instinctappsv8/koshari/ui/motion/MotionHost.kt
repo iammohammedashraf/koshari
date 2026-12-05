@@ -8,17 +8,21 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 
 /**
- * The transition host of docs/design/motion.md, sections 2 and 7: one shared-transition layout above
- * the app's content, so any screen can become a container-transform destination without inventing
- * its own navigation or its own host.
+ * The transition host of docs/design/motion.md, sections 2 and 7: one shared-transition layout that
+ * wraps exactly the pair that transforms, a list and its detail, so the two can share bounds without
+ * either inventing its own host.
  *
- * It provides two things to everything beneath it: the [SharedTransitionScope] the transform
- * primitives need, and the [MotionBoundsRegistry] that back resolution reads when a source element
- * is gone. A screen reads them through [LocalMotionSharedTransitionScope] and
- * [LocalMotionBoundsRegistry]; reading the scope outside a host is an error, not a silent no-op.
+ * Scope: it is NOT placed around the whole app or around the form screens. Two reproductions on the
+ * pinned versions (compose-bom 2026.11.01, API 29 emulator smoke lane) showed that hosting around the
+ * Scaffold throws "performMeasureAndLayout called during measure layout", and hosting around the
+ * screen content leaves the add-account form unable to close after Save. They are reproductions, not
+ * a diagnosis; see PR 75. The host therefore goes around a list and its detail when that destination
+ * exists, and nothing else.
  *
- * Hosting changes nothing visible by itself: no element shares bounds until a screen opts in with a
- * stable key, and the existing tab arrangement is untouched.
+ * It provides the [SharedTransitionScope] the transform primitives need and the
+ * [MotionBoundsRegistry] that back resolution reads, through [LocalMotionSharedTransitionScope] and
+ * [LocalMotionBoundsRegistry]. Requiring the scope outside a host is an error, not a silent no-op.
+ * Hosting shares no bounds until a screen opts in with a stable key.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
