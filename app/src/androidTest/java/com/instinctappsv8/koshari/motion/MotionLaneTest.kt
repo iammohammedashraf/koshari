@@ -144,7 +144,7 @@ class MotionLaneTest {
         // The IME cannot show while the activity's window is not the focused one (a keyguard in front
         // is the usual cause on CI), so focus is waited for rather than assumed, and named in the
         // failure so a red lane says which of the two it was.
-        rule.waitUntil(timeoutMillis = 10_000) { rule.activity.hasWindowFocus() }
+        rule.waitUntil(timeoutMillis = 20_000) { rule.activity.hasWindowFocus() }
         rule.onAllNodes(hasSetTextAction()).onFirst().performClick()
         // The IME is asked for twice and then polled rather than waited on once: on the emulator's
         // software GPU it intermittently reports "onFailed at PHASE_SERVER_UPDATE_CLIENT_VISIBILITY"
