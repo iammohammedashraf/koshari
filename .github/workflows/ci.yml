@@ -42,6 +42,28 @@ jobs:
             **/build/reports/tests/
           retention-days: 14
 
+  # Documentation consistency. Fast, offline and deterministic: no Android SDK, no emulator,
+  # and the only network use is the About drift step, which is report-only.
+  docs-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Documentation checks
+        env:
+          # Enables the two checks that need a merge base: a relevant source change must come
+          # with its documentation, and the governance files must stay append-only.
+          DOCS_BASE: origin/${{ github.base_ref || 'main' }}
+        run: bash ci/docs-check.sh
+      - name: About drift
+        # Report-only on purpose: a network failure must never block a pull request, and the
+        # description cannot be written from CI anyway.
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash ci/about-check.sh
+
   # Director Entry 017, item 2: a focused emulator smoke lane. It installs and launches the app on
   # a real Android image, initialises a fresh database, creates one account through the screen and
   # moves between the two destinations that exist. It is not a feature suite; the unit and

@@ -1,0 +1,19 @@
+# Documented functionality and where it lives
+
+One row per claim the README makes about working behaviour. The implementation and test columns are
+what `ci/docs-check.sh` verifies: if a named path or test disappears, the build fails. A row is added
+or moved by a person, never generated, and it cites the ruling that put the feature in scope.
+
+Status values: `implemented`, `partial`, `planned`. Only `implemented` rows belong in the README's
+"What works today" section.
+
+| F-id | Claim | Status | Implementation | Test | Ruling |
+| --- | --- | --- | --- | --- | --- |
+| F-001 | Accounts list shows balances and archived accounts | implemented | `app/src/main/java/com/instinctappsv8/koshari/ui/AccountsView.kt` | `app/src/test/java/com/instinctappsv8/koshari/ui/AccountsViewBuilderTest.kt` | D-019 |
+| F-001 | Add account for six kinds, cycle days for card and pay-later, limit for cards | implemented | `app/src/main/java/com/instinctappsv8/koshari/ui/AddAccountFlow.kt` | `app/src/test/java/com/instinctappsv8/koshari/ui/AddAccountFlowTest.kt` | F-001, P-13 |
+| F-003 | A credit card is its own liability account with cycle days and limit | implemented | `core-ledger/src/main/kotlin/com/instinctappsv8/koshari/ledger/Model.kt` | `core-plans/src/test/kotlin/com/instinctappsv8/koshari/plans/CardCycleTest.kt` | D-023 |
+| F-070 | Statement draft, issue, and a cycle frozen at issue | implemented | `core-plans/src/main/kotlin/com/instinctappsv8/koshari/plans/CardStatements.kt` | `core-plans/src/test/kotlin/com/instinctappsv8/koshari/plans/CardStatementsTest.kt` | D-017, D-018 |
+| F-070 | Settle a card as a transfer, including overpayment as card credit | implemented | `app/src/main/java/com/instinctappsv8/koshari/ui/SettleFlow.kt` | `app/src/test/java/com/instinctappsv8/koshari/ui/SettleFlowTest.kt` | D-016 |
+| F-003 | Minimum payment is stored as typed and never calculated | implemented | `app/src/main/java/com/instinctappsv8/koshari/ui/CardStatementScreen.kt` | `app/src/test/java/com/instinctappsv8/koshari/ui/CardStatementScreenshotTest.kt` | D-016 |
+| D-026 | Arabic money displays Arabic-Indic digits, English unchanged | implemented | `app/src/main/java/com/instinctappsv8/koshari/ui/MoneyText.kt` | `app/src/test/java/com/instinctappsv8/koshari/ui/MoneyDigitsTest.kt` | D-026 |
+| F-132 | A backup file from another app is validated before import and blocked when unsafe | partial | `core-importer/src/main/kotlin/com/instinctappsv8/koshari/importer/LegacyBackup.kt` | `core-importer/src/test/kotlin/com/instinctappsv8/koshari/importer/ImporterTest.kt` | D-025 |
