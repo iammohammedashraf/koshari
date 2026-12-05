@@ -21,14 +21,14 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 
 /**
- * Conversion engine for an [ExpensyBackup] (docs/03-architecture.md 3.4).
+ * Conversion engine for a [LegacyBackup] (docs/03-architecture.md 3.4).
  *
  * Produces an [ImportPlan]: the accounts, categories and replayed events in
  * Koshari's model, a per-account reconciliation report (old balance vs the
  * replayed balance), and every skip or mismatch as a listed warning — never
  * hidden.
  *
- * Money conversion: Expensy stores amounts as doubles in major units. Each is
+ * Money conversion: the legacy app stores amounts as doubles in major units. Each is
  * converted through `BigDecimal.valueOf` and rounded HALF_UP to whole piastres
  * (the same single-rounding rule as [Money.ofMajor], P-01).
  *
@@ -39,7 +39,7 @@ import kotlinx.serialization.json.doubleOrNull
  */
 object Importer {
 
-    /** Expensy account types this version converts. */
+    /** Legacy account types this version converts. */
     private val ACCOUNT_KINDS = mapOf(
         "cash" to AccountKind.CASH,
         "bank" to AccountKind.BANK,
@@ -52,7 +52,7 @@ object Importer {
     /** Account types skipped with a warning (debit/prepaid views and gold, F-010). */
     private val SKIPPED_ACCOUNT_TYPES = setOf("debit", "prepaid", "gold")
 
-    /** Expensy system/neutral categories that Koshari replaces with its own. */
+    /** Legacy system/neutral categories that Koshari replaces with its own. */
     private val SYSTEM_CATEGORY_IDS = setOf("sys_transfer", "sys_investment", "sys_transfer_fee")
 
     private const val FALLBACK_EXPENSE_CATEGORY = "import-uncategorised-expense"
@@ -61,7 +61,7 @@ object Importer {
     /** Tables this engine reads; everything else is preview-only. */
     private val CONVERTED_TABLES = setOf("accounts", "categories", "transactions")
 
-    fun plan(backup: ExpensyBackup, now: Instant = Instant.now()): ImportPlan {
+    fun plan(backup: LegacyBackup, now: Instant = Instant.now()): ImportPlan {
         val warnings = mutableListOf<ImportWarning>()
 
         // ── Categories ───────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ object Importer {
             if (kind == null || id in SYSTEM_CATEGORY_IDS) {
                 warnings += ImportWarning(
                     "category-skipped",
-                    "category '${row.str("name") ?: id}' ($id, type '$type') is an Expensy system category; Koshari uses its own",
+                    "category '${row.str("name") ?: id}' ($id, type '$type') is a legacy system category; Koshari uses its own",
                 )
                 continue
             }
@@ -452,7 +452,7 @@ object Importer {
 
     private fun JsonObject.localDate(key: String): LocalDate? {
         val raw = str(key) ?: return null
-        // Expensy stores ISO-8601 timestamps; the date part is the first 10 chars.
+        // The legacy app stores ISO-8601 timestamps; the date part is the first 10 chars.
         return runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
     }
 }

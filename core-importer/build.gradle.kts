@@ -16,7 +16,7 @@ kotlin {
 dependencies {
     api(project(":core-money"))
     api(project(":core-ledger"))
-    // Expensy backups are JSON; rows are parsed dynamically (docs/03 3.4).
+    // Legacy backups are JSON; rows are parsed dynamically (docs/03 3.4).
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     testImplementation(kotlin("test"))
 }
