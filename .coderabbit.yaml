@@ -1,0 +1,64 @@
+# CodeRabbit configuration for koshari.
+#
+# Three settings, from CodeRabbit's own note on making reviews read like a senior
+# engineer's: a stricter review profile, review guidance aimed at this codebase's real
+# layout instead of a generic one, and a tone that matches how this repo is reviewed.
+# Nothing else is configured yet; add keys as they earn their place.
+
+# How feedback is written. This repo reviews terse and evidence-first, and a verdict is
+# what merges, so the reviewer says what would block it.
+tone_instructions: >-
+  You must be terse and evidence-first: name the file and line, say what breaks and when, skip praise and style opinions, and say plainly when a change is fine. A verdict is what merges here, so state the risk you would block on.
+
+reviews:
+  # More feedback per pull request, including comments that read as nitpicky. This repo
+  # merges only on an independent verdict tied to the exact head, so a reviewer that stays
+  # quiet is the expensive failure here, not a reviewer that says too much.
+  profile: assertive
+
+  path_instructions:
+    - path: "app/src/main/java/com/instinctappsv8/koshari/**"
+      instructions: |
+        Kotlin and Compose screens (minSdk 29, targetSdk 36, Arabic and English).
+        - Flag state that survives recomposition by accident, work done in composition that
+          belongs in a ViewModel or a coroutine, and a LazyColumn whose keys can change identity.
+        - Check RTL and Arabic: flag absolute left/right padding, alignment or gravity where
+          start/end would mirror correctly, flag string concatenation where a resource with a
+          placeholder belongs, and check numbers and dates go through the app's own helpers rather
+          than String.format with a default locale.
+        - Money on a screen comes from core-money as minor units. A Double or a Float is a bug.
+        - A form that hides its primary action behind the keyboard is a bug. The form screens use
+          imePadding outside verticalScroll with adjustResize on purpose; do not "simplify" it.
+    - path: "core-money/**"
+      instructions: |
+        Money arithmetic. Amounts are integer minor units in one currency (EGP), never floating
+        point. Flag any Double or Float, rounding that is not explicit, a currency that is assumed
+        instead of passed, and any parse or format path that can lose a piastre.
+    - path: "core-ledger/**"
+      instructions: |
+        The ledger. An entry must balance. Flag any path that can write one side of an entry, any
+        mutation of an already posted entry, and any invariant that is only documented and never
+        asserted in code or a test.
+    - path: "data/**"
+      instructions: |
+        Persistence. Flag a schema change without a migration, a query whose row order the caller
+        assumes but does not ask for, and any disk or database work on the main thread.
+    - path: "core-importer/**"
+      instructions: |
+        Statement import. Treat every input as untrusted and possibly truncated: flag parsing that
+        throws on a partial line, rows skipped without a reported reason, and duplicate detection
+        that depends on the order rows arrive in.
+    - path: "**/src/test/**"
+      instructions: |
+        Tests are the behavioural gate; the emulator smoke lane only proves the app launches. Flag
+        assertions that cannot fail, tests that pin an implementation detail instead of behaviour,
+        and a behaviour fix that arrives without a test that fails before it.
+    - path: "**/*.gradle.kts"
+      instructions: |
+        Version pins and SDK levels are deliberate and commented; do not suggest upgrades. Flag a
+        dependency that adds a permission or changes the merged manifest, and a version that
+        duplicates what the Compose BOM already manages.
+    - path: "docs/**"
+      instructions: |
+        Design and decision documents. Review for contradictions with a recorded decision and for
+        claims the code does not support. Skip prose style.
