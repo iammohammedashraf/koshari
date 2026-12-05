@@ -38,3 +38,12 @@ This file is append-only. It is deliberately separate from `decisions.md`, which
 - What was wrong: O-003 cites the F-020 pause ruling as D-027. On main, the ruling it describes (F-020 status, Owner availability pause, with the exit condition O-003 records) is D-029 in `decisions.md`. `decisions.md` has no entry numbered D-027 or D-028 on main at the time of this entry.
 - What it changes: only the reference. O-003's account of what happened and when is correct as written. This entry is appended rather than editing O-003, because this file is append-only.
 - Related: O-003; D-029
+
+## O-006 - 2026-12-06 - The operational log is strictly append-only; the decisions.md exceptions do not apply to it
+
+- What was ruled: the Director ruled, relayed by Mohamed and recorded here by Instinct, that this file is strictly append-only. An existing entry is never edited in place, never renumbered, and never has its status changed. A correction, clarification, supersession or reference repair is a new appended entry that names the affected entry and explains the change.
+- What does not apply here: the two limited exceptions written into `decisions.md` (a status flip on a superseded decision, and renumbering a relayed entry to resolve a numbering conflict) stay limited to `decisions.md`. They do not extend to this file.
+- Precedent: O-005, which corrected O-003's reference by appending, without modifying O-003.
+- Related change: CodeRabbit's pending learnings were restated as two separate rules, one per file, and the earlier single-rule entry was disapproved. Both entries sit on the 30-day approval delay and nothing is active. Their stored wording was read back and checked against this ruling on 6 December 2026.
+- Not changed: no product scope, financial policy, architecture, security posture, repository visibility, licence or spending. No existing entry in this file was touched.
+- Related: O-003; O-005; O-004
