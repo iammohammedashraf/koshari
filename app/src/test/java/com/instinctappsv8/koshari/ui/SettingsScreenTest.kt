@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -90,9 +92,13 @@ class SettingsScreenTest {
     fun the_hide_balance_switch_writes_the_setting() {
         val s = store()
         render(s)
+        // The row is the control - tapping the label toggles it as well as the switch does - so this
+        // asserts both what was written and what the screen now shows, and the switch state is the
+        // half that would have caught a row that only looked tappable.
         rule.onNodeWithText(ctx.getString(R.string.settings_hide_balance)).performScrollTo().performClick()
         rule.waitForIdle()
         assertTrue("the switch did not write hideBalance", s.settings.value.hideBalance)
+        rule.onNode(isToggleable()).assertIsOn()
     }
 
     @Test

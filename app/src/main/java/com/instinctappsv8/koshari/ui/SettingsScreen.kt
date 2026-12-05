@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.settings.Digits
@@ -109,8 +111,16 @@ fun SettingsScreen(
 
         HorizontalDivider()
 
+        // The whole row toggles, not just the switch: a label beside a switch that does nothing when
+        // tapped is a control that half-works, and it is the first thing a screen reader lands on.
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = settings.hideBalance,
+                    onValueChange = { settingsStore.setHideBalance(it) },
+                    role = Role.Switch,
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -121,10 +131,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Switch(
-                checked = settings.hideBalance,
-                onCheckedChange = { settingsStore.setHideBalance(it) },
-            )
+            Switch(checked = settings.hideBalance, onCheckedChange = null)
         }
 
         HorizontalDivider()

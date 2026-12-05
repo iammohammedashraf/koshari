@@ -1,8 +1,10 @@
 package com.instinctappsv8.koshari.macrobenchmark
 
+import android.content.Context
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -43,6 +45,16 @@ class MotionBenchmarkTest {
         setupBlock = {
             // Only the starting position. The launch is the first thing in the measured block.
             pressHome()
+            // F-125: a fresh install opens on the onboarding, and this journey measures the account
+            // list. The flag is written before the app starts so every iteration begins on the same
+            // screen, rather than the first one paying for a screen the rest never see. The names are
+            // PrefsSettingsStore's (app/src/main/java/com/instinctappsv8/koshari/settings), which this
+            // module cannot import; if they change, the seeded-account check below fails loudly.
+            InstrumentationRegistry.getInstrumentation().targetContext
+                .getSharedPreferences("koshari_settings", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("onboarding_done", true)
+                .commit()
         },
     ) {
         startActivityAndWait()

@@ -50,8 +50,21 @@ class SmokeTest {
         rule.waitForIdle()
     }
 
+    /**
+     * F-125: a fresh install opens on the onboarding, so the lane walks through it the way a user
+     * does. Clicking Start is also the only on-device proof that the button records the flag.
+     */
+    private fun passOnboardingIfShown() {
+        val start = text(R.string.onboarding_start)
+        if (rule.onAllNodesWithText(start).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithText(start).performScrollTo().performClick()
+            rule.waitForIdle()
+        }
+    }
+
     @Test
     fun fresh_install_seeds_an_account_creates_one_and_navigates() {
+        passOnboardingIfShown()
         // Launched, and the database opened on a fresh install: the seeded cash account appears.
         rule.waitUntil(timeoutMillis = 20_000) {
             rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
