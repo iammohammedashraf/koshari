@@ -1,0 +1,26 @@
+# Operational decisions
+
+A record of operational actions taken on the Owner's behalf that are not product rulings: account settings, tooling, access and process changes that have already happened and that a later reader would otherwise have to reconstruct from memory.
+
+This file is append-only. It is deliberately separate from `decisions.md`, which holds the Director's finalized rulings and only those; nothing here is a ruling, an approval or a change to approved scope. An entry that needs a ruling gets one in `decisions.md` and is linked from here. Each entry states what changed, who directed it, what was verified afterwards, what was explicitly not changed, and anything still unknown.
+
+## O-001 - 2026-12-05 - GitHub account email privacy enabled
+
+- What changed: the GitHub account setting "Keep my email addresses private" was enabled on the account `iammohammedashraf` by an Instinct browser task, at Mohamed's direction routed through the Director.
+- Verified afterwards: GitHub's own banner read "Your primary email address is now private"; both addresses on the account showed Private; and web Git now uses `285064211+iammohammedashraf@users.noreply.github.com`.
+- Scope: that one toggle only. No email address was added or removed. No repository setting, visibility, licence or commit history was changed. No spending.
+- Related: O-002
+
+## O-002 - 2026-12-05 - "Block command line pushes that expose my email" turned off
+
+- What changed: the GitHub account setting "Block command line pushes that expose my email" was turned off at Mohamed's instruction at 10:26 PM on 5 December 2026, on the same account. GitHub confirmed that commits pushed with a private email will no longer be blocked.
+- State before we touched it: unknown, and recorded as unknown. The setting read On earlier the same evening; we did not set it, and its state before that is not known. It may have been enabled by GitHub alongside the privacy setting in O-001. This is an open observation, not a decision.
+- Why it matters: while it was on, it could reject a command-line push whose commit author used a private email, and it had not been checked against Mohamed's actual Git configuration. It was turned off rather than investigated because the setting was blocking work and the Owner directed the change.
+- Related: O-001
+
+## O-003 - 2026-12-05 - F-020 pause resumed
+
+- What changed: the temporary pause on F-020 (income and expense entry) ended. Mohamed confirmed at 10:31 PM on 5 December 2026 that he has finished his own work and is ready for work to continue, which is the exit condition D-027 sets.
+- What it means: F-020 is the next slice, ahead of F-130. Its approved scope and sequencing are unchanged (D-008, D-025), and it stays in Koshari 1.0 as the next vertical slice.
+- What it does not mean: nothing about F-020 was ever a scope hold or a rejection, and this entry changes no scope. D-027 remains the ruling; this records the event that ended the pause.
+- Related: D-027; F-020
