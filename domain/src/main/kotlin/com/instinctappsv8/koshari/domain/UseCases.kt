@@ -422,6 +422,25 @@ class NetWorthHistory(private val repo: LedgerRepository) {
  * lifecycle belongs to the debt operations). Balance and history are untouched; the
  * ledger refuses new postings to an archived account. Idempotent.
  */
+/**
+ * F-001 edit: renames an account.
+ *
+ * A name is a label the user reads, so it is trimmed and refused when it is blank: an account with
+ * no name would be unreadable in every picker and report. Nothing else about the account changes,
+ * and no event is touched, because a name is not financial history. A duplicate name is allowed
+ * deliberately: two accounts at the same bank are a real thing, and the ledger keys on ids.
+ */
+class RenameAccount(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, name: String) {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "an account name must not be blank" }
+        val ledger = repo.load()
+        require(accountId in ledger.accounts) { "unknown account $accountId" }
+        if (ledger.accounts.getValue(accountId).name == trimmed) return
+        repo.setAccountName(accountId, trimmed)
+    }
+}
+
 class ArchiveAccount(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, archived: Boolean = true) {
         val ledger = repo.load()

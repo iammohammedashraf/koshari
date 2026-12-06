@@ -31,6 +31,10 @@ interface LedgerRepository {
 
     fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap())
 
+    /** F-001 edit: renames one account. Nothing else about it changes, and no event is touched. */
+    fun setAccountName(accountId: String, name: String): Unit =
+        throw UnsupportedOperationException("setAccountName is not supported by this repository")
+
     /** F-001: flips only the archived flag of one account (nothing else about it changes). */
     fun setAccountArchived(accountId: String, archived: Boolean): Unit =
         throw UnsupportedOperationException("setAccountArchived is not supported by this repository")

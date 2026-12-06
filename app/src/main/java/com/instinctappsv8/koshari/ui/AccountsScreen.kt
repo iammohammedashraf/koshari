@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,13 +46,19 @@ fun AccountsScreen(
     onOpenSettings: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
     onAddEntry: () -> Unit = {},
+    onTransfer: () -> Unit = {},
+    onReconcile: () -> Unit = {},
+    onEditAccount: (String) -> Unit = {},
+    refreshKey: Int = 0,
 ) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var reloads by remember { mutableStateOf(0) }
 
-    LaunchedEffect(showArchived, reloads) {
+    // refreshKey moves when a form that wrote something closes, so the list shows what was written
+    // without the user having to leave the tab and come back.
+    LaunchedEffect(showArchived, reloads, refreshKey) {
         view = withContext(Dispatchers.IO) {
             AccountsViewBuilder.build(repo.load(), includeArchived = showArchived)
         }
@@ -107,28 +114,39 @@ fun AccountsScreen(
                 onClick = onAddEntry,
                 label = { Text(stringResource(R.string.entry_add_action)) },
             )
+            // F-022 and F-009: the two other things a user does with an account, next to adding one.
+            FilterChip(
+                selected = false,
+                onClick = onTransfer,
+                label = { Text(stringResource(R.string.transfer_action)) },
+            )
+            FilterChip(
+                selected = false,
+                onClick = onReconcile,
+                label = { Text(stringResource(R.string.reconcile_action)) },
+            )
         }
 
         if (current != null) {
             if (current.assets.isNotEmpty()) {
-                Section(stringResource(R.string.accounts_assets), current.assets)
+                Section(stringResource(R.string.accounts_assets), current.assets, onEditAccount)
             }
             if (current.liabilities.isNotEmpty()) {
-                Section(stringResource(R.string.accounts_liabilities), current.liabilities)
+                Section(stringResource(R.string.accounts_liabilities), current.liabilities, onEditAccount)
             }
         }
     }
 }
 
 @Composable
-private fun Section(title: String, rows: List<AccountRow>) {
+private fun Section(title: String, rows: List<AccountRow>, onEditAccount: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column {
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider()
-                    AccountLine(row)
+                    AccountLine(row, onEditAccount)
                 }
             }
         }
@@ -136,9 +154,14 @@ private fun Section(title: String, rows: List<AccountRow>) {
 }
 
 @Composable
-private fun AccountLine(row: AccountRow) {
+private fun AccountLine(row: AccountRow, onEditAccount: (String) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        // Tapping the account is how it is edited: rename, archive, restore. It is the only thing a
+        // tap on a row does, so it cannot be mistaken for opening a statement.
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEditAccount(row.id) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
