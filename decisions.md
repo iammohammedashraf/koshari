@@ -415,10 +415,20 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 
 ## D-042
 - Date: 2026-12-07
+- Decision and authorized scope: Workflow and governance-file changes move to autonomous execution. No Owner click and no Owner merge is required for them. Six conditions attach, recorded in the Director's words: (1) all required checks must pass on the exact final head; (2) the mandatory verdict must explicitly name and approve that exact head; (3) governance changes require Instinct's explicit pre-merge decision, recorded in the append-only log; (4) no change may remove, weaken, bypass or skip a required check or governance verification; (5) any proposed change to the required-check set, branch protection or the ruleset comes back to the Owner for a decision, not a repository action; (6) the Owner's reserved authority over money arithmetic remains unchanged.
+- Authorizing role: the Director, ruling on 7 December 2026, carried by the Owner and relayed by Instinct. The Director declined to rule on the D-039 item 4 question himself when it was first put to him, left it to his own judgment on the letter, and then ruled in the terms above.
+- Conditions and exclusions: D-039 and D-040 are not rewritten by this entry. What changes is the Owner-click requirement for the class covering workflow files, branch protection and the ruleset: it becomes autonomous execution under the six conditions, and condition 5 keeps any change to the required-check set, to branch protection or to a ruleset with the Owner as a decision rather than a repository action. The money-arithmetic class keeps the Owner's click unchanged, and condition 4 keeps every required check and every governance verification in place: nothing in this entry permits removing, weakening, bypassing or skipping one. This entry changes no product scope, financial policy, architecture, security posture, repository visibility or licence, and authorises no spending.
+- Related: D-039; D-040; D-043; docs/governance/review-procedure.md
+- Reference: relayed by Instinct on 7 December 2026. Instinct's explicit pre-merge decision under condition 3 is recorded with it: pull requests 159 and 151 were approved to merge once their required checks and exact-head verdicts were rechecked green, and this entry itself was approved.
+- Packet: none (no packet was opened)
+- Status: active
+
+## D-043
+- Date: 2026-12-07
 - Recorded correction: D-041's Reference and Transcription note both say Entry 037 is on an unmerged branch and that pull request 153 is unmerged, and the note gives that as the reason D-041 rests on the relay. Pull request 153 merged on 7 December 2026 at `5ff700d829a1a95ed4f3dc382944abd6cd76ff67`, so Entry 037 is now part of the repository's record on `main`. That reasoning was true when D-041 was written and is not true now. D-041 otherwise stands unchanged: the six workstreams, their order, their provenance as a relay, and every condition and exclusion are unaffected. No line of D-041 is edited, because this log is append-only; this entry is appended instead, and a reader who finds the two documents disagreeing should treat D-041's "unmerged" clauses as historical.
 - Authorizing role: Instinct, the orchestrating agent, on 7 December 2026, recording a change in repository state rather than a ruling. This entry adds no decision, changes no scope and grants nothing.
 - Conditions and exclusions: This corrects a statement about the repository and nothing else. It does not reopen D-041, does not change the six workstreams or their order, and touches no product scope, financial policy, architecture, security posture, repository setting, permission, licence or spending.
-- Related: D-041; D-040; pull request 153
+- Related: D-041; D-040; D-042; pull request 153
 - Reference: pull request 153, merged at head `5ff700d829a1a95ed4f3dc382944abd6cd76ff67`, read back from the repository on 7 December 2026.
 - Packet: none (no packet was opened)
 - Status: completed
