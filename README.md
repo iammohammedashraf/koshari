@@ -121,9 +121,14 @@ links must resolve, the claims register must point at code and a test, and the g
 stay append-only. Two of those checks need a comparison base. `ci/resolve-docs-base.sh` picks it: a
 pull request compares against its base branch, a push to `main` against the commit that was there
 before it. A run that cannot resolve a base fails instead of skipping the checks, and
-`ci/docs-base-selftest.sh` proves the gate still discriminates by passing a clean append and failing
-an edit to an existing governance line. Run it locally with `bash ci/docs-check.sh`; without a base
-it skips those two checks and says so.
+`ci/docs-base-selftest.sh` proves the gate still discriminates: a clean append passes, and an edit, a
+deletion and a reorder of an existing governance line each fail, in `decisions.md` and in
+`docs/operational-decisions.md`, as does deleting a governance file outright. The comparison is
+`ci/check-append-only.py`: the head file's first lines must match the base file, because a removed
+bullet renders as `-- ...` and a diff pattern cannot see it. `decisions.md` keeps its two written
+exceptions, a status flip to superseded and renumbering a relayed entry; the operational log has
+neither, by O-006. Run it locally with `bash ci/docs-check.sh`; without a base it skips those two
+checks and says so.
 
 `.github/workflows/gemini-verdict-check.yml` keeps one comment on each pull request in step with the
 Gemini exact-head verdict. It is advisory: not a required check, not a merge gate, and it cannot
