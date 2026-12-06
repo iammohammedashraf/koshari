@@ -153,6 +153,18 @@ fun SettingsScreen(
         HorizontalDivider()
 
         ToggleRow(
+            title = stringResource(R.string.settings_screenshot_protection),
+            help = stringResource(R.string.settings_screenshot_protection_help),
+            checked = settings.screenshotProtection,
+            onCheckedChange = {
+                settingsStore.setScreenshotProtection(it)
+                haptics.tap()
+            },
+        )
+
+        HorizontalDivider()
+
+        ToggleRow(
             title = stringResource(R.string.settings_reminder),
             help = stringResource(R.string.settings_reminder_help),
             checked = settings.reminderEnabled,

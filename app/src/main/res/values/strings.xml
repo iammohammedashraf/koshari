@@ -107,6 +107,8 @@
     <string name="onboarding_start">Start</string>
     <string name="settings_haptics">Haptics</string>
     <string name="settings_haptics_help">A short buzz when you move between screens and when something is saved.</string>
+    <string name="settings_screenshot_protection">Screenshot protection</string>
+    <string name="settings_screenshot_protection_help">Hides the app from screenshots, screen recordings and the recent-apps preview. On by default; you can turn it off.</string>
     <string name="settings_reminder">Daily reminder</string>
     <string name="settings_reminder_help">One notification a day, at the time you choose, to record what you spent.</string>
     <string name="settings_reminder_time">Reminder time</string>
