@@ -32,6 +32,7 @@ import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.ReportPeriod
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.spendingReport
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
@@ -341,31 +342,53 @@ class EntryScreenTest {
     }
 
     @Test
-    fun `the date starts on the app's Cairo date`() {
-        val store = store()
-        val before = LocalDate.now()
-        rule.setContent {
-            MaterialTheme {
-                Surface {
-                    EntryScreen(
-                        repo = store,
-                        settingsStore = settings(),
-                        onSaved = {},
-                        onCancel = {},
-                    )
+    fun `the date starts on the app's Cairo date, not the device's`() {
+        // The device is put in a zone that is on a different date from Cairo right now, so a screen
+        // that fell back to the device's zone would show the wrong day. At any instant some zone on
+        // Earth is on a different date from Cairo's, so one of these always qualifies.
+        val cairo = localDate(Instant.now())
+        val otherZone = listOf("Pacific/Kiritimati", "Pacific/Midway", "Pacific/Pago_Pago", "Pacific/Auckland")
+            .map { java.time.ZoneId.of(it) }
+            .firstOrNull { LocalDate.now(it) != cairo }
+            ?: error("no zone is on a different date from Cairo")
+        val deviceDate = LocalDate.now(otherZone)
+        assertTrue("the chosen zone is on the same date as Cairo", deviceDate != cairo)
+
+        val original = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(otherZone))
+        try {
+            val store = store()
+            rule.setContent {
+                MaterialTheme {
+                    Surface {
+                        EntryScreen(
+                            repo = store,
+                            settingsStore = settings(),
+                            onSaved = {},
+                            onCancel = {},
+                        )
+                    }
                 }
             }
+            rule.waitUntil(timeoutMillis = 10_000) {
+                rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val cairoLabel = EntryFlow.dateLabel(cairo, java.util.Locale.ENGLISH, false)
+            assertTrue(
+                "the form does not show the Cairo date $cairoLabel",
+                rule.onAllNodesWithText(cairoLabel).fetchSemanticsNodes().isNotEmpty(),
+            )
+            assertTrue(
+                "the form shows the device's date instead of the Cairo date",
+                rule.onAllNodesWithText(EntryFlow.dateLabel(deviceDate, java.util.Locale.ENGLISH, false))
+                    .fetchSemanticsNodes().isEmpty(),
+            )
+        } finally {
+            java.util.TimeZone.setDefault(original)
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
-        }
-        val after = LocalDate.now()
-        val shown = rule.onAllNodesWithText(EntryFlow.dateLabel(before, java.util.Locale.ENGLISH, false))
-            .fetchSemanticsNodes().isNotEmpty() ||
-            rule.onAllNodesWithText(EntryFlow.dateLabel(after, java.util.Locale.ENGLISH, false))
-                .fetchSemanticsNodes().isNotEmpty()
-        assertTrue("the date field does not show today", shown)
     }
+
     @Test
     fun `opening the date picker and confirming without a change keeps the same day`() {
         // Cairo is ahead of UTC, which is the zone where a local-midnight picker value moves the day
