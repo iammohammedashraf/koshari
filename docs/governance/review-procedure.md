@@ -68,6 +68,16 @@ The rule that no agent approves or merges its own work is scoped, not deleted. I
 
 The pilot for delegated implementation runs as two changes: the workflow wiring, which edits a workflow file and therefore stops at the Owner, and a small subject change with no migrations and no CI edits, which an agent takes to merge on its own.
 
+## What GitHub enforces, and what only this process enforces
+
+Read from the live classic branch-protection rule on `main` on 7 December 2026, so that no sentence in this repository claims more than the platform does:
+
+- **What GitHub stops:** a direct push to `main`, a force push, deleting the branch, and merging while a required check is failing. The required set is five checks: `verify`, `benchmark-paths`, `emulator-smoke`, `motion-paths` and `docs-verify`. Enforcement applies to administrators and there is no bypass list.
+- **What GitHub does not stop:** an unapproved merge, an agent merging its own work, a merge without a verdict, and a merge of a head that was never tested against the `main` it lands on. Required approvals are zero, and "require branches to be up to date before merging" is off, so a green head can merge after `main` has moved.
+- **There are no repository rulesets.** The gate is classic branch protection. Where this repository says "ruleset", it means the branch-protection rule, and it should say so.
+
+Two consequences, stated plainly. The exact-head verdict and the rule that no agent approves or merges its own work are **process controls**, held by the people and agents following this procedure, not by GitHub. And "green on the exact head" means the checks passed on that head; it does not mean the head was tested against the `main` it merges into, because nothing requires the branch to be current. When a merge follows a change to `main`, the checks on the merged result are the ones to read.
+
 ## A new screen ships a test that asserts what is drawn
 
 Every new screen ships with at least one test that asserts what the screen draws, not only what the builder or the view model computes. A builder test cannot see a `when` in a composable that returns early, and two defects in one night lived in exactly that gap: a narrowed list that drew a count and no rows, and a screen whose test suite was green while it did not work. A behaviour fix lands the test first, and the red run is captured from CI on that head before the fix, because a test that passes before the fix proves nothing.
