@@ -41,7 +41,6 @@ fun KoshariApp(
     backupService: com.instinctappsv8.koshari.data.BackupService? = null,
     db: com.instinctappsv8.koshari.data.KoshariDatabase? = null,
     appVersion: String = "",
-    onDataReplaced: () -> Unit = {},
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -141,7 +140,6 @@ fun KoshariApp(
             db = db,
             appVersion = appVersion,
             onClose = { showBackup = false },
-            onDataReplaced = onDataReplaced,
         )
         return
     }

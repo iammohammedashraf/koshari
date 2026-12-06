@@ -48,13 +48,16 @@ Verified against the current tree:
 - Minimum payment recorded exactly as the issuer prints it. Koshari never calculates it.
 - English and Arabic, with RTL, and Arabic-Indic digits in Arabic money formatting.
 - The shared motion layer and transition host.
+- Backup and restore: one versioned file, in clear or encrypted with a passphrase, with optional
+  record groups. A restore is checked before it replaces anything, keeps the ledger it replaced, and
+  can be undone.
 
 ## What is not built yet
 
 This is not a complete app, and the gap is large. Not built: transaction entry and the numeric keypad,
 transfers, split transactions, edit and delete with trash, bulk edit, filters and search, categories
 and budgets, savings goals, debts, loans and instalment screens, recurring payments, reports and
-exports, settings, backup and restore, statement import as a screen, and the customisable navigation
+exports, settings, statement import as a screen, and the customisable navigation
 of F-127. The current two-item Accounts / Statements bar is a temporary placeholder by ruling, not a
 navigation design.
 

@@ -65,7 +65,6 @@ fun BackupScreen(
     db: KoshariDatabase,
     appVersion: String,
     onClose: () -> Unit,
-    onDataReplaced: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -74,6 +73,10 @@ fun BackupScreen(
     var askingRestorePassphrase by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<Uri?>(null) }
     var passphrase by remember { mutableStateOf("") }
+    // F-130: what the export waiting on the picker is meant to be. The shape is saved state and the
+    // passphrase is not, so a recreated screen still knows an encrypted backup was asked for and no
+    // longer has the passphrase: the export is refused rather than written in clear.
+    val exportShape = rememberExportShape()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     // Whether a restore is waiting to be kept or undone is a question for the disk, so the screen
@@ -81,22 +84,55 @@ fun BackupScreen(
     var canUndo by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { canUndo = withContext(Dispatchers.IO) { service.canUndo() } }
 
+    /**
+     * What the app does after a call that closed the database handle.
+     *
+     * The handle is closed before the files move, so when the call fails the ledger underneath it
+     * can still be part way through a transition. Recovery is run here, in this process, for the
+     * same reason the next start runs it: reopening a ledger that the next start would replace
+     * loses whatever was written into it. Null means the database is usable again; otherwise this
+     * is the reason it is not, and the screen says so instead of reopening.
+     */
+    suspend fun reopenAfterTransition(): String? = withContext(NonCancellable) {
+        if (!service.takeDatabaseClosed()) return@withContext null
+        val finished = runCatching {
+            withContext(Dispatchers.IO) { service.recoverInterruptedRestore() }
+        }
+        val failure = finished.exceptionOrNull()
+        if (failure != null) return@withContext failure.message ?: ""
+        // The handle itself is reopened by the shell, which watches the process-wide count of
+        // transitions: that watch is also what survives an activity recreated mid-restore.
+        canUndo = withContext(Dispatchers.IO) { service.canUndo() }
+        null
+    }
+
     val createBackup = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val phrase = passphrase.takeIf { it.isNotEmpty() }?.toCharArray()
-        busy = true
-        scope.launch {
-            message = try {
-                withContext(Dispatchers.IO) { service.export(db, uri, appVersion, phrase, groups) }
-                context.getString(R.string.backup_saved)
-            } catch (e: Exception) {
-                context.getString(R.string.backup_failed, e.message ?: "")
-            }
-            passphrase = ""
-            busy = false
-        }
+        // The decision is taken before anything is cleared, and it is the only thing that can start a
+        // write: no recorded intent, or an encrypted one without its passphrase, writes nothing.
+        onExportPicked(
+            uri = uri,
+            shape = ExportShape.ofKey(exportShape.value.ifEmpty { null }),
+            passphrase = passphrase,
+            write = { target, phrase ->
+                busy = true
+                scope.launch {
+                    message = try {
+                        withContext(Dispatchers.IO) {
+                            service.export(db, target, appVersion, phrase, groups)
+                        }
+                        context.getString(R.string.backup_saved)
+                    } catch (e: Exception) {
+                        context.getString(R.string.backup_failed, e.message ?: "")
+                    }
+                    busy = false
+                }
+            },
+            abort = { messageRes -> message = context.getString(messageRes) },
+        )
+        exportShape.value = ""
+        passphrase = ""
     }
 
     /**
@@ -125,12 +161,8 @@ fun BackupScreen(
             } catch (e: Exception) {
                 text = context.getString(R.string.backup_failed, e.message ?: "")
             } finally {
-                withContext(NonCancellable) {
-                    if (service.takeDatabaseClosed()) {
-                        onDataReplaced()
-                        canUndo = withContext(Dispatchers.IO) { service.canUndo() }
-                    }
-                }
+                val notReopened = reopenAfterTransition()
+                if (notReopened != null) text = context.getString(R.string.backup_failed, notReopened)
             }
             message = text
             passphrase = ""
@@ -141,18 +173,15 @@ fun BackupScreen(
     fun undo() {
         busy = true
         scope.launch {
-            val text = try {
+            var text: String? = null
+            try {
                 withContext(Dispatchers.IO) { service.undoLastRestore(db) }
-                context.getString(R.string.backup_undone)
+                text = context.getString(R.string.backup_undone)
             } catch (e: Exception) {
-                context.getString(R.string.backup_failed, e.message ?: "")
+                text = context.getString(R.string.backup_failed, e.message ?: "")
             } finally {
-                withContext(NonCancellable) {
-                    if (service.takeDatabaseClosed()) {
-                        onDataReplaced()
-                        canUndo = withContext(Dispatchers.IO) { service.canUndo() }
-                    }
-                }
+                val notReopened = reopenAfterTransition()
+                if (notReopened != null) text = context.getString(R.string.backup_failed, notReopened)
             }
             message = text
             busy = false
@@ -279,6 +308,7 @@ fun BackupScreen(
                         onClick = {
                             askingPassphrase = false
                             passphrase = ""
+                            exportShape.value = ExportShape.CLEAR.key
                             createBackup.launch("koshari-backup.json")
                         },
                     ) { Text(stringResource(R.string.backup_save_unencrypted)) }
@@ -289,6 +319,7 @@ fun BackupScreen(
                     enabled = passphrase.isNotEmpty(),
                     onClick = {
                         askingPassphrase = false
+                        exportShape.value = ExportShape.ENCRYPTED.key
                         createBackup.launch("koshari-backup.json")
                     },
                 ) { Text(stringResource(R.string.backup_save)) }
