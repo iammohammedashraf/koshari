@@ -124,7 +124,18 @@ it skips those two checks and says so.
 
 `.github/workflows/gemini-verdict-check.yml` keeps one comment on each pull request in step with the
 Gemini exact-head verdict. It is advisory: not a required check, not a merge gate, and it cannot
-block or allow a merge. It reads the pull request's current head and its complete comment history,
+block or allow a merge. It runs on comment events only: a `pull_request_target` trigger was removed
+on the Director's ruling (Koshari Project Control Room, issue 3, comment 7453691279) because it
+failed at startup on every run in this repository's configuration, and enabling it through
+repository Actions settings would have been a security-setting change nobody authorised. So the
+comment is recalculated on a pull request conversation comment - the `issue_comment` event, on a
+comment posted, edited or deleted - and it reports the head it reads when the run executes, which is
+that moment or later if a push lands between the comment and the run. An inline review comment or a
+review submission does not trigger it. A push that no conversation comment has followed
+does not move it, so the CURRENT in its heading means current at the moment checked, not current now,
+and its Current head and Checked rows read the same way. A fresh conversation comment recalculates it
+against the head the pull request actually has. It reads that head and its complete comment
+history,
 and edits a single comment of its own rather than posting a new one each time. It reports CURRENT
 APPROVAL, CURRENT REJECTION, STALE, CONFLICT, INCOMPLETE, INVALID, PENDING or UNVERIFIED, and it
 reports UNVERIFIED when it cannot read the history rather than implying a verdict it did not see.

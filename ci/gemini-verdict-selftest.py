@@ -312,6 +312,12 @@ def sticky_tests():
         check("create: carries the transcriber limitation",
               "also the repository owner" in body and "cannot establish that Gemini actually produced" in body)
         check("create: carries the marker", body.startswith(MARKER))
+        check("create: states the freshness limitation",
+              "Freshness." in body and "does not move it" in body, body[:200])
+        check("create: names the event and says what does not trigger a recalculation",
+              "issue_comment" in body and "review submission does not trigger it" in body, body[:400])
+        check("create: the heading dates the status rather than claiming it is current now",
+              "(as of " in body and "means current at the moment checked" in body, body[:200])
 
         posts_before = fake.posts
         proc, out = run(url, "pull_request_target", pr_target_event(7))
@@ -324,12 +330,14 @@ def sticky_tests():
         proc, out = run(url, "issue_comment", issue_comment_event(7, body="deleted"))
         check("recreate after deletion: one sticky again", len(fake.sticky()) == 1)
 
-        # stale transition: the head moves on
+        # stale transition: the head moves on, and a comment run is what recalculates it
         fake.add_pr(7, NEW)
-        proc, out = run(url, "pull_request_target", pr_target_event(7))
+        proc, out = run(url, "issue_comment", issue_comment_event(7, body="a comment after the push"))
         body = fake.sticky()[0]["body"]
         check("stale: reports STALE", "STALE" in body, body[:120])
         check("stale: still one sticky", len(fake.sticky()) == 1)
+        check("stale: the comment run recalculated against the head the pull request has now",
+              NEW in body, body[:400])
 
         # a rejection at the current head
         fake.add_pr(7, HEAD)
@@ -655,8 +663,9 @@ def workflow_tests():
     trig = doc.get(True) or doc.get("on")
     check("workflow: issue_comment created, edited, deleted",
           trig["issue_comment"]["types"] == ["created", "edited", "deleted"], str(trig))
-    check("workflow: pull_request_target opened, reopened, synchronize, edited",
-          trig["pull_request_target"]["types"] == ["opened", "reopened", "synchronize", "edited"], str(trig))
+    check("workflow: the only trigger is issue_comment", list(trig) == ["issue_comment"], str(trig))
+    check("workflow: no pull_request_target trigger (Director ruling, comment 7453691279)",
+          "pull_request_target" not in trig, str(trig))
     check("workflow: no pull_request trigger", "pull_request" not in trig)
 
     perms = doc["jobs"]["verdict"]["permissions"]
@@ -678,7 +687,7 @@ def workflow_tests():
 
     exprs = re.findall(r"\$\{\{[^}]*\}\}", raw)
     allowed = {
-        "github.event.pull_request.number || github.event.issue.number",
+        "github.event.issue.number",
         "github.event.repository.default_branch",
         "github.token",
     }

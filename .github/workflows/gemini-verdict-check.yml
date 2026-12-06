@@ -4,9 +4,22 @@ name: Gemini verdict check
 # the Gemini exact-head verdict. It is not a required check, it is not a merge
 # gate, and it cannot block or allow a merge.
 #
+# Freshness, which this workflow cannot avoid and does not hide:
+#   - The only trigger is a comment event. The comment is recalculated when a
+#     comment is posted, edited or deleted on the pull request, and it reports
+#     the head it reads when the run executes, which can be later than the
+#     comment if a push lands in between. A push that no comment has followed does not
+#     move it, so the "Current head" row is the head this comment was checked
+#     against, not a claim about the branch at every moment.
+#   - A `pull_request_target` trigger was removed on the Director's ruling
+#     (Koshari Project Control Room, issue 3, comment 7453691279): it failed at
+#     startup on every run in this repository's configuration, and enabling it
+#     through repository Actions settings would be a security-setting change
+#     nobody authorised.
+#
 # Security boundary:
-#   - Both triggers are default-branch events, so the definition that runs is the
-#     one on the default branch and a pull request cannot change it.
+#   - The only trigger is a default-branch event, so the definition that runs is
+#     the one on the default branch and a pull request cannot change it.
 #   - The only checkout is the default branch tip. Pull request code is never
 #     checked out, built or executed.
 #   - No value from the event payload or from a comment is placed in a shell
@@ -15,17 +28,15 @@ name: Gemini verdict check
 on:
   issue_comment:
     types: [created, edited, deleted]
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited]
 
 concurrency:
-  group: gemini-verdict-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: gemini-verdict-${{ github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
   verdict:
     if: >-
-      github.event_name == 'pull_request_target' || github.event.issue.pull_request != null
+      github.event.issue.pull_request != null
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
