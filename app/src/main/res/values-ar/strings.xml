@@ -250,6 +250,7 @@
     <string name="people_err_folder_long">اسم المجموعة طويل جدًا.</string>
     <string name="people_err_refused">تم رفض هذا التغيير، ولم يُحفظ شيء.</string>
     <string name="people_err_storage">تعذر الحفظ. لم يتغير شيء؛ حاول مرة أخرى.</string>
+    <string name="people_err_load">تعذر قراءة الأشخاص. لم يتغير شيء؛ حاول مرة أخرى.</string>
     <string name="people_open">الأشخاص</string>
     <string name="debts_title">الديون</string>
     <string name="debts_filter_all">الكل</string>
@@ -281,6 +282,7 @@
     <string name="debt_entry_cancel">إلغاء</string>
     <string name="debt_err_person_blank">الاسم مطلوب.</string>
     <string name="debt_err_person_long">هذا الاسم طويل جدًا.</string>
+    <string name="debt_err_person_ambiguous">هناك أكثر من شخص بهذا الاسم. اختر الشخص الصحيح من الأسفل.</string>
     <string name="debt_err_amount">هذا المبلغ ليس رقمًا.</string>
     <string name="debt_err_amount_positive">يجب أن يكون المبلغ أكبر من صفر.</string>
     <string name="debt_err_account">اختر الحساب الذي مرّ منه المبلغ.</string>

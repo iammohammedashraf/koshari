@@ -237,6 +237,21 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     }
 
     /**
+     * F-061: the person, the tracking account, the posting tail and the debt in ONE transaction.
+     *
+     * The person row and the account row have to exist before the debt is written (the debt write
+     * checks both), and they are inside this transaction, so a refusal at any step leaves none of
+     * them behind. [person] is null when the debt names a person already stored.
+     */
+    override fun saveDebtEntry(person: Person?, account: Account, ledger: Ledger, fromSeqExclusive: Int, debt: Debt) {
+        db.runInTransaction {
+            person?.let { db.personDao().upsertAll(listOf(PersonEntity(it.id, it.name, it.folder))) }
+            db.accountDao().upsertAll(listOf(account.toEntity()))
+            savePostingWithDebt(ledger, fromSeqExclusive, debt)
+        }
+    }
+
+    /**
      * F-060 people, as stored. A row that cannot rebuild into a [Person] (a blank name, an
      * over-long folder) fails the load closed with ids only, the same rule the debts follow.
      */

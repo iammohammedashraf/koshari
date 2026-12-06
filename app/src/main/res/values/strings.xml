@@ -250,6 +250,7 @@
     <string name="people_err_folder_long">That folder name is too long.</string>
     <string name="people_err_refused">That change was refused, and nothing was saved.</string>
     <string name="people_err_storage">That could not be saved. Nothing was changed; try again.</string>
+    <string name="people_err_load">The people could not be read. Nothing was changed; try again.</string>
     <string name="people_open">People</string>
     <string name="debts_title">Debts</string>
     <string name="debts_filter_all">All</string>
@@ -281,6 +282,7 @@
     <string name="debt_entry_cancel">Cancel</string>
     <string name="debt_err_person_blank">A name is needed.</string>
     <string name="debt_err_person_long">That name is too long.</string>
+    <string name="debt_err_person_ambiguous">More than one person has that name. Pick the right one below.</string>
     <string name="debt_err_amount">That amount is not a number.</string>
     <string name="debt_err_amount_positive">The amount must be more than zero.</string>
     <string name="debt_err_account">Choose the account the money moved through.</string>

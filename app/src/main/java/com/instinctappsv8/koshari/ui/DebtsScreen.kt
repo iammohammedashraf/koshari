@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.DebtSummary
 import com.instinctappsv8.koshari.domain.ListDebts
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Ledger
@@ -67,7 +69,10 @@ fun DebtsScreen(
     onClose: () -> Unit,
 ) {
     var filter by remember { mutableStateOf(DebtFilter.ALL) }
-    var rows by remember { mutableStateOf<List<HubRow>>(emptyList()) }
+    // The loaded state is kept whole rather than per filter: the rows for a filter are derived from
+    // it, so tapping a filter never shows the previous filter's rows while the next read runs.
+    var summaries by remember { mutableStateOf<List<DebtSummary>>(emptyList()) }
+    var people by remember { mutableStateOf<List<Person>>(emptyList()) }
     var loans by remember { mutableStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
@@ -75,22 +80,25 @@ fun DebtsScreen(
     // Bumped after a write, so the hub re-reads the ledger.
     var version by remember { mutableStateOf(0) }
     // The app's calendar is Cairo, not the device zone: the overdue flag depends on the user's day.
-    val today = localDate(Instant.now())
+    // It is re-read on every filter tap and after every saved entry, so a hub that is used on the
+    // day after it was opened stops showing the day before's Late flag.
+    var today by remember { mutableStateOf(localDate(Instant.now())) }
     // A due date is drawn the way the rest of the app draws one: localised, in the user's digits.
     val language = LocalConfiguration.current.locales[0].language
     val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
     val locale = Locale(language)
 
-    LaunchedEffect(filter, version) {
+    LaunchedEffect(version, today) {
         try {
-            val (summaries, people, loanCount) = withContext(Dispatchers.IO) {
+            val (readDebts, readPeople, loanCount) = withContext(Dispatchers.IO) {
                 Triple(
                     ListDebts(repo)(today = today),
                     repo.loadPeople(),
                     repo.loadLoans().size,
                 )
             }
-            rows = DebtsHub.rows(filter, summaries, people)
+            summaries = readDebts
+            people = readPeople
             loans = loanCount
             loaded = true
         } catch (e: CancellationException) {
@@ -103,11 +111,17 @@ fun DebtsScreen(
     if (adding) {
         DebtEntryScreen(
             repo = repo,
-            onSaved = { adding = false; version++ },
+            onSaved = {
+                adding = false
+                today = localDate(Instant.now())
+                version++
+            },
             onCancel = { adding = false },
         )
         return
     }
+
+    val rows = remember(filter, summaries, people) { DebtsHub.rows(filter, summaries, people) }
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -121,7 +135,10 @@ fun DebtsScreen(
             DebtFilter.entries.forEach { option ->
                 FilterChip(
                     selected = option == filter,
-                    onClick = { filter = option },
+                    onClick = {
+                        filter = option
+                        today = localDate(Instant.now())
+                    },
                     label = { Text(stringResource(debtFilterText(option))) },
                 )
             }
@@ -204,13 +221,16 @@ fun DebtEntryScreen(
     var saving by remember { mutableStateOf(false) }
     var errors by remember { mutableStateOf<List<DebtEntryError>>(emptyList()) }
 
-    var personId by remember { mutableStateOf<String?>(null) }
-    var personName by remember { mutableStateOf("") }
-    var direction by remember { mutableStateOf(DebtDirection.LENT) }
-    var amountText by remember { mutableStateOf("") }
-    var accountId by remember { mutableStateOf<String?>(null) }
-    var dueDate by remember { mutableStateOf<LocalDate?>(null) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    // Saveable, so an entry the user has typed is not lost when the activity is recreated (a
+    // rotation, a font-size change, the process being stopped in the background).
+    var personId by rememberSaveable { mutableStateOf<String?>(null) }
+    var personName by rememberSaveable { mutableStateOf("") }
+    var direction by rememberSaveable { mutableStateOf(DebtDirection.LENT) }
+    var amountText by rememberSaveable { mutableStateOf("") }
+    var accountId by rememberSaveable { mutableStateOf<String?>(null) }
+    var dueDateEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    val dueDate: LocalDate? = dueDateEpochDay?.let { LocalDate.ofEpochDay(it) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         try {
@@ -235,7 +255,7 @@ fun DebtEntryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        picker.selectedDateMillis?.let { dueDate = dateFromPickerMillis(it) }
+                        picker.selectedDateMillis?.let { dueDateEpochDay = dateFromPickerMillis(it).toEpochDay() }
                         showDatePicker = false
                     },
                 ) { Text(stringResource(R.string.debt_entry_save)) }
@@ -274,12 +294,15 @@ fun DebtEntryScreen(
         )
         if (people.isNotEmpty()) {
             Text(stringResource(R.string.debt_entry_known), style = MaterialTheme.typography.bodyMedium)
+            val unfiled = stringResource(R.string.people_unfiled)
+            // Every person the user has, not the first eight: a list that stops at eight makes the
+            // ninth impossible to pick. The row wraps, so length costs a line rather than a person.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                people.take(8).forEach { person ->
+                people.forEach { person ->
                     FilterChip(
                         selected = person.id == personId,
                         onClick = { personId = person.id; personName = person.name },
-                        label = { Text(person.name) },
+                        label = { Text(personChipLabel(person, people, unfiled)) },
                     )
                 }
             }
@@ -314,7 +337,7 @@ fun DebtEntryScreen(
                 )
             }
             if (dueDate != null) {
-                TextButton(onClick = { dueDate = null }) { Text(stringResource(R.string.debt_entry_clear_due)) }
+                TextButton(onClick = { dueDateEpochDay = null }) { Text(stringResource(R.string.debt_entry_clear_due)) }
             }
         }
 
@@ -377,6 +400,7 @@ internal fun debtFilterText(filter: DebtFilter): Int = when (filter) {
 internal fun debtEntryErrorText(error: DebtEntryError): Int = when (error) {
     DebtEntryError.PERSON_BLANK -> R.string.debt_err_person_blank
     DebtEntryError.PERSON_TOO_LONG -> R.string.debt_err_person_long
+    DebtEntryError.PERSON_AMBIGUOUS -> R.string.debt_err_person_ambiguous
     DebtEntryError.AMOUNT_INVALID -> R.string.debt_err_amount
     DebtEntryError.AMOUNT_NOT_POSITIVE -> R.string.debt_err_amount_positive
     DebtEntryError.ACCOUNT_MISSING -> R.string.debt_err_account

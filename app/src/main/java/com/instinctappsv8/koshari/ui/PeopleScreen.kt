@@ -51,7 +51,10 @@ fun PeopleScreen(
 ) {
     var people by remember { mutableStateOf<List<Person>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
-    var storageFailed by remember { mutableStateOf(false) }
+    // A read that failed and a write that failed are different things to tell the user: one means
+    // the list on screen may be out of date, the other means what they just did was not saved.
+    var loadFailed by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("") }
     var refused by remember { mutableStateOf<PeopleError?>(null) }
@@ -70,7 +73,7 @@ fun PeopleScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            storageFailed = true
+            loadFailed = true
         }
     }
 
@@ -82,7 +85,7 @@ fun PeopleScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            storageFailed = true
+            saveFailed = true
             saving = false
             return
         }
@@ -158,7 +161,10 @@ fun PeopleScreen(
         refused?.let { error ->
             Text(stringResource(peopleErrorText(error)), style = MaterialTheme.typography.bodyMedium)
         }
-        if (storageFailed) {
+        if (loadFailed) {
+            Text(stringResource(R.string.people_err_load), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (saveFailed) {
             Text(stringResource(R.string.people_err_storage), style = MaterialTheme.typography.bodyMedium)
         }
 
@@ -167,12 +173,19 @@ fun PeopleScreen(
                 enabled = loaded && !saving,
                 onClick = {
                     saving = true
-                    storageFailed = false
+                    saveFailed = false
                     val typedName = name
                     val typedFolder = folder
-                    scope.launch { apply { PeopleFlow.add(repo, typedName, typedFolder) } }
-                    name = ""
-                    folder = ""
+                    // The fields are cleared only once the write has landed, so a refusal (an
+                    // over-long folder, say) leaves what was typed where it was.
+                    scope.launch {
+                        val before = version
+                        apply { PeopleFlow.add(repo, typedName, typedFolder) }
+                        if (version != before) {
+                            name = ""
+                            folder = ""
+                        }
+                    }
                 },
             ) { Text(stringResource(R.string.people_add)) }
             TextButton(enabled = !saving, onClick = onClose) { Text(stringResource(R.string.people_close)) }
