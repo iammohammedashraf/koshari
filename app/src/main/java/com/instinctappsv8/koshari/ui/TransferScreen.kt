@@ -86,10 +86,10 @@ fun TransferScreen(
     var saveRequested by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
 
-    // Item 25: system Back does what Cancel does. It is disabled while a save is in flight, the same
-    // guard the Cancel button uses, so a gesture the user expects to be reversible cannot abandon a
-    // write that has already started.
-    BackHandler(enabled = !submitting) { onCancel() }
+    // Item 25: system Back does what Cancel does, and does nothing while a save is in flight.
+    // The handler stays ENABLED and swallows the press instead of being disabled: a disabled
+    // callback is skipped and the press reaches the host, which closes the screen mid-write.
+    BackHandler { if (!submitting) onCancel() }
 
     LaunchedEffect(Unit) {
         try {

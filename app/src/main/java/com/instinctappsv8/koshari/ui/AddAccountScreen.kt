@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.newId
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,10 @@ fun AddAccountScreen(
     var error by remember { mutableStateOf<AddAccountError?>(null) }
     // A double tap must not create two accounts and two opening postings.
     var submitting by remember { mutableStateOf(false) }
+    // The submission's identity, saved with the draft. Recreation mid-write loses the result and
+    // resets `submitting`, so the guard cannot be the flag alone: a resubmission carrying the same
+    // id is answered with the account the first write already made.
+    var submissionId by rememberSaveable { mutableStateOf(newId()) }
 
     // Cycle days belong to card and pay-later accounts; a limit belongs to a card only (F-003),
     // matching AddAccountFlow so the form never offers a field the logic ignores.
@@ -161,6 +166,7 @@ fun AddAccountScreen(
                                 today = today,
                                 createdAt = Instant.now(),
                                 openingCategoryName = openingCategoryName,
+                                accountId = submissionId,
                             )
                         }
                         when (outcome) {

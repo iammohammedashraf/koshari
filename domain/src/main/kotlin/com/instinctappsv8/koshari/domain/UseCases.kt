@@ -133,6 +133,12 @@ class AddAccount(private val repo: LedgerRepository) {
          * there is no opening balance to post.
          */
         newOpeningCategory: Category? = null,
+        /**
+         * The submission's own identity, saved with the form draft so it survives recreation.
+         * Two calls that carry the same id are the same submission, which is what stops a
+         * recreated screen from writing the account and its opening balance twice.
+         */
+        accountId: String = newId(),
     ): Account {
         require(name.isNotBlank()) { "account name must not be blank" }
         require(newOpeningCategory == null || newOpeningCategory.kind == CategoryKind.OPENING_BALANCE) {
@@ -144,7 +150,12 @@ class AddAccount(private val repo: LedgerRepository) {
         // P-12: reject non-EGP input even on the zero-balance fast path.
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }
-        val account = Account(id = newId(), name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
+        // A draft survives recreation, so the same submission can arrive twice: the first write
+        // commits, the recreated screen loses the result and the user taps Add again. Finding the
+        // id in the ledger means this exact draft is already written, so the call answers with the
+        // account it wrote instead of writing a second one and a second opening posting.
+        repo.load().accounts[accountId]?.let { return it }
+        val account = Account(id = accountId, name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
         // P-04: a card or pay-later account holds a liability, so the number the user types is what
         // is owed and the balance it posts is negative. The field keeps its wording; the sign is the
         // ledger's, and it is settled here rather than trusted from the screen.

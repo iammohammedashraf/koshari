@@ -97,6 +97,8 @@ object AddAccountFlow {
         today: LocalDate,
         createdAt: Instant,
         openingCategoryName: String = "Opening balance",
+        /** The submission's identity, so a resubmitted draft cannot write a second account. */
+        accountId: String = newId(),
     ): AddAccountOutcome {
         if (name.isBlank()) return AddAccountOutcome.Refused(AddAccountError.NAME_BLANK)
         val opening = if (openingBalanceText.isBlank()) {
@@ -145,6 +147,7 @@ object AddAccountFlow {
                 statementDay = statementDay,
                 dueDay = dueDay,
                 newOpeningCategory = category?.toCreate,
+                accountId = accountId,
             ),
         )
         return try {

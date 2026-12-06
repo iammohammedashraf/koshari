@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -21,9 +22,12 @@ import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,20 +73,38 @@ class AddAccountDraftTest {
     }
 
     @Test
-    fun the_typed_draft_survives_recreation() {
+    fun every_typed_field_survives_recreation() {
         val repo = seeded()
+        val ctx: Context = ApplicationProvider.getApplicationContext()
         val tester = StateRestorationTester(rule)
         tester.setContent {
             MaterialTheme { Surface { AddAccountScreen(repo = repo, onCreated = {}, onCancel = {}) } }
         }
         rule.waitForIdle()
-        rule.onAllNodes(hasSetTextAction())[0].performTextInput("Wallet")
+        // A card, so all six saved fields exist: name, opening balance, limit, statement day, due day
+        // and the kind itself.
+        rule.onNodeWithText(ctx.getString(kindLabel(AccountKind.CARD))).performClick()
+        rule.waitForIdle()
+        val fields = rule.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("Visa")
+        fields[1].performTextInput("3000")
+        fields[2].performTextInput("20000")
+        fields[3].performTextInput("25")
+        fields[4].performTextInput("10")
         rule.waitForIdle()
 
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
 
-        rule.onAllNodes(hasSetTextAction())[0].assertTextContains("Wallet")
+        // Every field, not just the name: reverting any one of them to `remember` has to fail here.
+        val after = rule.onAllNodes(hasSetTextAction())
+        after[0].assertTextContains("Visa")
+        after[1].assertTextContains("3000")
+        after[2].assertTextContains("20000")
+        after[3].assertTextContains("25")
+        after[4].assertTextContains("10")
+        // And the kind, which decides which fields are on screen at all.
+        rule.onNodeWithText(ctx.getString(kindLabel(AccountKind.CARD))).assertIsSelected()
     }
 
     @Test
@@ -115,6 +137,57 @@ class AddAccountDraftTest {
     fun every_kind_chip_is_reachable_at_360dp_in_arabic() {
         RuntimeEnvironment.setQualifiers("ar-rEG-w360dp-h640dp-xhdpi")
         assertEveryKindChipIsDisplayed("ar")
+    }
+
+    /**
+     * The finding: a recreated form could create a second account from a draft that already
+     * committed. The window needs recreation during the write, so the test drives the flow the way
+     * the recreated screen does - the same draft, submitted twice - rather than trying to interrupt
+     * a coroutine.
+     *
+     * Two different submission ids are what the screen used to send every time, and they do write two
+     * accounts: that is the defect reproduced, kept as the control.
+     */
+    @Test
+    fun two_submission_ids_write_two_accounts() {
+        val repo = seeded()
+        val first = AddAccountFlow.submit(
+            repo = repo, name = "Visa", kind = AccountKind.CARD, openingBalanceText = "3000",
+            creditLimitText = "", statementDayText = "", dueDayText = "",
+            today = LocalDate.of(2027, 1, 1), createdAt = t,
+        )
+        val second = AddAccountFlow.submit(
+            repo = repo, name = "Visa", kind = AccountKind.CARD, openingBalanceText = "3000",
+            creditLimitText = "", statementDayText = "", dueDayText = "",
+            today = LocalDate.of(2027, 1, 1), createdAt = t,
+        )
+        assertTrue(first is AddAccountOutcome.Created && second is AddAccountOutcome.Created)
+        val visaLedger = repo.load()
+        assertEquals(2, visaLedger.accounts.values.count { it.name == "Visa" })
+    }
+
+    /** The fix: the same submission id is answered with the account it already wrote. */
+    @Test
+    fun the_same_submission_id_writes_one_account_once() {
+        val repo = seeded()
+        val id = newId()
+        fun submitOnce() = AddAccountFlow.submit(
+            repo = repo, name = "Visa", kind = AccountKind.CARD, openingBalanceText = "3000",
+            creditLimitText = "", statementDayText = "", dueDayText = "",
+            today = LocalDate.of(2027, 1, 1), createdAt = t, accountId = id,
+        )
+        val first = submitOnce()
+        val second = submitOnce()
+        assertTrue(first is AddAccountOutcome.Created && second is AddAccountOutcome.Created)
+        assertEquals(
+            (first as AddAccountOutcome.Created).account.id,
+            (second as AddAccountOutcome.Created).account.id,
+        )
+        val ledger = repo.load()
+        assertEquals(1, ledger.accounts.values.count { it.name == "Visa" })
+        // One opening posting, not two: the balance is what the user typed once.
+        assertEquals(1, ledger.events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.OPENING_BALANCE })
+        assertEquals(egp("-3000.00"), ledger.balanceOf(id))
     }
 
     private fun assertEveryKindChipIsDisplayed(tag: String) {
