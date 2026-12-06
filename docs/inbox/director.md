@@ -960,3 +960,62 @@ Continue the append-only historical merge-gate annotations for PRs 75–79 using
 ### Historical-state boundary
 
 This entry records the reported branch-protection configuration as of 2026-12-05 only. The four-check list above is not the current required-check set and must not be used as current merge evidence. Read the live required-check configuration and verify the checks on the exact PR head for any present-day merge decision.
+
+
+## Entry 037 — 2026-12-07 — Owner-approved operating decisions and execution direction
+
+The Owner confirmed the decisions below in conversation on 7 December 2026. This entry records those approvals and delegates execution within the stated limits. It does not create new product scope beyond the explicit future direction below.
+
+### 1. Issued card statement amounts remain historical snapshots
+
+The original amount on an issued card statement is an immutable historical snapshot of what was issued at that time. Later payments, refunds and ledger corrections are separate, traceable events. They may change the current account balance and the amount still outstanding, but they must not silently rewrite the original issued statement amount or erase the history of what was issued.
+
+This is a financial-policy approval. The existing statement issuance and cycle rules in D-017, D-018 and D-038 remain in force. Any implementation must preserve the existing correction/reversal rules and audit trail. D-039's Owner-only merge boundary for changes touching money arithmetic remains in force: an implementation PR that changes that arithmetic must be brought to the Owner for its merge decision, even though the policy itself is now approved.
+
+### 2. Screenshot and screen-recording protection
+
+Add an in-app user setting for screenshot/screen-recording protection. It is enabled by default on a fresh installation, and the user may turn it off. When enabled, use Android's supported screenshot/screen-recording protection and protect the app's recent-apps preview. Do not make this an unchangeable restriction. Verify the setting's persistence, fresh-install default, both locales, and behaviour on supported Android versions (minimum Android 10).
+
+### 3. Backup compatibility and future import direction
+
+Restoring from a Koshari backup file is mandatory. Preserve the ability to restore older Koshari backup formats; format changes must be explicit and version-aware, with migration and regression coverage. Invalid or incompatible files must fail safely, without silently dropping records or damaging the live dataset.
+
+The Owner's longer-term product direction is to let users migrate from other personal-finance apps. Treat these as future, source-format-specific importers, each with preview, field mapping, reconciliation of supported and unsupported records, user review and explicit confirmation. Preserve the source file and never silently overwrite or delete posted financial events. This future direction does not authorize a broad importer framework or additional third-party importers in the current implementation; those remain separately planned work when the product model can preserve the source data correctly.
+
+### 4. Instinct-linked GPT as a technical partner
+
+The GPT integrated into Instinct is promoted to a technical-partner role within Instinct's engineering workflow. It may contribute to technical planning, architecture and implementation analysis, challenging proposals, debugging, test design and self-review; Instinct remains accountable for implementation, verification and delivery.
+
+This is a separate role from ChatGPT as Project Director. It does not make the Instinct-linked GPT an independent reviewer, final approver or merge authority, and it does not grant new GitHub, account or repository permissions. Gemini remains the sole approved reviewer and its exact-final-head verdict remains mandatory. D-002 and D-012 continue to govern the distinct ChatGPT review-only role; this entry does not alter that role.
+
+### 5. Restricted, opt-in CodeRabbit fix proposals
+
+The Owner approves limited, opt-in CodeRabbit fix proposals for bounded, low-risk findings only. Any proposed change must remain on a separate reviewable branch/pull request, be inspected and tested by Instinct, and pass the existing CI and Gemini exact-head review gates. CodeRabbit must not write directly to `main`, approve or merge its own work, or bypass any gate.
+
+Do not use CodeRabbit autofix for money calculations, ledger corrections, debt settlement/write-off, database migrations, backup/restore, encryption, authentication, privacy or security-sensitive code. Do not widen CodeRabbit's installation scope or permissions, enable paid/usage-based activity, or enable broad automatic finishing-touch behaviour. If the supported configuration cannot enforce this boundary without additional permission or a broader write capability, leave autofix disabled and report the limitation to the Director.
+
+This is a narrow Owner-approved exception to the earlier no-autofix/no-code-writing exclusions in D-035 and D-036; all other CodeRabbit restrictions and its advisory-only status remain unchanged. Gemini remains the only mandatory reviewer.
+
+### 6. AI-tool permission assessment delegated to the Director
+
+The Owner delegates to the Project Director the assessment of the actual permissions held by the existing AI tools and the choice of a least-privilege configuration within existing approved integrations. Instinct may provide a factual inventory of current grants and what each is used for. The Director owns the assessment and any in-scope permission decision.
+
+This delegation does not authorize paid services, new accounts/providers, external spending, credential or signing-key sharing, sharing personal financial data, or expanding repository access. Any sensitive, broad or irreversible permission change outside the existing approved scope is to be stopped and escalated to the Owner.
+
+### 7. Research handoff and start instruction
+
+The Owner reports that the research comparing a replacement for the previous coding-agent handoff has been completed in a separate conversation and the findings have already been sent directly to Instinct. Instinct must use the material already received; do not ask the Owner to resend it or repeat the research. This entry does not select a provider or authorize a service not named in the research material.
+
+Instinct is to begin the approved workstreams under these decisions and the existing project plan, using small, reviewable changes and regression tests. Keep the established $0 constraint and the existing Gemini/CI merge requirements. Do not add paid model access, subscriptions, self-hosted orchestration requiring a Linux/Docker host, new accounts or extra permissions under the cover of the research. If the proposed route cannot work within those constraints, report the precise blocker to the Director rather than silently changing the operating model.
+
+### Existing approvals not reopened
+
+The previously approved strict main-branch protection and no-bypass boundary remain in force as recorded in Director inbox Entries 017–019 and the later verification records. This entry does not authorize a change to branch protection, rulesets, workflow files, repository visibility, licensing, spending, or credentials.
+
+### Authority and record boundary
+
+- Authorizing role: Owner (Mohamed), approvals confirmed in conversation on 7 December 2026.
+- Director action: recording and directing execution within the boundaries above.
+- Reference: Owner's conversation on 7 December 2026; the external research was separately delivered by the Owner to Instinct. No message IDs or decision packet were supplied in this conversation.
+- Scope: documentation and execution direction only. This entry itself changes no application code, workflow, repository setting, third-party permission, account, subscription or credential.
+- Merge boundary: because this entry changes documents that describe agent permissions and responsibilities, D-040 applies. It must stop for Instinct's decision before merge; it also retains the required CI and exact-head Gemini review. No self-merge by the author of this entry.
