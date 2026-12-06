@@ -124,6 +124,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.accountDao().upsertAll(accounts.map { it.toEntity(openingEventIds[it.id]) })
     }
 
+    override fun setAccountName(accountId: String, name: String) {
+        check(db.accountDao().setName(accountId, name) == 1) { "unknown account $accountId" }
+    }
+
     override fun setAccountArchived(accountId: String, archived: Boolean) {
         check(db.accountDao().setArchived(accountId, archived) == 1) { "unknown account $accountId" }
     }

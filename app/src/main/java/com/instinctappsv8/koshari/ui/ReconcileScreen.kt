@@ -1,0 +1,258 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.money.Money
+
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * F-009: reconcile an account against the figure the user actually counted.
+ *
+ * The screen says what will happen before it happens: the app's figure, the figure typed, and the
+ * difference that would be posted as one adjustment with the reason given. When the two figures
+ * already agree it says so and posts nothing (P-19), because a zero adjustment is a confirmation,
+ * not a transaction.
+ *
+ * The rules live in [ReconcileFlow]; this shows what they say. The write runs off the main thread.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReconcileScreen(
+    repo: LedgerRepository,
+    onSaved: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    // The date is drawn the way the rest of the app draws one: localised, and in the digit set the
+    // user chose, so an Arabic screen does not show a mangled ISO string.
+    val language = LocalConfiguration.current.locales[0].language
+    val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
+    val locale = Locale(language)
+    var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
+    // Kept as Money, not text: moneyText reads the locale and the hide-balance setting, so it can
+    // only be called while the screen is being composed, not while the ledger is being loaded.
+    var balances by remember { mutableStateOf<Map<String, Money>>(emptyMap()) }
+    var loaded by remember { mutableStateOf(false) }
+    var accountId by remember { mutableStateOf<String?>(null) }
+    var realBalanceText by remember { mutableStateOf("") }
+    var categoryId by remember { mutableStateOf<String?>(null) }
+    var reason by remember { mutableStateOf("") }
+    // The app's calendar is Cairo (core-ledger localDate), not the device zone.
+    var date by remember { mutableStateOf(localDate(Instant.now())) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<List<ReconcileError>>(emptyList()) }
+    var submitting by remember { mutableStateOf(false) }
+    var saveRequested by remember { mutableStateOf(false) }
+    var confirmed by remember { mutableStateOf(false) }
+    var storageFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val ledger = withContext(Dispatchers.IO) { repo.load() }
+            accounts = ReconcileFlow.selectableAccounts(ledger)
+            categories = ReconcileFlow.reasonCategories(ledger)
+            balances = accounts.associate { it.id to ledger.balanceOf(it.id) }
+            accountId = accounts.firstOrNull()?.id
+            categoryId = categories.firstOrNull()?.id
+            loaded = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            storageFailed = true
+        }
+    }
+
+    LaunchedEffect(saveRequested) {
+        if (!saveRequested) return@LaunchedEffect
+        val form = ReconcileForm(
+            accountId = accountId,
+            realBalanceText = realBalanceText,
+            reasonCategoryId = categoryId,
+            date = date,
+            reason = reason,
+        )
+        val outcome = try {
+            withContext(Dispatchers.IO) { ReconcileFlow.submit(repo, form, Instant.now()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Nothing was posted; the form keeps what was typed and says the write failed.
+            storageFailed = true
+            submitting = false
+            saveRequested = false
+            return@LaunchedEffect
+        }
+        when (outcome) {
+            is ReconcileOutcome.Adjusted -> onSaved()
+            // Nothing was posted, so the screen says the figures agreed and lets the user close.
+            is ReconcileOutcome.Confirmed -> {
+                confirmed = true
+                submitting = false
+                saveRequested = false
+            }
+            is ReconcileOutcome.Refused -> {
+                refused = outcome.errors
+                submitting = false
+                saveRequested = false
+            }
+        }
+    }
+
+    // A confirmation describes the figures as they were typed. Change any of them and it now
+    // describes something the user is not looking at, so it goes.
+    LaunchedEffect(accountId, realBalanceText, categoryId, reason, date) {
+        confirmed = false
+    }
+
+    if (showDatePicker) {
+        val picker = rememberDatePickerState(
+            initialSelectedDateMillis = datePickerMillis(date),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        picker.selectedDateMillis?.let { date = dateFromPickerMillis(it) }
+                        showDatePicker = false
+                    },
+                ) { Text(stringResource(R.string.entry_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text(stringResource(R.string.settle_cancel)) }
+            },
+        ) { DatePicker(state = picker) }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.reconcile_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.reconcile_explain), style = MaterialTheme.typography.bodyMedium)
+
+        Text(stringResource(R.string.reconcile_account), style = MaterialTheme.typography.bodyMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            accounts.forEach { account ->
+                FilterChip(
+                    selected = account.id == accountId,
+                    onClick = { accountId = account.id },
+                    label = {
+                        val balance = balances[account.id]
+                        Text(if (balance == null) account.name else account.name + "  " + moneyText(balance))
+                    },
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = realBalanceText,
+            onValueChange = { realBalanceText = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.reconcile_real_balance)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+
+        Text(stringResource(R.string.reconcile_reason_category), style = MaterialTheme.typography.bodyMedium)
+        if (categories.isEmpty()) {
+            Text(stringResource(R.string.reconcile_category_empty), style = MaterialTheme.typography.bodyMedium)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            categories.forEach { category ->
+                FilterChip(
+                    selected = category.id == categoryId,
+                    onClick = { categoryId = category.id },
+                    label = { Text(category.name) },
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.reconcile_reason)) },
+            singleLine = true,
+        )
+
+        Text(stringResource(R.string.entry_date), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = { showDatePicker = true }) {
+            Text(EntryFlow.dateLabel(date, locale, arabicDigits))
+        }
+
+        if (refused.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                refused.forEach { error ->
+                    Text(stringResource(reconcileErrorText(error)), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        if (confirmed) {
+            Text(stringResource(R.string.reconcile_confirmed), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (storageFailed) {
+            Text(stringResource(R.string.reconcile_err_storage), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = loaded && !submitting && !storageFailed && accounts.isNotEmpty() && categories.isNotEmpty(),
+                onClick = { submitting = true; confirmed = false; storageFailed = false; saveRequested = true },
+            ) { Text(stringResource(R.string.entry_save)) }
+            TextButton(enabled = !submitting, onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
+        }
+    }
+}
+
+internal fun reconcileErrorText(error: ReconcileError): Int = when (error) {
+    ReconcileError.ACCOUNT_MISSING -> R.string.reconcile_err_account
+    ReconcileError.ACCOUNT_ARCHIVED -> R.string.reconcile_err_archived
+    ReconcileError.BALANCE_INVALID -> R.string.reconcile_err_balance
+    ReconcileError.CATEGORY_MISSING -> R.string.reconcile_err_category
+    ReconcileError.REASON_BLANK -> R.string.reconcile_err_reason
+    ReconcileError.REASON_TOO_LONG -> R.string.reconcile_err_reason_long
+}

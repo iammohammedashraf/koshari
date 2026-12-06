@@ -50,6 +50,11 @@ fun KoshariApp(
     var showInsights by remember { mutableStateOf(false) }
     var showEntry by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
+    var showReconcile by remember { mutableStateOf(false) }
+    var editAccountId by remember { mutableStateOf<String?>(null) }
+    // Bumped when a form that wrote something closes, so the account list re-reads the ledger.
+    var dataVersion by remember { mutableStateOf(0) }
     var seeded by remember { mutableStateOf(false) }
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
@@ -87,6 +92,37 @@ fun KoshariApp(
 
     // F-130: backup opens over the shell, the way Settings and Insights do, so the two-item
     // navigation D-020 keeps stays exactly as it is.
+    // F-022, F-009 and F-001's edit: three forms that write, opened over the shell the same way
+    // Settings and Backup are, so D-020's navigation stays exactly as it is.
+    if (showTransfer) {
+        TransferScreen(
+            repo = repo,
+            onSaved = { showTransfer = false; dataVersion++ },
+            onCancel = { showTransfer = false },
+        )
+        return
+    }
+
+    if (showReconcile) {
+        ReconcileScreen(
+            repo = repo,
+            onSaved = { showReconcile = false; dataVersion++ },
+            onCancel = { showReconcile = false },
+        )
+        return
+    }
+
+    val editing = editAccountId
+    if (editing != null) {
+        EditAccountScreen(
+            repo = repo,
+            accountId = editing,
+            onSaved = { editAccountId = null; dataVersion++ },
+            onCancel = { editAccountId = null },
+        )
+        return
+    }
+
     if (showBackup && backupService != null && db != null) {
         BackupScreen(
             service = backupService,
@@ -144,6 +180,10 @@ fun KoshariApp(
                         onOpenSettings = { showSettings = true },
                         onOpenInsights = { showInsights = true },
                         onAddEntry = { showEntry = true },
+                        onTransfer = { showTransfer = true },
+                        onReconcile = { showReconcile = true },
+                        onEditAccount = { editAccountId = it },
+                        refreshKey = dataVersion,
                     )
                     else -> CardStatementScreen(repo)
                 }
