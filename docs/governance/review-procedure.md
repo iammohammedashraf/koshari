@@ -32,8 +32,8 @@ CodeRabbit is still not the gate. Its pass is advisory, nothing it reports can b
 
 1. Request the review by hand on every substantive pull request with `@coderabbitai review`. Automatic review is not relied on, because the repository's star count does not meet the threshold for automatic public-repository reviews.
 2. Run CodeRabbit before the final review package goes to Gemini.
-3. Verify every finding against the actual implementation, and classify it accepted, rejected or deferred, with the evidence and the reason for that classification: accepted is a valid finding that was fixed, rejected is not a defect or not applicable with the reason saying why, deferred is a real finding left for separate work with the reason naming what it waits on and where that work is tracked.
-4. Fix valid material findings, and request another CodeRabbit review against the updated head.
-5. Record the final CodeRabbit disposition and the exact reviewed head SHA on the pull request.
+3. Verify every finding against the actual implementation, and classify it accepted, rejected or deferred, with the evidence and the reason for that classification: accepted is a valid finding that is fixed in the pull request it was raised on, rejected is not a defect or not applicable with the reason saying why, and deferred is a real finding left for separate work with the reason naming what it waits on and where that work is tracked.
+4. Fix the accepted material findings, and request another CodeRabbit review against the updated head.
+5. Record the final CodeRabbit disposition and the exact reviewed head SHA on the pull request; an accepted finding is recorded as fixed once the fix is on the head that was reviewed.
 
 A finding with no classification, evidence and reason recorded is untriaged, and the record on the pull request is not complete until it has one. The triage adds no merge condition: the merge gate stays the required checks plus Gemini's verdict on the exact head (Director Entry 015, D-015). A fix moves the head, so the review against the updated head comes before the Gemini verdict is taken on that head; a verdict taken earlier names the head it judged and nothing later.
