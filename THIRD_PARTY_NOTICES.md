@@ -58,7 +58,12 @@ tree.
 | Kotlin test | `org.jetbrains.kotlin:kotlin-test`, `org.jetbrains.kotlin:kotlin-test-junit5:2.4.21` | Apache-2.0 |
 | Macrobenchmark | `androidx.benchmark:benchmark-macro-junit4:1.5.0`, `androidx.test.uiautomator:uiautomator:2.4.1` | Apache-2.0 |
 
-None of these ships in the APK, so their licence texts are not reproduced here. They are recorded so
+None of these ships in a release APK, so their licence texts are not reproduced here. One of them
+does reach a build that leaves CI: `androidx.compose.ui:ui-test-manifest` is also declared
+`debugImplementation` (`app/build.gradle.kts:70`), so it is packaged in a debug build, and the CI
+workflow uploads a debug APK. No release build carries it and no artifact distributed to a user comes
+from it, which is why its licence text is still not reproduced here; it is called out so that "not
+distributed" is not read as covering every build. They are recorded so
 that the inventory is complete and so that a future decision to distribute a test artifact does not
 start from a blank page.
 

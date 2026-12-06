@@ -100,7 +100,11 @@ The authoritative inventory is [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES
 - Build-time only, not distributed: Android Gradle Plugin, the Kotlin compiler and plugins, KSP, Gradle,
   the JDK, the Android SDK, and the Room annotation processor.
 - Test-only, not distributed: JUnit 4 and 5, Robolectric, AndroidX Test, Compose UI test, kotlin-test and
-  the macrobenchmark libraries.
+  the macrobenchmark libraries. One exception is recorded rather than glossed:
+  `androidx.compose.ui:ui-test-manifest` is declared `debugImplementation`
+  (`app/build.gradle.kts:70`), so it is packaged in a debug build, and CI builds and uploads a debug
+  APK. No release build carries it and nothing distributed to a user comes from it; it is named here
+  because "not distributed" would be untrue of the debug artifact CI publishes.
 - Bundled assets, fonts and artwork: none in the tree today. The app declares no launcher icon and
   bundles no font files. The approved typography is Plus Jakarta Sans for Latin and IBM Plex Sans Arabic
   for Arabic, both OFL-1.1; when those files enter the app, the notices file gains their copyright lines
@@ -117,7 +121,9 @@ Gemini through Google AI Studio as the independent reviewer of every merge. Two 
 are recorded rather than glossed:
 
 - AI-written code may resemble public code and may contain mistakes. Every financial rule is protected
-  by a test, and every dependency is recorded in the notices file.
+  by a test. Every direct dependency is recorded in the notices file; shipped transitive dependencies
+  are not listed there yet, because they are resolved at build time, and a release build's resolved
+  graph is what records them before any release is distributed.
 - Prompts and outputs may be seen by the AI service providers' systems. No private financial data is
   given to the builder for development; test data is invented.
 
