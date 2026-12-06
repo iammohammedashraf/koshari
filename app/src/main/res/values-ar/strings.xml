@@ -71,6 +71,7 @@
     <string name="err_limit_invalid">هذا ليس حدًا صالحًا. اكتبه مثل ٢٠٬٠٠٠.</string>
     <string name="err_days_invalid">يوم كشف الحساب ويوم الاستحقاق يجب أن يكونا بين 1 و31.</string>
     <string name="err_account_refused">لم يُنشأ الحساب. لم يتغير شيء.</string>
+    <string name="err_account_already_saved">تم حفظ هذه المسودة من قبل. عدّل الحساب من القائمة بدلًا من ذلك.</string>
     <string name="amount_with_currency">%1$s جنيه</string>
     <!-- F-120, F-124, F-125: settings, formats and the first run. -->
     <string name="settings_open">الإعدادات</string>

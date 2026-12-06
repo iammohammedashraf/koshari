@@ -197,6 +197,71 @@ class AddAccountDraftTest {
         assertEquals(egp("-3000.00"), ledger.balanceOf(id))
     }
 
+    /**
+     * The other half of the finding: the submission's id has to survive recreation, not only the
+     * fields. The write commits, the recreated form still holds the draft, and the user taps Add
+     * again. With the id back to `remember`, that second tap is a new submission and the ledger ends
+     * up with two Visas and two opening balances.
+     */
+    @Test
+    fun a_resubmitted_draft_after_recreation_writes_one_account() {
+        val repo = seeded()
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            MaterialTheme { Surface { AddAccountScreen(repo = repo, onCreated = {}, onCancel = {}) } }
+        }
+        rule.waitForIdle()
+        val fields = rule.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("Visa")
+        fields[1].performTextInput("3000")
+        rule.waitForIdle()
+        rule.onNodeWithText(ctx.getString(R.string.account_add)).performClick()
+        rule.waitForIdle()
+        assertEquals(1, repo.load().accounts.values.count { it.name == "Visa" })
+
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNodeWithText(ctx.getString(R.string.account_add)).performClick()
+        rule.waitForIdle()
+
+        val ledger = repo.load()
+        assertEquals("a resubmitted draft wrote a second account", 1, ledger.accounts.values.count { it.name == "Visa" })
+        val visa = ledger.accounts.values.single { it.name == "Visa" }
+        assertEquals(
+            "the opening balance posted twice",
+            1,
+            ledger.events.count { event ->
+                event.kind == com.instinctappsv8.koshari.ledger.EventKind.OPENING_BALANCE &&
+                    event.legs.any { it.accountId == visa.id }
+            },
+        )
+        assertEquals(egp("3000.00"), ledger.balanceOf(visa.id))
+    }
+
+    /**
+     * A draft edited after its account was written. The opening balance posted on the first tap, so
+     * a second one would double the account; the edit cannot be written, and reporting success would
+     * close the form on a balance the ledger does not hold. It is refused, and the first write stands.
+     */
+    @Test
+    fun a_changed_draft_is_refused_and_leaves_the_first_write_alone() {
+        val repo = seeded()
+        val id = newId()
+        fun submitOnce(balance: String) = AddAccountFlow.submit(
+            repo = repo, name = "Visa", kind = AccountKind.CARD, openingBalanceText = balance,
+            creditLimitText = "", statementDayText = "", dueDayText = "",
+            today = LocalDate.of(2027, 1, 1), createdAt = t, accountId = id,
+        )
+        assertTrue(submitOnce("3000") is AddAccountOutcome.Created)
+        val second = submitOnce("6000")
+        assertTrue("a changed draft must be refused, got $second", second is AddAccountOutcome.Refused)
+        assertEquals(AddAccountError.ALREADY_SAVED, (second as AddAccountOutcome.Refused).error)
+        val ledger = repo.load()
+        assertEquals(1, ledger.accounts.values.count { it.name == "Visa" })
+        assertEquals(egp("-3000.00"), ledger.balanceOf(id))
+    }
+
     private fun assertEveryKindChipIsDisplayed(tag: String) {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val repo = seeded()

@@ -108,6 +108,16 @@ class AddTransfer(private val repo: LedgerRepository) {
 }
 
 /**
+ * A submission id that already wrote an account, arriving again with different values.
+ *
+ * The same draft resubmitted unchanged is answered with the account it wrote, but a changed one
+ * cannot be: its opening balance has already posted, and a second posting would double it. Nothing
+ * is written, so the caller is told rather than handed an account that does not hold what was typed.
+ */
+class DraftAlreadySavedException(val accountId: String) :
+    IllegalStateException("account $accountId was already saved from this submission")
+
+/**
  * Creates an account and, when [openingBalance] is non-zero, posts its opening
  * balance (P-02: opening balances are events too). The category must be an
  * OPENING_BALANCE category. The account row, the opening posting and the
@@ -173,7 +183,13 @@ class AddAccount(private val repo: LedgerRepository) {
         // also the ledger the save is checked against, so there is one read and no window between a
         // lookup and the save in which another writer's commit could move the watermark.
         val loaded = repo.load()
-        loaded.accounts[accountId]?.let { return it }
+        loaded.accounts[accountId]?.let { stored ->
+            // Unchanged, this is the same draft arriving twice and is answered with what it wrote.
+            // Changed, it is refused: the opening balance posted on the first tap and posting it
+            // again would double the account, so there is nothing here that can write the edit.
+            if (sameDraft(stored, loaded, account, openingAmount)) return stored
+            throw DraftAlreadySavedException(accountId)
+        }
         // The in-memory ledger fixes its accounts at construction, so the
         // opening balance posts on a replay of the trail that includes the new
         // account; the account, the posting and the opening-event link then
@@ -207,6 +223,31 @@ class AddAccount(private val repo: LedgerRepository) {
             account, openingEvent.id, posting, watermark, listOfNotNull(newOpeningCategory),
         )
         return account
+    }
+
+    /**
+     * Whether [stored], found under this submission's id, already holds exactly what this call
+     * would write.
+     *
+     * The opening balance is compared against the account's own opening event rather than against
+     * its balance: a balance moves with every later posting, and the opening event is the one thing
+     * this call would post. A zero opening balance posts no event, so there the account row is the
+     * whole record and a zero balance is what matches it.
+     */
+    private fun sameDraft(stored: Account, ledger: Ledger, account: Account, openingAmount: Money): Boolean {
+        if (stored.name != account.name || stored.kind != account.kind ||
+            stored.creditLimit != account.creditLimit ||
+            stored.statementDay != account.statementDay || stored.dueDay != account.dueDay
+        ) {
+            return false
+        }
+        val openingLeg = ledger.events
+            .firstOrNull { event ->
+                event.kind == EventKind.OPENING_BALANCE && event.legs.any { it.accountId == account.id }
+            }
+            ?.legs
+            ?.first { it.accountId == account.id }
+        return if (openingLeg == null) openingAmount.isZero() else openingLeg.amount == openingAmount
     }
 }
 

@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.ui
 
 import android.database.sqlite.SQLiteConstraintException
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.DraftAlreadySavedException
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.data.LedgerIntegrityException
@@ -21,6 +22,12 @@ enum class AddAccountError {
     LIMIT_INVALID,
     DAYS_INVALID,
     REFUSED,
+
+    /**
+     * This draft already wrote its account and has been edited since. Nothing was written, so the
+     * form stays open instead of closing on values the ledger does not hold.
+     */
+    ALREADY_SAVED,
 }
 
 sealed interface AddAccountOutcome {
@@ -165,6 +172,8 @@ object AddAccountFlow {
             } else {
                 create(OpeningCategory(canonical.id, null))
             }
+        } catch (e: DraftAlreadySavedException) {
+            AddAccountOutcome.Refused(AddAccountError.ALREADY_SAVED)
         } catch (e: IllegalArgumentException) {
             AddAccountOutcome.Refused(AddAccountError.REFUSED)
         } catch (e: ArithmeticException) {

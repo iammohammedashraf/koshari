@@ -71,6 +71,7 @@
     <string name="err_limit_invalid">That is not a valid limit. Type it like 20,000.</string>
     <string name="err_days_invalid">Statement day and due day must both be between 1 and 31.</string>
     <string name="err_account_refused">The account was not created. Nothing changed.</string>
+    <string name="err_account_already_saved">This draft was already saved. Edit the account from the list instead.</string>
     <string name="amount_with_currency">EGP %1$s</string>
     <!-- F-120, F-124, F-125: settings, formats and the first run. -->
     <string name="settings_open">Settings</string>

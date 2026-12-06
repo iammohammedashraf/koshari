@@ -198,4 +198,5 @@ private fun addAccountErrorText(error: AddAccountError): Int = when (error) {
     AddAccountError.LIMIT_INVALID -> R.string.err_limit_invalid
     AddAccountError.DAYS_INVALID -> R.string.err_days_invalid
     AddAccountError.REFUSED -> R.string.err_account_refused
+    AddAccountError.ALREADY_SAVED -> R.string.err_account_already_saved
 }
