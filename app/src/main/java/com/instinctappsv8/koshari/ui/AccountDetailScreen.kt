@@ -162,19 +162,25 @@ fun AccountDetailScreen(
             }
         }
 
-        when {
-            current == null -> Unit
-            current.isNarrowedToNothing -> Text(
+        current?.showingCount?.let { (shown, total) ->
+            Text(
+                stringResource(R.string.detail_showing_of, shown, total),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        when (val list = current?.detailList) {
+            null -> Unit
+            DetailList.NoMatches -> Text(
                 stringResource(R.string.detail_no_matches),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            current.isNarrowed -> Text(
-                stringResource(R.string.detail_showing_of, current.rows.size, current.periodRowCount),
-                style = MaterialTheme.typography.bodySmall,
+            DetailList.EmptyPeriod -> Text(
+                stringResource(R.string.detail_empty),
+                style = MaterialTheme.typography.bodyMedium,
             )
-            current.isEmpty -> Text(stringResource(R.string.detail_empty), style = MaterialTheme.typography.bodyMedium)
-            else -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                items(current.rows, key = { it.eventId }) { row ->
+            is DetailList.Rows -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                items(list.rows, key = { it.eventId }) { row ->
                     HistoryLine(row)
                     HorizontalDivider()
                 }

@@ -14,9 +14,6 @@ sealed interface DetailList {
     /** The period holds no rows at all. */
     data object EmptyPeriod : DetailList
 
-    /** The screen draws no list body because it returned after the count line. */
-    data object NothingDrawn : DetailList
-
     /** The rows to draw. */
     data class Rows(val rows: List<HistoryRow>) : DetailList
 }
@@ -25,11 +22,15 @@ sealed interface DetailList {
 val AccountDetailView.showingCount: Pair<Int, Int>?
     get() = if (isNarrowed) rows.size to periodRowCount else null
 
-/** What the list body draws. This mirrors the screen as it stands. */
+/**
+ * What the list body draws.
+ *
+ * A narrowed period draws its rows. The count is a separate line, so narrowing the list can never
+ * take the list away with it.
+ */
 val AccountDetailView.detailList: DetailList
     get() = when {
         isNarrowedToNothing -> DetailList.NoMatches
-        isNarrowed -> DetailList.NothingDrawn
         isEmpty -> DetailList.EmptyPeriod
         else -> DetailList.Rows(rows)
     }
