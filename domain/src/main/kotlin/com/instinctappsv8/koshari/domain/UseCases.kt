@@ -145,6 +145,10 @@ class AddAccount(private val repo: LedgerRepository) {
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }
         val account = Account(id = newId(), name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
+        // P-04: a card or pay-later account holds a liability, so the number the user types is what
+        // is owed and the balance it posts is negative. The field keeps its wording; the sign is the
+        // ledger's, and it is settled here rather than trusted from the screen.
+        val openingAmount = if (account.isLiability) -openingBalance else openingBalance
         if (openingBalance.isZero()) {
             // No opening balance posts, so nothing needs a category; a caller that passes one
             // would create it for no reason.
@@ -181,7 +185,7 @@ class AddAccount(private val repo: LedgerRepository) {
             loaded.persistedProtectedEventIds,
             loaded.persistedSnapshotVersions,
         )
-        val openingEvent = posting.postOpeningBalance(account.id, openingBalance, openingCategoryId, date, createdAt)
+        val openingEvent = posting.postOpeningBalance(account.id, openingAmount, openingCategoryId, date, createdAt)
         repo.saveAccountWithOpening(
             account, openingEvent.id, posting, watermark, listOfNotNull(newOpeningCategory),
         )

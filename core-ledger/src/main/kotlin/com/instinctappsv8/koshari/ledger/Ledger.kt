@@ -550,6 +550,21 @@ class Ledger(
         for (leg in event.legs) {
             Koshari10.requireEgp(leg.amount)
             leg.accountId?.let { require(it in accounts) { "unknown account $it" } }
+            // P-04: a card or pay-later account holds a liability, and the ledger stores what is owed
+            // as a negative balance. The account form asks for what is owed and the use case negates
+            // it before posting, so an opening balance that would leave a liability positive is the
+            // sign the ledger must never carry, whatever path built the event. Enforced here, at the
+            // posting boundary, rather than only in the helper, so no caller can route around it. A
+            // card that is genuinely in credit is reached by paying it, not by opening it.
+            if (event.kind == EventKind.OPENING_BALANCE) {
+                leg.accountId?.let { id ->
+                    val account = accounts.getValue(id)
+                    require(!account.isLiability || leg.amount.minor <= 0) {
+                        "${account.name} is a card or pay-later account: an opening balance is what " +
+                            "is owed, posted as a negative balance, got ${leg.amount.format()}"
+                    }
+                }
+            }
             leg.categoryId?.let { catId ->
                 require(catId in categories) { "unknown category $catId" }
                 if (allowedKinds != null) {

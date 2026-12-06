@@ -18,19 +18,25 @@ fun Ledger.postOpeningBalance(
     openingCategoryId: String,
     date: LocalDate,
     createdAt: Instant,
-): LedgerEvent = post(
-    LedgerEvent(
-        id = newId(),
-        effectiveDate = date,
-        createdAt = createdAt,
-        kind = EventKind.OPENING_BALANCE,
-        groupId = newId(),
-        legs = listOf(
-            LedgerLeg(id = newId(), accountId = accountId, amount = amount),
-            LedgerLeg(id = newId(), categoryId = openingCategoryId, amount = -amount),
+): LedgerEvent {
+    // P-04: the sign rule itself lives at the posting boundary (Ledger.validateLegs), so it holds for
+    // every path that can build an opening balance, not only for callers of this helper. This one
+    // still documents the shape the caller owes it: a card or pay-later account is posted with what
+    // is owed as a negative balance, because the ledger stores a liability that way.
+    return post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.OPENING_BALANCE,
+            groupId = newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = accountId, amount = amount),
+                LedgerLeg(id = newId(), categoryId = openingCategoryId, amount = -amount),
+            ),
         ),
-    ),
-)
+    )
+}
 
 fun Ledger.postExpense(
     accountId: String,
