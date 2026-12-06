@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -34,9 +35,12 @@ import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.money.Money
+
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -57,6 +61,11 @@ fun ReconcileScreen(
     onSaved: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    // The date is drawn the way the rest of the app draws one: localised, and in the digit set the
+    // user chose, so an Arabic screen does not show a mangled ISO string.
+    val language = LocalConfiguration.current.locales[0].language
+    val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
+    val locale = Locale(language)
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     // Kept as Money, not text: moneyText reads the locale and the hide-balance setting, so it can
@@ -184,7 +193,7 @@ fun ReconcileScreen(
         )
 
         TextButton(onClick = { showDatePicker = true }) {
-            Text(stringResource(R.string.entry_date) + ": " + date.toString())
+            Text(stringResource(R.string.entry_date) + ": " + EntryFlow.dateLabel(date, locale, arabicDigits))
         }
 
         if (refused.isNotEmpty()) {
