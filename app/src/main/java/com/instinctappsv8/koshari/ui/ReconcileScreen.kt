@@ -34,6 +34,7 @@ import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Money
 
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
@@ -41,6 +42,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -76,21 +78,29 @@ fun ReconcileScreen(
     var realBalanceText by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<String?>(null) }
     var reason by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(LocalDate.now()) }
+    // The app's calendar is Cairo (core-ledger localDate), not the device zone.
+    var date by remember { mutableStateOf(localDate(Instant.now())) }
     var showDatePicker by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<List<ReconcileError>>(emptyList()) }
     var submitting by remember { mutableStateOf(false) }
     var saveRequested by remember { mutableStateOf(false) }
     var confirmed by remember { mutableStateOf(false) }
+    var storageFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val ledger = withContext(Dispatchers.IO) { repo.load() }
-        accounts = ReconcileFlow.selectableAccounts(ledger)
-        categories = ReconcileFlow.reasonCategories(ledger)
-        balances = accounts.associate { it.id to ledger.balanceOf(it.id) }
-        accountId = accounts.firstOrNull()?.id
-        categoryId = categories.firstOrNull()?.id
-        loaded = true
+        try {
+            val ledger = withContext(Dispatchers.IO) { repo.load() }
+            accounts = ReconcileFlow.selectableAccounts(ledger)
+            categories = ReconcileFlow.reasonCategories(ledger)
+            balances = accounts.associate { it.id to ledger.balanceOf(it.id) }
+            accountId = accounts.firstOrNull()?.id
+            categoryId = categories.firstOrNull()?.id
+            loaded = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            storageFailed = true
+        }
     }
 
     LaunchedEffect(saveRequested) {
@@ -102,7 +112,18 @@ fun ReconcileScreen(
             date = date,
             reason = reason,
         )
-        when (val outcome = withContext(Dispatchers.IO) { ReconcileFlow.submit(repo, form, Instant.now()) }) {
+        val outcome = try {
+            withContext(Dispatchers.IO) { ReconcileFlow.submit(repo, form, Instant.now()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Nothing was posted; the form keeps what was typed and says the write failed.
+            storageFailed = true
+            submitting = false
+            saveRequested = false
+            return@LaunchedEffect
+        }
+        when (outcome) {
             is ReconcileOutcome.Adjusted -> onSaved()
             // Nothing was posted, so the screen says the figures agreed and lets the user close.
             is ReconcileOutcome.Confirmed -> {
@@ -118,18 +139,22 @@ fun ReconcileScreen(
         }
     }
 
+    // A confirmation describes the figures as they were typed. Change any of them and it now
+    // describes something the user is not looking at, so it goes.
+    LaunchedEffect(accountId, realBalanceText, categoryId, reason, date) {
+        confirmed = false
+    }
+
     if (showDatePicker) {
         val picker = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            initialSelectedDateMillis = datePickerMillis(date),
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        picker.selectedDateMillis?.let {
-                            date = Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate()
-                        }
+                        picker.selectedDateMillis?.let { date = dateFromPickerMillis(it) }
                         showDatePicker = false
                     },
                 ) { Text(stringResource(R.string.entry_save)) }
@@ -192,8 +217,9 @@ fun ReconcileScreen(
             singleLine = true,
         )
 
+        Text(stringResource(R.string.entry_date), style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = { showDatePicker = true }) {
-            Text(stringResource(R.string.entry_date) + ": " + EntryFlow.dateLabel(date, locale, arabicDigits))
+            Text(EntryFlow.dateLabel(date, locale, arabicDigits))
         }
 
         if (refused.isNotEmpty()) {
@@ -208,12 +234,16 @@ fun ReconcileScreen(
             Text(stringResource(R.string.reconcile_confirmed), style = MaterialTheme.typography.bodyMedium)
         }
 
+        if (storageFailed) {
+            Text(stringResource(R.string.reconcile_err_storage), style = MaterialTheme.typography.bodyMedium)
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = loaded && !submitting && accounts.isNotEmpty() && categories.isNotEmpty(),
-                onClick = { submitting = true; saveRequested = true },
+                enabled = loaded && !submitting && !storageFailed && accounts.isNotEmpty() && categories.isNotEmpty(),
+                onClick = { submitting = true; confirmed = false; storageFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
+            TextButton(enabled = !submitting, onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
         }
     }
 }

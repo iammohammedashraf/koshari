@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -45,15 +48,23 @@ fun EditAccountScreen(
     onSaved: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var account by remember { mutableStateOf<Account?>(null) }
     var name by remember { mutableStateOf("") }
     var refused by remember { mutableStateOf<List<EditAccountError>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var storageFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(accountId) {
-        val loaded = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
-        account = loaded
-        name = loaded?.name ?: ""
+        try {
+            val loaded = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+            account = loaded
+            name = loaded?.name ?: ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            storageFailed = true
+        }
     }
 
     Column(
@@ -70,6 +81,10 @@ fun EditAccountScreen(
             singleLine = true,
         )
 
+        if (storageFailed) {
+            Text(stringResource(R.string.edit_account_err_storage), style = MaterialTheme.typography.bodyMedium)
+        }
+
         if (refused.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 refused.forEach { error ->
@@ -82,10 +97,25 @@ fun EditAccountScreen(
             Button(
                 enabled = !busy && account != null,
                 onClick = {
-                    busy = true
-                    val errors = withContextBlocking { EditAccountFlow.rename(repo, accountId, name) }
-                    busy = false
-                    if (errors.isEmpty()) onSaved() else refused = errors
+                    // Off the main thread, and the button stays busy until the write returns: a
+                    // database that is slow must not freeze the screen, and a write that fails must
+                    // come back as something the user can read rather than as a crash.
+                    scope.launch {
+                        busy = true
+                        storageFailed = false
+                        try {
+                            val errors = withContext(Dispatchers.IO) {
+                                EditAccountFlow.rename(repo, accountId, name)
+                            }
+                            if (errors.isEmpty()) onSaved() else refused = errors
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            storageFailed = true
+                        } finally {
+                            busy = false
+                        }
+                    }
                 },
             ) { Text(stringResource(R.string.entry_save)) }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
@@ -102,13 +132,32 @@ fun EditAccountScreen(
             TextButton(
                 enabled = !busy,
                 onClick = {
-                    busy = true
-                    val errors = withContextBlocking { EditAccountFlow.setArchived(repo, accountId, !current.archived) }
-                    busy = false
-                    if (errors.isEmpty()) {
-                        account = withContextBlocking { repo.load().accounts[accountId] }
-                    } else {
-                        refused = errors
+                    scope.launch {
+                        busy = true
+                        storageFailed = false
+                        try {
+                            val errors = withContext(Dispatchers.IO) {
+                                EditAccountFlow.setArchived(repo, accountId, !current.archived)
+                            }
+                            if (errors.isEmpty()) {
+                                // The archive is committed on its own, so the screen re-reads what
+                                // was stored rather than assuming the change it asked for landed.
+                                account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                            } else {
+                                refused = errors
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // A write that may already have committed: re-read so the screen shows
+                            // what is actually stored before offering another attempt.
+                            storageFailed = true
+                            account = runCatching {
+                                withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                            }.getOrNull() ?: account
+                        } finally {
+                            busy = false
+                        }
                     }
                 },
             ) {
@@ -120,19 +169,6 @@ fun EditAccountScreen(
             }
         }
     }
-}
-
-/**
- * The account writes are short and the screen is the only caller, so they run on a worker thread and
- * wait: Room refuses them on the main thread, and a callback-per-tap state machine would be more
- * machinery than two writes need.
- */
-private fun <T> withContextBlocking(block: () -> T): T {
-    var result: Result<T>? = null
-    val worker = Thread { result = runCatching(block) }
-    worker.start()
-    worker.join()
-    return result!!.getOrThrow()
 }
 
 internal fun editAccountErrorText(error: EditAccountError): Int = when (error) {

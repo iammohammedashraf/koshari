@@ -202,6 +202,7 @@
     <string name="transfer_err_fee_account">Choose the account the fee was paid from.</string>
     <string name="transfer_err_fee_category">Choose a category for the fee.</string>
     <string name="transfer_err_note">The note is too long.</string>
+    <string name="transfer_err_storage">That could not be saved. Nothing was recorded; try again.</string>
     <string name="reconcile_action">Reconcile</string>
     <string name="reconcile_title">Check an account against the real figure</string>
     <string name="reconcile_explain">Type what you actually counted. If it differs from what the app holds, the difference is recorded once, as an adjustment with the reason you give. If it matches, nothing is recorded.</string>
@@ -217,6 +218,7 @@
     <string name="reconcile_err_category">Choose what the difference is filed under.</string>
     <string name="reconcile_err_reason">A reason is needed: a balance cannot change with no cause recorded.</string>
     <string name="reconcile_err_reason_long">The reason is too long.</string>
+    <string name="reconcile_err_storage">That could not be saved. Nothing was recorded; try again.</string>
     <string name="edit_account_title">Edit account</string>
     <string name="edit_account_name">Name</string>
     <string name="edit_account_archive_note">Archiving takes the account out of the list and keeps everything recorded on it. Nothing is deleted.</string>
@@ -226,5 +228,6 @@
     <string name="edit_account_err_blank">A name is needed.</string>
     <string name="edit_account_err_long">That name is too long.</string>
     <string name="edit_account_err_bound">A debt uses this account to track what is owed, so it cannot be archived until the debt is closed.</string>
+    <string name="edit_account_err_storage">That could not be saved. Nothing was changed; try again.</string>
     <string name="backup_open">Back up and restore</string>
 </resources>

@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.LendMoney
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -191,6 +192,22 @@ class TransferFlowTest {
             listOf(TransferError.TO_MISSING),
             TransferFlow.validate(form(from = cib, to = null), ledger),
         )
+    }
+
+    @Test
+    fun an_account_a_debt_tracks_is_not_offered_because_the_ledger_refuses_it() {
+        val s = store()
+        val (cib, _) = seeded(s)
+        // A receivable account is bound to the debt that tracks it; only the debt operations may
+        // post on it, so a transfer to it could never be saved.
+        val receivable = AddAccount(s)("Ali owes me", AccountKind.BANK, egp("0"), "o", LocalDate.of(2026, 12, 1), t).id
+        LendMoney(s)("Ali", receivable, cib, egp("100"), day, t)
+
+        val ledger = s.load()
+        assertEquals(true, ledger.isAccountBound(receivable))
+        assertTrue(TransferFlow.selectableAccounts(ledger).none { it.id == receivable })
+        assertEquals(2, TransferFlow.selectableAccounts(ledger).size)
+        assertTrue(ReconcileFlow.selectableAccounts(ledger).none { it.id == receivable })
     }
 
     @Test

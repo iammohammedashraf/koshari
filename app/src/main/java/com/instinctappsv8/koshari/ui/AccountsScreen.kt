@@ -1,6 +1,8 @@
 package com.instinctappsv8.koshari.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,7 +98,12 @@ fun AccountsScreen(
             Text(stringResource(R.string.accounts_empty), style = MaterialTheme.typography.bodyLarge)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Five actions no longer fit a narrow screen at a large font size, and a chip that falls off
+        // the edge is one the user cannot press. The row scrolls instead.
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FilterChip(
                 selected = showArchived,
                 onClick = { showArchived = !showArchived },

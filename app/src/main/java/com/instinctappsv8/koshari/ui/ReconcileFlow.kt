@@ -61,7 +61,9 @@ object ReconcileFlow {
 
     fun parseBalance(text: String): Money? = AddAccountFlow.parseAmount(text)
 
-    fun selectableAccounts(ledger: Ledger): List<Account> = EntryFlow.selectableAccounts(ledger)
+    /** The live accounts a figure can be counted against, minus any a debt tracks (see TransferFlow). */
+    fun selectableAccounts(ledger: Ledger): List<Account> =
+        EntryFlow.selectableAccounts(ledger).filterNot { ledger.isAccountBound(it.id) }
 
     /**
      * The categories a difference may be filed under. Adjustment first, because that is what a

@@ -78,8 +78,13 @@ object TransferFlow {
     /** The amount the user typed, or null when it is not one. Same parser as every other amount. */
     fun parseAmount(text: String): Money? = AddAccountFlow.parseAmount(text)
 
-    /** The accounts a transfer may move money between: the live ones, as the account list shows them. */
-    fun selectableAccounts(ledger: Ledger): List<Account> = EntryFlow.selectableAccounts(ledger)
+    /**
+     * The accounts a transfer may move money between: the live ones, minus any account a debt uses
+     * for tracking. The ledger posts on a tracking account only through the debt operations, so
+     * offering one here would build a form that cannot be saved.
+     */
+    fun selectableAccounts(ledger: Ledger): List<Account> =
+        EntryFlow.selectableAccounts(ledger).filterNot { ledger.isAccountBound(it.id) }
 
     /**
      * The categories a fee may be filed under: expenses, because a fee is money spent.

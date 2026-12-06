@@ -33,12 +33,14 @@ import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -68,7 +70,8 @@ fun TransferScreen(
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf(LocalDate.now()) }
+    // The app's calendar is Cairo (core-ledger localDate), not the device zone.
+    var date by remember { mutableStateOf(localDate(Instant.now())) }
     var showDatePicker by remember { mutableStateOf(false) }
     var amountText by remember { mutableStateOf("") }
     var fromId by remember { mutableStateOf<String?>(null) }
@@ -80,14 +83,22 @@ fun TransferScreen(
     var refused by remember { mutableStateOf<List<TransferError>>(emptyList()) }
     var submitting by remember { mutableStateOf(false) }
     var saveRequested by remember { mutableStateOf(false) }
+    var storageFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val ledger = withContext(Dispatchers.IO) { repo.load() }
-        accounts = TransferFlow.selectableAccounts(ledger)
-        categories = TransferFlow.feeCategories(ledger)
-        fromId = TransferFlow.defaultFrom(ledger)
-        toId = TransferFlow.defaultTo(ledger, fromId)
-        loaded = true
+        try {
+            val ledger = withContext(Dispatchers.IO) { repo.load() }
+            accounts = TransferFlow.selectableAccounts(ledger)
+            categories = TransferFlow.feeCategories(ledger)
+            fromId = TransferFlow.defaultFrom(ledger)
+            toId = TransferFlow.defaultTo(ledger, fromId)
+            loaded = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The ledger could not be read. Say so rather than leaving a form with no accounts on it.
+            storageFailed = true
+        }
     }
 
     LaunchedEffect(saveRequested) {
@@ -102,7 +113,19 @@ fun TransferScreen(
             date = date,
             note = note,
         )
-        when (val outcome = withContext(Dispatchers.IO) { TransferFlow.submit(repo, form, Instant.now()) }) {
+        val outcome = try {
+            withContext(Dispatchers.IO) { TransferFlow.submit(repo, form, Instant.now()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The write failed. Nothing was posted, the form keeps what was typed, and the user can
+            // try again rather than being sent back with no word about what happened.
+            storageFailed = true
+            submitting = false
+            saveRequested = false
+            return@LaunchedEffect
+        }
+        when (outcome) {
             is TransferOutcome.Posted -> onSaved()
             is TransferOutcome.Refused -> {
                 refused = outcome.errors
@@ -114,16 +137,14 @@ fun TransferScreen(
 
     if (showDatePicker) {
         val picker = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            initialSelectedDateMillis = datePickerMillis(date),
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        picker.selectedDateMillis?.let {
-                            date = Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate()
-                        }
+                        picker.selectedDateMillis?.let { date = dateFromPickerMillis(it) }
                         showDatePicker = false
                     },
                 ) { Text(stringResource(R.string.entry_save)) }
@@ -172,8 +193,9 @@ fun TransferScreen(
             }
         }
 
+        Text(stringResource(R.string.entry_date), style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = { showDatePicker = true }) {
-            Text(stringResource(R.string.entry_date) + ": " + EntryFlow.dateLabel(date, locale, arabicDigits))
+            Text(EntryFlow.dateLabel(date, locale, arabicDigits))
         }
 
         OutlinedTextField(
@@ -229,12 +251,18 @@ fun TransferScreen(
             }
         }
 
+        if (storageFailed) {
+            Text(stringResource(R.string.transfer_err_storage), style = MaterialTheme.typography.bodyMedium)
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = loaded && !submitting && accounts.size >= 2,
-                onClick = { submitting = true; saveRequested = true },
+                enabled = loaded && !submitting && !storageFailed && accounts.size >= 2,
+                onClick = { submitting = true; storageFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
+            // Cancel is closed while a save is running: leaving now would abandon a write that is
+            // already on its way, and the user would have no way to tell whether it landed.
+            TextButton(enabled = !submitting, onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
         }
 
         if (loaded && accounts.size < 2) {
