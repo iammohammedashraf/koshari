@@ -91,12 +91,25 @@ if [ "$base_usable" -eq 1 ]; then
   fi
 
   # 6. Governance files are append-only ---------------------------------------
-  for g in decisions.md docs/inbox/director.md; do
+  # Append-only means one thing: the head file begins with exactly the lines the base file had, and
+  # everything after them is new. So this compares the head file's first N lines against the base
+  # file, where N is the base file's line count. A deletion, a change and a reorder each break that
+  # comparison, and none of them depends on how git chooses to render a removed line.
+  #
+  # The previous rule grepped a diff for '^-[^-]', which could not see a removed bullet at all: git
+  # prefixes a removed line with '-', and every bullet in these files already starts with '- ', so a
+  # removed bullet rendered as '-- Related: ...' and the rule skipped it. That was not an edge case;
+  # it was every bullet in every governance file. Found and reproduced on 7 December 2026.
+  for g in decisions.md docs/inbox/director.md docs/operational-decisions.md; do
     [ -f "$g" ] || continue
-    removed=$(git diff --unified=0 "$DOCS_BASE" HEAD -- "$g" | grep -E '^-[^-]' || true)
-    if [ -n "$removed" ]; then
-      bad "$g changed existing lines; it is append-only"
-      printf '%s\n' "$removed" | sed -n '1,10p'
+    if ! git cat-file -e "$DOCS_BASE:$g" 2>/dev/null; then
+      # The file did not exist at the base, so this change creates it and there is nothing to keep.
+      continue
+    fi
+    base_lines=$(git show "$DOCS_BASE:$g" | wc -l | tr -d ' ')
+    if [ "$base_lines" -gt 0 ] && ! git show "$DOCS_BASE:$g" | diff -q - <(head -n "$base_lines" "$g") >/dev/null; then
+      bad "$g is append-only: its first $base_lines lines no longer match the base, so a line was removed, changed or reordered"
+      git show "$DOCS_BASE:$g" | diff - <(head -n "$base_lines" "$g") | sed -n '1,10p'
     fi
   done
 fi
