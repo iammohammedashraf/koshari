@@ -77,3 +77,9 @@ Every new screen ships with at least one test that asserts what the screen draws
 A third class stops for Instinct, the orchestrating agent, before merge, and not for the Owner and not for an agent: any change to `docs/governance/`, to `decisions.md`, or to any other document that states what agents are permitted to do (D-040). Green required checks on the exact head and a verdict naming that same head are still required for such a change. They are not sufficient, and the merge waits for Instinct's decision.
 
 The reason is a loop rather than a doubt about any particular change: an agent that writes the rule granting agents the right to merge should not then land that rule itself. The stop is Instinct's to give and is not delegated to an agent.
+
+## The model line records what the answer claimed, not what served it
+
+The verdict block records the answer's own `MODEL:` line verbatim, and records the selector line separately. The two are not reconciled, and neither one is evidence of which model served the request. Over three runs on one night, on the same selector `gemini-3.5-flash-lite` and the same prompt, the answer's own line came back `gemini-2.5-pro`, then `gemini-2.5-flash`, then `claude-3-5-sonnet-20241022`: three names, one selector, and one of them a different vendor. That is the evidence for this limitation, and it is why the line is kept as a claim rather than treated as proof.
+
+What the gate rests on does not need the name to be true. It rests on an independent model having answered, on that answer approving the exact full head, and on the implementer never approving its own work. A serving-model check is not available from inside AI Studio, it is not chased here, and it is recorded as unverified rather than assumed.
