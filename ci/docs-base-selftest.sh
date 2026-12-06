@@ -210,6 +210,56 @@ printf '\n- Selftest: an appended operational entry.\n' >> "$tree/docs/operation
 git -C "$tree" $ident commit -qam 'selftest: append an operational entry'
 expect 0 'an appended operational entry passes' docs_check "$push_base"
 
+# 9e. Deleting a governance file outright fails. The prefix comparison cannot run on a file that is
+# not there, so the file's absence is the failure.
+git -C "$tree" reset -q --hard "$push_base"
+git -C "$tree" rm -q decisions.md
+git -C "$tree" $ident commit -qam 'selftest: delete the decisions log'
+expect 1 'deleting decisions.md fails' docs_check "$push_base"
+if grep -q 'deletes it' "$log"; then
+  echo 'PASS: the deletion failure says the file was deleted'
+else
+  echo 'FAIL: the deletion failure did not say the file was deleted'
+  sed -n '1,12p' "$log"
+  fail=1
+fi
+
+# 9f. The one written exception in decisions.md passes: a decision's status flips from active to
+# superseded by a named entry, which is how the log itself says a decision is replaced.
+git -C "$tree" reset -q --hard "$push_base"
+python3 - "$tree/decisions.md" <<'STATUSFLIP'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split('\n')
+for i, line in enumerate(lines):
+    if line.strip() == '- Status: active':
+        lines[i] = '- Status: superseded by D-999'
+        break
+else:
+    raise SystemExit('no active decision to supersede in decisions.md')
+open(path, 'w').write('\n'.join(lines))
+STATUSFLIP
+git -C "$tree" $ident commit -qam 'selftest: supersede a decision by status flip'
+expect 0 'a status flip on a superseded decision passes' docs_check "$push_base"
+
+# 9g. The same shape is not an exception anywhere else. The operational log is strictly append-only
+# by ruling (O-006), so editing a line that is already there fails there.
+git -C "$tree" reset -q --hard "$push_base"
+python3 - "$tree/docs/operational-decisions.md" <<'EDITOP'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split('\n')
+for i, line in enumerate(lines):
+    if line.startswith('- '):
+        lines[i] = line + ' (edited)'
+        break
+else:
+    raise SystemExit('no bullet found in the operational decision log')
+open(path, 'w').write('\n'.join(lines))
+EDITOP
+git -C "$tree" $ident commit -qam 'selftest: edit an existing operational line'
+expect 1 'an edit to an existing operational line fails' docs_check "$push_base"
+
 # 9. A local run without a base still works and says the checks were skipped.
 expect 0 'a local run without a base passes' \
   env -u DOCS_BASE -u DOCS_REQUIRE_BASE bash -c "cd '$tree' && bash ci/docs-check.sh"

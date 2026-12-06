@@ -91,25 +91,25 @@ if [ "$base_usable" -eq 1 ]; then
   fi
 
   # 6. Governance files are append-only ---------------------------------------
-  # Append-only means one thing: the head file begins with exactly the lines the base file had, and
-  # everything after them is new. So this compares the head file's first N lines against the base
-  # file, where N is the base file's line count. A deletion, a change and a reorder each break that
-  # comparison, and none of them depends on how git chooses to render a removed line.
-  #
-  # The previous rule grepped a diff for '^-[^-]', which could not see a removed bullet at all: git
-  # prefixes a removed line with '-', and every bullet in these files already starts with '- ', so a
-  # removed bullet rendered as '-- Related: ...' and the rule skipped it. That was not an edge case;
-  # it was every bullet in every governance file. Found and reproduced on 7 December 2026.
+  # The comparison lives in ci/check-append-only.py: the head file's first N lines must match the base
+  # file, where N is the base file's line count. A deletion, a change and a reorder each break it, and
+  # none of them depends on how git renders a removed line. decisions.md carries two written
+  # exceptions (a status flip on a superseded decision, renumbering a relayed entry); no other file
+  # does, and O-006 makes the operational log strictly append-only.
   for g in decisions.md docs/inbox/director.md docs/operational-decisions.md; do
-    [ -f "$g" ] || continue
     if ! git cat-file -e "$DOCS_BASE:$g" 2>/dev/null; then
       # The file did not exist at the base, so this change creates it and there is nothing to keep.
       continue
     fi
-    base_lines=$(git show "$DOCS_BASE:$g" | wc -l | tr -d ' ')
-    if [ "$base_lines" -gt 0 ] && ! git show "$DOCS_BASE:$g" | diff -q - <(head -n "$base_lines" "$g") >/dev/null; then
-      bad "$g is append-only: its first $base_lines lines no longer match the base, so a line was removed, changed or reordered"
-      git show "$DOCS_BASE:$g" | diff - <(head -n "$base_lines" "$g") | sed -n '1,10p'
+    if [ ! -f "$g" ]; then
+      bad "$g is append-only: the base has it and this change deletes it"
+      continue
+    fi
+    git show "$DOCS_BASE:$g" > "$tmp/append.base"
+    exceptions=0
+    if [ "$g" = "decisions.md" ]; then exceptions=1; fi
+    if ! out=$(python3 ci/check-append-only.py "$tmp/append.base" "$g" "$g" "$exceptions"); then
+      bad "$out"
     fi
   done
 fi
