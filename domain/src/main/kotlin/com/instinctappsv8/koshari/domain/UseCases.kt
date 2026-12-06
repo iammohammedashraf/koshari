@@ -136,6 +136,8 @@ class AddAccount(private val repo: LedgerRepository) {
         creditLimit: Money? = null,
         statementDay: Int? = null,
         dueDay: Int? = null,
+        /** F-005: a mobile wallet's phone number. A label, not a posting; blank means none. */
+        phoneNumber: String? = null,
         /**
          * The opening-balance category to create, when the ledger has none yet. It commits in the
          * same transaction as the account and the opening posting, so a rejected account write
@@ -160,7 +162,15 @@ class AddAccount(private val repo: LedgerRepository) {
         // P-12: reject non-EGP input even on the zero-balance fast path.
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }
-        val account = Account(id = accountId, name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
+        val account = Account(
+            id = accountId,
+            name = name.trim(),
+            kind = kind,
+            creditLimit = creditLimit,
+            statementDay = statementDay,
+            dueDay = dueDay,
+            phoneNumber = phoneNumber?.trim()?.ifBlank { null },
+        )
         // P-04: a card or pay-later account holds a liability, so the number the user types is what
         // is owed and the balance it posts is negative. The field keeps its wording; the sign is the
         // ledger's, and it is settled here rather than trusted from the screen.
@@ -237,7 +247,8 @@ class AddAccount(private val repo: LedgerRepository) {
     private fun sameDraft(stored: Account, ledger: Ledger, account: Account, openingAmount: Money): Boolean {
         if (stored.name != account.name || stored.kind != account.kind ||
             stored.creditLimit != account.creditLimit ||
-            stored.statementDay != account.statementDay || stored.dueDay != account.dueDay
+            stored.statementDay != account.statementDay || stored.dueDay != account.dueDay ||
+            stored.phoneNumber != account.phoneNumber
         ) {
             return false
         }

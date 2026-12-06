@@ -127,6 +127,30 @@ class AddAccountDraftTest {
         rule.onNodeWithText(ctx.getString(R.string.add_account_title)).assertIsDisplayed()
     }
 
+    /**
+     * F-005: the phone number is a mobile wallet's, so the field is on the wallet form and on no
+     * other. A bank is the control: the same screen, one kind over, asks for no number.
+     */
+    @Test
+    fun a_wallet_is_asked_for_a_phone_number_and_a_bank_is_not() {
+        val repo = seeded()
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        rule.setContent {
+            MaterialTheme { Surface { AddAccountScreen(repo = repo, onCreated = {}, onCancel = {}) } }
+        }
+        rule.waitForIdle()
+        val label = ctx.getString(R.string.account_phone_label)
+        rule.onNodeWithText(label).assertDoesNotExist()
+
+        rule.onNodeWithText(ctx.getString(kindLabel(AccountKind.WALLET))).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(label).assertIsDisplayed()
+
+        rule.onNodeWithText(ctx.getString(kindLabel(AccountKind.BANK))).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(label).assertDoesNotExist()
+    }
+
     @Test
     fun every_kind_chip_is_reachable_at_360dp() {
         RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h640dp-xhdpi")

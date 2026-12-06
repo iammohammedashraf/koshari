@@ -60,6 +60,7 @@
     <string name="add_account_title">New account</string>
     <string name="account_name_label">Account name</string>
     <string name="account_kind_label">Type</string>
+    <string name="account_phone_label">Wallet phone number</string>
     <string name="opening_balance_label">Opening balance (EGP)</string>
     <string name="credit_limit_label">Card limit (EGP)</string>
     <string name="statement_day_label">Statement day</string>

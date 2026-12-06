@@ -102,12 +102,13 @@ class MigrationV7Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries()
             .build()
         try {
             db.openHelper.writableDatabase // validates 7.json identity hash against the migrated file
-            assertEquals(before, dumpRoom(db, "account"))
+            // The chained 10 to 11 step appends the wallet phone column; MigrationV11Test owns that.
+            assertEquals(before, dumpRoom(db, "account").map { it.replace(Regex("\\|phone_number=NULL$"), "") })
             assertEquals(0, db.statementMinimumDao().count())
             db.statementMinimumDao().upsert(StatementMinimumEntity("acc-card", "2027-01-15", 25_000, 1L))
             db.statementMinimumDao().upsert(StatementMinimumEntity("acc-card", "2027-01-15", 30_000, 2L))

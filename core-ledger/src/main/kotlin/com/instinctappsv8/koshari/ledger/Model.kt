@@ -26,6 +26,11 @@ data class Account(
     val statementDay: Int? = null,
     /** P-13: day of month the payment is due; card/pay-later only, 1..31. */
     val dueDay: Int? = null,
+    /**
+     * F-005: the number a mobile wallet is registered to, kept as the user typed it. It is a label,
+     * not a posting: no balance, total or report reads it, and a blank one is simply absent.
+     */
+    val phoneNumber: String? = null,
 ) {
     init {
         require(statementDay == null || statementDay in 1..31) { "statement day must be 1..31, got $statementDay" }

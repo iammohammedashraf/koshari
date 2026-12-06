@@ -103,6 +103,11 @@ object AddAccountFlow {
         dueDayText: String,
         today: LocalDate,
         createdAt: Instant,
+        /**
+         * F-005: the number a mobile wallet is registered to. A plain text field, so it is kept as
+         * typed; blank means the account has none.
+         */
+        phoneNumberText: String = "",
         openingCategoryName: String = "Opening balance",
         /** The submission's identity, so a resubmitted draft cannot write a second account. */
         accountId: String = newId(),
@@ -139,6 +144,9 @@ object AddAccountFlow {
                 }
             }
         }
+        // F-005: a phone number belongs to a mobile wallet. The screen offers the field for that kind
+        // only, and it is not carried on any other, the same way a limit belongs to a card.
+        val phoneNumber = if (kind == AccountKind.WALLET) phoneNumberText.trim().ifBlank { null } else null
         // Every validation is done above, so the only thing left that can touch the store is the
         // account itself. A zero opening balance posts nothing, so it needs no category and no read
         // of the ledger at all; a refused submission writes nothing.
@@ -153,6 +161,7 @@ object AddAccountFlow {
                 creditLimit = limit,
                 statementDay = statementDay,
                 dueDay = dueDay,
+                phoneNumber = phoneNumber,
                 newOpeningCategory = category?.toCreate,
                 accountId = accountId,
             ),
