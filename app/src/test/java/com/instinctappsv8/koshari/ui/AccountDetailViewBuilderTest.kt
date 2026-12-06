@@ -17,6 +17,7 @@ import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
@@ -144,5 +145,66 @@ class AccountDetailViewBuilderTest {
         assertThrows(IllegalArgumentException::class.java) {
             AccountDetailViewBuilder.build(l, "acc-ghost", HistoryPeriod.ALL, today)
         }
+    }
+
+    @Test
+    fun `a filter narrows the list without changing what the period moved`() {
+        val l = ledger()
+        l.postExpense(cash.id, food.id, egp("100.00"), LocalDate.of(2026, 12, 2), t())
+        l.postIncome(cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 12, 3), t())
+        l.postTransfer(cash.id, bank.id, egp("200.00"), LocalDate.of(2026, 12, 4), t())
+
+        val all = AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.THIS_MONTH, today)
+        assertEquals("the period holds three rows", 3, all.periodRowCount)
+        assertEquals("nothing is narrowed yet", 3, all.rows.size)
+        assertFalse("the screen is not told the list is narrowed", all.isNarrowed)
+
+        val spending = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, filter = RowFilter.SPENDING,
+        )
+        assertEquals("only the expense survives the spending filter", listOf(egp("-100.00")), spending.rows.map { it.amount })
+        assertEquals("the period still holds three rows", 3, spending.periodRowCount)
+        assertEquals("the movement is the period's, not the filtered subset's", egp("200.00"), spending.netMovement)
+        assertEquals("the closing balance is the period's", egp("6200.00"), spending.closingBalance)
+        assertTrue("the screen is told the list is narrowed", spending.isNarrowed)
+    }
+
+    @Test
+    fun `the search reads notes and names, ignores case, and can find nothing`() {
+        val l = ledger()
+        l.postExpense(cash.id, food.id, egp("100.00"), LocalDate.of(2026, 12, 2), t(), note = "Lunch with Dad")
+        l.postExpense(cash.id, fuel.id, egp("300.00"), LocalDate.of(2026, 12, 3), t(), note = "Petrol")
+
+        val byNote = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, query = "  lunch ",
+        )
+        assertEquals("one row, found by a lower-case fragment of its note", 1, byNote.rows.size)
+        assertEquals("Lunch with Dad", byNote.rows.single().note)
+
+        val byName = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, query = "fuel",
+        )
+        assertEquals("one row, found by its category's name", listOf(Counterpart.Category("Fuel")), byName.rows.map { it.counterpart })
+
+        val nothing = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, query = "zzz",
+        )
+        assertTrue("an empty list that is not an empty period", nothing.rows.isEmpty())
+        assertTrue("the screen can say the period holds rows", nothing.isNarrowedToNothing)
+        assertEquals("the period's rows are still counted", 2, nothing.periodRowCount)
+    }
+
+    @Test
+    fun `a filter and a search narrow together`() {
+        val l = ledger()
+        l.postExpense(cash.id, food.id, egp("100.00"), LocalDate.of(2026, 12, 2), t(), note = "Lunch")
+        l.postExpense(cash.id, fuel.id, egp("300.00"), LocalDate.of(2026, 12, 3), t(), note = "Petrol")
+        l.postIncome(cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 12, 4), t(), note = "Lunch money back")
+
+        val narrowed = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, filter = RowFilter.SPENDING, query = "lunch",
+        )
+        assertEquals("spending that also answers the search", listOf(egp("-100.00")), narrowed.rows.map { it.amount })
+        assertEquals("the income row answers the search but not the filter", 3, narrowed.periodRowCount)
     }
 }

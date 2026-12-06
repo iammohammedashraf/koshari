@@ -325,4 +325,12 @@
     <string name="detail_reversal">Reversal</string>
     <string name="detail_unavailable">This account is not in the ledger</string>
     <string name="detail_view_transactions">Transactions</string>
+    <string name="detail_search_label">Search notes and names</string>
+    <string name="detail_filter_all">All</string>
+    <string name="detail_filter_spending">Spending</string>
+    <string name="detail_filter_income">Income</string>
+    <string name="detail_filter_transfers">Transfers</string>
+    <string name="detail_filter_adjustments">Adjustments</string>
+    <string name="detail_no_matches">Nothing matches</string>
+    <string name="detail_showing_of">Showing %1$d of %2$d</string>
 </resources>

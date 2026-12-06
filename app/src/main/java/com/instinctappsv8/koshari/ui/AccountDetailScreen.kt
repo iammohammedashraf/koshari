@@ -13,6 +13,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,13 +57,22 @@ fun AccountDetailScreen(
     // The strip choice survives recreation, so a rotation does not silently put the user back on
     // this month when they were reading last year.
     var choice by rememberSaveable { mutableStateOf(HistoryPeriod.THIS_MONTH) }
+    var filter by rememberSaveable { mutableStateOf(RowFilter.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
     var view by remember { mutableStateOf<AccountDetailView?>(null) }
     var failed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(accountId, choice, refreshKey) {
+    LaunchedEffect(accountId, choice, filter, query, refreshKey) {
         view = withContext(Dispatchers.IO) {
             try {
-                AccountDetailViewBuilder.build(repo.load(), accountId, choice, LocalDate.now())
+                AccountDetailViewBuilder.build(
+                    repo.load(),
+                    accountId,
+                    choice,
+                    LocalDate.now(),
+                    filter = filter,
+                    query = query,
+                )
             } catch (e: IllegalArgumentException) {
                 // An account that is not in the ledger is not an empty account. Saying so is
                 // better than drawing a blank list that looks like one.
@@ -131,8 +141,37 @@ fun AccountDetailScreen(
             }
         }
 
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.detail_search_label)) },
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RowFilter.entries.forEach { option ->
+                FilterChip(
+                    selected = option == filter,
+                    onClick = { filter = option },
+                    label = { Text(stringResource(filterLabel(option))) },
+                )
+            }
+        }
+
         when {
             current == null -> Unit
+            current.isNarrowedToNothing -> Text(
+                stringResource(R.string.detail_no_matches),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            current.isNarrowed -> Text(
+                stringResource(R.string.detail_showing_of, current.rows.size, current.periodRowCount),
+                style = MaterialTheme.typography.bodySmall,
+            )
             current.isEmpty -> Text(stringResource(R.string.detail_empty), style = MaterialTheme.typography.bodyMedium)
             else -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
                 items(current.rows, key = { it.eventId }) { row ->
@@ -180,6 +219,14 @@ private fun counterpartText(counterpart: Counterpart): String = when (counterpar
     is Counterpart.Account -> counterpart.name
     is Counterpart.Split -> stringResource(R.string.detail_split_categories, counterpart.count)
     Counterpart.None -> stringResource(R.string.detail_adjustment)
+}
+
+internal fun filterLabel(filter: RowFilter): Int = when (filter) {
+    RowFilter.ALL -> R.string.detail_filter_all
+    RowFilter.SPENDING -> R.string.detail_filter_spending
+    RowFilter.INCOME -> R.string.detail_filter_income
+    RowFilter.TRANSFERS -> R.string.detail_filter_transfers
+    RowFilter.ADJUSTMENTS -> R.string.detail_filter_adjustments
 }
 
 internal fun periodLabel(choice: HistoryPeriod): Int = when (choice) {
