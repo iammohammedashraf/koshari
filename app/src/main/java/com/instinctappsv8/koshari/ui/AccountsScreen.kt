@@ -51,6 +51,7 @@ fun AccountsScreen(
     onTransfer: () -> Unit = {},
     onReconcile: () -> Unit = {},
     onOpenPeople: () -> Unit = {},
+    onOpenDebts: () -> Unit = {},
     onEditAccount: (String) -> Unit = {},
     refreshKey: Int = 0,
 ) {
@@ -139,6 +140,12 @@ fun AccountsScreen(
                 selected = false,
                 onClick = onOpenPeople,
                 label = { Text(stringResource(R.string.people_open)) },
+            )
+            // F-063: the debts hub, opened over the shell like the other forms.
+            FilterChip(
+                selected = false,
+                onClick = onOpenDebts,
+                label = { Text(stringResource(R.string.debts_open)) },
             )
         }
 
