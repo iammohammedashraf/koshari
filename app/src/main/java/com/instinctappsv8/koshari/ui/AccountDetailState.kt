@@ -4,12 +4,16 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import java.time.LocalDate
 
 /**
- * The account detail's data: the ledger, and the view narrowed from it.
+ * The account detail's data: a snapshot of the ledger, and the view narrowed from it.
  *
  * This sits outside the composable so the loading rule can be tested without a device: a screen
  * that re-read the ledger on every keystroke looks exactly like one that does not.
  */
 class AccountDetailState(private val load: () -> Ledger) {
+
+    private var snapshot: Ledger? = null
+    private var loadedAccountId: String? = null
+    private var loadedRefreshKey: Int? = null
 
     /** The view for the last parameters asked for, or null when the account is not in the ledger. */
     var view: AccountDetailView? = null
