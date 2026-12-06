@@ -11,20 +11,22 @@ import com.instinctappsv8.koshari.ledger.newId
  * it has, and no launch afterwards adds, renames or reorders one, so a user who renamed, replaced or
  * removed a default keeps their ledger as they left it.
  *
+ * The check and the insert are one repository call ([LedgerRepository.seedCategoriesIfEmpty]) so two
+ * startup workers cannot both see an empty table and each write a set.
+ *
  * It is the same guard [SeedDefaultAccount] uses for accounts, and for the same reason.
  *
  * Names come from the caller because they are localized: the domain layer holds the set, the app
- * holds the language.
+ * holds the language, and the app seeds after onboarding so the language is the one the user chose
+ * in that first run rather than the one the app happened to start in.
  */
 class SeedDefaultCategories(private val repo: LedgerRepository) {
-    operator fun invoke(nameFor: (DefaultCategory) -> String): List<Category> {
-        if (repo.load().categories.isNotEmpty()) return emptyList()
-        val categories = DefaultCategory.entries.map { default ->
-            val name = nameFor(default).trim()
-            require(name.isNotEmpty()) { "the name for $default must not be blank" }
-            Category(id = newId(), name = name, kind = default.kind)
+    operator fun invoke(nameFor: (DefaultCategory) -> String): List<Category> =
+        repo.seedCategoriesIfEmpty {
+            DefaultCategory.entries.map { default ->
+                val name = nameFor(default).trim()
+                require(name.isNotEmpty()) { "the name for $default must not be blank" }
+                Category(id = newId(), name = name, kind = default.kind)
+            }
         }
-        repo.saveCategories(categories)
-        return categories
-    }
 }

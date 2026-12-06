@@ -62,12 +62,18 @@ fun KoshariApp(
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            SeedDefaultAccount(repo)(defaultCashAccountName)
-            // D-037: the default category set, first run only.
-            SeedDefaultCategories(repo)(defaultCategoryNames)
-        }
+        withContext(Dispatchers.IO) { SeedDefaultAccount(repo)(defaultCashAccountName) }
         seeded = true
+    }
+
+    // D-037: the default category set, seeded after onboarding finishes so the names are in the
+    // language the user chose there. Seeding before it would fix the names in the language the app
+    // happened to start in, and the seed never runs again, so an Arabic first run that began in
+    // English would keep English category names for good.
+    LaunchedEffect(settings.onboardingDone) {
+        if (settings.onboardingDone) {
+            withContext(Dispatchers.IO) { SeedDefaultCategories(repo)(defaultCategoryNames) }
+        }
     }
 
     if (!settings.onboardingDone) {

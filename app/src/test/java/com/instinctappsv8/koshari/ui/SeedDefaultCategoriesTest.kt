@@ -121,15 +121,53 @@ class SeedDefaultCategoriesTest {
     }
 
     @Test
-    fun a_ledger_that_deleted_its_defaults_is_not_reseeded() {
+    fun a_ledger_that_holds_the_defaults_plus_a_users_own_category_is_not_reseeded() {
         val s = store()
         SeedDefaultCategories(s)(english())
-        // The user replaces the set with their own single category; the seed must not come back.
+        // The user adds their own on top of the set; the seed must not come back on a later launch.
         val own = AddCategory(s)("My own", CategoryKind.EXPENSE)
         val db = s.load()
         assertEquals(18, db.categories.size)
         assertTrue(SeedDefaultCategories(s)(english()).isEmpty())
         assertEquals(18, s.load().categories.size)
         assertTrue(s.load().categories.containsKey(own.id))
+    }
+
+    /**
+     * The rule the guard actually implements, asserted on its own so it is visible: a ledger holding
+     * no category at all is treated as a first run and receives the set. Nothing in the app can reach
+     * that state after a seed today, because no screen deletes a category (D-037 leaves the rename,
+     * reorder and delete screen to D-021). If one lands, this rule has to become a persisted
+     * first-run marker instead of an emptiness test.
+     */
+    @Test
+    fun a_ledger_holding_no_category_at_all_is_treated_as_a_first_run() {
+        val s = store()
+        assertEquals(0, s.load().categories.size)
+        assertEquals(17, SeedDefaultCategories(s)(english()).size)
+        assertEquals(17, s.load().categories.size)
+    }
+
+    /**
+     * The race the guard has to survive: two startup workers that both begin from the same empty
+     * ledger. With the check and the insert in one transaction the second sees the committed set and
+     * writes nothing, so the user gets one set, not two.
+     */
+    @Test
+    fun two_seeds_starting_from_the_same_empty_ledger_write_one_set_between_them() {
+        val s = store()
+        val start = java.util.concurrent.CyclicBarrier(2)
+        val seededCounts = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val workers = (1..2).map {
+            Thread {
+                start.await()
+                seededCounts += SeedDefaultCategories(s)(english()).size
+            }
+        }
+        workers.forEach { it.start() }
+        workers.forEach { it.join() }
+
+        assertEquals(17, s.load().categories.size)
+        assertEquals(1, seededCounts.count { it > 0 })
     }
 }

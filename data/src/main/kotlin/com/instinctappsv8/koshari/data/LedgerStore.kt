@@ -185,6 +185,23 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     }
 
     /**
+     * D-037: the emptiness check and the insert in ONE transaction. Room serialises writers, so a
+     * second startup worker that raced the first reads the committed set and inserts nothing. The
+     * read-then-write the domain default does cannot promise that: both callers can read an empty
+     * table before either writes.
+     */
+    override fun seedCategoriesIfEmpty(build: () -> List<Category>): List<Category> {
+        var seeded: List<Category> = emptyList()
+        db.runInTransaction {
+            if (db.categoryDao().count() == 0) {
+                seeded = build()
+                db.categoryDao().upsertAll(seeded.map { it.toEntity() })
+            }
+        }
+        return seeded
+    }
+
+    /**
      * Commits the posting tail and the updated loan in ONE transaction
      * (LedgerRepository contract): a rejected watermark or a failing upsert
      * rolls back both sides, so events and plan rows never diverge.
