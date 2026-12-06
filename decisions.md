@@ -412,3 +412,13 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Packet: none (no packet was opened)
 - Status: active
 - Transcription note: this entry was transcribed by Instinct from the Owner's relay and names that source. The Director's own Entry 037 is written and exists, on the unmerged branch `director/entry-037-owner-approved-directions` at pull request 153 and in issue 3 comment 7466311349; because 153 is unmerged it is not part of the repository's record on `main`, which is why this entry rests on the relay rather than on a merged document. The six workstreams are recorded as they were relayed, in the Director's order; nothing in item 5's exclusions or item 6's no-new-permissions line was softened in transcription. D-041 is the next free number after D-040.
+
+## D-042
+- Date: 2026-12-07
+- Recorded correction: D-041's Reference and Transcription note both say Entry 037 is on an unmerged branch and that pull request 153 is unmerged, and the note gives that as the reason D-041 rests on the relay. Pull request 153 merged on 7 December 2026 at `5ff700d829a1a95ed4f3dc382944abd6cd76ff67`, so Entry 037 is now part of the repository's record on `main`. That reasoning was true when D-041 was written and is not true now. D-041 otherwise stands unchanged: the six workstreams, their order, their provenance as a relay, and every condition and exclusion are unaffected. No line of D-041 is edited, because this log is append-only; this entry is appended instead, and a reader who finds the two documents disagreeing should treat D-041's "unmerged" clauses as historical.
+- Authorizing role: Instinct, the orchestrating agent, on 7 December 2026, recording a change in repository state rather than a ruling. This entry adds no decision, changes no scope and grants nothing.
+- Conditions and exclusions: This corrects a statement about the repository and nothing else. It does not reopen D-041, does not change the six workstreams or their order, and touches no product scope, financial policy, architecture, security posture, repository setting, permission, licence or spending.
+- Related: D-041; D-040; pull request 153
+- Reference: pull request 153, merged at head `5ff700d829a1a95ed4f3dc382944abd6cd76ff67`, read back from the repository on 7 December 2026.
+- Packet: none (no packet was opened)
+- Status: completed
