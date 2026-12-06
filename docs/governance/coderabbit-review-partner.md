@@ -33,6 +33,7 @@ Its review is requested by hand on each substantive pull request (`@coderabbitai
 - **No spending.** Free public-repository review only. No credits, no usage-based reviews, no paid on-demand reviews, no Deep Scan, no paid agent products, no subscription, no trial the project chose to start, and no usage-based billing.
 - **No gate.** Automatic approvals, a request-changes workflow, a failing commit status and new required checks stay off. Nothing in the merge gate depends on CodeRabbit.
 - **No writes.** The finishing touches that can push to a branch (docstrings, unit tests, autofix, CI fix, merge-conflict resolution) are switched off in `.coderabbit.yaml`. Its commands that write code are not used.
+- **No unowned backlog.** A finding on merged code is dispositioned within one business day and carries an owner, a follow-up, a slot and a date, recorded in [the backlog index](../audit/2026-12-06-coderabbit-findings-backlog.md) ([D-036](../../decisions.md)).
 
 ## Configuration
 
@@ -41,6 +42,16 @@ Its review is requested by hand on each substantive pull request (`@coderabbitai
 ## Learnings
 
 Learnings are scoped to this repository (`scope: local`). A learning created from chat waits 30 days before it applies (`approval_delay: 30`), unless Instinct approves or rejects it sooner on the Learnings dashboard. Instinct reviews pending learnings and rejects one-off feedback, inaccurate interpretations and anything that conflicts with an approved decision. A learning created while a PR is open applies only to that PR until it merges, so pending learnings are inspected before the source PR is accepted.
+
+## The clock for a finding on merged code
+
+A finding raised on a pull request that has already merged is verified against the current implementation and dispositioned within one business day of being raised or surfaced (D-036, the Director's ruling of 6 December 2026, Koshari Project Control Room, issue 3, comment 7453972980). Every accepted or deferred finding then gets four things: a named accountable owner, a linked follow-up issue or pull request, an explicit target implementation slot and a target date. Material accepted findings take the earliest suitable engineering slot. A deferred finding states its blocker, its residual risk and the date or condition for reconsideration.
+
+No finding may sit in an unowned or undated backlog, and a disposition record has to let a reader see what was found, what was verified, what was fixed, what remains, who owns it and when it is scheduled without asking anyone. A thread going out of date is not resolution, and a severity label is a triage signal rather than proof that the finding is valid.
+
+The clock does not license working through a risk. A credible unresolved risk to financial correctness, transaction history, data recovery, privacy or security pauses the affected work and escalates under the existing authority rules, whatever the clock says.
+
+The dated record lives in `docs/audit/2026-12-06-coderabbit-findings-backlog.md`, which is the index: every open finding on merged code, with its owner, its follow-up, its slot and its date. Each follow-up issue carries its own rows so it reads on its own.
 
 ## Evaluation
 

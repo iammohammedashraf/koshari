@@ -49,3 +49,11 @@ The Gemini verdict check workflow runs on comment events only. Its `pull_request
 What it costs is freshness. The status comment is recalculated when a comment is posted, edited or deleted on the pull request, and it reports the head it reads when the run executes, which can be later than the comment if a push lands in between. A push that no comment has followed does not move it, so its Current head and Checked rows are the moment the comment was written, not the branch's head now. The comment says so itself, and a fresh comment on the pull request recalculates it against the head the pull request actually has at that point, over the full comment history.
 
 The gate does not move with it. The merge gate stays the required checks on the exact head and Gemini's verdict on that same head. The status comment is advisory: it cannot block a merge and it cannot allow one.
+
+## A finding on merged code is owned and dated within one business day
+
+D-035 governs a finding on an open pull request. A finding on code that has already merged is verified against the current implementation and dispositioned within one business day of being raised or surfaced, and every accepted or deferred finding gets a named accountable owner, a linked follow-up issue or pull request, an explicit target slot and a target date (D-036, the Director's ruling of 6 December 2026, Koshari Project Control Room, issue 3, comment 7453972980). Material accepted findings take the earliest suitable engineering slot. A deferred finding states its blocker, its residual risk and the date or condition for reconsideration.
+
+The rule exists because the findings that were already open on merged code had no owner and no date anywhere. They are now written down, one row each, at `docs/audit/2026-12-06-coderabbit-findings-backlog.md`, and that file is the index rather than a second backlog: each follow-up issue carries its own rows.
+
+The clock is a floor for recording, not a licence to work through a risk. A credible unresolved risk to financial correctness, transaction history, data recovery, privacy or security pauses the affected work and escalates through the existing authority rules, and a due date never outranks that pause.
