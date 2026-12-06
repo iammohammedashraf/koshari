@@ -506,10 +506,10 @@ class BackupService(private val context: Context) {
                     )
                 }
                 // The rename happened and only the flush failed. The log belongs to the ledger that
-                // was just discarded, and the record stays: the next start finds the kept copy gone,
-                // the live ledger there, and clears it.
-                movedLog?.delete()
-                movedShared?.delete()
+                // was just discarded, but it is not deleted here: the rename may not be on the device,
+                // and a deletion that outlived it would leave the returning ledger without the
+                // transactions its log held. The record stays, and the next start retires the parked
+                // files once it has the rename confirmed.
                 throw KoshariBackup.BackupException(
                     "the kept ledger was put back, but the device may not have recorded it yet; " +
                         "it is finished the next time the app starts",
@@ -672,6 +672,10 @@ class BackupService(private val context: Context) {
                 }
 
                 RestorePhase.UNDOING -> {
+                    // The side files a rename parked are deleted only after that rename is on the
+                    // device: a deletion that outlived the rename would leave the live ledger without
+                    // the transactions its log held if a power loss reverted the rename.
+                    var parked: List<File> = emptyList()
                     when (existsOrNull(previousFile)) {
                         true -> {
                             // The rename that puts the kept ledger back has not run, so it is
@@ -692,23 +696,17 @@ class BackupService(private val context: Context) {
                             // already moved aside is not at that path, so it cannot be replayed into
                             // the ledger this rename installs, and it may hold the frames the live
                             // ledger is missing.
-                            val aside = listOf("-wal", "-shm")
+                            parked = listOf("-wal", "-shm")
                                 .mapNotNull { suffix -> moveAside(File(dbFile.path + suffix)) }
-                            swapFault?.invoke(STEP_UNDO_REPLAY_BEFORE_REPLACE)
                             try {
+                                swapFault?.invoke(STEP_UNDO_REPLAY_BEFORE_REPLACE)
                                 replace(previousFile, dbFile)
                             } catch (e: Exception) {
-                                for (moved in aside) {
+                                for (moved in parked) {
                                     moved.renameTo(File(moved.path.removeSuffix(".moving")))
                                 }
+                                parked = emptyList()
                                 throw e
-                            }
-                            for (moved in aside) moved.delete()
-                            // The kept ledger is the live one now, so a log an earlier undo parked
-                            // beside it is spent: nothing will replay it, and it is not the live
-                            // ledger's own log any more.
-                            for (suffix in listOf("-wal.moving", "-shm.moving")) {
-                                File(dbFile.path + suffix).delete()
                             }
                         }
                         false -> Unit
@@ -720,6 +718,13 @@ class BackupService(private val context: Context) {
                     // finished undo but a lost ledger, and the app must not open an empty one.
                     requireLiveLedger()
                     journal.syncDirectory(dbFile.parentFile)
+                    for (moved in parked) moved.delete()
+                    // The kept ledger is the live one now and the rename is on the device, so a log an
+                    // earlier undo parked beside it is spent: nothing will replay it, and it is not
+                    // the live ledger's own log any more.
+                    for (suffix in listOf("-wal.moving", "-shm.moving")) {
+                        File(dbFile.path + suffix).delete()
+                    }
                     deleteDatabaseFiles(tempFile)
                     journal.clear()
                     // The live file is the ledger the undo put back, and the handle the undo closed is
@@ -1111,14 +1116,25 @@ class BackupService(private val context: Context) {
      * leave that log beside a ledger it does not belong to.
      */
     private fun moveAside(file: File): File? {
-        if (!file.exists()) return null
-        val moved = File(file.path + ".moving")
-        if (!file.renameTo(moved)) {
-            throw KoshariBackup.BackupException(
-                "the live write-ahead log could not be moved aside, so nothing was changed",
+        // A lookup that failed is not a missing file. Skipping the move on one would leave a log
+        // beside a ledger it does not belong to, and the rename that follows would install the kept
+        // ledger over a live file still holding what that log has.
+        return when (existsOrNull(file)) {
+            false -> null
+            null -> throw KoshariBackup.BackupException(
+                "whether a file that belongs to the live ledger is there could not be determined, " +
+                    "so nothing was changed",
             )
+            true -> {
+                val moved = File(file.path + ".moving")
+                if (!file.renameTo(moved)) {
+                    throw KoshariBackup.BackupException(
+                        "the live write-ahead log could not be moved aside, so nothing was changed",
+                    )
+                }
+                moved
+            }
         }
-        return moved
     }
 
     /** One rename, so the live path always holds either the old ledger or the new one. */

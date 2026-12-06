@@ -1287,23 +1287,69 @@ class BackupServiceTest {
         // A log beside the live ledger and a record that says an undo had started, which is what
         // recovery replays.
         val log = java.io.File(dbDir(), "koshari.db-wal")
+        val parked = java.io.File(dbDir(), "koshari.db-wal.moving")
         log.writeBytes(ByteArray(4096) { 7 })
+        val logBytes = log.readBytes()
         record(RestorePhase.UNDOING)
 
-        // The rename is refused: the kept ledger is gone by the time it runs. The live log was moved
-        // aside for it, and it has to come back, or the live ledger is left without what it held.
+        // The rename is refused, without touching what it renames: the live log is parked for it and
+        // has to come back, or the live ledger is left without what it held.
         service.swapFault = { step ->
             if (step == BackupService.STEP_UNDO_REPLAY_BEFORE_REPLACE) {
-                java.io.File(dbDir(), "restore-previous.db").delete()
+                assertFalse(log.exists(), "the live log is moved aside before the rename runs")
+                assertTrue(parked.exists(), "the live log is parked for the rename")
+                throw SimulatedStop()
             }
         }
-        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+        assertFailsWith<SimulatedStop> { service.recoverInterruptedRestore() }
         service.swapFault = null
 
         assertTrue(log.exists(), "the live log is back beside the ledger it belongs to")
+        assertTrue(logBytes.contentEquals(log.readBytes()), "the live log is back with what it held")
+        assertFalse(parked.exists(), "nothing is left moved aside")
+        assertEquals(
+            RestorePhase.UNDOING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start finishes the undo",
+        )
+
+        // The refusal consumed nothing: the next start finishes the undo the user asked for.
+        service.recoverInterruptedRestore()
+        assertEquals(egp("975.00"), balanceOfLive(), "the kept ledger is the one the app starts on")
+        assertFalse(service.canUndo(), "the undo is finished, not a decision to offer")
+    }
+
+    @Test
+    fun `an undo replay that cannot check the live log moves nothing`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        val log = java.io.File(dbDir(), "koshari.db-wal")
+        log.writeBytes(ByteArray(4096) { 7 })
+        record(RestorePhase.UNDOING)
+
+        // The log's lookup cannot answer, and that is not a missing log: the rename must not run,
+        // because it would install the kept ledger over a live file still holding what the log has.
+        service.presenceLookup = { file ->
+            if (file.name == "koshari.db-wal") null else presence(file)
+        }
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+        service.presenceLookup = null
+
+        assertTrue(log.exists(), "the live log was not moved on a lookup that could not answer")
         assertFalse(
             java.io.File(dbDir(), "koshari.db-wal.moving").exists(),
-            "nothing is left moved aside",
+            "nothing was moved aside",
+        )
+        assertTrue(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger was not consumed",
         )
         assertEquals(
             RestorePhase.UNDOING,
