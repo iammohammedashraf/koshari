@@ -154,7 +154,7 @@ class MigrationV3Test {
             db.openHelper.writableDatabase
             for (table in v2Tables) {
                 // Later chained steps append two NULL cycle columns to account (see MigrationV6Test).
-                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").removeSuffix("|statement_day=NULL|due_day=NULL").replace(Regex("\\|phone_number=NULL$"), "") }
+                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").replace(Regex("\\|phone_number=NULL$"), "").removeSuffix("|statement_day=NULL|due_day=NULL") }
                 assertEquals(before.getValue(table), after, "table $table must be unchanged")
             }
             // Existing table and index definitions are untouched (sqlite_master text identical).

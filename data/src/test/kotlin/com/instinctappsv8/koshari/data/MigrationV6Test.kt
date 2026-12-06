@@ -113,7 +113,8 @@ class MigrationV6Test {
             assertEquals(
                 before,
                 after.map {
-                    it.removeSuffix("|statement_day=NULL|due_day=NULL").replace(Regex("\\|phone_number=NULL$"), "")
+                    // The phone column sits after the cycle columns, so it comes off first.
+                    it.replace(Regex("\\|phone_number=NULL$"), "").removeSuffix("|statement_day=NULL|due_day=NULL")
                 },
             )
             assertTrue(
