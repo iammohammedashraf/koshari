@@ -53,6 +53,16 @@ The clock does not license working through a risk. A credible unresolved risk to
 
 The dated record lives in `docs/audit/2026-12-06-coderabbit-findings-backlog.md`, which is the index: every open finding on merged code, with its owner, its follow-up, its slot and its date. Each follow-up issue carries its own rows so it reads on its own.
 
+## When a review publishes, and what a missing pass means
+
+A review takes about four to six minutes from the request to the published review, and a new push to the same pull request cancels the review in flight. The integration records this itself: a head superseded that way carries the check result "Cancelled - Review superseded by a newer commit", with the analysis step completed and the feedback and publish steps skipped. A pull request whose head moves faster than that window finishes with no published review on its final head, and from the outside that looks like an integration that is not posting at all. That is what happened to three pull requests on 6 December 2026, and the cause was the race rather than the entitlement, the installation, the star threshold or the manual trigger: the same repository had twelve reviews published on one pull request that day.
+
+The practice that follows is a practice, not a gate:
+
+- After the last push to a pull request, either leave the head alone long enough for the pass to publish, or merge and record the pass as absent on that head. Either is acceptable. Saying which one happened is not optional.
+- A recorded absence names its evidence from the integration's own records: the check result on the exact head ("Cancelled - Review superseded by a newer commit", "Prior review carried forward", "Review completed"), and whether any review object carries that commit id. A pass that was carried forward is recorded as carried forward and never as a fresh review of the final head.
+- A missing pass never blocks a merge, is never repaired by a paid option, and is never reconstructed after the fact. D-015 and the exclusions above are unchanged.
+
 ## Evaluation
 
 Over the next ten substantive pull requests Instinct tracks: correct actionable findings; false positives and irrelevant comments; findings that Instinct or Gemini independently confirmed; material defects CodeRabbit caught that others missed; duplicates and noise; and whether retained learnings improve later reviews. The result is a report and a recommendation. It does not extend CodeRabbit's authority.
