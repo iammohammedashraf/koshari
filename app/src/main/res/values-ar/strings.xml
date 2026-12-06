@@ -180,6 +180,8 @@
     <string name="backup_restored">تمت الاستعادة. بياناتك السابقة محفوظة حتى تقرر: أبقِ البيانات المستعادة أو تراجع عن الاستعادة.</string>
     <string name="backup_undone">تم التراجع. عادت بياناتك السابقة.</string>
     <string name="backup_confirmed">تم الإبقاء. حُذفت البيانات السابقة.</string>
+    <string name="backup_passphrase_lost">ضاعت عبارة المرور عند إعادة إنشاء الشاشة، فلم يُكتب شيء. احفظ النسخة مرة أخرى.</string>
+    <string name="backup_export_lost">أُعيد إنشاء الشاشة أثناء اختيار الملف، فلم يُكتب شيء. احفظ النسخة مرة أخرى.</string>
     <string name="backup_failed">لم ينجح ذلك: %1$s</string>
     <string name="transfer_action">تحويل</string>
     <string name="transfer_title">نقل مبلغ بين الحسابات</string>

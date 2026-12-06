@@ -63,12 +63,19 @@ class BackupServiceTest {
         for (name in listOf(
             "koshari.db", "koshari.db-wal", "koshari.db-shm",
             "restore-temp.db", "restore-temp.db-wal", "restore-temp.db-shm",
+            "restore-previous.db", "restore-previous.db-wal", "restore-previous.db-shm",
             "source.db", "source.db-wal", "source.db-shm",
         )) {
             java.io.File(dir, name).delete()
         }
         java.io.File(ctx.filesDir, "restore-snapshot").deleteRecursively()
+        java.io.File(ctx.filesDir, "restore-journal").delete()
+        service.swapFault = null
+        service.journalFault = null
     }
+
+    /** A stop that stands in for the process being killed: nothing in the service catches it. */
+    private class SimulatedStop : Exception("the process stopped here")
 
     /**
      * The service does blocking database and file work, and the app calls it from a background
@@ -99,6 +106,16 @@ class BackupServiceTest {
         ledger.postExpense(cash.id, food.id, egp("25.00"), LocalDate.of(2026, 1, 2), t0.plusSeconds(60), "koshari")
         // The watermark is whatever the database holds: saveAccounts may or may not have persisted the
         // opening event as an event row, and the posting has to start after what is actually there.
+        store.savePosting(ledger, fromSeqExclusive = db.eventDao().maxSeq())
+    }
+
+    /** One more expense on the seeded cash account: committed, and still only in the log. */
+    private fun seedExpense(db: KoshariDatabase, amount: String) {
+        val store = LedgerStore(db)
+        val ledger = store.load()
+        ledger.postExpense(
+            "acc-cash", "cat-food", egp(amount), LocalDate.of(2026, 1, 3), t0.plusSeconds(120), "extra",
+        )
         store.savePosting(ledger, fromSeqExclusive = db.eventDao().maxSeq())
     }
 
@@ -267,5 +284,906 @@ class BackupServiceTest {
             .map { it.jsonPrimitive.content }
         assertEquals(listOf("debts"), groups)
         db.close()
+    }
+
+    @Test
+    fun `an interrupted restore leaves the ledger it replaced in place`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.swapFault = { step -> if (step == BackupService.STEP_BEFORE_REPLACE) throw SimulatedStop() }
+        assertFailsWith<SimulatedStop> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        assertTrue(service.takeDatabaseClosed(), "the handle was closed before the swap ran")
+        service.swapFault = null
+
+        // Nothing has opened the database since the stop: this is the next start of the app.
+        service.recoverInterruptedRestore()
+
+        assertFalse(service.canUndo(), "an interrupted restore is not a restore waiting for a decision")
+        assertEquals(egp("975.00"), balanceOfLive())
+
+        // The gate that proves recovery settled the transition rather than leaving it untouched:
+        // a later restore is not blocked by the record of the interrupted one.
+        service.restoreFrom(live(), ByteArrayInputStream(backup), null)
+        assertEquals(egp("475.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `a restore interrupted after the file was replaced is finished, and undo still reaches the old ledger`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.swapFault = { step -> if (step == BackupService.STEP_AFTER_REPLACE) throw SimulatedStop() }
+        assertFailsWith<SimulatedStop> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        service.swapFault = null
+
+        service.recoverInterruptedRestore()
+
+        assertTrue(service.canUndo(), "the replacement happened, so the ledger it replaced is kept")
+        assertEquals(egp("475.00"), balanceOfLive())
+        service.undoLastRestore(live())
+        assertEquals(egp("975.00"), balanceOfLive())
+        assertFalse(service.canUndo())
+    }
+
+    @Test
+    fun `a kept copy with no record of a replacement is not offered as an undo`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        val dir = ctx.getDatabasePath("koshari.db").parentFile
+        // A copy left behind by a failed restore or an interrupted undo is a file, not a decision.
+        java.io.File(dir, "koshari.db").copyTo(java.io.File(dir, "restore-previous.db"), overwrite = true)
+        db.close()
+
+        assertFalse(service.canUndo(), "a file on its own is not a decision waiting to be made")
+        service.recoverInterruptedRestore()
+        assertFalse(java.io.File(dir, "restore-previous.db").exists())
+    }
+
+    @Test
+    fun `the ledger kept for undo includes a write that committed just before the restore`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        seedExpense(db, "10.00")
+        assertEquals(egp("965.00"), LedgerStore(db).load().balanceOf("acc-cash"))
+
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        service.undoLastRestore(live())
+
+        assertEquals(egp("965.00"), balanceOfLive(), "the kept ledger is the one that was on disk")
+    }
+
+    /** The record this version writes, for a case that has to start from a state on disk. */
+    private fun record(phase: RestorePhase) =
+        RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).write(phase)
+
+    private fun dbDir() = ctx.getDatabasePath("koshari.db").parentFile
+
+    @Test
+    fun `a record that cannot be read stops a restore and deletes nothing`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        val backup = backupOf(db)
+        // The kept ledger is on the device and the record beside it cannot be understood.
+        java.io.File(dbDir(), "koshari.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        java.io.File(ctx.filesDir, "restore-journal").writeText("phase=banana\n", Charsets.UTF_8)
+
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        db.close()
+
+        // Recovery does not guess at a phase, and it does not let the app start either: the live file
+        // may be missing what its log held, so nothing is opened on a guess.
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+        assertTrue(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "a record that cannot be read must not delete the ledger it may be keeping",
+        )
+        assertFalse(service.canUndo())
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `a restore is refused while an unfinished transition still owns the files`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        // A record left by a restore that stopped before its rename, with the staged file still there.
+        java.io.File(dbDir(), "restore-temp.db").writeText("staged", Charsets.UTF_8)
+        record(RestorePhase.REPLACING)
+
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        db.close()
+
+        // Recovery is what finishes it, and it leaves the ledger the app had.
+        service.recoverInterruptedRestore()
+        assertFalse(java.io.File(dbDir(), "restore-temp.db").exists())
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `a restore whose record cannot be written after the swap still offers the ledger it replaced`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.journalFault = { phase ->
+            if (phase == RestorePhase.REPLACED) {
+                throw KoshariBackup.BackupException("the record could not be written")
+            }
+        }
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        assertTrue(service.takeDatabaseClosed())
+        service.journalFault = null
+
+        // The record still says the swap is in progress, so a second restore must not run over the
+        // copy the first one holds before the user has decided about it.
+        val second = live()
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(second, ByteArrayInputStream(backup), null)
+        }
+        second.close()
+
+        service.recoverInterruptedRestore()
+        assertTrue(service.canUndo(), "the ledger the restore replaced is still offered")
+        assertEquals(egp("475.00"), balanceOfLive())
+        service.undoLastRestore(live())
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `an undo whose record is installed but not durable keeps the restore it would undo`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo(), "the restore is waiting for a decision")
+
+        // The record's rename lands and its directory flush does not, which is the failure that used
+        // to end the decision even though no file had moved. It is one flush, so the compensating
+        // write of the earlier phase goes through.
+        var fired = false
+        service.journalSyncFault = {
+            if (!fired) {
+                fired = true
+                throw KoshariBackup.BackupException("the directory could not be flushed")
+            }
+        }
+        assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(live()) }
+        service.journalSyncFault = null
+
+        assertTrue(service.canUndo(), "the undo never started, so the restore it would undo is still offered")
+        service.undoLastRestore(live())
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `an undo whose record cannot be written keeps the restore it would undo`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo(), "the restore is waiting for a decision")
+
+        // The fault fires before the record's rename, so the record on disk still says REPLACED:
+        // the failure must leave that decision alone, not end it.
+        service.journalFault = { phase ->
+            if (phase == RestorePhase.UNDOING) {
+                throw KoshariBackup.BackupException("the record could not be written")
+            }
+        }
+        assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(live()) }
+        service.journalFault = null
+
+        assertTrue(service.canUndo(), "the undo never started, so the restore is still offered")
+        service.undoLastRestore(live())
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `an undo interrupted before it moved the kept ledger is finished on the next start`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo())
+        // The undo is recorded and the process stops before the kept ledger is moved back.
+        record(RestorePhase.UNDOING)
+
+        service.recoverInterruptedRestore()
+
+        assertFalse(service.canUndo())
+        assertEquals(egp("975.00"), balanceOfLive(), "the undo is finished, not abandoned")
+
+        // The gate that proves recovery cleared the record rather than leaving UNDOING behind: a
+        // restore is refused while an unfinished transition owns the files, so this one has to go
+        // through.
+        val next = source()
+        seed(next, amount = "500.00")
+        val nextBackup = backupOf(next)
+        next.close()
+        service.restoreFrom(live(), ByteArrayInputStream(nextBackup), null)
+        assertEquals(egp("475.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `an undo interrupted after the kept ledger was moved back is not repeated`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo())
+        // The rename ran and the process stopped before the record was cleared: the kept ledger is
+        // the live one now and there is no kept copy left.
+        java.io.File(dbDir(), "koshari.db-wal").delete()
+        java.io.File(dbDir(), "koshari.db-shm").delete()
+        java.io.File(dbDir(), "koshari.db").delete()
+        assertTrue(
+            java.io.File(dbDir(), "restore-previous.db").renameTo(java.io.File(dbDir(), "koshari.db")),
+            "the undo's rename happened before the process stopped",
+        )
+        record(RestorePhase.UNDOING)
+
+        service.recoverInterruptedRestore()
+
+        assertFalse(service.canUndo())
+        assertEquals(egp("975.00"), balanceOfLive(), "the ledger the undo put back is the live one")
+        assertFalse(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "recovery did not repeat the undo it found finished",
+        )
+        assertFalse(
+            java.io.File(ctx.filesDir, "restore-journal").exists(),
+            "recovery cleared the record instead of leaving a finished undo recorded",
+        )
+    }
+
+    @Test
+    fun `a pending undo from the first backup implementation is offered after the upgrade`() = io {
+        // The first implementation kept the ledger it replaced as a dump in restore-snapshot.
+        val src = source()
+        seed(src, amount = "1000.00")
+        val dump = String(backupOf(src), Charsets.UTF_8)
+        src.close()
+        val snapshot = java.io.File(ctx.filesDir, "restore-snapshot")
+        snapshot.mkdirs()
+        java.io.File(snapshot, "previous.json").writeText(dump, Charsets.UTF_8)
+
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+
+        service.recoverInterruptedRestore()
+
+        assertTrue(service.canUndo(), "the ledger the old version kept is still offered")
+        assertEquals(egp("475.00"), balanceOfLive(), "the live ledger is the one the old version restored")
+        service.undoLastRestore(live())
+        assertEquals(egp("975.00"), balanceOfLive())
+        assertFalse(snapshot.exists(), "the dump is gone once it is a decision this version can act on")
+    }
+
+    @Test
+    fun `the ledger kept for undo includes a write that commits while the restore is staged`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        val staged = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_BEFORE_CLOSE) {
+                staged.countDown()
+                go.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+        var outcome: Result<Unit>? = null
+        val worker = Thread {
+            outcome = runCatching { service.restoreFrom(db, ByteArrayInputStream(backup), null) }
+        }
+        worker.start()
+        assertTrue(
+            staged.await(10, java.util.concurrent.TimeUnit.SECONDS),
+            "the restore reached the point where the staged file is complete",
+        )
+        // The write lands while the restore is between staging the new ledger and closing the live
+        // handle: it is committed, and it is not in the backup being restored.
+        seedExpense(db, "10.00")
+        assertEquals(egp("965.00"), LedgerStore(db).load().balanceOf("acc-cash"))
+        go.countDown()
+        worker.join(10_000)
+        service.swapFault = null
+        assertTrue(outcome?.isSuccess == true, "the restore finished: ${outcome?.exceptionOrNull()}")
+
+        service.undoLastRestore(live())
+        assertEquals(
+            egp("965.00"),
+            balanceOfLive(),
+            "the kept ledger holds the write that committed while the restore was staged",
+        )
+    }
+
+    @Test
+    fun `a database whose log still holds transactions is folded into one file before it is moved`() = io {
+        val open = openKoshariDatabase(ctx, "source.db")
+        seed(open)
+        // The files are copied while the database is open, so the newest transactions are in its log
+        // and the database file on its own is not the whole ledger.
+        java.io.File(dbDir(), "source.db").copyTo(java.io.File(dbDir(), "restore-temp.db"), overwrite = true)
+        val sourceWal = java.io.File(dbDir(), "source.db-wal")
+        if (sourceWal.exists()) {
+            sourceWal.copyTo(java.io.File(dbDir(), "restore-temp.db-wal"), overwrite = true)
+        }
+        open.close()
+
+        // Without a log carrying transactions there is nothing to fold, and a seal that did nothing
+        // at all would pass this case. The copy has to be in the state the seal exists for.
+        val wal = java.io.File(dbDir(), "restore-temp.db-wal")
+        assertTrue(
+            wal.exists() && wal.length() > 0L,
+            "the staged copy carries a log with transactions in it, so sealing has work to do",
+        )
+
+        service.seal("restore-temp.db")
+
+        assertFalse(wal.exists() && wal.length() > 0L, "the log is folded into the file")
+        wal.delete()
+        java.io.File(dbDir(), "restore-temp.db-shm").delete()
+        val check = openKoshariDatabase(ctx, "restore-temp.db")
+        assertEquals(egp("975.00"), LedgerStore(check).load().balanceOf("acc-cash"))
+        check.close()
+    }
+
+    @Test
+    fun `a restore does not install a ledger beside a log it cannot remove`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        db.close()
+
+        // A side file that cannot be removed, as a directory that is not empty: a ledger installed
+        // beside it would be read with another file's transactions replayed into it, so the install
+        // must not happen. It is the shared-memory file rather than the log because the kept copy
+        // does not carry a `-shm`, so the copy and the seal before the swap still succeed and this
+        // test reaches the removal guard instead of failing earlier for an unrelated reason.
+        val shm = java.io.File(dbDir(), "koshari.db-shm")
+        shm.mkdirs()
+        java.io.File(shm, "occupied").writeText("x", Charsets.UTF_8)
+        try {
+            assertFailsWith<KoshariBackup.BackupException> {
+                service.restoreFrom(db, ByteArrayInputStream(backup), null)
+            }
+        } finally {
+            java.io.File(shm, "occupied").delete()
+            shm.delete()
+        }
+
+        assertEquals(egp("975.00"), balanceOfLive(), "the live ledger was never replaced")
+        service.recoverInterruptedRestore()
+        assertEquals(egp("975.00"), balanceOfLive())
+        assertFalse(service.canUndo(), "nothing was replaced, so there is nothing to undo")
+    }
+
+    @Test
+    fun `an undo that stops before its rename leaves the live ledger and its log as they were`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        val restored = live()
+        // A write that is committed on the restored ledger and still only in its log.
+        seedExpense(restored, "10.00")
+        // A second connection is what keeps the log live across the close the undo performs: on its
+        // own, closing the last connection folds the log into the file and there is nothing to lose.
+        val other = android.database.sqlite.SQLiteDatabase.openDatabase(
+            java.io.File(dbDir(), "koshari.db").path,
+            null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
+        )
+        assertTrue(
+            java.io.File(dbDir(), "koshari.db-wal").length() > 0L,
+            "the write is in the log, not in the database file",
+        )
+
+        // The undo is stopped at its rename, after the log has been moved aside, which is the point
+        // this case has to reach: stopped any earlier, the rollback would have nothing to put back.
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_UNDO_BEFORE_REPLACE) {
+                assertTrue(
+                    java.io.File(dbDir(), "koshari.db-wal.moving").exists(),
+                    "the undo moved the log aside before its rename",
+                )
+                throw SimulatedStop()
+            }
+        }
+
+        assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(restored) }
+        service.swapFault = null
+
+        // The undo was rolled back, so the restore it would have undone is still the user's to
+        // decide: a record left at UNDOING would finish the undo at the next start instead.
+        assertTrue(service.canUndo(), "the restore the undo would have undone is still offered")
+
+        // The log is checked before any handle is closed: closing the last connection folds the log
+        // into the file and deletes it, which is the state this case has to see first.
+        assertTrue(
+            java.io.File(dbDir(), "koshari.db-wal").exists(),
+            "the log is back where the database looks for it",
+        )
+        assertFalse(
+            java.io.File(dbDir(), "koshari.db-wal.moving").exists(),
+            "nothing is left where the undo moved the log",
+        )
+        other.close()
+        assertEquals(
+            egp("465.00"),
+            balanceOfLive(),
+            "the write that was only in the log survived the failed undo",
+        )
+    }
+
+    @Test
+    fun `a restore does not run over a pending undo from the first implementation`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        val backup = backupOf(db)
+        // The dump the first implementation kept, with nothing here that can read it: it is the only
+        // copy of the ledger that version replaced, so a restore must not run over it.
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").writeText("not a backup this version can read", Charsets.UTF_8)
+
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        db.close()
+
+        assertTrue(
+            java.io.File(dir, "previous.json").exists(),
+            "the only copy of the replaced ledger is still on the device",
+        )
+        assertEquals(egp("975.00"), balanceOfLive(), "the live ledger is untouched")
+    }
+
+    @Test
+    fun `a legacy dump is put back as the live ledger when the live one is missing`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").writeText(String(backup, Charsets.UTF_8), Charsets.UTF_8)
+
+        // Nothing is live, and the dump is the only ledger there is.
+        service.recoverInterruptedRestore()
+
+        assertEquals(egp("475.00"), balanceOfLive(), "the dump is the ledger the app starts on")
+        assertFalse(dir.exists(), "the dump is gone once it is the live ledger")
+    }
+
+    @Test
+    fun `a rescue interrupted after its rename is completed, not offered as an undo`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        // As a stop between the rescue's rename and its cleanup leaves the device: the rescued
+        // ledger live, the dump it came from, and the record that says the rescue was in progress.
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").writeText(String(backup, Charsets.UTF_8), Charsets.UTF_8)
+        record(RestorePhase.RESCUING)
+
+        service.recoverInterruptedRestore()
+
+        assertFalse(service.canUndo(), "the dump held the live ledger itself, so there is nothing to undo")
+        assertEquals(egp("475.00"), balanceOfLive())
+        assertFalse(dir.exists(), "the spent dump is gone")
+
+        // The gate that proves the record was cleared rather than left behind: a restore is refused
+        // while an unfinished transition owns the files, so this one has to go through.
+        val next = source()
+        seed(next, amount = "500.00")
+        val nextBackup = backupOf(next)
+        next.close()
+        service.restoreFrom(live(), ByteArrayInputStream(nextBackup), null)
+        assertEquals(egp("475.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `a restore is refused when the ledger it replaces could not be kept`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        // The kept copy is gone between being made and the swap that depends on it. Without a copy
+        // there is nothing to undo to, so the ledger must not be replaced at all.
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_AFTER_KEEP_COPY) {
+                java.io.File(dbDir(), "restore-previous.db").delete()
+            }
+        }
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        service.swapFault = null
+
+        assertEquals(egp("975.00"), balanceOfLive(), "the live ledger was not replaced")
+        assertFalse(service.canUndo(), "nothing was replaced, so there is nothing to undo")
+    }
+
+    @Test
+    fun `a keep does not delete the kept ledger when the live path is not a database`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        // The live path is a directory, which `exists()` reports as present.
+        val livePath = java.io.File(dbDir(), "koshari.db")
+        livePath.delete()
+        livePath.mkdirs()
+        record(RestorePhase.KEEPING)
+        try {
+            assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+
+            assertTrue(
+                java.io.File(dbDir(), "restore-previous.db").exists(),
+                "the only real ledger is still there",
+            )
+        } finally {
+            livePath.delete()
+        }
+    }
+
+    @Test
+    fun `a rescue is not installed beside the log of the file that is gone`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").writeText(String(backup, Charsets.UTF_8), Charsets.UTF_8)
+        record(RestorePhase.RESCUING)
+        dbDir().mkdirs()
+
+        // A log left behind by the live file that is gone. Installed beside the rescued ledger it
+        // would be replayed into it, so the rescue removes it first.
+        val staleWal = java.io.File(dbDir(), "koshari.db-wal")
+        staleWal.writeBytes(ByteArray(4096) { 7 })
+
+        // Stopped at the instant the rescued ledger is in place: the log has to be gone already,
+        // because a stop here is followed by a start that retires the dump without looking again.
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_AFTER_RESCUE_REPLACE) {
+                assertFalse(staleWal.exists(), "the stale log is gone before the rescued ledger is installed")
+                throw SimulatedStop()
+            }
+        }
+        assertFailsWith<SimulatedStop> { service.recoverInterruptedRestore() }
+        service.swapFault = null
+
+        // The stop left the record and the dump in place, and the next start finishes the rescue.
+        service.recoverInterruptedRestore()
+
+        assertFalse(staleWal.exists(), "the stale log is gone before the rescued ledger is installed")
+        assertEquals(egp("475.00"), balanceOfLive(), "the rescued ledger is the one the app starts on")
+    }
+
+    @Test
+    fun `a converted legacy undo is finished at the next start instead of being offered twice`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        val dumpText = String(backupOf(src), Charsets.UTF_8)
+        src.close()
+
+        // The live ledger is the one the old version restored, the kept copy has already been
+        // imported from the dump, and the record says the conversion ran before the dump went.
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").writeText(dumpText, Charsets.UTF_8)
+        record(RestorePhase.MIGRATED)
+
+        service.recoverInterruptedRestore()
+
+        assertTrue(service.canUndo(), "the converted copy is the undo the old version kept")
+        assertFalse(dir.exists(), "the dump is retired before the decision is offered")
+        service.undoLastRestore(live())
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `a rescue interrupted before its rename runs again on the next start`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        // As a stop before the rescue's rename leaves the device: the dump, the record, no live
+        // ledger.
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").writeText(String(backup, Charsets.UTF_8), Charsets.UTF_8)
+        record(RestorePhase.RESCUING)
+
+        service.recoverInterruptedRestore()
+
+        assertEquals(egp("475.00"), balanceOfLive(), "the rescue ran again and put the dump back as the live ledger")
+        assertFalse(dir.exists(), "the dump is gone once it is the live ledger")
+        assertFalse(service.canUndo(), "a rescue is not a restore waiting for a decision")
+
+        // The gate that proves the retry cleared RESCUING: a restore is refused while an unfinished
+        // transition owns the files.
+        val next = source()
+        seed(next, amount = "500.00")
+        val nextBackup = backupOf(next)
+        next.close()
+        service.restoreFrom(live(), ByteArrayInputStream(nextBackup), null)
+        assertEquals(egp("475.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `a replacement waiting for a decision is not offered when the live ledger is missing`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        db.close()
+        java.io.File(dbDir(), "koshari.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        java.io.File(dbDir(), "koshari.db").delete()
+        record(RestorePhase.REPLACED)
+
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+
+        assertTrue(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger is still the only copy, so it is still there",
+        )
+        assertFalse(java.io.File(dbDir(), "koshari.db").exists(), "no empty ledger was made to open")
+    }
+
+    @Test
+    fun `keeping a restore never deletes the kept ledger before the live one is there`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        db.close()
+        java.io.File(dbDir(), "koshari.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        java.io.File(dbDir(), "koshari.db").delete()
+        record(RestorePhase.KEEPING)
+
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+
+        assertTrue(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger is the only copy, so it is not deleted",
+        )
+    }
+
+    @Test
+    fun `keeping a restore with no live ledger deletes nothing`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        val backup = backupOf(db)
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        // The kept copy is the only ledger left, and a keep is asked for directly.
+        java.io.File(dbDir(), "koshari.db").delete()
+
+        assertFailsWith<KoshariBackup.BackupException> { service.confirmRestore() }
+
+        assertTrue(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger is still the only copy, so it is not deleted",
+        )
+    }
+
+    @Test
+    fun `a rollback that finished before its record was cleared does not block the next restore`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        // A restore that rolled back and stopped before clearing its record: the staged file and the
+        // kept copy are both gone, and the live ledger is whatever was already there.
+        record(RestorePhase.REPLACING)
+        java.io.File(dbDir(), "restore-temp.db").delete()
+        java.io.File(dbDir(), "restore-previous.db").delete()
+
+        service.recoverInterruptedRestore()
+
+        assertFalse(service.canUndo(), "there is no decision to offer")
+        assertEquals(egp("475.00"), balanceOfLive(), "the live ledger is the one it already was")
+        // A restore is accepted straight away rather than refused by a record for a finished rollback.
+        service.restoreFrom(live(), ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo(), "the second restore ran and kept the ledger it replaced")
+    }
+
+    @Test
+    fun `a legacy dump that cannot be restored stops the start when it is the only ledger`() = io {
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").writeText("not a backup this version can read", Charsets.UTF_8)
+
+        // Nothing is live, so the dump is the only ledger there is.
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+
+        assertTrue(
+            java.io.File(dir, "previous.json").exists(),
+            "the only copy of the ledger is still on the device",
+        )
+        assertFalse(
+            java.io.File(dbDir(), "koshari.db").exists(),
+            "no empty ledger was created to open",
+        )
+    }
+
+    @Test
+    fun `a record carrying two phases is refused rather than guessed at`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        val backup = backupOf(db)
+        java.io.File(ctx.filesDir, "restore-journal").writeText(
+            "phase=keeping\nphase=replaced\n", Charsets.UTF_8,
+        )
+
+        assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        db.close()
+
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+        assertEquals(egp("975.00"), balanceOfLive(), "the live ledger is untouched")
+    }
+
+    @Test
+    fun `a restore says the live file changed, so a handle opened before it is not reused`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        val before = BackupService.transitions
+        val seen = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val listener: (Long) -> Unit = { count -> seen.add(count) }
+        BackupService.addTransitionListener(listener)
+        try {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        } finally {
+            BackupService.removeTransitionListener(listener)
+        }
+
+        assertTrue(
+            BackupService.transitions > before,
+            "the shell reopens the database on this count, which is what an activity recreated " +
+                "mid-restore relies on",
+        )
+        // A counter that never reaches a listener is a shell that keeps drawing through the handle
+        // the restore just replaced, so the callback is the thing under test here.
+        assertTrue(
+            seen.isNotEmpty() && seen.last() == BackupService.transitions,
+            "the registered listener was told the new count",
+        )
+    }
+
+    @Test
+    fun `recovery does nothing while a restore in this process owns the files`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        val staged = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_BEFORE_CLOSE) {
+                staged.countDown()
+                go.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+        var outcome: Result<Unit>? = null
+        val worker = Thread {
+            outcome = runCatching { service.restoreFrom(db, ByteArrayInputStream(backup), null) }
+        }
+        worker.start()
+        assertTrue(
+            staged.await(10, java.util.concurrent.TimeUnit.SECONDS),
+            "the restore reached the point where the staged file is complete",
+        )
+
+        // What the activity being created again during the restore does: recovery runs on another
+        // thread. The restore still owns the staged file, so recovery must not consume it.
+        service.recoverInterruptedRestore()
+        assertTrue(
+            java.io.File(dbDir(), "restore-temp.db").exists(),
+            "recovery left the staged file of a restore that is still running alone",
+        )
+
+        go.countDown()
+        worker.join(10_000)
+        service.swapFault = null
+        assertTrue(outcome?.isSuccess == true, "the restore finished: ${outcome?.exceptionOrNull()}")
+        assertTrue(service.canUndo(), "the ledger the restore replaced is offered")
     }
 }

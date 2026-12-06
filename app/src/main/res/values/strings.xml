@@ -180,6 +180,8 @@
     <string name="backup_restored">Restored. Your previous data is kept until you decide: keep the restored data, or undo the restore.</string>
     <string name="backup_undone">Undone. Your previous data is back.</string>
     <string name="backup_confirmed">Kept. The previous data has been deleted.</string>
+    <string name="backup_passphrase_lost">The passphrase was lost while the screen was recreated, so nothing was written. Save the backup again.</string>
+    <string name="backup_export_lost">The screen was recreated while the file was being chosen, so nothing was written. Save the backup again.</string>
     <string name="backup_failed">That did not work: %1$s</string>
     <string name="transfer_action">Transfer</string>
     <string name="transfer_title">Move money between accounts</string>

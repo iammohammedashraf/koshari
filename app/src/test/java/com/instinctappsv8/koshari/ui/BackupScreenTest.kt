@@ -10,16 +10,19 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.LaunchedEffect
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.BackupService
 import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.openKoshariDatabase
 import java.io.File
 import java.io.FileOutputStream
 import org.junit.Rule
@@ -67,6 +70,18 @@ class BackupScreenTest {
         }
     }
 
+    /**
+     * The service does blocking database and file work, and the screen calls it off the main thread;
+     * Room refuses that work on the test's main thread, so each case runs there too.
+     */
+    private fun <T> io(block: () -> T): T {
+        var outcome: Result<T>? = null
+        val worker = Thread { outcome = runCatching(block) }
+        worker.start()
+        worker.join()
+        return outcome!!.getOrThrow()
+    }
+
     private fun capture(name: String) {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         val out = File("build/reports/screenshots/$name.png")
@@ -105,21 +120,98 @@ class BackupScreenTest {
 
     @Test
     fun `restore is not offered again while a restore is waiting to be kept or undone`() {
-        val snapshot = File(ctx.filesDir, "restore-snapshot")
-        snapshot.mkdirs()
-        File(snapshot, "previous.json").writeText("{}")
+        val service = BackupService(ctx)
+        // A real restore, so the screen reads the record the service writes rather than a file this
+        // test invented: the point of the record is that a file on its own is not a pending decision.
+        val source = openKoshariDatabase(ctx)
+        val backup = java.io.ByteArrayOutputStream()
+        io { service.exportTo(source, backup, appVersion = "0.1.0-phase1") }
+        source.close()
+        io {
+            service.restoreFrom(
+                openKoshariDatabase(ctx),
+                java.io.ByteArrayInputStream(backup.toByteArray()),
+                null,
+            )
+        }
         try {
             show()
-            // The kept restore is read from the disk after the first frame, so the undo row is what
-            // says the screen has caught up.
+            // The decision is read from the disk after the first frame, so the undo row is what says
+            // the screen has caught up.
             rule.waitUntil(timeoutMillis = 10_000) {
                 rule.onAllNodesWithText(ctx.getString(R.string.backup_undo))
                     .fetchSemanticsNodes().isNotEmpty()
             }
             rule.onNodeWithText(ctx.getString(R.string.backup_restore)).assertIsNotEnabled()
         } finally {
-            snapshot.deleteRecursively()
+            io { runCatching { service.confirmRestore() } }
         }
+    }
+
+    @Test
+    fun `a picker result that arrives after recreation refuses to write a clear file`() {
+        val tester = StateRestorationTester(rule)
+        var shape: String? = null
+        // What the screen holds for a passphrase: only in memory, so recreation takes it away.
+        var passphrase = "correct horse"
+        tester.setContent {
+            val saved = rememberExportShape()
+            LaunchedEffect(Unit) {
+                if (saved.value.isEmpty()) {
+                    saved.value = ExportShape.ENCRYPTED.key
+                    passphrase = "correct horse"
+                }
+            }
+            shape = saved.value
+        }
+        rule.waitForIdle()
+        org.junit.Assert.assertEquals(ExportShape.ENCRYPTED.key, shape)
+
+        passphrase = ""
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+
+        org.junit.Assert.assertEquals(
+            "the shape of the export is not a secret, so it survives recreation",
+            ExportShape.ENCRYPTED.key,
+            shape,
+        )
+        // The screen's own handler, not the decision on its own: this is the path a picker result
+        // takes, so a write that skipped the decision would show up here.
+        var written: CharArray? = null
+        var aborted: Int? = null
+        onExportPicked(
+            uri = android.net.Uri.parse("content://documents/backup.json"),
+            shape = ExportShape.ofKey(shape),
+            passphrase = passphrase,
+            write = { _, phrase -> written = phrase },
+            abort = { aborted = it },
+        )
+        org.junit.Assert.assertNull(
+            "an encrypted export with no passphrase writes nothing",
+            written,
+        )
+        org.junit.Assert.assertEquals(R.string.backup_passphrase_lost, aborted)
+    }
+
+    @Test
+    fun `the picker result the screen handles writes a clear file the user asked for`() {
+        var written = false
+        var phrase: CharArray? = charArrayOf('x')
+        var aborted: Int? = null
+        onExportPicked(
+            uri = android.net.Uri.parse("content://documents/backup.json"),
+            shape = ExportShape.CLEAR,
+            passphrase = "",
+            write = { _, p ->
+                written = true
+                phrase = p
+            },
+            abort = { aborted = it },
+        )
+        org.junit.Assert.assertTrue("a clear export the user asked for is written", written)
+        org.junit.Assert.assertNull("a clear backup carries no passphrase", phrase)
+        org.junit.Assert.assertNull(aborted)
     }
 
     @Test

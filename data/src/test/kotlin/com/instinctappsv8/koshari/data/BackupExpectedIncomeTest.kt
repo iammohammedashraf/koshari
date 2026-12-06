@@ -146,6 +146,10 @@ class BackupExpectedIncomeTest {
             pending, appVersion = "", createdAtUtcMs = 0L, passphrase = null,
             groups = setOf(KoshariBackup.Group.DEBTS),
         )
+        // The row itself must be gone, not just its owner binding: a file that still carried a
+        // pending expected income under a selection that leaves the group out would be a selective
+        // file the restore would refuse.
+        assertFalse(text.contains("expectedIncomes"))
         assertFalse(text.contains("protectedEventOwners"))
         confirmed.close()
         pending.close()

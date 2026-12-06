@@ -4,12 +4,15 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +59,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // F-130: a restore or undo that a killed process left part way through is finished here,
+        // before anything opens the database, so the app never starts on a half-replaced or missing
+        // ledger. It throws rather than letting the app open an empty one if the state cannot be
+        // reconciled, because an empty ledger written over the bytes that are left loses them.
+        // The work runs on a worker thread because a legacy import inside it does database work
+        // Room refuses on the main thread; the main thread waits for it, because nothing may open
+        // the database before the ledger is reconciled.
+        //
+        // Known and deferred (issue #115, recorded 2026-12-06): that wait still blocks onCreate, so
+        // a slow legacy import delays the first frame and, on very slow storage, could reach an ANR.
+        // It is a responsiveness gap, not a data-loss one: the ledger is reconciled before anything
+        // opens it. The fix is a startup state that composes a recovering screen and opens the
+        // database only once recovery has finished, which needs its own strings in both locales.
+        var recoveryFailure: Throwable? = null
+        val recovery = Thread {
+            try {
+                BackupService(applicationContext).recoverInterruptedRestore()
+            } catch (t: Throwable) {
+                recoveryFailure = t
+            }
+        }
+        recovery.start()
+        recovery.join()
+        recoveryFailure?.let { throw it }
         val settingsStore = PrefsSettingsStore(applicationContext)
         KoshariNotifications.createChannels(applicationContext)
         val reminderScheduler = DailyReminderScheduler(WorkManagerReminderQueue(applicationContext))
@@ -63,6 +90,30 @@ class MainActivity : ComponentActivity() {
             // F-130: a restore replaces the database file, so the open handle is part of the state
             // and is opened again when the data underneath it changes.
             val db = remember { mutableStateOf(openKoshariDatabase(applicationContext)) }
+            // F-130: a restore or an undo replaces the file under this handle, and it can finish after
+            // the composition that started it is gone: an activity recreated during a restore gets a
+            // composition whose handle was opened on the ledger that was just replaced. The count is
+            // process-wide, so the composition that survives the recreation reopens instead.
+            DisposableEffect(Unit) {
+                val main = Handler(Looper.getMainLooper())
+                var openedAt = BackupService.transitions
+                val listener: (Long) -> Unit = { count ->
+                    // The transition runs on a background thread; the handle is swapped on the main
+                    // one, so the app never draws through a database it is closing.
+                    main.post {
+                        if (count != openedAt) {
+                            val replaced = db.value
+                            db.value = openKoshariDatabase(applicationContext)
+                            openedAt = count
+                            // The old handle is closed after the new one is open, so the app never
+                            // holds a closed database while it draws.
+                            BackupService.closeQuietly(replaced)
+                        }
+                    }
+                }
+                BackupService.addTransitionListener(listener)
+                onDispose { BackupService.removeTransitionListener(listener) }
+            }
             val store = remember(db.value) { LedgerStore(db.value) }
             val backupService = remember { BackupService(applicationContext) }
             val appVersion = remember {
@@ -95,11 +146,6 @@ class MainActivity : ComponentActivity() {
                             backupService = backupService,
                             db = db.value,
                             appVersion = appVersion,
-                            onDataReplaced = {
-                                // The service closed the handle it was given; the file it left is
-                                // the new ledger, so it is opened again rather than reused.
-                                db.value = openKoshariDatabase(applicationContext)
-                            },
                         )
                     }
                 }
