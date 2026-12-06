@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,6 +55,10 @@ fun EditAccountScreen(
     var refused by remember { mutableStateOf<List<EditAccountError>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
+
+    // Item 25: system Back does what Cancel does, and does nothing while a save is in flight, the
+    // same guard the Save button uses.
+    BackHandler(enabled = !busy) { onCancel() }
 
     LaunchedEffect(accountId) {
         try {
