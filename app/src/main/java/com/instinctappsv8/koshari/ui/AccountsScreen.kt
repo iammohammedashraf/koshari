@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +58,8 @@ fun AccountsScreen(
 ) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
+    // Item 35: the route survives recreation, so an open form is still open after a rotation.
+    var adding by rememberSaveable { mutableStateOf(false) }
     var reloads by remember { mutableStateOf(0) }
 
     // refreshKey moves when a form that wrote something closes, so the list shows what was written

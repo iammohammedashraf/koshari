@@ -2,6 +2,8 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -19,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -37,6 +40,7 @@ import kotlinx.coroutines.withContext
  * limit and the cycle days. Nothing posts until the user presses Add, and the store call runs off
  * the main thread.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddAccountScreen(
     repo: LedgerRepository,
@@ -47,12 +51,12 @@ fun AddAccountScreen(
 ) {
     val scope = rememberCoroutineScope()
     val openingCategoryName = stringResource(R.string.opening_balance_category)
-    var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf(initialKind) }
-    var opening by remember { mutableStateOf("") }
-    var limit by remember { mutableStateOf("") }
-    var statementDay by remember { mutableStateOf("") }
-    var dueDay by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf(initialKind) }
+    var opening by rememberSaveable { mutableStateOf("") }
+    var limit by rememberSaveable { mutableStateOf("") }
+    var statementDay by rememberSaveable { mutableStateOf("") }
+    var dueDay by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<AddAccountError?>(null) }
     // A double tap must not create two accounts and two opening postings.
     var submitting by remember { mutableStateOf(false) }
@@ -83,7 +87,9 @@ fun AddAccountScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Text(stringResource(R.string.account_kind_label), style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Six labels do not fit on one line at 360dp in Arabic or at a large font scale, and a Row
+        // pushes the last kinds off the screen where they cannot be reached at all. They wrap instead.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 AccountKind.CASH, AccountKind.BANK, AccountKind.WALLET,
                 AccountKind.SAVINGS, AccountKind.CARD, AccountKind.PAYLATER,
