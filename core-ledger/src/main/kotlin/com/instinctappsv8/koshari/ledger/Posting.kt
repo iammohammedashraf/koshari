@@ -19,15 +19,10 @@ fun Ledger.postOpeningBalance(
     date: LocalDate,
     createdAt: Instant,
 ): LedgerEvent {
-    // P-04: a card or pay-later account holds a liability, and the ledger stores what is owed as a
-    // negative balance. The screen asks for what is owed and negates it before it gets here, so a
-    // positive amount reaching this helper is the sign the ledger must never carry, whatever path
-    // produced it. A card that is genuinely in credit is reached by paying it, not by opening it.
-    val account = accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
-    require(!account.isLiability || amount.minor <= 0) {
-        "${account.name} is a card or pay-later account: an opening balance is what is owed, posted " +
-            "as a negative balance, got ${amount.format()}"
-    }
+    // P-04: the sign rule itself lives at the posting boundary (Ledger.validateLegs), so it holds for
+    // every path that can build an opening balance, not only for callers of this helper. This one
+    // still documents the shape the caller owes it: a card or pay-later account is posted with what
+    // is owed as a negative balance, because the ledger stores a liability that way.
     return post(
         LedgerEvent(
             id = newId(),

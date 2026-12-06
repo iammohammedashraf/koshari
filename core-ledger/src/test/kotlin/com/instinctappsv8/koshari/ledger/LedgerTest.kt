@@ -331,6 +331,27 @@ class LedgerTest {
         assertEquals(egp("-3000.00"), ledger.balanceOf(card.id))
     }
 
+    // P-04 at the posting boundary: the rule is not the helper's alone. A caller that builds the
+    // event by hand and posts it through Ledger.post is refused too, so no path can leave a card
+    // holding a positive opening balance.
+    @Test
+    fun `P-04 an opening balance built by hand is refused on a card too`() {
+        val e = assertFailsWith<IllegalArgumentException> {
+            ledger.post(
+                LedgerEvent(
+                    id = newId(), effectiveDate = day1, createdAt = tLater(),
+                    kind = EventKind.OPENING_BALANCE, groupId = newId(),
+                    legs = listOf(
+                        LedgerLeg(id = newId(), accountId = card.id, amount = egp("3000.00")),
+                        LedgerLeg(id = newId(), categoryId = opening.id, amount = egp("-3000.00")),
+                    ),
+                ),
+            )
+        }
+        assertTrue(e.message!!.contains("card or pay-later"))
+        assertEquals(Money.zero(Currency.EGP), ledger.balanceOf(card.id))
+    }
+
     private fun egp(amount: String): Money = Money.ofMajor(amount, Currency.EGP)
 }
 
