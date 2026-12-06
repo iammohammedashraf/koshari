@@ -1,13 +1,12 @@
 package com.instinctappsv8.koshari.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.os.Looper
-import android.view.View
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
@@ -16,17 +15,19 @@ import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -37,11 +38,19 @@ import org.robolectric.annotation.GraphicsMode
  * The ledger is the same in every render: CIB at 10,000.00, Cash at 500.00 and a Visa card, with a
  * Food expense category and an Adjustment category. The account chips therefore carry real figures,
  * which is what shows whether the money text sits inside its chip in Arabic.
+ *
+ * Each render waits for the seeded account to appear before it captures, and fails if it never
+ * does: a screenshot of a form that has not finished loading proves nothing. The date is asserted as
+ * text as well as drawn, because the defect the renders found was a date, and a picture of it is not
+ * a check.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class Slice1ScreensScreenshotTest {
+
+    @get:Rule
+    val rule = createComposeRule()
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
@@ -68,47 +77,43 @@ class Slice1ScreensScreenshotTest {
         return s to card.id
     }
 
-    private fun render(name: String, screen: @androidx.compose.runtime.Composable () -> Unit) {
-        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
-        activity.setContent {
+    /** Draws the screen and waits until the seeded ledger is on it. */
+    private fun show(screen: @androidx.compose.runtime.Composable () -> Unit, expect: String) {
+        rule.setContent {
             MaterialTheme {
                 Surface { screen() }
             }
         }
-        repeat(30) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
+        // Substring, because a chip draws the account name and its balance as one line of text.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(expect, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        val view: View = activity.window.decorView
-        val width = 1080
-        val height = 1700
-        view.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-        )
-        view.layout(0, 0, width, height)
-        shadowOf(Looper.getMainLooper()).idle()
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
+    }
+
+    private fun capture(name: String) {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         val out = File("build/reports/screenshots/$name.png")
         out.parentFile?.mkdirs()
-        FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        FileOutputStream(out).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         check(out.length() > 0) { "screenshot $name was not written" }
     }
 
     private fun transfer(name: String) {
         val (repo, _) = seeded()
-        render(name) { TransferScreen(repo = repo, onSaved = {}, onCancel = {}) }
+        show({ TransferScreen(repo = repo, onSaved = {}, onCancel = {}) }, "CIB")
+        capture(name)
     }
 
     private fun reconcile(name: String) {
         val (repo, _) = seeded()
-        render(name) { ReconcileScreen(repo = repo, onSaved = {}, onCancel = {}) }
+        show({ ReconcileScreen(repo = repo, onSaved = {}, onCancel = {}) }, "CIB")
+        capture(name)
     }
 
     private fun editAccount(name: String) {
         val (repo, cardId) = seeded()
-        render(name) { EditAccountScreen(repo = repo, accountId = cardId, onSaved = {}, onCancel = {}) }
+        show({ EditAccountScreen(repo = repo, accountId = cardId, onSaved = {}, onCancel = {}) }, "Visa")
+        capture(name)
     }
 
     @Test
@@ -134,4 +139,34 @@ class Slice1ScreensScreenshotTest {
     @Test
     @Config(qualifiers = "ar-rEG")
     fun edit_account_arabic() = editAccount("slice1-edit-account-ar")
+
+    @Test
+    @Config(qualifiers = "ar-rEG")
+    fun the_arabic_date_is_localised_and_uses_arabic_indic_digits() {
+        val (repo, _) = seeded()
+        show({ TransferScreen(repo = repo, onSaved = {}, onCancel = {}) }, "CIB")
+        val expected = EntryFlow.dateLabel(localDate(Instant.now()), Locale("ar"), arabicDigits = true)
+        assertTrue(
+            "the transfer form does not show the Arabic date $expected",
+            rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty(),
+        )
+        // The same day drawn as an ISO string would be Western digits, which is what the renders
+        // caught and this holds shut.
+        assertTrue(
+            "the date is still the ISO string",
+            rule.onAllNodesWithText(localDate(Instant.now()).toString()).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG")
+    fun the_arabic_reconcile_date_is_localised_too() {
+        val (repo, _) = seeded()
+        show({ ReconcileScreen(repo = repo, onSaved = {}, onCancel = {}) }, "CIB")
+        val expected = EntryFlow.dateLabel(localDate(Instant.now()), Locale("ar"), arabicDigits = true)
+        assertTrue(
+            "the reconcile form does not show the Arabic date $expected",
+            rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
 }
