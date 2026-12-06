@@ -43,6 +43,16 @@ class ConvertersTest {
     }
 
     @Test
+    fun `a wallet phone number round trips and an absent one stays null`() {
+        val wallet = Account("acc-w", "Vodafone Cash", AccountKind.WALLET, phoneNumber = "0100 123 4567")
+        assertEquals(wallet, wallet.toEntity().toModel())
+        assertEquals("0100 123 4567", wallet.toEntity().phoneNumber)
+        val plain = Account("acc-c", "Cash", AccountKind.CASH)
+        assertNull(plain.toEntity().phoneNumber)
+        assertNull(plain.toEntity().toModel().phoneNumber)
+    }
+
+    @Test
     fun `category round trip keeps parent and spending flag`() {
         val parent = Category("cat-p", "Food", CategoryKind.EXPENSE)
         val child = Category("cat-c", "Fast food", CategoryKind.EXPENSE, parentId = "cat-p")

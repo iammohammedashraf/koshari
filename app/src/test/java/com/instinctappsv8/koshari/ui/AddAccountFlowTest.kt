@@ -46,10 +46,11 @@ class AddAccountFlowTest {
         limit: String = "",
         statementDay: String = "",
         dueDay: String = "",
+        phone: String = "",
     ) = AddAccountFlow.submit(
         repo = s, name = name, kind = kind, openingBalanceText = opening,
         creditLimitText = limit, statementDayText = statementDay, dueDayText = dueDay,
-        today = today, createdAt = t,
+        today = today, createdAt = t, phoneNumberText = phone,
     )
 
     @Test
@@ -71,6 +72,39 @@ class AddAccountFlowTest {
         assertEquals(1, after.categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
         val cash = after.accounts.values.first { it.name == "Cash" }
         assertEquals(egp("500"), after.balanceOf(cash.id))
+    }
+
+    /** F-005: a mobile wallet keeps the number the user typed, exactly as typed. */
+    @Test
+    fun a_wallet_keeps_its_phone_number() {
+        val s = store()
+        val outcome = submit(s, name = "Vodafone Cash", kind = AccountKind.WALLET, phone = " 0100 123 4567 ")
+        assertTrue(outcome is AddAccountOutcome.Created)
+        val id = (outcome as AddAccountOutcome.Created).account.id
+        // Trimmed, not reformatted: a plain text field does not impose a shape on the number.
+        assertEquals("0100 123 4567", s.load().accounts.getValue(id).phoneNumber)
+    }
+
+    /** A blank phone number is absent, and the number never becomes a posting. */
+    @Test
+    fun a_wallet_with_no_phone_number_stores_none() {
+        val s = store()
+        val outcome = submit(s, name = "Vodafone Cash", kind = AccountKind.WALLET, phone = "   ")
+        val created = (outcome as AddAccountOutcome.Created).account
+        assertNull(s.load().accounts.getValue(created.id).phoneNumber)
+        assertTrue(s.load().events.isEmpty(), "a phone number posts nothing")
+    }
+
+    /**
+     * The number belongs to a mobile wallet, so another kind does not carry one even when the caller
+     * hands one over. The screen does not offer the field for those kinds; this is the logic half.
+     */
+    @Test
+    fun a_bank_does_not_carry_a_phone_number() {
+        val s = store()
+        val outcome = submit(s, name = "CIB", kind = AccountKind.BANK, phone = "01001234567")
+        val created = (outcome as AddAccountOutcome.Created).account
+        assertNull(s.load().accounts.getValue(created.id).phoneNumber)
     }
 
     @Test

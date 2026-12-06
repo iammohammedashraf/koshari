@@ -60,6 +60,7 @@
     <string name="add_account_title">حساب جديد</string>
     <string name="account_name_label">اسم الحساب</string>
     <string name="account_kind_label">النوع</string>
+    <string name="account_phone_label">رقم هاتف المحفظة</string>
     <string name="opening_balance_label">الرصيد الافتتاحي (جنيه)</string>
     <string name="credit_limit_label">حد البطاقة (جنيه)</string>
     <string name="statement_day_label">يوم كشف الحساب</string>

@@ -58,6 +58,7 @@ fun AddAccountScreen(
     var limit by rememberSaveable { mutableStateOf("") }
     var statementDay by rememberSaveable { mutableStateOf("") }
     var dueDay by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<AddAccountError?>(null) }
     // A double tap must not create two accounts and two opening postings.
     var submitting by remember { mutableStateOf(false) }
@@ -70,6 +71,8 @@ fun AddAccountScreen(
     // matching AddAccountFlow so the form never offers a field the logic ignores.
     val carriesCycle = kind == AccountKind.CARD || kind == AccountKind.PAYLATER
     val takesLimit = kind == AccountKind.CARD
+    // F-005: the number belongs to a mobile wallet, so only a wallet is asked for one.
+    val takesPhone = kind == AccountKind.WALLET
 
     Column(
         // The keyboard is an overlay on Android 15 and 16 (edge-to-edge is enforced at targetSdk
@@ -105,6 +108,15 @@ fun AddAccountScreen(
                     label = { Text(stringResource(kindLabel(option))) },
                 )
             }
+        }
+        if (takesPhone) {
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it; error = null },
+                singleLine = true,
+                label = { Text(stringResource(R.string.account_phone_label)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         OutlinedTextField(
             value = opening,
@@ -153,6 +165,7 @@ fun AddAccountScreen(
                     val typedLimit = limit
                     val typedStatement = statementDay
                     val typedDue = dueDay
+                    val typedPhone = phone
                     scope.launch {
                         val outcome = withContext(Dispatchers.IO) {
                             AddAccountFlow.submit(
@@ -163,6 +176,7 @@ fun AddAccountScreen(
                                 creditLimitText = typedLimit,
                                 statementDayText = typedStatement,
                                 dueDayText = typedDue,
+                                phoneNumberText = typedPhone,
                                 today = today,
                                 createdAt = Instant.now(),
                                 openingCategoryName = openingCategoryName,

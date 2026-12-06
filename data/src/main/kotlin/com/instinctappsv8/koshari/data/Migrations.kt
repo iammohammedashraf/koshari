@@ -163,6 +163,21 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+/**
+ * F-005: a mobile wallet's phone number.
+ *
+ * The column is nullable and nothing is backfilled: an account written before this migration has no
+ * phone number, which is a real state rather than a missing value, so every existing row keeps every
+ * value it had and gains an empty column. The number is a label the user types; it posts nothing.
+ *
+ * The DDL matches the exported 11.json.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `account` ADD COLUMN `phone_number` TEXT DEFAULT NULL")
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 /**
  * D-028: one canonical opening-balance category per database, enforced by the database.
@@ -219,5 +234,5 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 val KOSHARI_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-    MIGRATION_8_9, MIGRATION_9_10,
+    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
 )

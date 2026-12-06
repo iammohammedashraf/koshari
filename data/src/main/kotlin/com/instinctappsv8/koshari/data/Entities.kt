@@ -25,6 +25,8 @@ data class AccountEntity(
     val archived: Boolean = false,
     @ColumnInfo(name = "statement_day") val statementDay: Int? = null,
     @ColumnInfo(name = "due_day") val dueDay: Int? = null,
+    /** F-005: a mobile wallet's phone number, as typed; null when the account has none. */
+    @ColumnInfo(name = "phone_number") val phoneNumber: String? = null,
 )
 
 @Entity(

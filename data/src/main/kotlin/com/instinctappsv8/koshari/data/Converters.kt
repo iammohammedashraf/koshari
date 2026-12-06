@@ -28,6 +28,7 @@ fun Account.toEntity(openingEventId: String? = null): AccountEntity = AccountEnt
     archived = archived,
     statementDay = statementDay,
     dueDay = dueDay,
+    phoneNumber = phoneNumber,
 )
 
 fun AccountEntity.toModel(): Account {
@@ -43,6 +44,7 @@ fun AccountEntity.toModel(): Account {
         archived = archived,
         statementDay = statementDay,
         dueDay = dueDay,
+        phoneNumber = phoneNumber,
     )
 }
 
