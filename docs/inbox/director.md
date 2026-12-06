@@ -986,7 +986,7 @@ The Owner's longer-term product direction is to let users migrate from other per
 
 The GPT integrated into Instinct is promoted to a technical-partner role within Instinct's engineering workflow. It may contribute to technical planning, architecture and implementation analysis, challenging proposals, debugging, test design and self-review; Instinct remains accountable for implementation, verification and delivery.
 
-This is a separate role from ChatGPT as Project Director. It does not make the Instinct-linked GPT an independent reviewer, final approver or merge authority, and it does not grant new GitHub, account or repository permissions. Gemini remains the sole approved independent reviewer and its exact-final-head verdict remains mandatory. D-002 and D-012 continue to govern the distinct ChatGPT review-only role; this entry does not alter that role.
+This is a separate role from ChatGPT as Project Director. It does not make the Instinct-linked GPT an independent reviewer, final approver or merge authority, and it does not grant new GitHub, account or repository permissions. Gemini remains the sole approved reviewer and its exact-final-head verdict remains mandatory. D-002 and D-012 continue to govern the distinct ChatGPT review-only role; this entry does not alter that role.
 
 ### 5. Restricted, opt-in CodeRabbit fix proposals
 
@@ -994,7 +994,7 @@ The Owner approves limited, opt-in CodeRabbit fix proposals for bounded, low-ris
 
 Do not use CodeRabbit autofix for money calculations, ledger corrections, debt settlement/write-off, database migrations, backup/restore, encryption, authentication, privacy or security-sensitive code. Do not widen CodeRabbit's installation scope or permissions, enable paid/usage-based activity, or enable broad automatic finishing-touch behaviour. If the supported configuration cannot enforce this boundary without additional permission or a broader write capability, leave autofix disabled and report the limitation to the Director.
 
-This is a narrow Owner-approved exception to the earlier no-autofix/no-code-writing exclusions in D-035 and D-036; all other CodeRabbit restrictions and its advisory-only status remain unchanged. Gemini remains the only mandatory independent reviewer.
+This is a narrow Owner-approved exception to the earlier no-autofix/no-code-writing exclusions in D-035 and D-036; all other CodeRabbit restrictions and its advisory-only status remain unchanged. Gemini remains the only mandatory reviewer.
 
 ### 6. AI-tool permission assessment delegated to the Director
 
