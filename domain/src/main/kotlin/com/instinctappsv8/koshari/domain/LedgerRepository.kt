@@ -31,6 +31,22 @@ interface LedgerRepository {
 
     fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap())
 
+    /**
+     * D-037: inserts [build]'s categories only when the ledger holds none, as one step.
+     *
+     * The emptiness test and the insert have to be one operation. Two startup workers that both
+     * read an empty table would otherwise each write a full set with distinct ids, and the user
+     * would end up with two of every default and no launch afterwards to repair it. This default
+     * keeps the shape for repositories that cannot transact; [com.instinctappsv8.koshari.data.LedgerStore]
+     * overrides it with a single Room transaction, which is what production uses.
+     */
+    fun seedCategoriesIfEmpty(build: () -> List<Category>): List<Category> {
+        if (load().categories.isNotEmpty()) return emptyList()
+        val categories = build()
+        saveCategories(categories)
+        return categories
+    }
+
     /** F-001 edit: renames one account. Nothing else about it changes, and no event is touched. */
     fun setAccountName(accountId: String, name: String): Unit =
         throw UnsupportedOperationException("setAccountName is not supported by this repository")

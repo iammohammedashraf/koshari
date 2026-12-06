@@ -14,6 +14,8 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.settings.PrefsSettingsStore
 import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +55,7 @@ class AppShellTest {
                     KoshariApp(
                         repo = repo(),
                         defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
                         settingsStore = s,
                     )
                 }
@@ -73,5 +76,38 @@ class AppShellTest {
         render(onboardingDone = true)
         rule.onNodeWithText(ctx.getString(R.string.onboarding_title)).assertDoesNotExist()
         rule.onNodeWithText(ctx.getString(R.string.nav_statements)).assertExists()
+    }
+
+    /**
+     * D-037's seed runs after onboarding, so a first run holds no categories while the onboarding is
+     * on screen and the full set once it is finished. Seeded before onboarding, as it was, this test
+     * fails on the first assertion: the categories would already be in the ledger.
+     */
+    @Test
+    fun the_default_categories_are_seeded_only_once_the_onboarding_finishes() {
+        val repo = repo()
+        val s = store(onboardingDone = false)
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    KoshariApp(
+                        repo = repo,
+                        defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
+                        settingsStore = s,
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText(ctx.getString(R.string.onboarding_title)).assertExists()
+        assertTrue(
+            "nothing may be seeded while the onboarding is still on screen",
+            repo.load().categories.isEmpty(),
+        )
+
+        s.finishOnboarding()
+        rule.waitUntil(timeoutMillis = 20_000) { repo.load().categories.size == 17 }
+        assertEquals(17, repo.load().categories.size)
     }
 }

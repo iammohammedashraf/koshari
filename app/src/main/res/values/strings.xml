@@ -289,4 +289,22 @@
     <string name="debt_err_amount_positive">The amount must be more than zero.</string>
     <string name="debt_err_account">Choose the account the money moved through.</string>
     <string name="debt_err_refused">That could not be saved. Nothing was recorded; check the amount and the account.</string>
+    <!-- D-037: the default category set, seeded on first run only. -->
+    <string name="default_category_groceries">Groceries</string>
+    <string name="default_category_restaurants">Restaurants</string>
+    <string name="default_category_transport">Transport</string>
+    <string name="default_category_bills">Bills</string>
+    <string name="default_category_rent">Rent</string>
+    <string name="default_category_phone_internet">Phone and internet</string>
+    <string name="default_category_health">Health</string>
+    <string name="default_category_education">Education</string>
+    <string name="default_category_clothing">Clothing</string>
+    <string name="default_category_home">Home</string>
+    <string name="default_category_gifts">Gifts and occasions</string>
+    <string name="default_category_entertainment">Entertainment</string>
+    <string name="default_category_other_expense">Other</string>
+    <string name="default_category_salary">Salary</string>
+    <string name="default_category_self_employment">Self-employment</string>
+    <string name="default_category_gifts_received">Gifts</string>
+    <string name="default_category_other_income">Other</string>
 </resources>

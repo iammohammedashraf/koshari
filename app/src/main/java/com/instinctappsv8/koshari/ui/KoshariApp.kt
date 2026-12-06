@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.SeedDefaultAccount
+import com.instinctappsv8.koshari.domain.SeedDefaultCategories
 import com.instinctappsv8.koshari.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,6 +37,7 @@ import kotlinx.coroutines.withContext
 fun KoshariApp(
     repo: LedgerRepository,
     defaultCashAccountName: String,
+    defaultCategoryNames: (com.instinctappsv8.koshari.domain.DefaultCategory) -> String,
     settingsStore: SettingsStore,
     onLanguageChanged: () -> Unit = {},
     backupService: com.instinctappsv8.koshari.data.BackupService? = null,
@@ -57,11 +59,23 @@ fun KoshariApp(
     // Bumped when a form that wrote something closes, so the account list re-reads the ledger.
     var dataVersion by remember { mutableStateOf(0) }
     var seeded by remember { mutableStateOf(false) }
+    var categoriesSeeded by remember { mutableStateOf(false) }
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { SeedDefaultAccount(repo)(defaultCashAccountName) }
         seeded = true
+    }
+
+    // D-037: the default category set, seeded after onboarding finishes so the names are in the
+    // language the user chose there. Seeding before it would fix the names in the language the app
+    // happened to start in, and the seed never runs again, so an Arabic first run that began in
+    // English would keep English category names for good.
+    LaunchedEffect(settings.onboardingDone) {
+        if (settings.onboardingDone) {
+            withContext(Dispatchers.IO) { SeedDefaultCategories(repo)(defaultCategoryNames) }
+            categoriesSeeded = true
+        }
     }
 
     if (!settings.onboardingDone) {
@@ -183,7 +197,9 @@ fun KoshariApp(
         },
     ) { inner ->
         Box(modifier = Modifier.fillMaxSize().padding(inner)) {
-            if (seeded) {
+            // Both seeds, not just the account one: a form that loads categories once would capture
+            // an empty set if it opened while the category seed was still running.
+            if (seeded && categoriesSeeded) {
                 when (tab) {
                     0 -> AccountsScreen(
                         repo = repo,

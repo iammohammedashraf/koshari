@@ -24,6 +24,7 @@ import com.instinctappsv8.koshari.data.BackupService
 import com.instinctappsv8.koshari.data.openKoshariDatabase
 import com.instinctappsv8.koshari.notifications.KoshariNotifications
 import com.instinctappsv8.koshari.reminders.DailyReminderScheduler
+import com.instinctappsv8.koshari.ui.DefaultCategoryNames
 import com.instinctappsv8.koshari.reminders.WorkManagerReminderQueue
 import com.instinctappsv8.koshari.settings.PrefsSettingsStore
 import com.instinctappsv8.koshari.settings.SettingsLocales
@@ -138,6 +139,7 @@ class MainActivity : ComponentActivity() {
                         KoshariApp(
                             repo = store,
                             defaultCashAccountName = getString(R.string.default_cash_account),
+                            defaultCategoryNames = DefaultCategoryNames.resolver(this@MainActivity),
                             settingsStore = settingsStore,
                             onLanguageChanged = {
                                 SettingsLocales.apply(applicationContext, settings.language)

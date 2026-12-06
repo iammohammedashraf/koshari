@@ -289,4 +289,22 @@
     <string name="debt_err_amount_positive">يجب أن يكون المبلغ أكبر من صفر.</string>
     <string name="debt_err_account">اختر الحساب الذي مرّ منه المبلغ.</string>
     <string name="debt_err_refused">تعذر الحفظ. لم يُسجل شيء؛ تحقق من المبلغ والحساب.</string>
+    <!-- D-037: the default category set, seeded on first run only. -->
+    <string name="default_category_groceries">بقالة</string>
+    <string name="default_category_restaurants">مطاعم</string>
+    <string name="default_category_transport">مواصلات</string>
+    <string name="default_category_bills">فواتير</string>
+    <string name="default_category_rent">إيجار</string>
+    <string name="default_category_phone_internet">موبايل وإنترنت</string>
+    <string name="default_category_health">صحة</string>
+    <string name="default_category_education">تعليم</string>
+    <string name="default_category_clothing">ملابس</string>
+    <string name="default_category_home">البيت</string>
+    <string name="default_category_gifts">هدايا ومناسبات</string>
+    <string name="default_category_entertainment">ترفيه</string>
+    <string name="default_category_other_expense">أخرى</string>
+    <string name="default_category_salary">راتب</string>
+    <string name="default_category_self_employment">عمل حر</string>
+    <string name="default_category_gifts_received">هدايا</string>
+    <string name="default_category_other_income">أخرى</string>
 </resources>

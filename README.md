@@ -101,6 +101,9 @@ The instrumented lanes need KVM and an emulator image:
 gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
 ```
 
+When the smoke lane fails, a final step prints the instrumented test results into the job log, so a
+red run names its failing test instead of only pointing at an artifact.
+
 `ci/motion-lane.sh` and `ci/benchmark.sh` are the API 36 lanes. They are path-scoped and
 non-blocking, and their frame numbers are diagnostic, never a smoothness claim. The motion lane
 counts the retries its keyboard step needs, prints each one with the window focus it happened at, and
