@@ -40,8 +40,9 @@ import org.robolectric.annotation.Config
  * than calling the screen's callback, because the defect was that nothing was registered to receive
  * it.
  *
- * The `!submitting` guard on the handler is the same guard the Cancel button already carries, so it is
- * not re-asserted here: the button's own enabled state is covered where the forms are tested.
+ * The handler stays enabled and swallows the press while a write is in flight. Disabling it instead
+ * lets the press reach the host, which closes the screen mid-write, so the in-flight case is asserted
+ * below rather than left to the Cancel button's own enabled state.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
