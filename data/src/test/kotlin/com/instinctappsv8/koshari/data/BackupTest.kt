@@ -3,6 +3,7 @@ package com.instinctappsv8.koshari.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.domain.SeedDefaultCategories
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
@@ -365,6 +366,33 @@ class BackupTest {
         }
         assertTrue(e.message!!.contains("unsupported cipher"))
         assertEquals(0, target.accountDao().count())
+        source.close(); target.close()
+    }
+
+    /**
+     * D-037: the seeded default set cannot be duplicated by a restore.
+     *
+     * A first run seeds the categories, and a restore carries categories, so the question is whether
+     * restoring over a seeded ledger could leave two copies of each. It cannot, and the reason is the
+     * empty-target guard below: a target that holds only the seeded set is refused, so nothing merges
+     * and nothing duplicates. The app-level restore swaps in a fresh file, which is empty for the same
+     * reason, so neither route can pair a seeded ledger with a second set.
+     */
+    @Test
+    fun `a target holding only the seeded default categories refuses a restore instead of duplicating them`() {
+        val source = newDb()
+        SeedDefaultCategories(LedgerStore(source))({ it.name })
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+
+        val target = newDb()
+        SeedDefaultCategories(LedgerStore(target))({ it.name })
+        assertEquals(17, target.categoryDao().count())
+
+        val e = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(backup, null, target)
+        }
+        assertTrue(e.message!!.contains("must be empty"))
+        assertEquals(17, target.categoryDao().count())
         source.close(); target.close()
     }
 

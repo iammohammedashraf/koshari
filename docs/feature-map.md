@@ -1,8 +1,8 @@
 # Koshari Phase 1 feature map
 
-As of `main` at `fd36762` (6 December 2026), plus the rows this change advances: F-060, F-061 and
-F-063 gain their screens in debts journey A2, and F-062 gains the hub's overdue flag while its
-history surface waits for A3. Every row below describes what exists in that tree. Nothing is
+As of `main` at `0c51985` (6 December 2026), plus the rows this change touches: F-041 records that
+the Owner's ruling replaced its nested default subcategories with the flat default category set D-037
+records, which is built in this change. Every row below describes what exists in that tree. Nothing is
 inferred from a roadmap, a commit message or an intention.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new). The 7 LATER and 11 OUT rows are out of scope and are not listed.
@@ -50,7 +50,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-033 | Per-transaction paid-via account (pay-later parent) | IN* | Partial | AddCardPurchase UseCases.kt:386; liability posting in Posting.kt; CardStatements.kt | - | No paid-via selector in any form. | none stated |
 | F-034 | Notes, auto category suggestion, auto icon by name | IN | Not started | No suggestion or icon-scoring code in main | - | Notes exist only as a field where the engine needs one; the suggestion behaviour does not exist. | none stated |
 | F-040 | Category tree, colour, icon, reorder | IN | Partial | AddCategory UseCases.kt:192; CategoryKind; Categories in Model.kt | - | No category screen, no tree editing, no reorder. | none stated |
-| F-041 | Default subcategory seed | IN | Not started | Held by Owner instruction | - | Deliberately not built. Do not start without a new instruction. | none stated |
+| F-041 | Default subcategory seed | IN | Not started | Held by Owner instruction; superseded for 1.0 by D-037, which ships a flat default category set (thirteen expense, four income, Arabic and English names, first run only) in `domain/DefaultCategories.kt`, `domain/SeedDefaultCategories.kt` and `ui/DefaultCategoryNames.kt`, tested by `SeedDefaultCategoriesTest.kt` | `SeedDefaultCategoriesTest.kt`, `BackupTest.kt` | Nested default subcategories are deliberately not built, and D-037 replaces this feature with the flat set rather than extending it. The flat set is not a pack feature, so it has no row of its own here. | none stated |
 | F-042 | Budgets by category, monthly or custom period | IN* | Partial | Budgets.kt | BudgetsTest.kt | No budget screen. | none stated |
 | F-043 | Roll-over of unused budget | IN* | Partial | Budgets.kt | BudgetsTest.kt | Roll-over behaviour not confirmed as implemented; unverified. | none stated |
 | F-044 | Budget pacing and safe-to-spend daily allowance | IN* | Partial | Budgets.kt; Outlook.kt reserve logic | - | No pacing surface; the daily allowance is not a user-visible number yet. | none stated |
@@ -116,6 +116,6 @@ These two rows are Koshari's own additions. They are not rows in the pack's inve
 
 - Debts journey A1 converges on `docs/03-architecture.md` 3.3 rather than redefining it. Its `person | id, name, folder` is the `person` table, and the receivable's `person_id` and `due_date` are columns on `debt`; the pack's rows stay the authority and this map records what exists against them. 3.3's `status` is derived from the outstanding amount (closed when nothing is owed, open otherwise) rather than stored, so it can never disagree with the money after a correction reopens a balance.
 
-- Two rows record a hold rather than a plan: F-041 (default subcategory seed) is held pending a new Owner instruction, and F-127 (customisable bottom navigation) is held by D-020, which keeps the temporary Accounts and Statements navigation.
+- Two rows record a hold rather than a plan: F-041 (default subcategory seed) is held pending a new Owner instruction, and the Owner's ruling of 6 December 2026 replaced what it asked for with the flat default category set D-037 records, so it stays not started and is not planned; F-127 (customisable bottom navigation) is held by D-020, which keeps the temporary Accounts and Statements navigation.
 
 - This is a status document, not a schedule. It states what exists; sequencing is ruled separately.

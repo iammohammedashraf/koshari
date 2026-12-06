@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.SeedDefaultAccount
+import com.instinctappsv8.koshari.domain.SeedDefaultCategories
 import com.instinctappsv8.koshari.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,6 +37,7 @@ import kotlinx.coroutines.withContext
 fun KoshariApp(
     repo: LedgerRepository,
     defaultCashAccountName: String,
+    defaultCategoryNames: (com.instinctappsv8.koshari.domain.DefaultCategory) -> String,
     settingsStore: SettingsStore,
     onLanguageChanged: () -> Unit = {},
     backupService: com.instinctappsv8.koshari.data.BackupService? = null,
@@ -60,7 +62,11 @@ fun KoshariApp(
 
     // D-019: one cash account on a fresh install, nothing else. Off the main thread, once.
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { SeedDefaultAccount(repo)(defaultCashAccountName) }
+        withContext(Dispatchers.IO) {
+            SeedDefaultAccount(repo)(defaultCashAccountName)
+            // D-037: the default category set, first run only.
+            SeedDefaultCategories(repo)(defaultCategoryNames)
+        }
         seeded = true
     }
 

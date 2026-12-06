@@ -53,6 +53,7 @@ class AppShellTest {
                     KoshariApp(
                         repo = repo(),
                         defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
                         settingsStore = s,
                     )
                 }
