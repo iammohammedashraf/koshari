@@ -84,16 +84,24 @@ private fun zeroEgp(): Money = Money.zero(Currency.EGP)
  */
 fun Ledger.accountHistory(accountId: String, period: ReportPeriod? = null): AccountHistory {
     require(accountId in accounts) { "unknown account $accountId" }
+    // Read once: the reversal set is a snapshot of the whole ledger, so copying it per row would
+    // make a long history cost rows times reversed events.
+    val reversedIds = persistedReversedEventIds
     val rows = events
         .filter { event -> event.legs.any { it.accountId == accountId } }
         .filter { event -> period == null || event.effectiveDate in period }
-        .map { event -> event.toRow(accountId, persistedReversedEventIds) }
+        .map { event -> event.toRow(accountId, reversedIds) }
         .sortedWith(
             compareByDescending<AccountTransaction> { it.date }
                 .thenByDescending { it.createdAt }
                 .thenByDescending { it.eventId },
         )
-    val net = rows.fold(zeroEgp()) { acc, row -> acc + row.amount }
+    // Summed in the ledger's own event order rather than in display order. The ledger never lets a
+    // running balance leave the representable range, so an event that nets to zero for this account
+    // cannot make the total overflow by being added before the event that offsets it.
+    val net = events
+        .filter { event -> period == null || event.effectiveDate in period }
+        .fold(zeroEgp()) { acc, event -> acc + event.accountDelta(accountId) }
     return AccountHistory(accountId, period, rows, net, balanceThrough(accountId, period?.to))
 }
 
@@ -103,21 +111,33 @@ fun Ledger.accountHistory(accountId: String, period: ReportPeriod? = null): Acco
  * Computed from the events rather than from the cached balance, because a period that ends in the
  * past has no cached balance: the cache is today's.
  */
-fun Ledger.balanceThrough(accountId: String, through: LocalDate? = null): Money =
-    events
+fun Ledger.balanceThrough(accountId: String, through: LocalDate? = null): Money {
+    require(accountId in accounts) { "unknown account $accountId" }
+    // Per event, then across events, the same boundaries rebuildBalance uses: an event whose legs
+    // net to zero for this account must not overflow by being flattened into one running sum.
+    return events
         .filter { event -> through == null || !event.effectiveDate.isAfter(through) }
-        .flatMap { event -> event.legs }
-        .filter { it.accountId == accountId }
-        .fold(zeroEgp()) { acc, leg -> acc + leg.amount }
+        .fold(zeroEgp()) { acc, event -> acc + event.accountDelta(accountId) }
+}
+
+/** The account's own side of one event, netted inside the event so a zero-net event adds nothing. */
+private fun LedgerEvent.accountDelta(accountId: String): Money =
+    legs.filter { it.accountId == accountId }.fold(zeroEgp()) { acc, leg -> acc + leg.amount }
 
 private fun LedgerEvent.toRow(accountId: String, reversedIds: Set<String>): AccountTransaction {
     val mine = legs.filter { it.accountId == accountId }
     val amount = mine.fold(zeroEgp()) { acc, leg -> acc + leg.amount }
     val categories = legs.mapNotNull { it.categoryId }.distinct()
     val otherAccounts = legs.mapNotNull { it.accountId }.filter { it != accountId }.distinct()
+    // An adjustment only moves this account and its reason category is a label, not a counterpart,
+    // so it reads as nothing on the other side even though the ledger records a category leg for it.
+    // One category is the counterpart even when several accounts paid, because a split paid from two
+    // accounts is still spending on that category; a transfer carries no category and falls through
+    // to the account on the other end.
     val other = when {
+        kind == EventKind.ADJUSTMENT -> OtherSide.None
         categories.size > 1 -> OtherSide.Split(categories.size)
-        categories.size == 1 && otherAccounts.isEmpty() -> OtherSide.Category(categories.single())
+        categories.size == 1 -> OtherSide.Category(categories.single())
         otherAccounts.size == 1 -> OtherSide.Account(otherAccounts.single())
         otherAccounts.size > 1 -> OtherSide.Split(otherAccounts.size)
         else -> OtherSide.None

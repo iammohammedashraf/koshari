@@ -144,4 +144,57 @@ class AccountHistoryTest {
         val l = ledger()
         assertFailsWith<IllegalArgumentException> { l.accountHistory("acc-ghost") }
     }
+
+    @Test
+    fun `a shared-account expense names the category, not the other paying account`() {
+        val l = ledger()
+        l.postSplitExpense(
+            accountParts = listOf(SplitPart(cash.id, egp("150.00")), SplitPart(bank.id, egp("250.00"))),
+            categoryParts = listOf(SplitPart(food.id, egp("400.00"))),
+            date = LocalDate.of(2026, 12, 5),
+            createdAt = t(),
+        )
+
+        val row = l.accountHistory(cash.id).rows.first()
+        assertEquals(egp("-150.00"), row.amount, "the account's own side of a shared expense")
+        assertEquals(
+            OtherSide.Category(food.id),
+            row.other,
+            "money spent on food is spending, not a transfer to the account that paid the rest",
+        )
+    }
+
+    @Test
+    fun `an adjustment reads as nothing on the other side`() {
+        val l = ledger()
+        l.postAdjustment(cash.id, egp("6100.00"), food.id, LocalDate.of(2026, 12, 5), t(), reason = "Counted the drawer")
+
+        val row = l.accountHistory(cash.id).rows.first { it.kind == EventKind.ADJUSTMENT }
+        assertEquals(egp("100.00"), row.amount)
+        assertEquals(
+            OtherSide.None,
+            row.other,
+            "the ledger records a reason category for an adjustment, but it is a label, not a counterpart",
+        )
+    }
+
+    @Test
+    fun `the balance at a date fails for an unknown account and is zero for an account with no activity`() {
+        val l = ledger()
+        assertFailsWith<IllegalArgumentException> {
+            l.balanceThrough("acc-ghost")
+        }
+        assertEquals(egp("0.00"), l.balanceThrough(bank.id), "a known account with no events has no balance, not an invented one")
+    }
+
+    @Test
+    fun `the balance at a date agrees with the ledger's own rebuilt balance`() {
+        val l = ledger()
+        l.postExpense(cash.id, food.id, egp("100.00"), LocalDate.of(2026, 12, 2), t())
+        l.postTransfer(cash.id, bank.id, egp("1000.00"), LocalDate.of(2026, 12, 3), t())
+        l.postIncome(bank.id, salary.id, egp("250.00"), LocalDate.of(2026, 12, 4), t())
+
+        assertEquals(l.rebuildBalance(cash.id), l.balanceThrough(cash.id))
+        assertEquals(l.rebuildBalance(bank.id), l.balanceThrough(bank.id))
+    }
 }
