@@ -36,4 +36,4 @@ CodeRabbit is still not the gate. Its pass is advisory, nothing it reports can b
 4. Fix valid material findings, and request another CodeRabbit review against the updated head.
 5. Record the final CodeRabbit disposition and the exact reviewed head SHA on the pull request.
 
-A finding with no classification, evidence and reason recorded is untriaged, and the pull request is not ready to merge until it has one. A fix moves the head, so the review against the updated head comes before the Gemini verdict is taken on that head; a verdict taken earlier names the head it judged and nothing later.
+A finding with no classification, evidence and reason recorded is untriaged, and the record on the pull request is not complete until it has one. The triage adds no merge condition: the merge gate stays the required checks plus Gemini's verdict on the exact head (Director Entry 015, D-015). A fix moves the head, so the review against the updated head comes before the Gemini verdict is taken on that head; a verdict taken earlier names the head it judged and nothing later.
