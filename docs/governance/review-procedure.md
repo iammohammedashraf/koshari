@@ -71,3 +71,9 @@ The pilot for delegated implementation runs as two changes: the workflow wiring,
 ## A new screen ships a test that asserts what is drawn
 
 Every new screen ships with at least one test that asserts what the screen draws, not only what the builder or the view model computes. A builder test cannot see a `when` in a composable that returns early, and two defects in one night lived in exactly that gap: a narrowed list that drew a count and no rows, and a screen whose test suite was green while it did not work. A behaviour fix lands the test first, and the red run is captured from CI on that head before the fix, because a test that passes before the fix proves nothing.
+
+### The documents that state these rules stop for Instinct
+
+A third class stops for Instinct, the orchestrating agent, before merge, and not for the Owner and not for an agent: any change to `docs/governance/`, to `decisions.md`, or to any other document that states what agents are permitted to do (D-040). Green required checks on the exact head and a verdict naming that same head are still required for such a change. They are not sufficient, and the merge waits for Instinct's decision.
+
+The reason is a loop rather than a doubt about any particular change: an agent that writes the rule granting agents the right to merge should not then land that rule itself. The stop is Instinct's to give and is not delegated to an agent.
