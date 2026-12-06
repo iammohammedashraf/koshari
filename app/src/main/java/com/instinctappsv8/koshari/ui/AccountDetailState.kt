@@ -19,7 +19,13 @@ class AccountDetailState(private val load: () -> Ledger) {
     var loads: Int = 0
         private set
 
-    /** The view for these parameters. This mirrors the screen as it stands. */
+    /**
+     * The view for these parameters, reading the ledger only when the snapshot cannot answer.
+     *
+     * [refreshKey] is the caller's way of saying the data behind the ledger changed; [accountId]
+     * changes what is asked of it. Neither the period, nor the filter, nor the search does: those
+     * narrow a snapshot that is already loaded.
+     */
     fun apply(
         accountId: String,
         refreshKey: Int,
@@ -28,9 +34,25 @@ class AccountDetailState(private val load: () -> Ledger) {
         query: String,
         today: LocalDate,
     ) {
-        val ledger = load()
-        loads += 1
-        view = try {
+        val stale = snapshot == null || accountId != loadedAccountId || refreshKey != loadedRefreshKey
+        if (stale) {
+            snapshot = load()
+            loadedAccountId = accountId
+            loadedRefreshKey = refreshKey
+            loads += 1
+        }
+        view = narrow(accountId, choice, filter, query, today)
+    }
+
+    private fun narrow(
+        accountId: String,
+        choice: HistoryPeriod,
+        filter: RowFilter,
+        query: String,
+        today: LocalDate,
+    ): AccountDetailView? {
+        val ledger = snapshot ?: return null
+        return try {
             AccountDetailViewBuilder.build(ledger, accountId, choice, today, filter = filter, query = query)
         } catch (e: IllegalArgumentException) {
             // An account that is not in the ledger is not an empty account. Saying so is better

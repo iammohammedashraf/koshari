@@ -62,23 +62,15 @@ fun AccountDetailScreen(
     var view by remember { mutableStateOf<AccountDetailView?>(null) }
     var failed by remember { mutableStateOf(false) }
 
+    // The ledger is read when the account or the refresh key changes; a period, a filter or a
+    // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
+    val state = remember(repo) { AccountDetailState { repo.load() } }
+
     LaunchedEffect(accountId, choice, filter, query, refreshKey) {
-        view = withContext(Dispatchers.IO) {
-            try {
-                AccountDetailViewBuilder.build(
-                    repo.load(),
-                    accountId,
-                    choice,
-                    LocalDate.now(),
-                    filter = filter,
-                    query = query,
-                )
-            } catch (e: IllegalArgumentException) {
-                // An account that is not in the ledger is not an empty account. Saying so is
-                // better than drawing a blank list that looks like one.
-                null
-            }
+        withContext(Dispatchers.IO) {
+            state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
         }
+        view = state.view
         failed = view == null
     }
 
