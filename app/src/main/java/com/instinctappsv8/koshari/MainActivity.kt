@@ -86,6 +86,10 @@ class MainActivity : ComponentActivity() {
         recovery.join()
         recoveryFailure?.let { throw it }
         val settingsStore = PrefsSettingsStore(applicationContext)
+        // F-131: applied before the first composition, not only from the effect inside it. The
+        // effect covers a later change; this covers the first frame, so there is no moment where the
+        // window is drawn without the flag while the store has not emitted yet.
+        ScreenshotProtection.applyTo(window, settingsStore.settings.value.screenshotProtection)
         KoshariNotifications.createChannels(applicationContext)
         val reminderScheduler = DailyReminderScheduler(WorkManagerReminderQueue(applicationContext))
         setContent {
