@@ -158,16 +158,24 @@ class SeedDefaultCategoriesTest {
         val s = store()
         val start = java.util.concurrent.CyclicBarrier(2)
         val seededCounts = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val failures = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
         val workers = (1..2).map {
             Thread {
-                start.await()
-                seededCounts += SeedDefaultCategories(s)(english()).size
+                try {
+                    start.await()
+                    seededCounts += SeedDefaultCategories(s)(english()).size
+                } catch (t: Throwable) {
+                    failures += t
+                }
             }
         }
         workers.forEach { it.start() }
         workers.forEach { it.join() }
 
+        // A worker that threw would otherwise pass unnoticed: one result of 17 would satisfy the
+        // count assertion below without the competing caller ever returning.
+        assertTrue(failures.toString(), failures.isEmpty())
+        assertEquals(listOf(0, 17), seededCounts.sorted())
         assertEquals(17, s.load().categories.size)
-        assertEquals(1, seededCounts.count { it > 0 })
     }
 }
