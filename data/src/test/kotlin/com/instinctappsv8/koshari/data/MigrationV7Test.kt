@@ -107,7 +107,8 @@ class MigrationV7Test {
             .build()
         try {
             db.openHelper.writableDatabase // validates 7.json identity hash against the migrated file
-            assertEquals(before, dumpRoom(db, "account"))
+            // The chained 10 to 11 step appends the wallet phone column; MigrationV11Test owns that.
+            assertEquals(before, dumpRoom(db, "account").map { it.replace(Regex("\\|phone_number=NULL$"), "") })
             assertEquals(0, db.statementMinimumDao().count())
             db.statementMinimumDao().upsert(StatementMinimumEntity("acc-card", "2027-01-15", 25_000, 1L))
             db.statementMinimumDao().upsert(StatementMinimumEntity("acc-card", "2027-01-15", 30_000, 2L))

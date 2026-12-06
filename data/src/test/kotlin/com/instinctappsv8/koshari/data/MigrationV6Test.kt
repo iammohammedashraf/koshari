@@ -109,8 +109,17 @@ class MigrationV6Test {
         try {
             db.openHelper.writableDatabase // validates 6.json identity hash against the migrated file
             val after = dumpRoom(db, "account")
-            assertEquals(before, after.map { it.removeSuffix("|statement_day=NULL|due_day=NULL") })
-            assertTrue(after.all { it.endsWith("|statement_day=NULL|due_day=NULL") }, "old accounts have no cycle")
+            // The chained 10 to 11 step appends the wallet phone column; MigrationV11Test owns that.
+            assertEquals(
+                before,
+                after.map {
+                    it.removeSuffix("|statement_day=NULL|due_day=NULL").replace(Regex("\\|phone_number=NULL$"), "")
+                },
+            )
+            assertTrue(
+                after.all { it.endsWith("|statement_day=NULL|due_day=NULL|phone_number=NULL") },
+                "old accounts have no cycle and no phone number",
+            )
             val card = db.accountDao().all().first { it.id == "acc-card" }
             assertEquals(null, card.statementDay)
             assertEquals(null, card.dueDay)

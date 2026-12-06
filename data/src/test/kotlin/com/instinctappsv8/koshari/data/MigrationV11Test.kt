@@ -150,8 +150,8 @@ class MigrationV11Test {
             assertEquals("01001234567", wallet.phoneNumber)
             assertNull(db.accountDao().all().first { it.id == "acc-cash" }.phoneNumber)
         } finally {
+            // Closed, not deleted: the reopen below reads this same file.
             db.close()
-            path.delete()
         }
         val reopened = Room.databaseBuilder(context, KoshariDatabase::class.java, name)
             .addMigrations(MIGRATION_10_11)

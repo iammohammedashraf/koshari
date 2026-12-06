@@ -167,7 +167,7 @@ class MigrationV5Test {
             db.openHelper.writableDatabase
             for (table in v4Tables) {
                 // 5 to 6 (chained so Room can open the current schema) appends two NULL columns to account.
-                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").removeSuffix("|statement_day=NULL|due_day=NULL") }
+                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").removeSuffix("|statement_day=NULL|due_day=NULL").replace(Regex("\\|phone_number=NULL$"), "") }
                 assertEquals(before.getValue(table), after, "table $table must be unchanged")
             }
             // Existing table and index definitions are untouched (sqlite_master text identical).
