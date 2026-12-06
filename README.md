@@ -104,6 +104,13 @@ gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
 When the smoke lane fails, a final step prints the instrumented test results into the job log, so a
 red run names its failing test instead of only pointing at an artifact.
 
+The `verify` job caches the `android-all` jars Robolectric downloads from Maven Central. Robolectric
+fetches them itself, outside Gradle's dependency cache, and that fetch failed twice on the night of
+6 December, taking the whole job down and burying whatever was behind it. The cache key carries the
+Robolectric version, so a version bump fetches again rather than reusing a jar that no longer
+matches. A cache miss is not a failure: the step fetches the way it did before. Nothing about the
+test invocation changes, so a failing test still fails the job.
+
 `ci/motion-lane.sh` and `ci/benchmark.sh` are the API 36 lanes. They are path-scoped and
 non-blocking, and their frame numbers are diagnostic, never a smoothness claim. The motion lane
 counts the retries its keyboard step needs, prints each one with the window focus it happened at, and

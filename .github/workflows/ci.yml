@@ -34,6 +34,20 @@ jobs:
         run: python3 ci/gemini-verdict-selftest.py
       - name: Evidence PDF extracts present (Director cannot open PDFs)
         run: bash ci/evidence-check.sh
+      # Robolectric fetches its android-all jars from Maven Central at test time, outside Gradle's
+      # own dependency cache, and that fetch failed twice in one night on two different pull
+      # requests, taking a verify run down each time and hiding whatever ran behind it. Caching
+      # what it already fetched turns that fetch into a cache hit. Nothing else about the step
+      # changes: which steps run is unchanged, a failing test still fails, and a cache miss simply
+      # fetches as it did before. A retry was the alternative and was rejected because it doubles
+      # the wall time of a genuine failure without removing the network round trip that flakes.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.15.1-${{ runner.os }}
+          restore-keys: |
+            robolectric-4.15.1-
       - name: Unit tests
         run: gradle --no-daemon test
       - name: Build debug APK
