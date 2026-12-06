@@ -72,6 +72,9 @@ class BackupService(private val context: Context) {
         /** An undo has moved the live side files aside and has not renamed the kept ledger yet. */
         internal const val STEP_UNDO_BEFORE_REPLACE = "undo-before-replace"
 
+        /** Recovery has moved the live side files aside and has not renamed the kept ledger yet. */
+        internal const val STEP_UNDO_REPLAY_BEFORE_REPLACE = "undo-replay-before-replace"
+
         /**
          * One transition at a time, for the whole process.
          *
@@ -121,6 +124,20 @@ class BackupService(private val context: Context) {
      * during a restore, so a test can stop there without a real kill. Production never sets it.
      */
     internal var swapFault: ((String) -> Unit)? = null
+
+    /**
+     * A seam for the kept copy: the answer for the live log's lookup, so a test can put the
+     * filesystem in a state where it cannot answer it. Null asks the filesystem, which is what the
+     * app does.
+     */
+    internal var keptLogLookup: ((File) -> Boolean?)? = null
+
+    /**
+     * A seam for the three-answer presence check: the answer for a path, so a test can put the
+     * filesystem in a state where it cannot answer one. Null asks the filesystem, which is what the
+     * app does.
+     */
+    internal var presenceLookup: ((File) -> Boolean?)? = null
 
     /**
      * A seam for the record: called before each phase is written, so a test can make one write fail
@@ -347,9 +364,21 @@ class BackupService(private val context: Context) {
                 // even that fails the record stays, and the next start puts it back before anything
                 // opens the database.
                 val putBack = runCatching {
-                    if (previousFile.exists()) {
-                        removeLiveSideFiles()
-                        replace(previousFile, dbFile)
+                    // The kept ledger is the only copy of what the restore replaced, so a lookup that
+                    // cannot be answered is not a missing copy. Reading it as one would leave the
+                    // record cleared over a kept ledger the live file may be missing postings from,
+                    // and the next start would delete it as a leftover: the record stays, and the
+                    // next start puts the kept ledger back.
+                    when (existsOrNull(previousFile)) {
+                        true -> {
+                            removeLiveSideFiles()
+                            replace(previousFile, dbFile)
+                        }
+                        false -> Unit
+                        null -> throw KoshariBackup.BackupException(
+                            "whether the ledger the restore replaced is still there could not be " +
+                                "determined, so it is put back at the next start",
+                        )
                     }
                     // The record may only go once the live ledger is there: a cleared record over a
                     // missing file is an app that opens an empty ledger and writes over what is left.
@@ -654,8 +683,33 @@ class BackupService(private val context: Context) {
                                     "the ledger the undo would put back cannot be opened, so nothing was changed",
                                 )
                             }
-                            removeLiveSideFiles()
-                            replace(previousFile, dbFile)
+                            // The live ledger's log and shared-memory file belong to the file this
+                            // rename replaces, so they cannot be beside it when the kept ledger takes
+                            // its place. They are moved aside rather than deleted: a rename that then
+                            // fails would leave the live ledger at the live path without the
+                            // transactions its log held, and only the move back returns them.
+                            // Only the two files at the live path are parked: a log an earlier undo
+                            // already moved aside is not at that path, so it cannot be replayed into
+                            // the ledger this rename installs, and it may hold the frames the live
+                            // ledger is missing.
+                            val aside = listOf("-wal", "-shm")
+                                .mapNotNull { suffix -> moveAside(File(dbFile.path + suffix)) }
+                            swapFault?.invoke(STEP_UNDO_REPLAY_BEFORE_REPLACE)
+                            try {
+                                replace(previousFile, dbFile)
+                            } catch (e: Exception) {
+                                for (moved in aside) {
+                                    moved.renameTo(File(moved.path.removeSuffix(".moving")))
+                                }
+                                throw e
+                            }
+                            for (moved in aside) moved.delete()
+                            // The kept ledger is the live one now, so a log an earlier undo parked
+                            // beside it is spent: nothing will replay it, and it is not the live
+                            // ledger's own log any more.
+                            for (suffix in listOf("-wal.moving", "-shm.moving")) {
+                                File(dbFile.path + suffix).delete()
+                            }
                         }
                         false -> Unit
                         null -> throw KoshariBackup.BackupException(
@@ -696,6 +750,14 @@ class BackupService(private val context: Context) {
                             return
                         }
                         if (!isUsableLedger(dbFile) || !isUsableLedger(previousFile)) {
+                            // The record was cleared so the retry could run, and the retry did not
+                            // produce a live ledger. A cleared record has the next start delete the
+                            // kept copy as a leftover, and that copy may be the only one there is, so
+                            // the record goes back before this fails: the next start converts it again
+                            // rather than losing it.
+                            if (isUsableLedger(previousFile) || File(dump, "previous.json").exists()) {
+                                runCatching { journal.write(RestorePhase.MIGRATED) }
+                            }
                             throw KoshariBackup.BackupException(
                                 "the legacy undo could not be converted, so the app did not start without it",
                             )
@@ -732,7 +794,10 @@ class BackupService(private val context: Context) {
                 }
 
                 RestorePhase.RESCUING -> {
-                    deleteDatabaseFiles(tempFile)
+                    // The staged file is not deleted up front. A rescue can stop after it wrote and
+                    // flushed restore-temp.db but before it installed it, and if the dump is gone by
+                    // then the staged ledger is the only copy left: it goes once a live ledger is
+                    // there to open, and not before.
                     val dump = File(context.filesDir, LEGACY_SNAPSHOT_DIR)
                     when (existsOrNull(dbFile)) {
                         true -> if (!isUsableLedger(dbFile)) {
@@ -757,6 +822,7 @@ class BackupService(private val context: Context) {
                                 "the dump a rescue came from could not be removed, so the rescue is unfinished and is retried at the next start",
                             )
                         }
+                        deleteDatabaseFiles(tempFile)
                         journal.syncDirectory(context.filesDir)
                         journal.clear()
                         noteTransition()
@@ -778,6 +844,7 @@ class BackupService(private val context: Context) {
                         // The retry has to have produced the live ledger: a rescue that reported
                         // success without one would hand the app an empty database to open.
                         requireLiveLedger()
+                        deleteDatabaseFiles(tempFile)
                         }
 
                         null -> throw KoshariBackup.BackupException(
@@ -1005,6 +1072,7 @@ class BackupService(private val context: Context) {
      * it must not act on.
      */
     private fun existsOrNull(file: File): Boolean? {
+        presenceLookup?.let { probe -> return probe(file) }
         val path = file.toPath()
         return when {
             java.nio.file.Files.exists(path) -> true
@@ -1070,8 +1138,19 @@ class BackupService(private val context: Context) {
         to.parentFile?.mkdirs()
         from.copyTo(to, overwrite = true)
         val wal = File(from.path + "-wal")
-        if (wal.exists()) {
-            wal.copyTo(File(to.path + "-wal"), overwrite = true)
+        // A lookup that failed is not an absent log. The kept copy would be made without the
+        // transactions the log held, the swap that follows removes the live log, and the undo would
+        // put back a ledger those postings are not in: the copy is not made on a guess.
+        val probe = keptLogLookup
+        when (if (probe != null) probe(wal) else existsOrNull(wal)) {
+            true -> wal.copyTo(File(to.path + "-wal"), overwrite = true)
+            false -> Unit
+            null -> {
+                noteTransition()
+                throw KoshariBackup.BackupException(
+                    "the write-ahead log could not be checked, so the ledger it belongs to was not kept",
+                )
+            }
         }
     }
 

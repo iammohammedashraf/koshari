@@ -72,6 +72,8 @@ class BackupServiceTest {
         java.io.File(ctx.filesDir, "restore-journal").delete()
         service.swapFault = null
         service.journalFault = null
+        service.keptLogLookup = null
+        service.presenceLookup = null
     }
 
     /** A stop that stands in for the process being killed: nothing in the service catches it. */
@@ -375,6 +377,16 @@ class BackupServiceTest {
         RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).write(phase)
 
     private fun dbDir() = ctx.getDatabasePath("koshari.db").parentFile
+
+    /** The answer the app gets from the filesystem, for a seam that answers one path itself. */
+    private fun presence(file: java.io.File): Boolean? {
+        val path = file.toPath()
+        return when {
+            java.nio.file.Files.exists(path) -> true
+            java.nio.file.Files.notExists(path) -> false
+            else -> null
+        }
+    }
 
     @Test
     fun `a record that cannot be read stops a restore and deletes nothing`() = io {
@@ -1142,6 +1154,161 @@ class BackupServiceTest {
         assertTrue(
             seen.isNotEmpty() && seen.last() == BackupService.transitions,
             "the registered listener was told the new count",
+        )
+    }
+
+    @Test
+    fun `a legacy conversion that cannot be retried keeps the record and the kept ledger`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        // The live path holds something this app cannot open, so the conversion is retried from the
+        // dump, and the dump is there but cannot be read.
+        java.io.File(dbDir(), "koshari.db").writeBytes(ByteArray(2048) { 3 })
+        val dir = java.io.File(ctx.filesDir, "restore-snapshot")
+        dir.mkdirs()
+        java.io.File(dir, "previous.json").mkdirs()
+        record(RestorePhase.MIGRATED)
+        val journal = RestoreJournal(java.io.File(ctx.filesDir, "restore-journal"))
+
+        // Twice: the first attempt must leave the record and the kept ledger where a second start
+        // can convert the dump again, instead of clearing the record and letting it be deleted.
+        for (attempt in 1..2) {
+            assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+            assertTrue(
+                java.io.File(dbDir(), "restore-previous.db").exists(),
+                "attempt $attempt must not delete the ledger the retry could not rebuild",
+            )
+            assertEquals(
+                RestorePhase.MIGRATED,
+                journal.read(),
+                "attempt $attempt leaves the record that keeps the kept ledger",
+            )
+        }
+    }
+
+    @Test
+    fun `a rescue that cannot continue keeps the ledger it had already staged`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        src.close()
+        // A rescue stopped after it wrote and flushed restore-temp.db, with neither the live file nor
+        // the dump left: the staged ledger is the only copy there is.
+        dbDir().mkdirs()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-temp.db"), overwrite = true,
+        )
+        record(RestorePhase.RESCUING)
+
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+
+        assertTrue(
+            java.io.File(dbDir(), "restore-temp.db").exists(),
+            "recovery must not delete the only ledger it has left",
+        )
+    }
+
+    @Test
+    fun `a restore that cannot check the live log does not replace the ledger`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        // The log's lookup cannot answer. An absent log and an unanswerable one are not the same
+        // thing: the kept copy would be made without what the log holds, and the swap removes it.
+        service.keptLogLookup = { null }
+        val failure = assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        service.keptLogLookup = null
+
+        assertTrue(failure.message!!.contains("write-ahead log"), failure.message!!)
+        assertFalse(service.canUndo(), "the swap never started, so there is nothing to decide about")
+        assertEquals(egp("975.00"), balanceOfLive(), "the live ledger was not replaced")
+        assertTrue(service.takeDatabaseClosed(), "the caller is told the handle it holds is dead")
+    }
+
+    @Test
+    fun `a failed swap keeps the record when the kept ledger cannot be found`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        // The swap finds no staged file, so it fails after the kept copy was made, and the rollback's
+        // lookup of the kept copy cannot answer: an unanswerable answer is not a missing copy, and
+        // clearing the record over it would let the next start delete the only ledger there is.
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_BEFORE_CLOSE) {
+                java.io.File(dbDir(), "restore-temp.db").delete()
+            }
+        }
+        service.presenceLookup = { file ->
+            if (file.name == "restore-previous.db") null else presence(file)
+        }
+        val failure = assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        service.swapFault = null
+        service.presenceLookup = null
+
+        assertTrue(failure.message!!.contains("still kept"), failure.message!!)
+        assertTrue(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger is still there for the next start",
+        )
+        assertEquals(
+            RestorePhase.REPLACING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start puts the kept ledger back",
+        )
+        assertEquals(egp("975.00"), balanceOfLive(), "the live ledger was not replaced")
+    }
+
+    @Test
+    fun `an undo replay that cannot rename puts the live log back`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        // A log beside the live ledger and a record that says an undo had started, which is what
+        // recovery replays.
+        val log = java.io.File(dbDir(), "koshari.db-wal")
+        log.writeBytes(ByteArray(4096) { 7 })
+        record(RestorePhase.UNDOING)
+
+        // The rename is refused: the kept ledger is gone by the time it runs. The live log was moved
+        // aside for it, and it has to come back, or the live ledger is left without what it held.
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_UNDO_REPLAY_BEFORE_REPLACE) {
+                java.io.File(dbDir(), "restore-previous.db").delete()
+            }
+        }
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+        service.swapFault = null
+
+        assertTrue(log.exists(), "the live log is back beside the ledger it belongs to")
+        assertFalse(
+            java.io.File(dbDir(), "koshari.db-wal.moving").exists(),
+            "nothing is left moved aside",
+        )
+        assertEquals(
+            RestorePhase.UNDOING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start finishes the undo",
         )
     }
 
