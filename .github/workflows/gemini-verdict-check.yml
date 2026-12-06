@@ -7,7 +7,8 @@ name: Gemini verdict check
 # Freshness, which this workflow cannot avoid and does not hide:
 #   - The only trigger is a comment event. The comment is recalculated when a
 #     comment is posted, edited or deleted on the pull request, and it reports
-#     the head as of that moment. A push that no comment has followed does not
+#     the head it reads when the run executes, which can be later than the
+#     comment if a push lands in between. A push that no comment has followed does not
 #     move it, so the "Current head" row is the head this comment was checked
 #     against, not a claim about the branch at every moment.
 #   - A `pull_request_target` trigger was removed on the Director's ruling

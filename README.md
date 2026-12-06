@@ -129,8 +129,9 @@ on the Director's ruling (Koshari Project Control Room, issue 3, comment 7453691
 failed at startup on every run in this repository's configuration, and enabling it through
 repository Actions settings would have been a security-setting change nobody authorised. So the
 comment is recalculated on a pull request conversation comment - the `issue_comment` event, on a
-comment posted, edited or deleted - and it reports the head as of that moment. An inline review
-comment or a review submission does not trigger it. A push that no conversation comment has followed
+comment posted, edited or deleted - and it reports the head it reads when the run executes, which is
+that moment or later if a push lands between the comment and the run. An inline review comment or a
+review submission does not trigger it. A push that no conversation comment has followed
 does not move it, so the CURRENT in its heading means current at the moment checked, not current now,
 and its Current head and Checked rows read the same way. A fresh conversation comment recalculates it
 against the head the pull request actually has. It reads that head and its complete comment
