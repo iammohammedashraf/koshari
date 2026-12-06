@@ -149,6 +149,9 @@ workflow file itself.
 - Android cloud backup is disabled in the manifest, and data-extraction rules exclude the app's data.
 - No `INTERNET` permission means no sync, no remote crash reporting and no third-party SDK phoning
   home. It also means there is no server-side copy if you lose the phone.
+- The on-device schema is version 10. An app upgrade migrates an existing database forward in place,
+  and a backup written by a newer schema is refused rather than reinterpreted, so an older app can
+  never read a file it does not understand.
 - Koshari does not describe itself as secure, bank-grade or safe, because none of those words would be
   accurate. `docs/04-threat-model.md` states what the protections do and do not cover.
 
