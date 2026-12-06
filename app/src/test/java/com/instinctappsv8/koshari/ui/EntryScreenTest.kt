@@ -10,6 +10,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -338,7 +341,7 @@ class EntryScreenTest {
     }
 
     @Test
-    fun `the date starts on today in the phone's own zone`() {
+    fun `the date starts on the app's Cairo date`() {
         val store = store()
         val before = LocalDate.now()
         rule.setContent {
@@ -363,4 +366,47 @@ class EntryScreenTest {
                 .fetchSemanticsNodes().isNotEmpty()
         assertTrue("the date field does not show today", shown)
     }
+    @Test
+    fun `opening the date picker and confirming without a change keeps the same day`() {
+        // Cairo is ahead of UTC, which is the zone where a local-midnight picker value moves the day
+        // back. The device is put in Cairo so the test would fail on the old code.
+        val original = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Africa/Cairo"))
+        try {
+            val store = store()
+            val day = LocalDate.of(2026, 12, 6)
+            rule.setContent {
+                MaterialTheme {
+                    Surface {
+                        EntryScreen(
+                            repo = store,
+                            settingsStore = settings(),
+                            today = day,
+                            onSaved = {},
+                            onCancel = {},
+                        )
+                    }
+                }
+            }
+            rule.waitUntil(timeoutMillis = 10_000) {
+                rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val label = EntryFlow.dateLabel(day, java.util.Locale.ENGLISH, false)
+            rule.onNodeWithText(label).performClick()
+            // The dialog's own Save, not the form's: the form's is behind the dialog and disabled.
+            rule.onNode(hasText(ctx.getString(R.string.entry_save)) and hasAnyAncestor(isDialog()))
+                .performClick()
+
+            rule.onNodeWithText(label).assertExists()
+            assertTrue(
+                "confirming the picker moved the date back a day",
+                rule.onAllNodesWithText(EntryFlow.dateLabel(day.minusDays(1), java.util.Locale.ENGLISH, false))
+                    .fetchSemanticsNodes().isEmpty(),
+            )
+        } finally {
+            java.util.TimeZone.setDefault(original)
+        }
+    }
+
 }
