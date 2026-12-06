@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,6 +85,11 @@ fun TransferScreen(
     var submitting by remember { mutableStateOf(false) }
     var saveRequested by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
+
+    // Item 25: system Back does what Cancel does. It is disabled while a save is in flight, the same
+    // guard the Cancel button uses, so a gesture the user expects to be reversible cannot abandon a
+    // write that has already started.
+    BackHandler(enabled = !submitting) { onCancel() }
 
     LaunchedEffect(Unit) {
         try {
