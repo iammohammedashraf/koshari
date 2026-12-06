@@ -52,6 +52,8 @@ fun KoshariApp(
     var showBackup by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var showReconcile by remember { mutableStateOf(false) }
+    var showPeople by remember { mutableStateOf(false) }
+    var showDebts by remember { mutableStateOf(false) }
     var editAccountId by remember { mutableStateOf<String?>(null) }
     // Bumped when a form that wrote something closes, so the account list re-reads the ledger.
     var dataVersion by remember { mutableStateOf(0) }
@@ -100,6 +102,16 @@ fun KoshariApp(
             onSaved = { showTransfer = false; dataVersion++ },
             onCancel = { showTransfer = false },
         )
+        return
+    }
+
+    if (showDebts) {
+        DebtsScreen(repo = repo, onClose = { showDebts = false })
+        return
+    }
+
+    if (showPeople) {
+        PeopleScreen(repo = repo, onClose = { showPeople = false })
         return
     }
 
@@ -182,6 +194,8 @@ fun KoshariApp(
                         onAddEntry = { showEntry = true },
                         onTransfer = { showTransfer = true },
                         onReconcile = { showReconcile = true },
+                        onOpenPeople = { showPeople = true },
+                        onOpenDebts = { showDebts = true },
                         onEditAccount = { editAccountId = it },
                         refreshKey = dataVersion,
                     )

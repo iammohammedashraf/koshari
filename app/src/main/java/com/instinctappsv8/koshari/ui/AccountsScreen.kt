@@ -50,6 +50,8 @@ fun AccountsScreen(
     onAddEntry: () -> Unit = {},
     onTransfer: () -> Unit = {},
     onReconcile: () -> Unit = {},
+    onOpenPeople: () -> Unit = {},
+    onOpenDebts: () -> Unit = {},
     onEditAccount: (String) -> Unit = {},
     refreshKey: Int = 0,
 ) {
@@ -131,6 +133,19 @@ fun AccountsScreen(
                 selected = false,
                 onClick = onReconcile,
                 label = { Text(stringResource(R.string.reconcile_action)) },
+            )
+            // F-060: the people the user lent to or borrowed from. It opens over the shell like the
+            // other forms, so D-020's two-item navigation stays exactly as it is.
+            FilterChip(
+                selected = false,
+                onClick = onOpenPeople,
+                label = { Text(stringResource(R.string.people_open)) },
+            )
+            // F-063: the debts hub, opened over the shell like the other forms.
+            FilterChip(
+                selected = false,
+                onClick = onOpenDebts,
+                label = { Text(stringResource(R.string.debts_open)) },
             )
         }
 

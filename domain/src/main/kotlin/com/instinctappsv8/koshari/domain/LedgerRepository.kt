@@ -155,6 +155,21 @@ interface LedgerRepository {
     fun savePostingWithDebt(ledger: Ledger, fromSeqExclusive: Int, debt: com.instinctappsv8.koshari.plans.Debt): Unit =
         throw UnsupportedOperationException("debts are not supported by this repository")
 
+    /**
+     * F-061: commits a lent or borrowed entry in ONE transaction — the person it is with, the
+     * tracking account the debt lives on, the posting tail and the debt itself. Written as
+     * separate calls, a debt the ledger refuses leaves behind the person and the zero-balance
+     * tracking account the entry created, which the user never asked for and has no way to
+     * remove. [person] is null when the debt names a person the store already holds.
+     */
+    fun saveDebtEntry(
+        person: com.instinctappsv8.koshari.plans.Person?,
+        account: Account,
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        debt: com.instinctappsv8.koshari.plans.Debt,
+    ): Unit = throw UnsupportedOperationException("debt entries are not supported by this repository")
+
     /** P-18: loads every trash entry with its trashed events in trail order. */
     fun loadTrash(): List<com.instinctappsv8.koshari.ledger.TrashEntry> =
         throw UnsupportedOperationException("trash is not supported by this repository")
