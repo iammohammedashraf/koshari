@@ -196,8 +196,28 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+/**
+ * Debts journey A1 (F-060, F-061): people, and the person and due date a debt carries.
+ *
+ * `person` is a new table, so it starts empty. The two new debt columns are nullable and nothing
+ * is backfilled: a debt written before this migration genuinely has no person and no due date, and
+ * inventing either would be a guess about the user's life. Every existing debt row keeps every
+ * value it had, and the person and due date are simply absent until the user gives them.
+ *
+ * The DDL matches the exported 10.json (identity hash 9cc47d1258e87620faaaa85f9ef85471).
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `person` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `folder` TEXT DEFAULT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("ALTER TABLE `debt` ADD COLUMN `person_id` TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE `debt` ADD COLUMN `due_date` TEXT DEFAULT NULL")
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 val KOSHARI_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-    MIGRATION_8_9,
+    MIGRATION_8_9, MIGRATION_9_10,
 )

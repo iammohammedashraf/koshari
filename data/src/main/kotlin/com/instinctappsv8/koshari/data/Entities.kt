@@ -234,6 +234,21 @@ data class ProtectedEventOwnerEntity(
 )
 
 /**
+ * F-060 people: the pack's `person | id, name, folder` (docs/03-architecture.md 3.3). A person is
+ * a name and an optional folder label and holds no money; the debts that point at them do.
+ *
+ * The folder is a plain label rather than a second table, because that is what the pack describes.
+ * It is nullable: a person the user has not filed belongs to no folder, which is a real state.
+ */
+@Entity(tableName = "person")
+@Serializable
+data class PersonEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val folder: String? = null,
+)
+
+/**
  * P-08 debts (data-layer Step 2.2a). One row per lent/borrowed debt. The tracking
  * account is NOT a foreign key on purpose: the ledger binding is verified on load
  * (LedgerIntegrity) and a missing account fails the load closed. bound_at_seq is the
@@ -251,6 +266,17 @@ data class DebtEntity(
     val currency: String,
     val date: String,
     @ColumnInfo(name = "bound_at_seq") val boundAtSeq: Int,
+    /**
+     * F-060/F-061: the person this debt is with, and the day it is due. Both nullable: every debt
+     * written before schema 10 has neither, and a due date is optional even now (the user may not
+     * know when they will be paid back).
+     *
+     * person_id is NOT a foreign key, for the same reason the tracking account is not: the load
+     * verifies the reference and fails closed, so a debt can never quietly lose its person's name
+     * and no migration has to reorder rows around a constraint.
+     */
+    @ColumnInfo(name = "person_id") val personId: String? = null,
+    @ColumnInfo(name = "due_date") val dueDate: String? = null,
 )
 
 @Entity(

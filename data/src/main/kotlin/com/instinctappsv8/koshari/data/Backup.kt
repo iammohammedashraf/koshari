@@ -129,6 +129,15 @@ object KoshariBackup {
          */
         val expectedIncomes: List<ExpectedIncomeEntity> = emptyList(),
         val protectedEventOwners: List<ProtectedEventOwnerEntity> = emptyList(),
+        /**
+         * Added with database schema 10 (debts journey A1, F-060); defaulted so older payloads
+         * still decode.
+         *
+         * People travel with [Group.DEBTS] rather than in a group of their own: a person exists to
+         * be owed or to owe, so a copy the user asked to leave debts out of must not carry the
+         * names of the people they owe either. The two are one group because they are one subject.
+         */
+        val persons: List<PersonEntity> = emptyList(),
         /** Added with database schema 4 (Step 2.2a); defaulted so older payloads still decode. */
         val debts: List<DebtEntity> = emptyList(),
         val debtSettlements: List<DebtSettlementEntity> = emptyList(),
@@ -194,6 +203,7 @@ object KoshariBackup {
                 instalmentRows = if (has(Group.PLANS)) db.planDao().allInstalmentRows() else emptyList(),
                 expectedIncomes = if (has(Group.EXPECTED_INCOME)) db.expectedIncomeDao().allRows() else emptyList(),
                 protectedEventOwners = if (has(Group.EXPECTED_INCOME)) owners else emptyList(),
+                persons = if (has(Group.DEBTS)) db.personDao().all() else emptyList(),
                 debts = if (has(Group.DEBTS)) db.debtDao().allDebts() else emptyList(),
                 debtSettlements = if (has(Group.DEBTS)) db.debtDao().allSettlements() else emptyList(),
                 debtCorrections = if (has(Group.DEBTS)) db.debtDao().allCorrections() else emptyList(),
@@ -347,6 +357,10 @@ object KoshariBackup {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries issued statements")
         }
 
+        if (container.dbVersion < 10 && payload.persons.isNotEmpty()) {
+            throw BackupException("backup claims database schema ${container.dbVersion} but carries people")
+        }
+
         // F-130: a selective backup names the groups it carries. Every group it does not name must
         // be empty in the payload, so a file cannot quietly drop a group it claims to hold, and a
         // hand-edited file cannot pass a partial copy off as a complete one. An absent list means a
@@ -368,8 +382,9 @@ object KoshariBackup {
             }
             refuseIfPresent(
                 Group.DEBTS,
-                payload.debts.isNotEmpty() || payload.debtSettlements.isNotEmpty() || payload.debtCorrections.isNotEmpty(),
-                "debt data",
+                payload.persons.isNotEmpty() || payload.debts.isNotEmpty() ||
+                    payload.debtSettlements.isNotEmpty() || payload.debtCorrections.isNotEmpty(),
+                "debt or person data",
             )
             refuseIfPresent(
                 Group.PLANS,
@@ -402,6 +417,7 @@ object KoshariBackup {
                 db.eventDao().count() != 0 ||
                 db.expectedIncomeDao().allRows().isNotEmpty() ||
                 db.expectedIncomeDao().allOwners().isNotEmpty() ||
+                db.personDao().count() != 0 ||
                 db.debtDao().allDebts().isNotEmpty() ||
                 db.trashDao().count() != 0 ||
                 db.statementMinimumDao().count() != 0 ||
@@ -428,6 +444,8 @@ object KoshariBackup {
             }
 
             try {
+                // People first: a debt may name one, and the load below checks the reference.
+                db.personDao().upsertAll(payload.persons)
                 db.debtDao().upsertDebts(payload.debts)
                 db.debtDao().upsertSettlements(payload.debtSettlements)
                 db.debtDao().upsertCorrections(payload.debtCorrections)
