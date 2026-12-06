@@ -25,3 +25,15 @@ Opening a pull request is not the same as putting it under review. A pull reques
 The rule exists because of what happened without it. Two pull requests recording Director entries sat open from one morning to the next with no verdict and no owner, and by the time they were read the decision log had moved past their entry numbers, so they could not land as they stood and had to be rebuilt. Nothing about them was hard to review; nobody was carrying them.
 
 A separate sweep now reads the open pull requests twice a day and reports any that are untracked or ungated, so a pull request that slips surfaces instead of sitting quietly. The sweep reports gaps to the main agent; it does not approve, merge or close anything itself, and it does not replace the review.
+
+## CodeRabbit's findings are triaged before the merge
+
+CodeRabbit is still not the gate. Its pass is advisory, nothing it reports can block or allow a merge, and the merge rests on the required checks and Gemini's explicit verdict on the exact head (D-002, D-009, D-012, D-015). What it must not be is ignored, and this is the order the triage is run in (D-035).
+
+1. Request the review by hand on every substantive pull request with `@coderabbitai review`. Automatic review is not relied on, because the repository's star count does not meet the threshold for automatic public-repository reviews.
+2. Run CodeRabbit before the final review package goes to Gemini.
+3. Verify every finding against the actual implementation, and classify it accepted, rejected or deferred, with the evidence and the reason for that classification.
+4. Fix valid material findings, and request another CodeRabbit review against the updated head.
+5. Record the final CodeRabbit disposition and the exact reviewed head SHA on the pull request.
+
+A finding with no classification, evidence and reason recorded is untriaged, and the pull request is not ready to merge until it has one. A fix moves the head, so the review against the updated head comes before the Gemini verdict is taken on that head; a verdict taken earlier names the head it judged and nothing later.
