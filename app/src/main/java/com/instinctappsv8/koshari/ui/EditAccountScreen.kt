@@ -48,6 +48,9 @@ fun EditAccountScreen(
     accountId: String,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
+    // F-011: the account's transactions. Null when the caller has nowhere to send the user, so the
+    // control is absent rather than present and dead.
+    onViewTransactions: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var account by remember { mutableStateOf<Account?>(null) }
@@ -125,6 +128,12 @@ fun EditAccountScreen(
                 },
             ) { Text(stringResource(R.string.entry_save)) }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
+        }
+
+        if (onViewTransactions != null) {
+            TextButton(enabled = !busy, onClick = onViewTransactions) {
+                Text(stringResource(R.string.detail_view_transactions))
+            }
         }
 
         val current = account

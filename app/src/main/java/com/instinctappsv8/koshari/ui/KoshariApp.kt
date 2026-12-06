@@ -56,6 +56,9 @@ fun KoshariApp(
     var showPeople by remember { mutableStateOf(false) }
     var showDebts by remember { mutableStateOf(false) }
     var editAccountId by remember { mutableStateOf<String?>(null) }
+    // F-011: which account's transactions are open. A separate route from editing, because the
+    // account list's tap already means edit and redefining it would change what F-001 taught.
+    var detailAccountId by remember { mutableStateOf<String?>(null) }
     // Bumped when a form that wrote something closes, so the account list re-reads the ledger.
     var dataVersion by remember { mutableStateOf(0) }
     var seeded by remember { mutableStateOf(false) }
@@ -137,6 +140,17 @@ fun KoshariApp(
         return
     }
 
+    val openDetail = detailAccountId
+    if (openDetail != null) {
+        AccountDetailScreen(
+            repo = repo,
+            accountId = openDetail,
+            onClose = { detailAccountId = null },
+            refreshKey = dataVersion,
+        )
+        return
+    }
+
     val editing = editAccountId
     if (editing != null) {
         EditAccountScreen(
@@ -144,6 +158,7 @@ fun KoshariApp(
             accountId = editing,
             onSaved = { editAccountId = null; dataVersion++ },
             onCancel = { editAccountId = null },
+            onViewTransactions = { detailAccountId = editing; editAccountId = null },
         )
         return
     }
