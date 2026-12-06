@@ -314,6 +314,10 @@ def sticky_tests():
         check("create: carries the marker", body.startswith(MARKER))
         check("create: states the freshness limitation",
               "Freshness." in body and "does not move it" in body, body[:200])
+        check("create: names the event and says what does not trigger a recalculation",
+              "issue_comment" in body and "review submission does not trigger it" in body, body[:400])
+        check("create: the heading dates the status rather than claiming it is current now",
+              "(as of " in body and "means current at the moment checked" in body, body[:200])
 
         posts_before = fake.posts
         proc, out = run(url, "pull_request_target", pr_target_event(7))

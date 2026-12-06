@@ -128,11 +128,13 @@ block or allow a merge. It runs on comment events only: a `pull_request_target` 
 on the Director's ruling (Koshari Project Control Room, issue 3, comment 7453691279) because it
 failed at startup on every run in this repository's configuration, and enabling it through
 repository Actions settings would have been a security-setting change nobody authorised. So the
-comment is recalculated when a comment is posted, edited or deleted on the pull request, and it
-reports the head as of that moment. A push that no comment has followed does not move it: its
-Current head and Checked rows are the moment it was written, not the branch's head now. A fresh
-comment recalculates it against the head the pull request actually has. It reads that head and its
-complete comment history,
+comment is recalculated on a pull request conversation comment - the `issue_comment` event, on a
+comment posted, edited or deleted - and it reports the head as of that moment. An inline review
+comment or a review submission does not trigger it. A push that no conversation comment has followed
+does not move it, so the CURRENT in its heading means current at the moment checked, not current now,
+and its Current head and Checked rows read the same way. A fresh conversation comment recalculates it
+against the head the pull request actually has. It reads that head and its complete comment
+history,
 and edits a single comment of its own rather than posting a new one each time. It reports CURRENT
 APPROVAL, CURRENT REJECTION, STALE, CONFLICT, INCOMPLETE, INVALID, PENDING or UNVERIFIED, and it
 reports UNVERIFIED when it cannot read the history rather than implying a verdict it did not see.
