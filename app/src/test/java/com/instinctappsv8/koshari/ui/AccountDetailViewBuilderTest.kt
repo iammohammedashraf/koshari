@@ -7,15 +7,20 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.SplitPart
+import com.instinctappsv8.koshari.ledger.postAdjustment
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.ledger.postSplitExpense
+import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import org.junit.Test
 
 /**
  * F-011 account detail as the screen reads it: which calendar period a strip choice means, that a
@@ -65,7 +70,7 @@ class AccountDetailViewBuilderTest {
             LocalDate.of(2026, 1, 1) to LocalDate.of(2026, 12, 31),
             periodFor(HistoryPeriod.THIS_YEAR, today)?.let { it.from to it.to },
         )
-        assertNull(periodFor(HistoryPeriod.ALL, today), "all is the whole trail, not a bounded period")
+        assertNull("all is the whole trail, not a bounded period", periodFor(HistoryPeriod.ALL, today))
     }
 
     @Test
@@ -80,7 +85,7 @@ class AccountDetailViewBuilderTest {
         assertEquals(Counterpart.Account("Bank"), view.rows[0].counterpart)
         assertEquals(Counterpart.Category("Food"), view.rows[1].counterpart)
         assertEquals("Lunch", view.rows[1].note)
-        assertEquals(egp("-300.00"), view.netMovement, "the expense and the transfer out, and the opening balance is outside this month")
+        assertEquals("the expense and the transfer out, and the opening balance is outside this month", egp("-300.00"), view.netMovement)
         assertEquals(egp("5700.00"), view.closingBalance)
     }
 
@@ -127,16 +132,16 @@ class AccountDetailViewBuilderTest {
 
         val view = AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.THIS_MONTH, today)
         val original = view.rows.first { it.eventId == expense.id }
-        assertTrue(original.reversed, "the original stays visible and says it no longer moves the balance")
+        assertTrue("the original stays visible and says it no longer moves the balance", original.reversed)
         val reversal = view.rows.first { it.isReversal }
-        assertEquals(egp("100.00"), reversal.amount, "the reversal puts the money back")
-        assertEquals(egp("0.00"), view.netMovement, "the two rows cancel in the movement")
+        assertEquals("the reversal puts the money back", egp("100.00"), reversal.amount)
+        assertEquals("the two rows cancel in the movement", egp("0.00"), view.netMovement)
     }
 
     @Test
     fun `an unknown account fails instead of drawing an empty screen`() {
         val l = ledger()
-        assertFailsWith<IllegalArgumentException> {
+        assertThrows(IllegalArgumentException::class.java) {
             AccountDetailViewBuilder.build(l, "acc-ghost", HistoryPeriod.ALL, today)
         }
     }
