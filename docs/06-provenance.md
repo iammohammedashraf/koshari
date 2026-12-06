@@ -42,7 +42,7 @@ Director Entry 031 (2026-12-05) withdrew the earlier Apache-2.0 selection and se
 project-licence direction. It records this as a risk-based project decision, not a legal finding, and
 allows Apache-2.0 to be reconsidered only if a qualified legal assessment later supports that route.
 
-Applied in pull request #82 (merge `b5d8270`):
+Applied in pull request #82 (merge commit `dbcdfc8`, whose second parent is the branch commit `b5d8270`):
 
 - [`LICENSE`](../LICENSE) is the official GNU GPL version 3 text, unmodified, pinned by sha256 in
   `ci/license.sha256` and verified by `ci/license-check.sh` in the required `verify` job, so an edit to
@@ -52,11 +52,15 @@ Applied in pull request #82 (merge `b5d8270`):
 - [`COPYRIGHT.md`](../COPYRIGHT.md) limits the ownership claim in three recorded ways: third-party
   components keep their own rights, copyright in AI-generated material is uncertain in some
   jurisdictions, and the shared commit identity is not a record of who wrote each line.
-- [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) inventories every dependency, and
-  `generated/dependencies.md` is generated from the build files so the list cannot drift silently. Every
-  component shipped inside the APK is Apache-2.0; its licence text travels at `licences/Apache-2.0.txt`
-  because the project's own `LICENSE` is the GPL and does not carry it. Apache-2.0 is compatible with
-  GPLv3, which is why the combination is permitted at all.
+- [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) inventories the dependencies the project
+  declares directly, and `generated/dependencies.md` is generated from the build files. Two limits are
+  recorded there and here rather than smoothed over: transitive dependencies are not listed, so a
+  release build's resolved graph is the authority for that wider set, and the check that keeps the two
+  files together (`ci/docs-check.sh`) matches each coordinate as a substring, so a longer coordinate can
+  satisfy a shorter entry. The inventory is therefore a maintained record, not a proof of completeness.
+  Every component shipped inside the APK is Apache-2.0; its licence text travels at
+  `licences/Apache-2.0.txt` because the project's own `LICENSE` is the GPL and does not carry it.
+  Apache-2.0 is compatible with GPLv3, which is why the combination is permitted at all.
 
 What GPL-3.0-only means in practice: anyone who receives a built copy may use, study, share and modify
 the code, and a distributor of a modified version must make its source available under the same
@@ -65,10 +69,15 @@ claim broader than [`COPYRIGHT.md`](../COPYRIGHT.md) states.
 
 ## 6.4 The importer exception
 
-`core-importer` (`LegacyBackup.kt`, `Importer.kt`) reads the predecessor's backup files so an owner can
-bring existing data across. Two formats are handled: the plain full-table JSON export, and the encrypted
-container (14-byte ASCII magic `EXPENSY_ENC_V1`, 16-byte salt, 12-byte nonce, AES-256-GCM with a
-PBKDF2-HmacSHA256 key, 100,000 iterations, 256 bits).
+`core-importer` (`LegacyBackup.kt`, `Importer.kt`) reads the predecessor's backup files. Two formats are
+handled: the plain full-table JSON export, and the encrypted container (14-byte ASCII magic
+`EXPENSY_ENC_V1`, 16-byte salt, 12-byte nonce, AES-256-GCM with a PBKDF2-HmacSHA256 key, 100,000
+iterations, 256 bits).
+
+This is the engine only. No import screen exists yet (F-132 is recorded as partial, engine only), so an
+owner cannot import through the app today. The engine converts three tables: accounts, categories, and
+transactions. Every other table in the file is read only to be counted in the preview, so an owner can
+see what was in the file without that material being converted.
 
 The importer is kept deliberately. Entry 031 requirement 2 says not to delete it, not to rewrite
 history, and not to strip attribution to make the comparison look cleaner. It is recorded here as a
