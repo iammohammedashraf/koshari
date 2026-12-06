@@ -24,7 +24,9 @@ and hoping, and expect the first CI run to be read as a compile check rather tha
 ## A new screen ships a test that asserts what is drawn
 
 A builder test cannot see a `when` in a composable that returns early. Two defects in one night
-lived in exactly that gap, and both were found by an advisory reviewer rather than by us. Every new
+lived in exactly that gap. One, a narrowed list that drew a count and no rows, was found by CodeRabbit
+reviewing the pull request that introduced it. The other, a screen whose test suite was green while
+it did not work, was reported by the agent that built it before any reviewer named it. Every new
 screen ships with at least one test that asserts what the screen draws.
 
 ## A behaviour fix lands its failing test first
