@@ -150,12 +150,6 @@ class AddAccount(private val repo: LedgerRepository) {
         // P-12: reject non-EGP input even on the zero-balance fast path.
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }
-        // A draft survives recreation, so the same submission can arrive twice: the first write
-        // commits, the recreated screen loses the result and the user taps Add again. Finding the
-        // id in the ledger means this exact draft is already written, so the call answers with the
-        // account it wrote instead of writing a second one and a second opening posting.
-        val loaded = repo.load()
-        loaded.accounts[accountId]?.let { return it }
         val account = Account(id = accountId, name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
         // P-04: a card or pay-later account holds a liability, so the number the user types is what
         // is owed and the balance it posts is negative. The field keeps its wording; the sign is the
@@ -165,9 +159,21 @@ class AddAccount(private val repo: LedgerRepository) {
             // No opening balance posts, so nothing needs a category; a caller that passes one
             // would create it for no reason.
             require(newOpeningCategory == null) { "a zero opening balance needs no category" }
+            // Nothing is posted, so there is no second event to guard against: the id is the row's
+            // primary key, and rewriting that row is the whole of idempotency here. Keeping the
+            // lookup out of this branch keeps a zero balance the one submission that never reads the
+            // ledger, which is what lets it succeed on a store whose read is failing.
             repo.saveAccounts(listOf(account))
             return account
         }
+        // A draft survives recreation, so the same submission can arrive twice: the first write
+        // commits, the recreated screen loses the result and the user taps Add again. Finding the
+        // id in the ledger means this exact draft is already written, so the call answers with the
+        // account it wrote instead of writing a second one and a second opening posting. This is
+        // also the ledger the save is checked against, so there is one read and no window between a
+        // lookup and the save in which another writer's commit could move the watermark.
+        val loaded = repo.load()
+        loaded.accounts[accountId]?.let { return it }
         // The in-memory ledger fixes its accounts at construction, so the
         // opening balance posts on a replay of the trail that includes the new
         // account; the account, the posting and the opening-event link then

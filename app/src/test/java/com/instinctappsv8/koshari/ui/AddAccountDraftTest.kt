@@ -185,8 +185,15 @@ class AddAccountDraftTest {
         )
         val ledger = repo.load()
         assertEquals(1, ledger.accounts.values.count { it.name == "Visa" })
-        // One opening posting, not two: the balance is what the user typed once.
-        assertEquals(1, ledger.events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.OPENING_BALANCE })
+        // One opening posting for this account, not two: the balance is what the user typed once.
+        // The seeded Cash account has its own, so the count is scoped to this account's legs.
+        assertEquals(
+            1,
+            ledger.events.count { event ->
+                event.kind == com.instinctappsv8.koshari.ledger.EventKind.OPENING_BALANCE &&
+                    event.legs.any { it.accountId == id }
+            },
+        )
         assertEquals(egp("-3000.00"), ledger.balanceOf(id))
     }
 

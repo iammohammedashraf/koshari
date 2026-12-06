@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
@@ -141,6 +142,9 @@ class SystemBackTest {
         rule.waitUntil(5_000) {
             rule.onAllNodesWithText("Visa").fetchSemanticsNodes().isNotEmpty()
         }
+        // Renaming to the same name is not a write at all (RenameAccount returns before saving), so
+        // the field is changed first: the press has to land while a write is genuinely in flight.
+        rule.onNodeWithText("Visa").performTextReplacement("Visa card")
         rule.onNodeWithText(rule.activity.getString(R.string.entry_save)).performClick()
         rule.waitUntil(5_000) { entered.count == 0L }
 
