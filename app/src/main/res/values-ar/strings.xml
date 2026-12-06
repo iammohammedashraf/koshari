@@ -230,4 +230,25 @@
     <string name="edit_account_err_bound">دين يستخدم هذا الحساب لمتابعة المستحق، فلا يمكن أرشفته حتى يُغلق الدين.</string>
     <string name="edit_account_err_storage">لم يتم الحفظ. لم يتغيّر شيء، فحاول مرة أخرى.</string>
     <string name="backup_open">النسخ الاحتياطي والاستعادة</string>
+    <string name="people_title">الأشخاص</string>
+    <string name="people_explain">من أقرضته أو اقترضت منه. المجموعة تصنيف على الشخص: تظهر مع أول شخص فيها وتختفي عندما يخرج آخر شخص منها.</string>
+    <string name="people_add_title">إضافة شخص</string>
+    <string name="people_name">الاسم</string>
+    <string name="people_folder">المجموعة</string>
+    <string name="people_unfiled">بدون مجموعة</string>
+    <string name="people_empty">لا يوجد أشخاص بعد.</string>
+    <string name="people_add">إضافة</string>
+    <string name="people_rename">إعادة تسمية</string>
+    <string name="people_file">المجموعة</string>
+    <string name="people_rename_title">إعادة تسمية هذا الشخص</string>
+    <string name="people_file_title">النقل إلى مجموعة</string>
+    <string name="people_save">حفظ</string>
+    <string name="people_cancel">إلغاء</string>
+    <string name="people_close">إغلاق</string>
+    <string name="people_err_name_blank">الاسم مطلوب.</string>
+    <string name="people_err_name_long">هذا الاسم طويل جدًا.</string>
+    <string name="people_err_folder_long">اسم المجموعة طويل جدًا.</string>
+    <string name="people_err_refused">تم رفض هذا التغيير، ولم يُحفظ شيء.</string>
+    <string name="people_err_storage">تعذر الحفظ. لم يتغير شيء؛ حاول مرة أخرى.</string>
+    <string name="people_open">الأشخاص</string>
 </resources>

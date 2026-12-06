@@ -230,4 +230,25 @@
     <string name="edit_account_err_bound">A debt uses this account to track what is owed, so it cannot be archived until the debt is closed.</string>
     <string name="edit_account_err_storage">That could not be saved. Nothing was changed; try again.</string>
     <string name="backup_open">Back up and restore</string>
+    <string name="people_title">People</string>
+    <string name="people_explain">The people you lent to or borrowed from. A folder is a label on a person: it appears with its first person and goes when the last one leaves it.</string>
+    <string name="people_add_title">Add a person</string>
+    <string name="people_name">Name</string>
+    <string name="people_folder">Folder</string>
+    <string name="people_unfiled">No folder</string>
+    <string name="people_empty">No people yet.</string>
+    <string name="people_add">Add</string>
+    <string name="people_rename">Rename</string>
+    <string name="people_file">Folder</string>
+    <string name="people_rename_title">Rename this person</string>
+    <string name="people_file_title">Move to a folder</string>
+    <string name="people_save">Save</string>
+    <string name="people_cancel">Cancel</string>
+    <string name="people_close">Close</string>
+    <string name="people_err_name_blank">A name is needed.</string>
+    <string name="people_err_name_long">That name is too long.</string>
+    <string name="people_err_folder_long">That folder name is too long.</string>
+    <string name="people_err_refused">That change was refused, and nothing was saved.</string>
+    <string name="people_err_storage">That could not be saved. Nothing was changed; try again.</string>
+    <string name="people_open">People</string>
 </resources>
