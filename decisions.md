@@ -390,3 +390,14 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Packet: none (ruling given in conversation, no packet opened)
 - Status: active
 - Transcription note: the Director did not write this in docs/inbox/director.md and no packet carries it, so this entry was transcribed by Instinct from the relay and names that source rather than implying a document that does not exist. D-037 and D-038 were already taken, by the category-set ruling and by the D-018 authority ratification, so this entry takes the next free number rather than displacing either. It records authority claimed and exercised in that relay; it does not itself create that authority.
+
+## D-040
+- Date: 2026-12-07
+- Decision and authorized scope: A third class is added to D-039's item 4. Any change to `docs/governance/`, to `decisions.md`, or to any other document that states what agents are permitted to do, stops for Main before merge. Not for the Owner and not for an agent: Main. Green required checks on the exact head and a verdict naming that same head are still required for such a change; they are simply not sufficient, and a merge waits for Main's decision. The other two classes D-039 records are unchanged: workflow files, branch protection and the ruleset, and the money arithmetic, keep the Owner's click.
+- Authorizing role: Main, ruling of 7 December 2026, given after D-039 landed. Main's reason, in its own terms: the agent that wrote the rule that grants agents the right to merge then merged that rule itself under it. The content was Main's, so nothing was smuggled, but the process was a loop, and the agent that writes a rule should not be the one that lands it.
+- Conditions and exclusions: This applies from its own landing forward. D-039 as merged stands and is not reopened to carry this addition; the addition lands as its own change, and that change stops for Main, which is the rule's first test. The stop is a decision held by Main and is not delegated to an agent and not passed to the Owner. Nothing in D-039's item 3 changes for ordinary work, no required check is weakened, removed or skipped, and the exact-head verdict stays required everywhere. This entry creates no authority over repository settings, spending, financial policy, product scope or licensing.
+- Related: D-039; docs/governance/review-procedure.md
+- Reference: relayed by Main on 7 December 2026 in conversation. No inbox entry and no decision packet.
+- Packet: none (ruling given in conversation, no packet opened)
+- Status: active
+- Transcription note: the Director did not write this and no packet carries it, so it was transcribed by Instinct from Main's relay and names that source rather than implying a document that does not exist. It amends the scope of a class in D-039 without rewriting D-039, as Main directed.
