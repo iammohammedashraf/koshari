@@ -10,24 +10,24 @@ Dates are real. Where a group needs longer than a day, the date says so and the 
 
 ## Closure state, re-verified on 6 December 2026 at `6b28614`
 
-The audit reported its own totals: 14 of the 72 numbered rows already fixed on `main`, 2 narrowed, 56 standing. Each of the 14 was re-checked against the code on `main` for this correction, and each closed row below names the commit that closed it. Four rows have closed since that audit, by the merges of 6 December.
+The audit reported its own totals: 14 of the 72 numbered rows already fixed on `main`, 2 narrowed, 56 standing. Each of the 14 was re-checked against the code on `main` for this correction, and each closed row below names the commit that closed it and the coverage that holds it closed. Four rows have closed since that audit, by the merges of 6 December.
 
-Closed: 18. Narrowed: 2. Standing: 52.
+Two of the audit's 14 did not survive the re-check and are not recorded as closed. Item 40's overflow is refused while a reversal is being built, after the event has posted, so the posting path still accepts an amount whose negation overflows: it stands. Item 44's pull now fails on a missing or empty still, but it does not check the command's exit status, so a command that writes some bytes and then fails still leaves a truncated still behind: it is narrowed, below.
+
+Closed: 16. Narrowed: 3. Standing: 53.
 
 | Item | Closed by | What is on `main` |
 | --- | --- | --- |
 | 1 | `8239cbd` (#112) | The restore record is written before the swap and read before anything else: `data/src/main/kotlin/com/instinctappsv8/koshari/data/RestoreJournal.kt`, `BackupService.kt:151-205`, and recovery that runs before the database opens (`BackupService.kt:295`). `BackupServiceTest.kt` drives the interruption points through the journal's fault seam, including a record that cannot be read and one carrying two phases. |
-| 2 | `8239cbd` (#112) | The ledger kept for undo is the closed database files themselves, so a write that commits while the restore runs is inside the copy kept for undo rather than in a snapshot taken before the close (`BackupService.kt:334-351`). |
+| 2 | `8239cbd` (#112) | The ledger kept for undo is the closed database files themselves, so a write that commits while the restore runs is inside the copy kept for undo rather than in a snapshot taken before the close (`BackupService.kt:334-351`). Coverage: `BackupServiceTest.the ledger kept for undo includes a write that commits while the restore is staged`, and `... a write that committed just before the restore`. |
 | 3 | `8239cbd` (#112) | The export intent is saved state, not the passphrase: a screen recreated while the picker is open knows an encrypted backup was asked for, and refuses rather than writing a clear file (`app/src/main/java/com/instinctappsv8/koshari/ui/BackupExportRequest.kt`, `BackupScreen.kt:75-78, 113-117`, `BackupExportRequestTest.kt`, `BackupScreenTest.kt`). |
-| 4 | `8239cbd` (#112) | `canUndo` requires the journal to read `REPLACED`, not a file to exist (`BackupService.kt:180-181`). |
-| 7 | `8239cbd` (#112) | The container check validates every schedule against the same loaders the app uses (`Backup.kt:483`). |
-| 8 | `d9d23e6` (#131) | A card or pay-later opening balance posts with the liability sign, and the sign is settled in `AddAccount` rather than trusted from the screen; both kinds have tests. |
+| 4 | `8239cbd` (#112) | `canUndo` requires the journal to read `REPLACED`, not a file to exist (`BackupService.kt:180-181`). Coverage: `BackupServiceTest.a kept copy with no record of a replacement is not offered as an undo`, and `... confirming a restore drops the kept database, so undo is no longer offered`. |
+| 7 | `8239cbd` (#112) | The container check validates every schedule against the same loaders the app uses (`Backup.kt:483`). Coverage: `BackupTest.a non-ISO due date in a schedule row is rejected at restore`, and `... a non-EGP loan in the payload is rejected and leaves the target empty`. |
+| 8 | `d9d23e6` (#131) | A card or pay-later opening balance posts with the liability sign. The sign is settled in `AddAccount` rather than trusted from the screen, and `postOpeningBalance` refuses a positive amount on a liability outright, which is the guard a pay-later opening goes through. The screen-level tests drive a card; no test drives a pay-later opening balance on its own. |
 | 25 | `66d6d14` (#133), then `6b28614` (#135) | Back on transfer, reconcile and edit-account does what Cancel does. #133 registered the handler and #135 corrected it: a disabled handler is skipped and the press reaches the host, so the handler stays enabled and swallows the press while a write is in flight (`SystemBackTest.back_during_a_save_on_edit_account_is_swallowed`). |
 | 35 | `6b28614` (#135) | The form's route, its draft and its submission id survive recreation; `AddAccountDraftTest.every_typed_field_survives_recreation`, `an_open_form_survives_recreation`, `a_resubmitted_draft_after_recreation_writes_one_account`. |
 | 36 | `6b28614` (#135) | The six account-kind chips wrap instead of running off the screen, and are reachable at 360dp in both locales (`AddAccountDraftTest.every_kind_chip_is_reachable_at_360dp`, `..._in_arabic`). |
-| 40 | `7481615` | Leg negation throws inside the posting path, before publishing (`core-ledger/src/main/kotlin/com/instinctappsv8/koshari/ledger/Ledger.kt:388`). |
 | 41 | `9252b64` | The reference model's threading is stated: single-threaded, callers own the ordering (`Ledger.kt:18`). |
-| 44 | `cc09de2` | Stills are pulled as named files, and a missing or empty one fails the job rather than shrinking the evidence (`ci/motion-lane.sh:94-105`). |
 | 62 | `7d24570` | The stagger is stated as a formula: `Motion.Stagger` times the index, capped at five, reversed on the way back (`docs/design/motion.md:87-99`). |
 | 64 | `fa5e763` (#108) | The test builds its expectation from Cairo's date rather than the device's (`EntryScreenTest.kt:345-377`). |
 | 66 | `8239cbd` (#112) | `BackupScreenTest.kt` no longer writes `previous.json` by hand; the undo it exercises comes through the record. |
@@ -35,14 +35,15 @@ Closed: 18. Narrowed: 2. Standing: 52.
 | 68 | `8239cbd` (#112) | `BackupServiceTest.kt` drives recovery through the journal fault seam, so the branch the row said nothing reached has tests. |
 | 69 | `8239cbd` (#112) | F-130 appears once in the feature map, as Done (`docs/feature-map.md:93`). |
 
-**Narrowed: two rows the audit closed in substance, by a mechanism the row did not name.** They are not closed on their own terms, and what remains of each is stated.
+**Narrowed: three rows, none closed on its own terms.** Two of them the audit closed in substance by a mechanism the row did not name; the third is partly fixed. What remains of each is stated.
 
 | Item | What closed it in substance | What remains |
 | --- | --- | --- |
 | 5 | A plan and its schedule rows are written in one transaction, and the version is read from `entity_version` on every load, so the separate posting-then-plan-save pair the row describes no longer exists (`data/src/main/kotlin/com/instinctappsv8/koshari/data/LedgerStore.kt:435-452, 455-460`). | Neither save takes an expected version, so a save can still overwrite a plan that changed after it was loaded. |
 | 22 | `canUndo` no longer decides on a file's existence: it requires the journal to read `REPLACED`, and the kept copy is checked as a usable ledger before it is used (`BackupService.kt:180-181, 421`). | The copy is still made in place rather than to a temporary name and renamed, so a partial file can exist; it is never offered as an undo. |
+| 44 | The lane pulls stills as named files and fails the job on a missing or empty one, which is most of what the row asked for (`ci/motion-lane.sh:94-105`, `cc09de2`). | `pull_stills` does not check the pull's exit status, so a command that writes some bytes and then fails leaves a truncated still that passes the size check. The row's fix needs both conditions. |
 
-**What that leaves.** The 52 standing rows keep the slots and dates in the tables below. Item 11's re-scoping to a UI notice is recorded on #121 and its row here is unchanged. Items 21 and 73 remain the two prose rows recorded as resolved rather than scheduled, and they are not part of the 72.
+**What that leaves.** The 53 standing rows keep the slots and dates in the tables below, item 40 among them. Item 11's re-scoping to a UI notice is recorded on #121 and its row here is unchanged. Items 21 and 73 remain the two prose rows recorded as resolved rather than scheduled, and they are not part of the 72.
 
 ## A. Data loss and financial correctness, before the next release
 
