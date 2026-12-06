@@ -929,3 +929,34 @@ The separate branch-protection detail endpoint itself returned HTTP 403 to the D
 Entries 017–019 already authorize implementing that boundary, including no Owner/admin/named-user bypass. No new Owner authorization is required. The implementation must still follow Entry 032's inspection, least-scope configuration, no-permission-expansion, and post-change verification requirements.
 
 This addendum is read-only verification plus an append-only Director record. It changes no branch settings, repository configuration, workflow, source, tests, credentials, or `main`.
+
+## Entry 035 — 2026-12-05 — Deferred benchmark corrections
+
+The six-item benchmark follow-up remains authorized in principle but is deferred until the complete 65-feature IN/IN* map is finished. After that map, deliver the corrections in a separate, reviewable PR:
+
+1. Measure the actual user interaction and transition inside the FrameTimingMetric measurement block; do not treat activity launch performed in setup as measured transition performance.
+2. Make baseline-profile generation fail when required seeded state or expected destinations are absent.
+3. Correct the benchmark shell runner's fail-fast and pipeline-exit handling, timeout behaviour, and stale-APK safeguards so Gradle failure cannot be hidden or leave a hung job.
+4. Assert that requested display and animation settings were actually applied rather than merely recording their requested values.
+5. Use a benchmark target APK that satisfies AndroidX Benchmark's non-debuggable-target requirement; do not suppress the diagnostic or claim a measurement when the target is rejected.
+6. Record the actual tested source commit in benchmark artifacts, not a synthetic merge or unrelated commit identifier.
+
+The earlier optional benchmark execution produced no valid FrameTimingMetric result: it failed before measurement and was subsequently cancelled after the runner hung. Do not report benchmark numbers, a baseline profile result, or performance evidence from that execution. Keep this work separate from the feature-map deliverable and retain the established Gemini exact-head plus required-CI merge gate.
+
+## Entry 036 — 2026-12-05 — Branch-protection read-back and manual review gate
+
+Instinct reports that the previously authorized main-branch protection configuration is now active and verified. The reported configuration is a classic branch-protection rule, with pull requests required, zero required approvals, bypass disabled (including administrators), and exactly these four required GitHub Actions checks: `verify`, `benchmark-paths`, `emulator-smoke`, and `motion-paths`. Instinct reports that each check was confirmed to report on a documentation-only pull request before being made required.
+
+The reported platform read-back is: protected=true, enforcement applies to everyone, and the required contexts are exactly the four listed above. The repository-page warning that main is unprotected is reportedly gone. The token could not read the dedicated protection-detail endpoint and the settings page did not render in that session; therefore the evidence is the branch object's protection block and the repository page, not a screenshot of the settings form. Preserve that limitation in operational reporting.
+
+The classic rule is accepted as meeting the approved PR-only/no-bypass intent. Do not convert it to a ruleset merely for implementation uniformity. No further protection-setting change is authorized by this entry.
+
+The Gemini gate remains a separate manual gate and is not mechanically enforced by GitHub. Green required CI does not replace Gemini approval. Every merge report must record the attributable Gemini-via-Google-AI-Studio APPROVE and the exact full PR head SHA it covers, alongside green required CI on that same SHA. If the head changes, refresh the affected evidence. No bypass or reviewer substitution is permitted.
+
+Continue the append-only historical merge-gate annotations for PRs 75–79 using verified exact final head SHAs, attributable Gemini verdicts on those exact heads, and required-CI evidence on those same heads. State clearly where the manual reviewer gate was procedural rather than mechanically enforced. For PR 78, distinguish required checks from the failed optional benchmark job; do not represent the optional job as a successful benchmark result.
+
+
+
+### Historical-state boundary
+
+This entry records the reported branch-protection configuration as of 2026-12-05 only. The four-check list above is not the current required-check set and must not be used as current merge evidence. Read the live required-check configuration and verify the checks on the exact PR head for any present-day merge decision.
