@@ -5,7 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
@@ -67,21 +66,26 @@ class SystemBackTest {
         return s to card.id
     }
 
-    /** Draws [content] and waits until the seeded ledger is on screen, so Back is pressed on a live form. */
-    private fun showAndWait(content: @Composable () -> Unit) {
+    /**
+     * Draws [content] and lets the first composition settle.
+     *
+     * The handler is installed during composition, before either form has finished loading, so waiting
+     * for the loaded ledger is neither needed nor safe: reconcile and edit-account do not render an
+     * account name until their own load completes, and a wait on that text measures the load rather than
+     * Back.
+     */
+    private fun show(content: @Composable () -> Unit) {
         rule.setContent {
             MaterialTheme { Surface { content() } }
         }
-        rule.waitUntil(5_000) {
-            rule.onAllNodesWithText("CIB").fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.waitForIdle()
     }
 
     @Test
     fun back_on_transfer_cancels_it() {
         val (store, _) = seeded()
         var cancelled = 0
-        showAndWait { TransferScreen(repo = store, onSaved = {}, onCancel = { cancelled++ }) }
+        show { TransferScreen(repo = store, onSaved = {}, onCancel = { cancelled++ }) }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         assertEquals(1, cancelled)
@@ -91,7 +95,7 @@ class SystemBackTest {
     fun back_on_reconcile_cancels_it() {
         val (store, _) = seeded()
         var cancelled = 0
-        showAndWait { ReconcileScreen(repo = store, onSaved = {}, onCancel = { cancelled++ }) }
+        show { ReconcileScreen(repo = store, onSaved = {}, onCancel = { cancelled++ }) }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         assertEquals(1, cancelled)
@@ -101,7 +105,7 @@ class SystemBackTest {
     fun back_on_edit_account_cancels_it() {
         val (store, cardId) = seeded()
         var cancelled = 0
-        showAndWait {
+        show {
             EditAccountScreen(
                 repo = store,
                 accountId = cardId,
