@@ -41,3 +41,11 @@ A finding with no disposition, evidence and reason recorded is untriaged, and th
 ## The review diff is built from a fetched base
 
 Before the pack and the diff are assembled, the repository is fetched, and the diff is built against the base as it stands after that fetch, never against a local `origin/main` that may be behind. A stale base shows changes that are already on `main` and can hide changes that were removed, so the reviewer would be judging a tree that is not the one being merged. This closes CodeRabbit finding 4813952623 on PR 104, a major finding that the procedure never required a fetch before building the diff.
+
+## The status comment reports a moment, not the live head
+
+The Gemini verdict check workflow runs on comment events only. Its `pull_request_target` trigger was removed on the Director's ruling (Koshari Project Control Room, issue 3, comment 7453691279, 6 December 2026): the trigger failed at startup on every run in this repository's configuration, and enabling it through repository Actions settings would be a security-setting change nobody authorised. The ruling authorises only the removal of that trigger and the wording needed to disclose what the removal costs.
+
+What it costs is freshness. The status comment is recalculated when a comment is posted, edited or deleted on the pull request, and it reports the head as of that moment. A push that no comment has followed does not move it, so its Current head and Checked rows are the moment the comment was written, not the branch's head now. The comment says so itself, and a fresh comment on the pull request recalculates it against the head the pull request actually has at that point, over the full comment history.
+
+The gate does not move with it. The merge gate stays the required checks on the exact head and Gemini's verdict on that same head. The status comment is advisory: it cannot block a merge and it cannot allow one.
