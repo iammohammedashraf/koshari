@@ -92,7 +92,7 @@ class AddAccountFlowTest {
         val outcome = submit(s, name = "Vodafone Cash", kind = AccountKind.WALLET, phone = "   ")
         val created = (outcome as AddAccountOutcome.Created).account
         assertNull(s.load().accounts.getValue(created.id).phoneNumber)
-        assertTrue(s.load().events.isEmpty(), "a phone number posts nothing")
+        assertTrue("a phone number posts nothing", s.load().events.isEmpty())
     }
 
     /**
