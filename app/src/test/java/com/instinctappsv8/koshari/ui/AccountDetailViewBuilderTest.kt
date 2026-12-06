@@ -9,6 +9,7 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.SplitPart
 import com.instinctappsv8.koshari.ledger.postAdjustment
 import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postIncome
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
