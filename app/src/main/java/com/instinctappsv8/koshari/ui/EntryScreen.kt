@@ -35,6 +35,7 @@ import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.settings.SettingsStore
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
@@ -68,7 +69,7 @@ import kotlinx.coroutines.withContext
 fun EntryScreen(
     repo: LedgerRepository,
     settingsStore: SettingsStore,
-    today: LocalDate = LocalDate.now(),
+    today: LocalDate = localDate(Instant.now()),
     initialKind: EntryKind = EntryKind.EXPENSE,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
@@ -164,16 +165,14 @@ fun EntryScreen(
 
     if (showDatePicker) {
         val picker = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            initialSelectedDateMillis = datePickerMillis(date),
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        picker.selectedDateMillis?.let {
-                            date = Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate()
-                        }
+                        picker.selectedDateMillis?.let { date = dateFromPickerMillis(it) }
                         showDatePicker = false
                     },
                 ) { Text(stringResource(R.string.entry_save)) }
