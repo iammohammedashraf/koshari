@@ -61,3 +61,14 @@ That is the fact these notes exist to preserve. It is not a finding against any 
 ## What changed afterwards
 
 From 5 December 2026, `main` requires a pull request and the four required checks (`verify`, `benchmark-paths`, `emulator-smoke`, `motion-paths`) with enforcement applied to administrators and no bypass list. The Gemini gate remains manual: GitHub cannot enforce the existence of a verdict, so it stays a merge checklist item and is recorded by posting the verdict as a comment on the pull request at the exact head it covers.
+
+## Dated note, 7 December 2026: the live gate, read from GitHub
+
+The paragraph above records what was true on 5 December 2026 and is left as written, because an audit note is a record of a moment rather than a description that is kept current. Read directly from the classic branch-protection rule on `main` on 7 December 2026, the state is:
+
+- **Five checks are required, not four:** `verify`, `benchmark-paths`, `emulator-smoke`, `motion-paths` and `docs-verify`.
+- Enforcement applies to administrators and there is no bypass list.
+- Force pushes and deletions are blocked.
+- **Required approvals are zero.** GitHub requires a pull request but does not require anyone to approve it, so the platform does not prevent a self-merge.
+- **"Require branches to be up to date before merging" is off.** A pull request can be green on its own head and merge after `main` has moved.
+- There are no repository rulesets. The gate is classic branch protection, and any sentence that calls it a ruleset is describing something that does not exist.
