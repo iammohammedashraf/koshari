@@ -563,4 +563,74 @@ class DebtsTest {
         val forged = debt.copy(settlements = listOf(debt.settlements.single().copy(createdAt = tick(50))))
         assertFailsWith<IllegalArgumentException> { ledger.settleDebt(forged, egp("1.00"), cash.id, d(4), tick(3)) }
     }
+    @Test
+    fun `a debt carries its person and due date, and the money rules are unchanged`() {
+        start()
+        val nw0 = ledger.netWorth()
+        val debt = ledger.lend(
+            "Ahmed", recv.id, cash.id, egp("3000.00"), d(2), tick(1),
+            personId = "person-ahmed", dueDate = d(20),
+        )
+        assertEquals("person-ahmed", debt.personId)
+        assertEquals(d(20), debt.dueDate)
+        assertEquals(egp("7000.00"), ledger.balanceOf(cash.id))
+        assertEquals(egp("3000.00"), ledger.balanceOf(recv.id))
+        assertEquals(nw0, ledger.netWorth())
+    }
+
+    @Test
+    fun `status is derived from the balance, never stored`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1), dueDate = d(10))
+        assertEquals(DebtStatus.OPEN, debt.status)
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(5), tick(2))
+        assertEquals(DebtStatus.CLOSED, debt.status)
+        assertTrue(debt.closed)
+    }
+
+    @Test
+    fun `overdue needs money owed and a due date that has passed`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1), dueDate = d(10))
+        assertTrue(debt.isOverdue(d(11)))
+        assertFalse(debt.isOverdue(d(10)), "a debt due today is due, not overdue")
+        assertTrue(debt.isDueToday(d(10)))
+        assertFalse(debt.isOverdue(d(9)))
+    }
+
+    @Test
+    fun `a closed debt is never overdue however old its due date is`() {
+        start()
+        var debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1), dueDate = d(5))
+        debt = ledger.settleDebt(debt, egp("1000.00"), cash.id, d(6), tick(2))
+        assertTrue(debt.closed)
+        assertFalse(debt.isOverdue(d(31)))
+        assertFalse(debt.isDueToday(d(5)))
+    }
+
+    @Test
+    fun `a debt with no due date is never overdue`() {
+        start()
+        val debt = ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1))
+        assertEquals(null, debt.dueDate)
+        assertFalse(debt.isOverdue(d(31)))
+    }
+
+    @Test
+    fun `a due date before the debt is refused`() {
+        start()
+        assertFailsWith<IllegalArgumentException> {
+            ledger.lend("Ahmed", recv.id, cash.id, egp("1000.00"), d(2), tick(1), dueDate = d(1))
+        }
+    }
+
+    @Test
+    fun `a person is a name and an optional folder`() {
+        val person = Person("p1", "Ahmed", folder = "Family")
+        assertEquals("Family", person.folder)
+        assertEquals(null, Person("p2", "Sara").folder)
+        assertFailsWith<IllegalArgumentException> { Person("p3", "   ") }
+        assertFailsWith<IllegalArgumentException> { Person("p4", "Ahmed", folder = "  ") }
+    }
+
 }
