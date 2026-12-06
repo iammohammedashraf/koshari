@@ -22,6 +22,8 @@ Focus:
 
 CodeRabbit is asked to label each finding as confirmed (a defect it can show) or speculative (a risk it could not confirm), to lead with material findings, and to avoid style-only comments.
 
+Its review is requested by hand on each substantive pull request (`@coderabbitai review`), and every finding it raises is triaged on the pull request before the merge: verified against the implementation, classified accepted, rejected, deferred or superseded with the evidence and the reason, and recorded with the final disposition and the exact reviewed head (D-035). The triage is a duty on our side to record what was done about a finding. It gives CodeRabbit no approval, no gate and no say in the merge, and it changes nothing in the exclusions below.
+
 ## Exclusions
 
 - **No merge authority.** It does not merge, auto-merge or approve a merge.
