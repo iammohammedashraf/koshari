@@ -239,7 +239,13 @@ fun DebtEntryScreen(
             }
             people = peopleNow
             accounts = accountsNow
-            accountId = accountsNow.firstOrNull()?.id
+            // A chosen account survives the load: the id restored after an activity recreation is
+            // kept while it still names an account the entry can use, and only then does the first
+            // selectable account stand in for a choice nobody has made yet.
+            val chosen = accountId
+            if (chosen == null || accountsNow.none { it.id == chosen }) {
+                accountId = accountsNow.firstOrNull()?.id
+            }
             loaded = true
         } catch (e: CancellationException) {
             throw e

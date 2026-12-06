@@ -2,7 +2,11 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -137,8 +141,37 @@ class DebtEntryFlowTest {
         (1..10).forEach { AddPerson(s)("Person $it") }
         rule.setContent { MaterialTheme { Surface { DebtEntryScreen(repo = s, onSaved = {}, onCancel = {}) } } }
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText("Person 10").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("Person 1").fetchSemanticsNodes().isNotEmpty()
         }
+        // Every one of the ten, not just the last: a picker that dropped one in the middle would
+        // still show the tenth and would still hide a person.
+        (1..10).forEach { n ->
+            assertTrue(
+                "the picker must offer Person $n",
+                rule.onAllNodesWithText("Person $n").fetchSemanticsNodes().isNotEmpty(),
+            )
+        }
+    }
+
+    @Test
+    fun theChosenAccountSurvivesAnActivityRecreation() {
+        val s = seeded()
+        AddAccount(s)("Cash", AccountKind.CASH, egp("0"), "", day, t)
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent { MaterialTheme { Surface { DebtEntryScreen(repo = s, onSaved = {}, onCancel = {}) } } }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Cash").performClick()
+
+        restorer.emulateSavedInstanceStateRestore()
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The load defaults the account to the first selectable one; the choice made before the
+        // recreation has to win over that default, or a rotation moves the entry onto another account.
+        rule.onNodeWithText("Cash").assertIsSelected()
     }
 
     @Test

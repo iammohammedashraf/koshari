@@ -181,9 +181,12 @@ fun PeopleScreen(
                     scope.launch {
                         val before = version
                         apply { PeopleFlow.add(repo, typedName, typedFolder) }
+                        // The fields are cleared only when they still hold what was submitted: a
+                        // name typed while the write was in flight belongs to the next person and
+                        // must not be wiped by this one landing.
                         if (version != before) {
-                            name = ""
-                            folder = ""
+                            if (name == typedName) name = ""
+                            if (folder == typedFolder) folder = ""
                         }
                     }
                 },
