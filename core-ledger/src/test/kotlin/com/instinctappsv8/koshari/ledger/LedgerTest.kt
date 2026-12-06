@@ -317,6 +317,20 @@ class LedgerTest {
         assertTrue(ledger.integrityCheck().isEmpty())
     }
 
+    // P-04: a card holds a liability, so an opening balance that would make its balance positive is
+    // refused here rather than stored. This is the guard behind the screen's sign, not a substitute
+    // for it: the use case negates what the user types, and this refuses the sign that got through.
+    @Test
+    fun `P-04 a card opening balance cannot be posted positive`() {
+        val e = assertFailsWith<IllegalArgumentException> { open(card, "3000.00") }
+        assertTrue(e.message!!.contains("card or pay-later"))
+        assertEquals(Money.zero(Currency.EGP), ledger.balanceOf(card.id))
+
+        // The liability's own sign posts, and the account carries what is owed.
+        open(card, "-3000.00")
+        assertEquals(egp("-3000.00"), ledger.balanceOf(card.id))
+    }
+
     private fun egp(amount: String): Money = Money.ofMajor(amount, Currency.EGP)
 }
 

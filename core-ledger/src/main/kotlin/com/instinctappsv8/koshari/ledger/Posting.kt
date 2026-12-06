@@ -18,19 +18,30 @@ fun Ledger.postOpeningBalance(
     openingCategoryId: String,
     date: LocalDate,
     createdAt: Instant,
-): LedgerEvent = post(
-    LedgerEvent(
-        id = newId(),
-        effectiveDate = date,
-        createdAt = createdAt,
-        kind = EventKind.OPENING_BALANCE,
-        groupId = newId(),
-        legs = listOf(
-            LedgerLeg(id = newId(), accountId = accountId, amount = amount),
-            LedgerLeg(id = newId(), categoryId = openingCategoryId, amount = -amount),
+): LedgerEvent {
+    // P-04: a card or pay-later account holds a liability, and the ledger stores what is owed as a
+    // negative balance. The screen asks for what is owed and negates it before it gets here, so a
+    // positive amount reaching this helper is the sign the ledger must never carry, whatever path
+    // produced it. A card that is genuinely in credit is reached by paying it, not by opening it.
+    val account = accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+    require(!account.isLiability || amount.minor <= 0) {
+        "${account.name} is a card or pay-later account: an opening balance is what is owed, posted " +
+            "as a negative balance, got ${amount.format()}"
+    }
+    return post(
+        LedgerEvent(
+            id = newId(),
+            effectiveDate = date,
+            createdAt = createdAt,
+            kind = EventKind.OPENING_BALANCE,
+            groupId = newId(),
+            legs = listOf(
+                LedgerLeg(id = newId(), accountId = accountId, amount = amount),
+                LedgerLeg(id = newId(), categoryId = openingCategoryId, amount = -amount),
+            ),
         ),
-    ),
-)
+    )
+}
 
 fun Ledger.postExpense(
     accountId: String,

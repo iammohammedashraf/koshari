@@ -89,6 +89,25 @@ class AccountsViewBuilderTest {
     }
 
     @Test
+    fun a_card_opening_balance_is_what_is_owed_and_lands_negative() {
+        val s = store()
+        AddAccount(s)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
+        // The field asks for the balance; on a card that means what is owed, 3,000.00.
+        val card = AddAccount(s)(
+            "Visa", AccountKind.CARD, egp("3000"), "o", LocalDate.of(2026, 12, 1), t,
+            creditLimit = egp("20000"), statementDay = 15, dueDay = 5,
+        )
+
+        val ledger = s.load()
+        assertEquals(egp("-3000"), ledger.balanceOf(card.id))
+        val row = AccountsViewBuilder.build(ledger).liabilities.single()
+        assertFalse("a card that owes money is not in credit", row.inCredit)
+        assertEquals(egp("3000"), row.amount)
+        // 10,000.00 of cash less the 3,000.00 owed, not plus it.
+        assertEquals(egp("7000"), ledger.netWorth())
+    }
+
+    @Test
     fun archived_accounts_are_hidden_until_asked_for_and_tagged_when_shown() {
         val s = store()
         AddAccount(s)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
