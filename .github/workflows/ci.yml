@@ -119,6 +119,17 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: gradle --no-daemon :app:connectedDebugAndroidTest
+      # Diagnostic printer only. A red smoke lane named no failing test: the detail lives in the
+      # report, which is uploaded as an artifact that a token without Actions read cannot fetch.
+      # This prints it into the log instead. It runs only after a previous step failed, and it never
+      # decides pass or fail.
+      - name: Dump instrumented test results
+        if: failure()
+        run: |
+          echo '--- androidTest-results tree ---'
+          ls -R app/build/outputs/androidTest-results 2>&1 || true
+          echo '--- XML contents ---'
+          find app/build/outputs/androidTest-results -type f -name '*.xml' -print -exec cat {} + 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
