@@ -57,6 +57,14 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     /** Haptics on by default: a tap that answers is the expected feel of a phone app. */
     val hapticsEnabled: Boolean = true,
+    /**
+     * F-131: screenshot and screen-recording protection, on for a fresh install.
+     *
+     * On by default because a ledger on a phone is seen by whoever is standing next to the user, and
+     * the recent-apps preview shows the last screen to anyone who picks the phone up. It stays a
+     * switch rather than a restriction: a user who wants to screenshot their own spending can.
+     */
+    val screenshotProtection: Boolean = true,
     /** The daily reminder is off until the user asks for it: an app that notifies uninvited is rude. */
     val reminderEnabled: Boolean = false,
     /**

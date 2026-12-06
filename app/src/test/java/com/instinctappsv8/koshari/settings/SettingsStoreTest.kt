@@ -39,6 +39,22 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun screenshot_protection_is_on_for_a_fresh_install_and_survives_a_restart() {
+        val file = newFile()
+        assertTrue(
+            "a fresh install protects the screen",
+            store(file).settings.value.screenshotProtection,
+        )
+        store(file).setScreenshotProtection(false)
+        assertFalse(
+            "turning it off has to survive the next launch, or the switch lies",
+            store(file).settings.value.screenshotProtection,
+        )
+        store(file).setScreenshotProtection(true)
+        assertTrue(store(file).settings.value.screenshotProtection)
+    }
+
+    @Test
     fun every_setting_survives_a_restart() {
         val file = newFile()
         val first = store(file)

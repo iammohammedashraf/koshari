@@ -27,6 +27,7 @@ import com.instinctappsv8.koshari.reminders.DailyReminderScheduler
 import com.instinctappsv8.koshari.ui.DefaultCategoryNames
 import com.instinctappsv8.koshari.reminders.WorkManagerReminderQueue
 import com.instinctappsv8.koshari.settings.PrefsSettingsStore
+import com.instinctappsv8.koshari.settings.ScreenshotProtection
 import com.instinctappsv8.koshari.settings.SettingsLocales
 import com.instinctappsv8.koshari.ui.KoshariApp
 import com.instinctappsv8.koshari.ui.LocalSettings
@@ -85,6 +86,10 @@ class MainActivity : ComponentActivity() {
         recovery.join()
         recoveryFailure?.let { throw it }
         val settingsStore = PrefsSettingsStore(applicationContext)
+        // F-131: applied before the first composition, not only from the effect inside it. The
+        // effect covers a later change; this covers the first frame, so there is no moment where the
+        // window is drawn without the flag while the store has not emitted yet.
+        ScreenshotProtection.applyTo(window, settingsStore.settings.value.screenshotProtection)
         KoshariNotifications.createChannels(applicationContext)
         val reminderScheduler = DailyReminderScheduler(WorkManagerReminderQueue(applicationContext))
         setContent {
@@ -122,6 +127,14 @@ class MainActivity : ComponentActivity() {
                     .getPackageInfo(applicationContext.packageName, 0).versionName ?: ""
             }
             val settings by settingsStore.settings.collectAsState()
+            // F-131: one switch, one flag. FLAG_SECURE is what the platform offers for screenshots,
+            // screen recording and the recent-apps preview together, so the three are one control
+            // rather than three mechanisms that could disagree. It is applied here rather than in a
+            // screen because it belongs to the window, and it is re-applied whenever the setting
+            // changes so turning it off takes effect without a restart.
+            LaunchedEffect(settings.screenshotProtection) {
+                ScreenshotProtection.applyTo(window, settings.screenshotProtection)
+            }
             // F-128: the reminder is re-armed whenever the setting changes and on every start, which
             // is also what puts a queued reminder back after a reboot or a fresh install.
             LaunchedEffect(settings.reminderEnabled, settings.reminderHour, settings.reminderMinute) {

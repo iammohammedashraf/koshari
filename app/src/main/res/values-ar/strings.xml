@@ -107,6 +107,8 @@
     <string name="onboarding_start">ابدأ</string>
     <string name="settings_haptics">الاهتزاز</string>
     <string name="settings_haptics_help">اهتزازة قصيرة عند التنقل بين الشاشات وعند حفظ شيء.</string>
+    <string name="settings_screenshot_protection">حماية لقطات الشاشة</string>
+    <string name="settings_screenshot_protection_help">يمنع ظهور التطبيق في لقطات الشاشة وتسجيل الشاشة ومعاينة التطبيقات الأخيرة. مفعّل افتراضيًا ويمكنك إيقافه.</string>
     <string name="settings_reminder">تذكير يومي</string>
     <string name="settings_reminder_help">إشعار واحد كل يوم، في الوقت الذي تختاره، لتسجيل ما أنفقته.</string>
     <string name="settings_reminder_time">وقت التذكير</string>

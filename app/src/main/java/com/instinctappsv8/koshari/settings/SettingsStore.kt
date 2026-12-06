@@ -28,6 +28,8 @@ interface SettingsStore {
     /** F-020: the account the last entry used, so the next one starts there. */
     fun setLastUsedAccountId(value: String?)
     fun setHapticsEnabled(value: Boolean)
+    /** F-131: screenshots, screen recording and the recent-apps preview. */
+    fun setScreenshotProtection(value: Boolean)
     fun setReminderEnabled(value: Boolean)
     fun setReminderTime(hour: Int, minute: Int)
     fun finishOnboarding()
@@ -52,6 +54,7 @@ class PrefsSettingsStore(
         lastUsedAccountId = prefs.getString(KEY_LAST_ACCOUNT, null),
         onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
         hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true),
+        screenshotProtection = prefs.getBoolean(KEY_SCREENSHOT_PROTECTION, true),
         reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
         reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 20),
         reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
@@ -70,6 +73,7 @@ class PrefsSettingsStore(
             .putString(KEY_LAST_ACCOUNT, next.lastUsedAccountId)
             .putBoolean(KEY_ONBOARDING_DONE, next.onboardingDone)
             .putBoolean(KEY_HAPTICS_ENABLED, next.hapticsEnabled)
+            .putBoolean(KEY_SCREENSHOT_PROTECTION, next.screenshotProtection)
             .putBoolean(KEY_REMINDER_ENABLED, next.reminderEnabled)
             .putInt(KEY_REMINDER_HOUR, next.reminderHour)
             .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
@@ -84,6 +88,8 @@ class PrefsSettingsStore(
     override fun setHideBalance(value: Boolean) = write(state.value.copy(hideBalance = value))
     override fun setLastUsedAccountId(value: String?) = write(state.value.copy(lastUsedAccountId = value))
     override fun setHapticsEnabled(value: Boolean) = write(state.value.copy(hapticsEnabled = value))
+    override fun setScreenshotProtection(value: Boolean) =
+        write(state.value.copy(screenshotProtection = value))
     override fun setReminderEnabled(value: Boolean) = write(state.value.copy(reminderEnabled = value))
 
     /** The time is clamped rather than rejected: a stored 25:00 is a bug, not a user intention. */
@@ -106,6 +112,7 @@ class PrefsSettingsStore(
         const val KEY_LAST_ACCOUNT = "last_account"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
         const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+        const val KEY_SCREENSHOT_PROTECTION = "screenshot_protection"
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
         const val KEY_REMINDER_HOUR = "reminder_hour"
         const val KEY_REMINDER_MINUTE = "reminder_minute"
