@@ -30,6 +30,14 @@ preparing the screenshot-protection slice, which was pushed with the limitation 
 request rather than compiled. Read this paragraph before telling the next agent to compile locally,
 and check whether the environment in front of you has changed before assuming either way.
 
+## Match the module's assertion library
+
+The assertion library is per module, not per repository: `app` tests import `org.junit.Assert`
+throughout and no `kotlin.test` at all, while `core-ledger` and `core-money` import `kotlin.test`.
+Picking the wrong one for the module you are in is a compile error, and it was one of the three
+failures on the night of 6 December. Look at a neighbouring test file in the same module and match
+it rather than choosing.
+
 ## A new screen ships a test that asserts what is drawn
 
 A builder test cannot see a `when` in a composable that returns early. Two defects in one night
