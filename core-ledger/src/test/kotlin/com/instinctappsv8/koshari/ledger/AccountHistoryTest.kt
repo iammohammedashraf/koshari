@@ -197,4 +197,38 @@ class AccountHistoryTest {
         assertEquals(l.rebuildBalance(cash.id), l.balanceThrough(cash.id))
         assertEquals(l.rebuildBalance(bank.id), l.balanceThrough(bank.id))
     }
+
+    @Test
+    fun `an account at the numeric limit survives an event that nets to zero`() {
+        val l = ledger()
+        // Push cash to exactly Long.MAX_VALUE minor, the highest balance the ledger can hold.
+        val topUp = Money(Long.MAX_VALUE - l.balanceOf(cash.id).minor, Currency.EGP)
+        l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 12, 2), t(), EventKind.ADJUSTMENT, newId(),
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = topUp),
+                    LedgerLeg(id = newId(), categoryId = salary.id, amount = -topUp),
+                ),
+            ),
+        )
+        assertEquals(Money(Long.MAX_VALUE, Currency.EGP), l.balanceOf(cash.id))
+        // A valid event whose legs for this account are +1 and -1. The ledger posts it, and
+        // rebuildBalance returns, so a read that flattened the legs into one running sum would be
+        // rejecting a trail the ledger itself accepts.
+        l.post(
+            LedgerEvent(
+                newId(), LocalDate.of(2026, 12, 3), t(), EventKind.ADJUSTMENT, newId(),
+                legs = listOf(
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = Money(1, Currency.EGP)),
+                    LedgerLeg(id = newId(), accountId = cash.id, amount = Money(-1, Currency.EGP)),
+                ),
+            ),
+        )
+
+        assertEquals(Money(Long.MAX_VALUE, Currency.EGP), l.balanceThrough(cash.id), "the balance at the limit still reads")
+        val history = l.accountHistory(cash.id)
+        assertEquals(Money(Long.MAX_VALUE, Currency.EGP), history.closingBalance)
+        assertEquals(l.rebuildBalance(cash.id), history.closingBalance, "the read agrees with the ledger's own rebuild")
+    }
 }
