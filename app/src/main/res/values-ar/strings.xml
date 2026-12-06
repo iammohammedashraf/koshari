@@ -309,4 +309,20 @@
     <string name="default_category_self_employment">عمل حر</string>
     <string name="default_category_gifts_received">هدايا</string>
     <string name="default_category_other_income">أخرى</string>
+
+    <!-- F-011 account detail -->
+    <string name="detail_close">رجوع</string>
+    <string name="detail_period_this_month">هذا الشهر</string>
+    <string name="detail_period_last_month">الشهر الماضي</string>
+    <string name="detail_period_this_year">هذه السنة</string>
+    <string name="detail_period_all">الكل</string>
+    <string name="detail_closing_balance">الرصيد في النهاية</string>
+    <string name="detail_net_movement">الحركة في هذه الفترة</string>
+    <string name="detail_empty">لا يوجد شيء في هذه الفترة</string>
+    <string name="detail_split_categories">%1$d فئات</string>
+    <string name="detail_adjustment">تسوية</string>
+    <string name="detail_reversed">معكوسة</string>
+    <string name="detail_reversal">قيد عكسي</string>
+    <string name="detail_unavailable">هذا الحساب غير موجود في السجل</string>
+    <string name="detail_view_transactions">الحركات</string>
 </resources>

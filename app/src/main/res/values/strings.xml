@@ -309,4 +309,20 @@
     <string name="default_category_self_employment">Self-employment</string>
     <string name="default_category_gifts_received">Gifts</string>
     <string name="default_category_other_income">Other</string>
+
+    <!-- F-011 account detail -->
+    <string name="detail_close">Back</string>
+    <string name="detail_period_this_month">This month</string>
+    <string name="detail_period_last_month">Last month</string>
+    <string name="detail_period_this_year">This year</string>
+    <string name="detail_period_all">All</string>
+    <string name="detail_closing_balance">Balance at the end</string>
+    <string name="detail_net_movement">Moved in this period</string>
+    <string name="detail_empty">Nothing in this period</string>
+    <string name="detail_split_categories">%1$d categories</string>
+    <string name="detail_adjustment">Adjustment</string>
+    <string name="detail_reversed">Reversed</string>
+    <string name="detail_reversal">Reversal</string>
+    <string name="detail_unavailable">This account is not in the ledger</string>
+    <string name="detail_view_transactions">Transactions</string>
 </resources>
