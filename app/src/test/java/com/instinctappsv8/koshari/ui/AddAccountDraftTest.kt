@@ -197,6 +197,20 @@ class AddAccountDraftTest {
         assertEquals(egp("-3000.00"), ledger.balanceOf(id))
     }
 
+    /** The screen writes on the IO dispatcher, so the store, not the idle screen, says it landed. */
+    private fun waitForVisa(repo: LedgerStore) {
+        rule.waitUntil(5_000) { repo.load().accounts.values.any { it.name == "Visa" } }
+    }
+
+    /** Gives a write that should not happen as long to appear as the one that should. */
+    private fun settle() {
+        val until = System.currentTimeMillis() + 1_500
+        while (System.currentTimeMillis() < until) {
+            rule.waitForIdle()
+            Thread.sleep(20)
+        }
+    }
+
     /**
      * The other half of the finding: the submission's id has to survive recreation, not only the
      * fields. The write commits, the recreated form still holds the draft, and the user taps Add
@@ -218,12 +232,15 @@ class AddAccountDraftTest {
         rule.waitForIdle()
         rule.onNodeWithText(ctx.getString(R.string.account_add)).performClick()
         rule.waitForIdle()
+        waitForVisa(repo)
         assertEquals(1, repo.load().accounts.values.count { it.name == "Visa" })
 
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
         rule.onNodeWithText(ctx.getString(R.string.account_add)).performClick()
-        rule.waitForIdle()
+        // A second write is the thing under test, so there is nothing to wait for; the window is
+        // the one the first write needed, given to a duplicate that should not appear.
+        settle()
 
         val ledger = repo.load()
         assertEquals("a resubmitted draft wrote a second account", 1, ledger.accounts.values.count { it.name == "Visa" })
