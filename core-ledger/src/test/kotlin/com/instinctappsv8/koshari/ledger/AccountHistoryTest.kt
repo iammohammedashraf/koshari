@@ -208,7 +208,8 @@ class AccountHistoryTest {
                 newId(), LocalDate.of(2026, 12, 2), t(), EventKind.ADJUSTMENT, newId(),
                 legs = listOf(
                     LedgerLeg(id = newId(), accountId = cash.id, amount = topUp),
-                    LedgerLeg(id = newId(), categoryId = salary.id, amount = -topUp),
+                    // An adjustment may carry only an adjustment or expense category (P-15/P-20).
+                    LedgerLeg(id = newId(), categoryId = food.id, amount = -topUp),
                 ),
             ),
         )
