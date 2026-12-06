@@ -32,7 +32,7 @@ CodeRabbit is still not the gate. Its pass is advisory, nothing it reports can b
 
 1. Request the review by hand on every substantive pull request with `@coderabbitai review`. Automatic review is not relied on, because the repository's star count does not meet the threshold for automatic public-repository reviews.
 2. Run CodeRabbit before the final review package goes to Gemini.
-3. Verify every finding against the actual implementation, and classify it accepted, rejected or deferred, with the evidence and the reason for that classification.
+3. Verify every finding against the actual implementation, and classify it accepted, rejected or deferred, with the evidence and the reason for that classification: accepted is a valid finding that was fixed, rejected is not a defect or not applicable with the reason saying why, deferred is a real finding left for separate work with the reason naming what it waits on and where that work is tracked.
 4. Fix valid material findings, and request another CodeRabbit review against the updated head.
 5. Record the final CodeRabbit disposition and the exact reviewed head SHA on the pull request.
 
