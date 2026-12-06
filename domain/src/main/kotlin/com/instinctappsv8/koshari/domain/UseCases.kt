@@ -154,7 +154,8 @@ class AddAccount(private val repo: LedgerRepository) {
         // commits, the recreated screen loses the result and the user taps Add again. Finding the
         // id in the ledger means this exact draft is already written, so the call answers with the
         // account it wrote instead of writing a second one and a second opening posting.
-        repo.load().accounts[accountId]?.let { return it }
+        val loaded = repo.load()
+        loaded.accounts[accountId]?.let { return it }
         val account = Account(id = accountId, name = name.trim(), kind = kind, creditLimit = creditLimit, statementDay = statementDay, dueDay = dueDay)
         // P-04: a card or pay-later account holds a liability, so the number the user types is what
         // is owed and the balance it posts is negative. The field keeps its wording; the sign is the
@@ -172,7 +173,6 @@ class AddAccount(private val repo: LedgerRepository) {
         // account; the account, the posting and the opening-event link then
         // commit in ONE transaction, so a rejected watermark cannot leave the
         // account persisted without its opening balance.
-        val loaded = repo.load()
         // A category offered as new must actually be new. A caller that hands over an id the ledger
         // already holds is not creating anything, and posting against it would attach this account's
         // opening balance to an unrelated existing row; the pairing is checked here rather than
