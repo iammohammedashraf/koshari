@@ -2,6 +2,8 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -58,6 +60,7 @@ import kotlinx.coroutines.withContext
  * Loans are their own model (F-064) and have no screen yet, so the loans filter says so plainly
  * rather than showing an empty list that would read as "you have no loans".
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DebtsScreen(
     repo: LedgerRepository,
@@ -112,7 +115,9 @@ fun DebtsScreen(
     ) {
         Text(stringResource(R.string.debts_title), style = MaterialTheme.typography.headlineSmall)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Four labels do not fit on one line at 360dp in Arabic, so they wrap instead of squeezing
+        // the last one into a column of single letters.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DebtFilter.entries.forEach { option ->
                 FilterChip(
                     selected = option == filter,
@@ -180,7 +185,7 @@ fun DebtsScreen(
  * The rules live in [DebtEntryFlow]; this shows them and says why an entry was refused. The form
  * writes nothing until Save, and a refusal leaves the store exactly as it was.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DebtEntryScreen(
     repo: LedgerRepository,
@@ -269,7 +274,7 @@ fun DebtEntryScreen(
         )
         if (people.isNotEmpty()) {
             Text(stringResource(R.string.debt_entry_known), style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 people.take(8).forEach { person ->
                     FilterChip(
                         selected = person.id == personId,
