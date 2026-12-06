@@ -1,7 +1,9 @@
 # Koshari Phase 1 feature map
 
-As of `main` at `909a44e` (6 December 2026), plus the rows this change completes: F-009 and F-022
-move to Done, and F-001 gains its edit half. Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit message or an intention.
+As of `main` at `fa5e763` (6 December 2026), plus the rows this change advances: F-060, F-061 and
+F-062 gain the engine, the stored person and due date, and the backup half of debts journey A1, and
+stay Partial until their screens exist. Every row below describes what exists in that tree. Nothing
+is inferred from a roadmap, a commit message or an intention.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new). The 7 LATER and 11 OUT rows are out of scope and are not listed.
 
@@ -54,9 +56,9 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-044 | Budget pacing and safe-to-spend daily allowance | IN* | Partial | Budgets.kt; Outlook.kt reserve logic | - | No pacing surface; the daily allowance is not a user-visible number yet. | none stated |
 | F-045 | Budget alerts (notification at thresholds) | IN | Not started | No notification code in main | - | Needs notification channels first (F-128). | F-128 |
 | F-046 | Savings goals: target, date, monthly target, contributions, withdrawals | IN* | Partial | Goals.kt | GoalsTest.kt | No goal screen. | none stated |
-| F-060 | People you lent to or borrowed from, with folders | IN | Partial | Debts.kt | DebtsTest.kt; DebtPersistenceTest.kt | Folders not confirmed; no people screen. | none stated |
-| F-061 | Lent/borrowed entries: amount, due date, reminder, notes, currency | IN* | Partial | Debts.kt | DebtsTest.kt | Reminder absent; no entry screen. | none stated |
-| F-062 | Partial payments and collections, history, overdue flag | IN* | Partial | Debts.kt | DebtsTest.kt | Overdue flag not confirmed; no surface. | none stated |
+| F-060 | People you lent to or borrowed from, with folders | IN | Partial | Person People.kt:17 (id, name, folder); person table and migration 9-10 Migrations.kt:209; debt.person_id Entities.kt:278; LedgerStore.loadPeople/savePerson LedgerStore.kt:243; AddPerson/RenamePerson/SetPersonFolder/ListPeople PersonUseCases.kt | DebtsTest.kt; PersonPersistenceTest.kt; MigrationV10Test.kt | No people screen: a person can only be added through the use cases. Deleting or merging two people is not offered. | none stated |
+| F-061 | Lent/borrowed entries: amount, due date, reminder, notes, currency | IN* | Partial | dueDate on Debt Debts.kt:105; isDueToday/isOverdue Debts.kt:150; debt.due_date column; LendMoney/BorrowMoney take personId and dueDate DebtUseCases.kt:37 | DebtsTest.kt; PersonPersistenceTest.kt; MigrationV10Test.kt | Reminder absent; no entry screen; no notes field. | none stated |
+| F-062 | Partial payments and collections, history, overdue flag | IN* | Partial | SettlementKind PAYMENT/WRITE_OFF Debts.kt:38; settleDebt, writeOffDebt, correctSettlement; DebtStatus derived from the outstanding Debts.kt:37; isOverdue(today) and isDueToday Debts.kt:150; ListDebts reports status and, given the user's day, overdue DebtUseCases.kt:139 | DebtsTest.kt; PersonPersistenceTest.kt; DebtUseCasesTest.kt | No surface shows the history or the overdue state yet. | none stated |
 | F-063 | Debts hub: All, owed to me, I owe, loans | IN | Not started | No debts screen | - | Depends on the debts list surface. | none stated |
 | F-064 | Loans: principal, dates, percent or fixed interest, three interest timings | IN* | Partial | Loans.kt:30 InterestTiming SPREAD_EVENLY/ALL_FIRST/ALL_LAST; Loan :56 | LoansTest.kt | No loan screen. | none stated |
 | F-065 | Loan payments, edit, delete, skip, early payoff | IN* | Partial | payLoan Loans.kt:189; payoffLoan :241 | LoansTest.kt | Skip not confirmed; no screen. | none stated |
@@ -110,7 +112,9 @@ These two rows are Koshari's own additions. They are not rows in the pack's inve
 
 - Status was decided by reading the tree at the as-of commit: use cases, engine files, persistence, screens and tests. Acceptance criteria were not traced line by line against a running app, so a row marked Partial may contain a sub-item that is in fact complete.
 
-- Where a sub-item could not be confirmed from the tree, the row says unverified rather than claiming it either way. Those rows are F-004 (parent link), F-025 (cross-account split), F-043 (roll-over), F-060 (folders), F-062 (overdue flag), F-065 (skip), F-069 (skip and early settlement), F-070 (available credit after instalments), F-072 (auto-pay), F-073 (transfer linkage), F-083 (skip semantics) and F-130 (encrypted and selective backup).
+- Where a sub-item could not be confirmed from the tree, the row says unverified rather than claiming it either way. Those rows are F-004 (parent link), F-025 (cross-account split), F-043 (roll-over), F-065 (skip), F-069 (skip and early settlement), F-070 (available credit after instalments), F-072 (auto-pay), F-073 (transfer linkage), F-083 (skip semantics) and F-130 (encrypted and selective backup). F-060's folders and F-062's overdue flag were the other two; debts journey A1 confirmed both, so neither is listed here any more.
+
+- Debts journey A1 converges on `docs/03-architecture.md` 3.3 rather than redefining it. Its `person | id, name, folder` is the `person` table, and the receivable's `person_id` and `due_date` are columns on `debt`; the pack's rows stay the authority and this map records what exists against them. 3.3's `status` is derived from the outstanding amount (closed when nothing is owed, open otherwise) rather than stored, so it can never disagree with the money after a correction reopens a balance.
 
 - Two rows record a hold rather than a plan: F-041 (default subcategory seed) is held pending a new Owner instruction, and F-127 (customisable bottom navigation) is held by D-020, which keeps the temporary Accounts and Statements navigation.
 

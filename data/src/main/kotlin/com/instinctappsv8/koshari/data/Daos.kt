@@ -182,6 +182,26 @@ interface DebtDao {
     }
 }
 
+/**
+ * F-060 people. A person is written whole (add or rename): nothing else references it by anything
+ * but id, so there is no partial update to make.
+ */
+@Dao
+interface PersonDao {
+    @Upsert
+    fun upsertAll(people: List<PersonEntity>)
+
+    /** Name order for the pickers and the hub's people list; the id breaks a tie deterministically. */
+    @Query("SELECT * FROM person ORDER BY name COLLATE NOCASE, id")
+    fun all(): List<PersonEntity>
+
+    @Query("SELECT COUNT(*) FROM person")
+    fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM person WHERE id = :id")
+    fun countById(id: String): Int
+}
+
 @Dao
 interface TrashDao {
     @Insert

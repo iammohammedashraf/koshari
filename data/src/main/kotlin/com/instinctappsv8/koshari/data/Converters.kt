@@ -295,6 +295,7 @@ fun com.instinctappsv8.koshari.plans.Debt.toEntities(boundAtSeq: Int): Triple<De
         id = id, direction = direction.name, counterparty = counterparty,
         trackingAccountId = trackingAccountId, principalMinor = principal.minor,
         currency = principal.currency.code, date = date.toString(), boundAtSeq = boundAtSeq,
+        personId = personId, dueDate = dueDate?.toString(),
     ),
     settlements.map {
         DebtSettlementEntity(it.id, id, it.date.toString(), it.createdAt.toEpochMilli(), it.kind.name, it.amount.minor, it.eventId)
@@ -326,6 +327,8 @@ fun DebtEntity.toModel(
             )
         }.sortedWith(compareBy({ it.date }, { it.createdAt }, { it.id })),
         snapshotVersion = snapshotVersion,
+        personId = personId,
+        dueDate = dueDate?.let { LocalDate.parse(it) },
         corrections = correctionRows.map {
             com.instinctappsv8.koshari.plans.Correction(
                 id = it.id, settlementId = it.settlementId, date = LocalDate.parse(it.date),

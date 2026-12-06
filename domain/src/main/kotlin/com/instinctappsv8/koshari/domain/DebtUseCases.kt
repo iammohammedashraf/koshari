@@ -5,6 +5,7 @@ import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.CorrectionPreview
 import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.DebtDirection
+import com.instinctappsv8.koshari.plans.DebtStatus
 import com.instinctappsv8.koshari.plans.borrow
 import com.instinctappsv8.koshari.plans.correctSettlement
 import com.instinctappsv8.koshari.plans.lend
@@ -26,6 +27,12 @@ private val Ledger.debtWatermark: Int get() = events.size - 1
 private fun LedgerRepository.debtById(debtId: String): Debt =
     loadDebts().firstOrNull { it.id == debtId } ?: throw IllegalArgumentException("unknown debt $debtId")
 
+/** F-060: a debt may name a person, and that person must be one the user actually has. */
+private fun LedgerRepository.requirePerson(personId: String?) {
+    if (personId == null) return
+    require(loadPeople().any { it.id == personId }) { "unknown person $personId" }
+}
+
 /** Lend [amount] to [counterparty] from [fundingAccountId]; [receivableAccountId] must be a fresh, empty, non-liability account. */
 class LendMoney(private val repo: LedgerRepository) {
     operator fun invoke(
@@ -35,10 +42,16 @@ class LendMoney(private val repo: LedgerRepository) {
         amount: Money,
         date: LocalDate,
         createdAt: Instant,
+        personId: String? = null,
+        dueDate: LocalDate? = null,
     ): Debt {
+        repo.requirePerson(personId)
         val ledger = repo.load()
         val watermark = ledger.debtWatermark
-        val debt = ledger.lend(counterparty, receivableAccountId, fundingAccountId, amount, date, createdAt)
+        val debt = ledger.lend(
+            counterparty, receivableAccountId, fundingAccountId, amount, date, createdAt,
+            personId = personId, dueDate = dueDate,
+        )
         repo.savePostingWithDebt(ledger, watermark, debt)
         return debt
     }
@@ -53,10 +66,16 @@ class BorrowMoney(private val repo: LedgerRepository) {
         amount: Money,
         date: LocalDate,
         createdAt: Instant,
+        personId: String? = null,
+        dueDate: LocalDate? = null,
     ): Debt {
+        repo.requirePerson(personId)
         val ledger = repo.load()
         val watermark = ledger.debtWatermark
-        val debt = ledger.borrow(counterparty, liabilityAccountId, receivingAccountId, amount, date, createdAt)
+        val debt = ledger.borrow(
+            counterparty, liabilityAccountId, receivingAccountId, amount, date, createdAt,
+            personId = personId, dueDate = dueDate,
+        )
         repo.savePostingWithDebt(ledger, watermark, debt)
         return debt
     }
@@ -110,19 +129,49 @@ class CorrectDebtSettlement(private val repo: LedgerRepository) {
     }
 }
 
-/** One debt as the debts screen needs it. No due date exists in P-08, so there is no overdue state. */
+/**
+ * One debt as the debts screen needs it: the row, what is still owed, whether it is closed, and the
+ * pack's `receivable.status` (docs/03 3.3), which is derived from the money rather than stored.
+ *
+ * [overdue] is only ever true when the caller named the day it is being read on. This layer has no
+ * clock and does not guess one: "today" is the user's day in Cairo, and the app hands that in.
+ */
 data class DebtSummary(
     val debt: Debt,
     val outstanding: Money,
     val closed: Boolean,
-)
+    val status: DebtStatus,
+    val overdue: Boolean,
+) {
+    /** F-061: the day this debt is due, or null when the user gave none. */
+    val dueDate: LocalDate? get() = debt.dueDate
+}
 
 class ListDebts(private val repo: LedgerRepository) {
-    /** [direction] filters when given; [includeClosed] false hides fully settled debts. Newest first. */
-    operator fun invoke(direction: DebtDirection? = null, includeClosed: Boolean = true): List<DebtSummary> =
+    /**
+     * [direction] filters when given; [includeClosed] false hides fully settled debts. Newest first.
+     *
+     * [today] is the user's day (Cairo) when the caller has one: it is what makes a debt overdue.
+     * Without it nothing is marked overdue, because a zone guessed here could be a day off and call
+     * a debt late that is not.
+     */
+    operator fun invoke(
+        direction: DebtDirection? = null,
+        includeClosed: Boolean = true,
+        today: LocalDate? = null,
+    ): List<DebtSummary> =
         repo.loadDebts()
             .filter { direction == null || it.direction == direction }
-            .map { DebtSummary(it, it.outstanding, it.outstanding.isZero()) }
+            .map {
+                val closed = it.outstanding.isZero()
+                DebtSummary(
+                    debt = it,
+                    outstanding = it.outstanding,
+                    closed = closed,
+                    status = it.status,
+                    overdue = today != null && it.isOverdue(today),
+                )
+            }
             .filter { includeClosed || !it.closed }
             .sortedWith(compareByDescending<DebtSummary> { it.debt.date }.thenBy { it.debt.id })
 }

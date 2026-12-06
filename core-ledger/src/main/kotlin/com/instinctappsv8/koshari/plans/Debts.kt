@@ -29,6 +29,13 @@ enum class DebtDirection { LENT, BORROWED }
 
 enum class SettlementKind { PAYMENT, WRITE_OFF }
 
+/**
+ * The pack's `receivable.status` (docs/03-architecture.md 3.3), derived rather than stored: a debt
+ * is closed when nothing is outstanding and open otherwise. A stored flag could disagree with the
+ * money after a correction reopened a balance, and the money is the truth.
+ */
+enum class DebtStatus { OPEN, CLOSED }
+
 data class Settlement(
     val id: String,
     val date: LocalDate,
@@ -92,6 +99,10 @@ data class Debt(
     val settlements: List<Settlement> = emptyList(),
     val snapshotVersion: Int = 0,
     val corrections: List<Correction> = emptyList(),
+    /** F-060: the person this debt is with. Null on debts written before people existed. */
+    val personId: String? = null,
+    /** F-061: the day it is due. Null means no due date was given, so it can never be overdue. */
+    val dueDate: LocalDate? = null,
 ) {
     init {
         require(id.isNotBlank()) { "debt id is required" }
@@ -108,6 +119,8 @@ data class Debt(
         require(active.fold(Money.zero(principal.currency)) { a, x -> a + x.amount } <= principal) {
             "settlements exceed the principal"
         }
+        require(personId == null || personId.isNotBlank()) { "a person id is a value or nothing, never blank" }
+        require(dueDate == null || dueDate >= date) { "a debt cannot be due before it was made" }
     }
 
     private val correctedIds: Set<String> get() = corrections.map { it.settlementId }.toSet()
@@ -127,6 +140,18 @@ data class Debt(
 
     val closed: Boolean get() = outstanding.isZero()
 
+    /** The pack's status column, derived from the balance so it can never disagree with it. */
+    val status: DebtStatus get() = if (closed) DebtStatus.CLOSED else DebtStatus.OPEN
+
+    /**
+     * F-062: overdue means money is still owed and the due date has passed. A debt due today is due,
+     * not overdue, and a closed debt is never overdue however old its due date is.
+     */
+    fun isOverdue(today: LocalDate): Boolean = !closed && dueDate != null && dueDate < today
+
+    /** Due today: the state the overdue rule must not confuse with overdue. */
+    fun isDueToday(today: LocalDate): Boolean = !closed && dueDate == today
+
     /**
      * The lowest outstanding this debt shows on [from] or any later settlement or
      * correction date. A new settlement dated [from] must fit under it, so no
@@ -138,7 +163,8 @@ data class Debt(
     }
 
     /** The terms a ledger binds at issue time; a forged copy cannot match them. */
-    val fingerprint: String get() = "$direction|$counterparty|${principal.minor}|$date|$trackingAccountId"
+    val fingerprint: String
+        get() = "$direction|$counterparty|${principal.minor}|$date|$trackingAccountId|${personId ?: ""}|${dueDate ?: ""}"
 
     /** Outstanding on [asOf], counting only settlements dated on or before it. */
     fun outstandingOn(asOf: LocalDate): Money {
@@ -248,6 +274,8 @@ fun Ledger.lend(
     amount: Money,
     date: LocalDate,
     createdAt: Instant,
+    personId: String? = null,
+    dueDate: LocalDate? = null,
 ): Debt {
     require(counterparty.isNotBlank()) { "counterparty is required" }
     require(!isAccountBound(fundingAccountId)) { "the other account of a debt cannot be another debt's tracking account" }
@@ -255,7 +283,8 @@ fun Ledger.lend(
     requireFreshTrackingAccount(receivableAccountId, DebtDirection.LENT)
     postTransferBound(fundingAccountId, receivableAccountId, amount, date, createdAt, note = "Lent to $counterparty")
         .forEach { protectFromReversal(it.id) }
-    val debt = Debt(newId(), DebtDirection.LENT, counterparty, receivableAccountId, amount, date)
+    val debt = Debt(newId(), DebtDirection.LENT, counterparty, receivableAccountId, amount, date,
+        personId = personId, dueDate = dueDate)
     bindEntityAccount(debt.id, receivableAccountId, debt.fingerprint)
     return debt.copy(snapshotVersion = nextSnapshotVersion(debt.id))
 }
@@ -268,6 +297,8 @@ fun Ledger.borrow(
     amount: Money,
     date: LocalDate,
     createdAt: Instant,
+    personId: String? = null,
+    dueDate: LocalDate? = null,
 ): Debt {
     require(counterparty.isNotBlank()) { "counterparty is required" }
     require(!isAccountBound(receivingAccountId)) { "the other account of a debt cannot be another debt's tracking account" }
@@ -275,7 +306,8 @@ fun Ledger.borrow(
     requireFreshTrackingAccount(liabilityAccountId, DebtDirection.BORROWED)
     postTransferBound(liabilityAccountId, receivingAccountId, amount, date, createdAt, note = "Borrowed from $counterparty")
         .forEach { protectFromReversal(it.id) }
-    val debt = Debt(newId(), DebtDirection.BORROWED, counterparty, liabilityAccountId, amount, date)
+    val debt = Debt(newId(), DebtDirection.BORROWED, counterparty, liabilityAccountId, amount, date,
+        personId = personId, dueDate = dueDate)
     bindEntityAccount(debt.id, liabilityAccountId, debt.fingerprint)
     return debt.copy(snapshotVersion = nextSnapshotVersion(debt.id))
 }

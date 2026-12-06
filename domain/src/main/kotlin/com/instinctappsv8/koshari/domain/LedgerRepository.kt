@@ -134,6 +134,19 @@ interface LedgerRepository {
     fun savePostingWithExpectedIncome(ledger: Ledger, fromSeqExclusive: Int, row: ExpectedIncome): Unit =
         throw UnsupportedOperationException("expected income is not supported by this repository")
 
+    /**
+     * F-060: the people debts are with (docs/03 3.3 `person | id, name, folder`).
+     *
+     * Defaulted to empty rather than refusing, because a repository that predates people holds
+     * none: the debts that exist there are the pre-people kind, and every one of them has no
+     * person, which is a state this model already allows.
+     */
+    fun loadPeople(): List<com.instinctappsv8.koshari.plans.Person> = emptyList()
+
+    /** F-060: stores one person (add or rename). A person holds no money, so nothing is posted. */
+    fun savePerson(person: com.instinctappsv8.koshari.plans.Person): Unit =
+        throw UnsupportedOperationException("people are not supported by this repository")
+
     /** P-08 debts (Step 2.2a). */
     fun loadDebts(): List<com.instinctappsv8.koshari.plans.Debt> =
         throw UnsupportedOperationException("debts are not supported by this repository")

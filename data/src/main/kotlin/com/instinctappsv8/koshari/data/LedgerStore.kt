@@ -11,6 +11,7 @@ import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.Person
 import com.instinctappsv8.koshari.plans.verifyRestoredDebt
 import com.instinctappsv8.koshari.ledger.IssuedState
 import com.instinctappsv8.koshari.ledger.TrashEntry
@@ -220,6 +221,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             val version = requireNotNull(ledger.persistedSnapshotVersions[debt.id]) { "debt ${debt.id} was not issued by the ledger" }
             require(version == debt.snapshotVersion) { "debt ${debt.id} is not the version the ledger holds" }
             val boundAt = requireNotNull(ledger.persistedEntityBoundAt[debt.id]) { "debt ${debt.id} is not bound in the ledger" }
+            val personId = debt.personId
+            require(personId == null || db.personDao().countById(personId) == 1) {
+                "debt ${debt.id} names person $personId, who is not stored"
+            }
             require(db.expectedIncomeDao().allRows().none { it.id == debt.id } &&
                 db.planDao().allLoans().none { it.id == debt.id } &&
                 db.planDao().allInstalmentPlans().none { it.id == debt.id }) { "id ${debt.id} already belongs to another record" }
@@ -231,17 +236,49 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    /**
+     * F-060 people, as stored. A row that cannot rebuild into a [Person] (a blank name, an
+     * over-long folder) fails the load closed with ids only, the same rule the debts follow.
+     */
+    override fun loadPeople(): List<Person> = db.runInTransaction(java.util.concurrent.Callable {
+        db.personDao().all().map {
+            try {
+                Person(id = it.id, name = it.name, folder = it.folder)
+            } catch (e: RuntimeException) {
+                throw LedgerIntegrityException("integrity: person ${it.id} cannot be read")
+            }
+        }
+    })
+
+    /**
+     * F-060: writes one person (add or rename). A person holds no money, so no event, leg, version
+     * or fingerprint is touched: the write is the row and nothing else.
+     */
+    override fun savePerson(person: Person) {
+        db.runInTransaction { db.personDao().upsertAll(listOf(PersonEntity(person.id, person.name, person.folder))) }
+    }
+
     override fun loadDebts(): List<Debt> = db.runInTransaction(java.util.concurrent.Callable {
         val versions = db.versionDao().all().associate { it.entityId to it.version }
         val settlements = db.debtDao().allSettlements().groupBy { it.debtId }
         val corrections = db.debtDao().allCorrections().groupBy { it.debtId }
-        db.debtDao().allDebts().map {
+        val people = db.personDao().all().mapTo(HashSet()) { it.id }
+        val debts = db.debtDao().allDebts().map {
             try {
                 it.toModel(settlements[it.id] ?: emptyList(), corrections[it.id] ?: emptyList(), versions[it.id] ?: 0)
             } catch (e: RuntimeException) {
                 throw LedgerIntegrityException("integrity: debt ${it.id} cannot be read")
             }
         }
+        // F-060: a debt that names a person who is not there has lost the name the user gave it.
+        // Fail closed with ids only, the way the tracking-account binding does.
+        for (debt in debts) {
+            val personId = debt.personId ?: continue
+            if (personId !in people) {
+                throw LedgerIntegrityException("integrity: debt ${debt.id} names a person who is not stored")
+            }
+        }
+        debts
     })
 
     /**
