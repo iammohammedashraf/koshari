@@ -4,11 +4,17 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
@@ -17,6 +23,9 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import com.instinctappsv8.koshari.R
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -32,8 +41,9 @@ import org.robolectric.annotation.Config
  * than calling the screen's callback, because the defect was that nothing was registered to receive
  * it.
  *
- * The `!submitting` guard on the handler is the same guard the Cancel button already carries, so it is
- * not re-asserted here: the button's own enabled state is covered where the forms are tested.
+ * The handler stays enabled and swallows the press while a write is in flight. Disabling it instead
+ * lets the press reach the host, which closes the screen mid-write, so the in-flight case is asserted
+ * below rather than left to the Cancel button's own enabled state.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -99,6 +109,53 @@ class SystemBackTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         assertEquals(1, cancelled)
+    }
+
+    /**
+     * The defect in the first version of this fix: `BackHandler(enabled = !busy)` is skipped while a
+     * write is in flight, and the press then reaches the host, which closes the screen mid-write. A
+     * write in flight owns the screen until it resolves, so Back has to be swallowed, not disabled.
+     *
+     * The repository blocks inside the write so the press lands while `busy` is genuinely true, which
+     * is the state the enabled-flag version got wrong.
+     */
+    @Test
+    fun back_during_a_save_on_edit_account_is_swallowed() {
+        val (store, cardId) = seeded()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val slow = object : LedgerRepository by store {
+            override fun setAccountName(accountId: String, name: String) {
+                entered.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                store.setAccountName(accountId, name)
+            }
+        }
+        var cancelled = 0
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    EditAccountScreen(repo = slow, accountId = cardId, onSaved = {}, onCancel = { cancelled++ })
+                }
+            }
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("Visa").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Renaming to the same name is not a write at all (RenameAccount returns before saving), so
+        // the field is changed first: the press has to land while a write is genuinely in flight.
+        rule.onNodeWithText("Visa").performTextReplacement("Visa card")
+        rule.onNodeWithText(rule.activity.getString(R.string.entry_save)).performClick()
+        rule.waitUntil(5_000) { entered.count == 0L }
+
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+
+        assertEquals("Back left the screen while a save was in flight", 0, cancelled)
+        rule.onNodeWithText(rule.activity.getString(R.string.edit_account_title)).assertIsDisplayed()
+
+        release.countDown()
+        rule.waitForIdle()
     }
 
     @Test

@@ -56,9 +56,10 @@ fun EditAccountScreen(
     var busy by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
 
-    // Item 25: system Back does what Cancel does, and does nothing while a save is in flight, the
-    // same guard the Save button uses.
-    BackHandler(enabled = !busy) { onCancel() }
+    // Item 25: system Back does what Cancel does, and does nothing while a save is in flight.
+    // The handler stays ENABLED and swallows the press instead of being disabled: a disabled
+    // callback is skipped and the press reaches the host, which closes the screen mid-write.
+    BackHandler { if (!busy) onCancel() }
 
     LaunchedEffect(accountId) {
         try {

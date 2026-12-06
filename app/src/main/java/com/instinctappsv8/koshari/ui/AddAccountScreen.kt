@@ -2,6 +2,8 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -19,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -26,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.newId
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +41,7 @@ import kotlinx.coroutines.withContext
  * limit and the cycle days. Nothing posts until the user presses Add, and the store call runs off
  * the main thread.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddAccountScreen(
     repo: LedgerRepository,
@@ -47,15 +52,19 @@ fun AddAccountScreen(
 ) {
     val scope = rememberCoroutineScope()
     val openingCategoryName = stringResource(R.string.opening_balance_category)
-    var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf(initialKind) }
-    var opening by remember { mutableStateOf("") }
-    var limit by remember { mutableStateOf("") }
-    var statementDay by remember { mutableStateOf("") }
-    var dueDay by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf(initialKind) }
+    var opening by rememberSaveable { mutableStateOf("") }
+    var limit by rememberSaveable { mutableStateOf("") }
+    var statementDay by rememberSaveable { mutableStateOf("") }
+    var dueDay by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<AddAccountError?>(null) }
     // A double tap must not create two accounts and two opening postings.
     var submitting by remember { mutableStateOf(false) }
+    // The submission's identity, saved with the draft. Recreation mid-write loses the result and
+    // resets `submitting`, so the guard cannot be the flag alone: a resubmission carrying the same
+    // id is answered with the account the first write already made.
+    var submissionId by rememberSaveable { mutableStateOf(newId()) }
 
     // Cycle days belong to card and pay-later accounts; a limit belongs to a card only (F-003),
     // matching AddAccountFlow so the form never offers a field the logic ignores.
@@ -83,7 +92,9 @@ fun AddAccountScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Text(stringResource(R.string.account_kind_label), style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Six labels do not fit on one line at 360dp in Arabic or at a large font scale, and a Row
+        // pushes the last kinds off the screen where they cannot be reached at all. They wrap instead.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 AccountKind.CASH, AccountKind.BANK, AccountKind.WALLET,
                 AccountKind.SAVINGS, AccountKind.CARD, AccountKind.PAYLATER,
@@ -155,6 +166,7 @@ fun AddAccountScreen(
                                 today = today,
                                 createdAt = Instant.now(),
                                 openingCategoryName = openingCategoryName,
+                                accountId = submissionId,
                             )
                         }
                         when (outcome) {
@@ -186,4 +198,5 @@ private fun addAccountErrorText(error: AddAccountError): Int = when (error) {
     AddAccountError.LIMIT_INVALID -> R.string.err_limit_invalid
     AddAccountError.DAYS_INVALID -> R.string.err_days_invalid
     AddAccountError.REFUSED -> R.string.err_account_refused
+    AddAccountError.ALREADY_SAVED -> R.string.err_account_already_saved
 }
