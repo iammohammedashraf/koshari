@@ -57,3 +57,17 @@ D-035 governs a finding on an open pull request. A finding on code that has alre
 The rule exists because the findings that were already open on merged code had no owner and no date anywhere. They are now written down, one row each, at `docs/audit/2026-12-06-coderabbit-findings-backlog.md`, and that file is the index rather than a second backlog: each follow-up issue carries its own rows.
 
 The clock is a floor for recording, not a licence to work through a risk. A credible unresolved risk to financial correctness, transaction history, data recovery, privacy or security pauses the affected work and escalates through the existing authority rules, and a due date never outranks that pause.
+
+## Who may merge, and the two classes that keep the Owner's click
+
+The merge gate is delegated for ordinary work (D-039). An agent may take its own pull request through to merge with no human click when all three hold: every required check is green on the exact head, the verdict names that same exact head, and the change touches nothing that guards the gate.
+
+Two classes never merge without the Owner, however green the checks are. Anything under the workflow files, branch protection or the ruleset, because an agent able to edit CI could weaken the gate it is meant to pass. And anything touching the money arithmetic, because correct financial math is the product's core promise.
+
+The rule that no agent approves or merges its own work is scoped, not deleted. It holds absolutely for those two classes. Everywhere else the three conditions above replace it. The required checks and the exact-head verdict are unchanged by this: nothing here weakens, removes or skips a required check, and a verdict taken before the final push names the head it judged and nothing later.
+
+The pilot for delegated implementation runs as two changes: the workflow wiring, which edits a workflow file and therefore stops at the Owner, and a small subject change with no migrations and no CI edits, which an agent takes to merge on its own.
+
+## A new screen ships a test that asserts what is drawn
+
+Every new screen ships with at least one test that asserts what the screen draws, not only what the builder or the view model computes. A builder test cannot see a `when` in a composable that returns early, and two defects in one night lived in exactly that gap: a narrowed list that drew a count and no rows, and a screen whose test suite was green while it did not work. A behaviour fix lands the test first, and the red run is captured from CI on that head before the fix, because a test that passes before the fix proves nothing.
