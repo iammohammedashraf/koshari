@@ -519,4 +519,45 @@ class EntryScreenTest {
         assertEquals(0, saved.get())
         assertEquals(1, store.load().events.count { it.kind == EventKind.EXPENSE })
     }
+
+    /**
+     * F-028: the entry that posts is the draft that was checked, not whatever the form holds when
+     * the posting effect starts. Nothing disables the fields while a save is in flight, so an edit
+     * that lands between the confirming tap and the effect is a case a real tap can hit. The clock
+     * is held still across that gap so the edit is guaranteed to land inside it.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
+    fun `the entry that posts is the draft that was checked, not a later edit`() {
+        val store = store()
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
+        val saved = java.util.concurrent.atomic.AtomicInteger(0)
+        show(store, onSaved = { saved.incrementAndGet() })
+
+        val warning = ctx.getString(R.string.entry_duplicate_warning)
+        fun warningShown() = rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+        fun amountField() = rule.onAllNodes(hasSetTextAction()).onFirst()
+
+        amountField().performTextInput("120")
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        assertEquals(0, saved.get())
+
+        // Confirm, then change the amount before the posting effect can start. The confirmed draft
+        // is 120.00 and that is what must be written; 999 must never reach the ledger.
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
+        amountField().performTextClearance()
+        amountField().performTextInput("999")
+        rule.mainClock.autoAdvance = true
+
+        rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
+        val expenses = store.load().events.filter { it.kind == EventKind.EXPENSE }
+        assertEquals(2, expenses.size)
+        assertTrue(
+            "the checked draft was not the one posted: " + expenses.map { it.amount.toString() },
+            expenses.any { it.amount == egp("120.00") } && expenses.none { it.amount == egp("999.00") },
+        )
+    }
 }

@@ -89,7 +89,10 @@ fun EntryScreen(
     var note by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
-    var saveRequested by remember { mutableStateOf(false) }
+    // The draft that was checked and confirmed, not a flag: the posting effect must submit the
+    // entry the user actually saw the warning on. A Boolean here lets the effect read whatever the
+    // form holds when it starts, which can be a draft no comparison ever saw.
+    var saveRequested by remember { mutableStateOf<EntryForm?>(null) }
     var refused by remember { mutableStateOf<List<EntryError>>(emptyList()) }
     // F-028: a draft that matches an entry already recorded shows what it matches and asks once
     // before saving. It is a warning, not a rule: the second tap posts it, and the ledger would
@@ -164,17 +167,17 @@ fun EntryScreen(
     // The posting runs in an effect rather than straight from the click: the store call is off the
     // main thread, and an effect is what Compose guarantees will finish its work and be waited for.
     LaunchedEffect(saveRequested) {
-        if (!saveRequested) return@LaunchedEffect
-        val outcome = withContext(Dispatchers.IO) { EntryFlow.submit(repo, form, Instant.now()) }
+        val draft = saveRequested ?: return@LaunchedEffect
+        val outcome = withContext(Dispatchers.IO) { EntryFlow.submit(repo, draft, Instant.now()) }
         when (outcome) {
             is EntryOutcome.Posted -> {
-                form.accountId?.let { settingsStore.setLastUsedAccountId(it) }
+                draft.accountId?.let { settingsStore.setLastUsedAccountId(it) }
                 onSaved()
             }
             is EntryOutcome.Refused -> {
                 refused = outcome.errors
                 submitting = false
-                saveRequested = false
+                saveRequested = null
             }
         }
     }
@@ -332,7 +335,7 @@ fun EntryScreen(
                         return@Button
                     }
                     submitting = true
-                    saveRequested = true
+                    saveRequested = form
                 },
             ) {
                 Text(
