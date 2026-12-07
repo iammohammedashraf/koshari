@@ -484,6 +484,37 @@ def write_head_file(path, head_sha):
                          "(%s)" % type(e).__name__) from None
 
 
+CODERABBIT_AUTHOR = "coderabbitai[bot]"
+CODERABBIT_DONE = {"approved", "changes_requested", "commented"}
+
+
+def coderabbit_pass(number, head_sha):
+    """A completed CodeRabbit review on this exact head, or the reason there is none.
+
+    The Owner's rule of 7 December 2026 (decisions.md, the entry recording it) makes a
+    completed CodeRabbit pass on the head being merged a precondition for the merge, not a
+    duty that runs alongside it. This function is that precondition in the one place that
+    can enforce it: a review the vendor never finished, or finished on an older head, is
+    not a pass. Nothing here dispositions the findings; that is recorded on the pull
+    request by the triage, and no finding can block a merge by itself.
+    """
+    try:
+        reviews = api("GET", "/repos/%s/pulls/%d/reviews?per_page=100" % (REPO, number))
+    except ApiError as e:
+        return False, "the CodeRabbit reviews could not be read (%s)" % e
+    if not isinstance(reviews, list):
+        return False, "the CodeRabbit reviews could not be read (the answer was not a list)"
+    on_head = [r for r in reviews
+               if ((r.get("user") or {}).get("login") or "").lower() == CODERABBIT_AUTHOR
+               and (r.get("commit_id") or "").lower() == head_sha
+               and (r.get("state") or "").lower() in CODERABBIT_DONE
+               and r.get("submitted_at")]
+    if not on_head:
+        return False, ("no completed CodeRabbit review names this head; a merge needs one "
+                       "(decisions.md, the complete-review rule)")
+    return True, "CodeRabbit reviewed this head in review %s" % on_head[-1].get("id")
+
+
 def gate(number, head_file=None):
     """Require a current approval on this pull request's head. Exit 0 only when one exists.
 
@@ -508,9 +539,15 @@ def gate(number, head_file=None):
                       "gate fails closed.\n" % (number, detail))
         return 1
     if status == "CURRENT APPROVAL":
+        reviewed, why = coderabbit_pass(number, head_sha)
+        if not reviewed:
+            write_summary("Verdict gate: FAIL for #%s at head %s. The verdict is current, but "
+                          "%s.\n" % (number, head_sha, why))
+            return 1
         write_summary("Verdict gate: PASS for #%s at head %s. A current approval names this "
-                      "head: comment %s by %s.\n"
-                      % (number, head_sha, (latest or {}).get("id"), (latest or {}).get("author")))
+                      "head: comment %s by %s. %s.\n"
+                      % (number, head_sha, (latest or {}).get("id"), (latest or {}).get("author"),
+                         why))
         return 0
     write_summary("Verdict gate: FAIL for #%s at head %s. %s. %s\n"
                   % (number, head_sha, status, note))
