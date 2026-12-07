@@ -11,6 +11,17 @@ name: Verdict gate
 # request's head, and a comment-triggered run reports on the default branch instead. The
 # `pull_request_target` route was ruled out on evidence (issue 3, comment 7453691279).
 #
+# One trigger, one source of truth. This workflow is the only thing that reports whether
+# a head carries a verdict, and its result lands on the head sha. Do not add a second
+# trigger to "fix" a verdict posted after the push: two triggers would give the pull
+# request two runs that can disagree, and the green one would be read as the answer. A
+# verdict posted on an unchanged head is picked up by re-running this workflow, which is
+# a step in the review procedure (docs/governance/review-procedure.md), not a second
+# workflow. That was weighed on the evidence: an `issue_comment` run could write its
+# result onto the head sha as a commit status, but the token available here cannot do
+# that, and without it the second run is a second source of truth that can be green
+# while this one is red.
+#
 # What that costs, and what is done about it: with this trigger the workflow definition
 # comes from the pull request's merge ref, so a pull request could weaken the job that
 # judges it. The second job fails when this workflow, the script it runs or the guard
