@@ -175,6 +175,13 @@ def parse(body):
 
 
 OTHER_VENDORS = re.compile(r"chatgpt|gpt-|openai|claude|deepseek|grok|copilot", re.I)
+# D-002 and D-012 require Gemini through Google AI Studio. A line naming another route is not a
+# record of that reviewer however correct the model id beside it is. CodeRabbit finding 4822733765
+# on PR 186: "through Vertex AI" returned the approved id.
+UNAPPROVED_ROUTES = re.compile(r"\bvertex\b|\bbedrock\b|\bopenrouter\b|\bazure\b|\btogether\b|\bfireworks\b", re.I)
+# The token a display name contributes is a version and nothing more ("gemini-3.5"). A token that
+# names a model is a selector claim, even when the approved id happens to start with it.
+VERSION_ONLY = re.compile(r"^gemini-[0-9][0-9.]*$")
 GEMINI_NAME = re.compile(r"gemini[\s\-]+[0-9][0-9A-Za-z.\- ]*", re.I)
 # Every distinct Gemini identifier on a Model line, normalised, so a line that names two
 # of them can be rejected as a conflict rather than read as naming one.
@@ -201,6 +208,8 @@ def approved_model(line):
     """
     if not line or OTHER_VENDORS.search(line):
         return None
+    if UNAPPROVED_ROUTES.search(line):
+        return None
     # A line naming two different Gemini selectors is not a record of one review. This is the
     # bypass CodeRabbit found on PR 181: with the allowlist configured, the hyphenated ids were
     # invisible to the old pattern, so "gemini-3.5-flash-lite gemini-3-pro" read as approved.
@@ -221,8 +230,13 @@ def approved_model(line):
         # approved one, which is the bypass CodeRabbit found on PR 181.
         extra = tokens - {_norm_model(mid)}
         if extra:
+            # A version-only token is what the display name contributes, and it is allowed only
+            # when the full display name is on the line. A token naming a different model is not
+            # allowed however short it is: "gemini-3.5-flash" is a different selector from
+            # "gemini-3.5-flash-lite", and the approved id starting with it is not a reason to
+            # accept it (CodeRabbit finding 4822733779 on PR 186).
             shown_name = display.lower()
-            if not (shown_name in line.lower() and all(_norm_model(mid).startswith(t) for t in tokens)):
+            if not (shown_name in line.lower() and all(VERSION_ONLY.match(t) for t in extra)):
                 continue
         # Any other Gemini model named on the same line is a different claim.
         shown = _norm_model(display)
