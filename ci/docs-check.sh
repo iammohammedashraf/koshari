@@ -153,5 +153,20 @@ if [ -f LICENSE ]; then
   bash ci/license-check.sh >/dev/null || bad "ci/license-check.sh failed; the licence text is not the pinned official text"
 fi
 
+# 10. Every numbered document that something cites exists ----------------------
+# The Phase 0 documents are cited by path in prose, in CI script headers and in source comments, not
+# only as markdown links, so check #2 does not see them. A citation to a file that is not in the tree
+# is how main came to cite docs/03-architecture.md nineteen times while not carrying it.
+cited=$(git grep -hoE 'docs/0[0-9]-[a-z0-9-]+\.md' -- README.md docs ci '*.kt' '*.kts' 2>/dev/null | sort -u || true)
+if [ -z "$cited" ]; then
+  note "note: no numbered document is cited anywhere, so check 10 has nothing to verify"
+else
+  while IFS= read -r doc; do
+    [ -f "$doc" ] || bad "a file cites $doc, which is not in the tree"
+  done <<EOF
+$cited
+EOF
+fi
+
 [ "$fail" -eq 0 ] && note "docs checks passed"
 exit "$fail"
