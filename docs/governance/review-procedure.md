@@ -59,7 +59,7 @@ Since D-050 (the Owner's promotion of CodeRabbit, 7 December 2026) the triage be
 
 The sequence, run in this order (D-035):
 
-1. Request the review by hand on every substantive pull request with `@coderabbitai review`. Automatic review is not relied on for two reasons, and the second one is now deliberate: the repository's star count does not meet the threshold for automatic public-repository reviews, and `.coderabbit.yaml` turns automatic review off (`auto_review.enabled: false`, `auto_incremental_review: false`) because a head is pushed several times before it is ready. So a pull request nobody has asked about has had no first pass at all, and a verdict taken on it is not a verdict on a ready change.
+1. Automatic review is on since 8 December 2026: `.coderabbit.yaml` sets `auto_review.enabled: true` and `auto_incremental_review: true`, so a pull request gets its first pass without anyone asking, and a head that moves gets its own pass. Before that the switch was off and this step was a hand request with `@coderabbitai review`, on the reasoning that a head is pushed several times before it is ready. That reasoning did not survive the merge rule: a skipped pass is not a pass, so with the switch off the rule could not be met on any new pull request. A hand request with `@coderabbitai review` stays available and is used when an automatic pass has not arrived, and `@coderabbitai full review` still forces a pass on a head an earlier pass has already seen.
 
 2. Wait for a completed CodeRabbit result on the head you intend to review. A review that is still running is not a finding list, and a verdict taken while it runs is a verdict on a change nobody has triaged.
 

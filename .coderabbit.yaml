@@ -41,15 +41,26 @@ reviews:
   # financial integrity, data protection and security findings are always reported.
   profile: chill
 
-  # Reviewing is requested by hand, before the Gemini pack, on every substantive pull
-  # request. Automatic review on each push is off: a head is pushed several times before
-  # it is ready, an automatic pass on each push produced a superseded review on PR 138,
-  # and on PR 180 the automatic pass was still running when the pull request merged.
-  # `enabled: false` is the switch; `auto_incremental_review: false` stops the per-push
-  # re-run as well, so a review only happens when it is asked for.
+  # Automatic review is on, because the merge rule needs a completed CodeRabbit pass on the
+  # exact head being merged (the Owner's rule of 7 December 2026, recorded as D-058 in
+  # #202), and a pass nobody asks for never happens. It was off before, and that is how
+  # three pull requests merged on 7 December with no first pass at all and the check
+  # reading `skipped` rather than reporting a review. It was still off on 8 December, when
+  # PR 210's check completed as `Review skipped: automatic reviews are disabled` and the
+  # bot comment said the same: with the switch off the rule cannot be satisfied on any new
+  # pull request, because a skipped pass is not a pass.
+  #
+  # The cost that made it off is real and is accepted: a head pushed several times gets more
+  # than one pass, on PR 138 an early pass was superseded, and on PR 180 an automatic pass
+  # was still running when the pull request merged. Neither is a reason to leave it off. A
+  # superseded pass is not the pass on the final head, and a pass still running is not a
+  # finding list; the rule that a merge waits for a completed pass on the head being merged
+  # covers both, and it is a rule someone applies rather than something this switch can
+  # enforce. `auto_incremental_review: true` is what makes a head that moves get its own
+  # pass, which the exact-head rule requires.
   auto_review:
-    enabled: false
-    auto_incremental_review: false
+    enabled: true
+    auto_incremental_review: true
 
   # Advisory only. Never a merge gate.
   fail_commit_status: false
