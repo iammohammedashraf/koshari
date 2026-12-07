@@ -1,0 +1,51 @@
+name: Merge hold
+
+# The check that refuses a merge without a written approval naming the exact head. The rule and the
+# register are in docs/governance/merge-hold.md and docs/governance/merge-hold-register.md.
+#
+# It runs on every open, push, reopen and edit, and it reads the register from the pull request's own
+# head, so a new push is checked against the new head rather than against the one that was approved.
+# It publishes one check run, `hold-approval`; nothing is enforced until that name is a required
+# status check on main, which is a branch-protection change and not this workflow's to make.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-hold-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  hold-approval:
+    name: hold-approval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Read the base register and the changed paths
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.ref }}"
+          git fetch --no-tags origin "+refs/heads/${base}:refs/remotes/origin/${base}"
+          git show "refs/remotes/origin/${base}:docs/governance/merge-hold-register.md" > /tmp/base-register.md
+          git diff --name-only "refs/remotes/origin/${base}...${{ github.event.pull_request.head.sha }}" > /tmp/changed.txt
+          echo "changed paths:"
+          cat /tmp/changed.txt
+
+      - name: Refuse unless an entry names this head
+        run: |
+          set -euo pipefail
+          python3 ci/merge-hold-check.py \
+            --pr "${{ github.event.pull_request.number }}" \
+            --head "${{ github.event.pull_request.head.sha }}" \
+            --register docs/governance/merge-hold-register.md \
+            --base-register /tmp/base-register.md \
+            --changed-files /tmp/changed.txt

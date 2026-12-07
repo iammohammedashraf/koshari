@@ -57,6 +57,11 @@ jobs:
         run: python3 ci/verdict-status-selftest.py
       - name: The verdict-gate guard fails closed
         run: bash ci/verdict-gate-guard-selftest.sh
+      # The merge hold stands between a pull request and main, so its refusals are proved here:
+      # no entry, an entry for another head, an entry for another pull request, a malformed head,
+      # a rewritten register, and the register-update exemption that must not spread.
+      - name: Merge hold self-test (refusals, faults, exemption)
+        run: python3 ci/merge-hold-selftest.py
       - name: Evidence PDF extracts present (Director cannot open PDFs)
         run: bash ci/evidence-check.sh
       # Robolectric fetches its android-all jars from Maven Central at test time, outside Gradle's
