@@ -251,3 +251,7 @@ logo as a mark, or to imply endorsement. No trademark registration is claimed.
 ## The verdict gate
 
 `.github/workflows/verdict-gate.yml` reports whether a pull request's head carries a verdict that names it. It is advisory: it is not in the required-check set, and nothing about it changes branch protection. `ci/gemini-verdict-check.py --gate` is the check itself, and `ci/verdict-gate-guard.sh` fails when a pull request changes the gate's own definition without a record on the base branch. See `docs/governance/verdict-gate-changes.md`.
+
+## The merge hold
+
+A merge needs a written approval naming the pull request and its exact head commit. The approvals are rows in `docs/governance/merge-hold-register.md`, which is append-only; `ci/merge-hold-check.py` reads that register from the pull request's own head and refuses when no row names it, and `.github/workflows/merge-hold.yml` publishes the result as `hold-approval`. An entry for an earlier head approves that head only, so a push after approval makes the approval stale. The check fails closed: a missing register, a malformed row or a rewritten register all refuse. It is not enforced until `hold-approval` is a required status check on `main`, which is a branch-protection change and not something this repository's code can make. The rule, the exemption for the register update itself, and what the check does not decide are in `docs/governance/merge-hold.md`.
