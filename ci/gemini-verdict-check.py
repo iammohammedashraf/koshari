@@ -51,7 +51,7 @@ MAX_PAGES = 10
 PAGE_SIZE = 100
 FINDINGS_LIMIT = 800
 
-FENCE = re.compile(r"```[A-Za-z0-9_+-]*\n(.*?)```", re.S)
+FENCE = re.compile(r"```[A-Za-z0-9_+-]*\r?\n(.*?)```", re.S)
 KEYLINE = re.compile(r"^[ \t>*_#-]*\**\s*(VERDICT|HEAD|FINDINGS)\s*\**\s*:\s*(.*)$", re.I | re.M)
 MODELLINE = re.compile(r"^[ \t>*_#-]*\**\s*Model\s*\**\s*:\s*(.+)$", re.I | re.M)
 SHA40 = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -147,7 +147,7 @@ def parse(body):
     m, keys = block
     out = {"verdict": None, "head": None, "findings": None, "model": None, "model_id": None}
 
-    inner = m.group(1)
+    inner = m.group(1).replace("\r\n", "\n")
     fm = re.search(r"^[ \t>*_#-]*\**\s*FINDINGS\s*\**\s*:\s*(.*)$", inner, re.I | re.M)
     if fm:
         tail = inner[fm.start():]
@@ -157,13 +157,7 @@ def parse(body):
     if mm:
         line = mm.group(1).strip()
         out["model"] = line
-        for entry in ALLOWED_MODELS:
-            display, _, mid = entry.partition("|")
-            pattern = (r"^" + re.escape(display) + r"\s*\(`?" + re.escape(mid) +
-                       r"`?\)\s*through\s+Google AI Studio\b")
-            if re.match(pattern, line, re.I):
-                out["model_id"] = mid
-                break
+        out["model_id"] = approved_model(line)
 
     v = (keys.get("VERDICT") or "").strip().upper()
     if v in ("APPROVE", "REJECT"):
@@ -172,6 +166,42 @@ def parse(body):
     if SHA40.match(h):
         out["head"] = h.lower()
     return out
+
+
+OTHER_VENDORS = re.compile(r"chatgpt|gpt-|openai|claude|deepseek|grok|copilot", re.I)
+GEMINI_NAME = re.compile(r"gemini\s+[0-9][0-9A-Za-z.\- ]*", re.I)
+
+
+def approved_model(line):
+    """The approved model id this line names, or None.
+
+    Two shapes are accepted, because both are records of the same thing:
+
+      * the full form the procedure writes, display name, id and route together;
+      * a line that names only the selector, the display name or the model id.
+
+    What is not accepted is a line that names something else as well: another
+    vendor, or a different Gemini model next to the approved id. Those are the
+    shapes that used to smuggle an unapproved model past a substring test, and
+    they still fail here.
+    """
+    if not line or OTHER_VENDORS.search(line):
+        return None
+    named = {m.group(0).strip().lower() for m in GEMINI_NAME.finditer(line)}
+    for entry in ALLOWED_MODELS:
+        display, _, mid = entry.partition("|")
+        display, mid = display.strip(), mid.strip()
+        if not mid:
+            continue
+        has_id = re.search(r"(?<![0-9A-Za-z.\-])" + re.escape(mid) + r"(?![0-9A-Za-z.\-])", line, re.I)
+        has_display = display.lower() in line.lower()
+        if not (has_id or has_display):
+            continue
+        # Any other Gemini model named on the same line is a different claim.
+        if any(not (n.startswith(display.lower()) or display.lower().startswith(n)) for n in named):
+            continue
+        return mid
+    return None
 
 
 def classify(c, head_sha):
@@ -397,7 +427,7 @@ def drop_duplicates(comments, keep):
 # Main
 # --------------------------------------------------------------------------- #
 def pr_number(event_name, event):
-    if event_name == "pull_request_target":
+    if event_name in ("pull_request", "pull_request_target"):
         pr = event.get("pull_request") or {}
         return pr.get("number")
     issue = event.get("issue") or {}
@@ -414,6 +444,38 @@ class CheckError(Exception):
         self.partial = partial
 
 
+def gate(number):
+    """Require a current approval on this pull request's head. Exit 0 only when one exists.
+
+    This is the gate the advisory status comment never was: it writes nothing, it
+    reads the same comments the status comment reads, and it fails closed. Any
+    state other than a current approval at the head is a failure, including a
+    current rejection, a verdict naming another head, an invalid verdict and a
+    history it could not read to the end.
+    """
+    try:
+        pr = api("GET", "/repos/%s/pulls/%d" % (REPO, number))
+        comments = list_comments(number)
+        head_sha = ((pr.get("head") or {}).get("sha") or "").lower()
+        if not SHA40.match(head_sha):
+            raise CheckError("the pull request's head could not be read as a full commit SHA.",
+                             partial=comments)
+        candidates, (status, note, latest) = evaluate(comments, head_sha)
+    except (ApiError, CheckError) as e:
+        detail = ("GitHub returned %s." % e) if isinstance(e, ApiError) else str(e)
+        write_summary("Verdict gate: FAIL for #%s. %s No verdict can be established, so the "
+                      "gate fails closed.\n" % (number, detail))
+        return 1
+    if status == "CURRENT APPROVAL":
+        write_summary("Verdict gate: PASS for #%s at head %s. A current approval names this "
+                      "head: comment %s by %s.\n"
+                      % (number, head_sha, (latest or {}).get("id"), (latest or {}).get("author")))
+        return 0
+    write_summary("Verdict gate: FAIL for #%s at head %s. %s. %s\n"
+                  % (number, head_sha, status, note))
+    return 1
+
+
 def main():
     number = None
     try:
@@ -423,7 +485,9 @@ def main():
         number = pr_number(event_name, event)
         if number is None:
             write_summary("Gemini verdict check: not applicable (the event is not on a pull request).\n")
-            return 0
+            return 0 if "--gate" not in sys.argv[1:] else 1
+        if "--gate" in sys.argv[1:]:
+            return gate(number)
         return recalculate(number)
     except (ApiError, CheckError) as e:
         if number is None:

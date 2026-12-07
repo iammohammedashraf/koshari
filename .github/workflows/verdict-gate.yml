@@ -1,0 +1,60 @@
+name: Verdict gate
+
+# Reports whether this pull request's head carries a verdict that names it.
+#
+# Advisory until the Owner decides otherwise: this is not in the required-check set
+# (D-042 condition 5 keeps that decision with the Owner), and nothing here changes
+# branch protection. A red run means "no current approval names this head", which is
+# what a reviewer should see before merging.
+#
+# Why `pull_request` and not `pull_request_target`: the check has to report on the pull
+# request's head, and a comment-triggered run reports on the default branch instead. The
+# `pull_request_target` route was ruled out on evidence (issue 3, comment 7453691279).
+#
+# What that costs, and what is done about it: with this trigger the workflow definition
+# comes from the pull request's merge ref, so a pull request could weaken the job that
+# judges it. The second job fails when this workflow, the script it runs or the guard
+# itself differs from the base branch, unless the base branch already records the change
+# in docs/governance/verdict-gate-changes.md. That is not airtight and does not need to
+# be: it turns weakening the gate into a red check that names the files, instead of a
+# change that passes quietly.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  verdict-present:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the default branch, never the pull request
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Require an approval that names this head
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALLOWED_AUTHORS: iammohammedashraf
+          ALLOWED_MODELS: 'Gemini 3.5 Flash Lite|gemini-3.5-flash-lite'
+        run: python3 ci/gemini-verdict-check.py --gate
+
+  gate-definition-unchanged:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the pull request, to compare its definition with the base
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The gate's own definition must not change in an ordinary pull request
+        env:
+          DOCS_REQUIRE_BASE: '1'
+        run: bash ci/verdict-gate-guard.sh

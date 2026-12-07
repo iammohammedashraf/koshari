@@ -206,7 +206,7 @@ def start_fake(fake):
     return srv, "http://127.0.0.1:%d" % srv.server_address[1]
 
 
-def run(api_url, event_name, event, extra_env=None):
+def run(api_url, event_name, event, extra_env=None, args=None):
     env = dict(os.environ)
     env.update({
         "GITHUB_API_URL": api_url,
@@ -226,7 +226,8 @@ def run(api_url, event_name, event, extra_env=None):
         json.dump(event, f)
     env["GITHUB_EVENT_PATH"] = ev
     env["GITHUB_STEP_SUMMARY"] = summary
-    proc = subprocess.run([sys.executable, SCRIPT], env=env, capture_output=True, text=True, timeout=90)
+    proc = subprocess.run([sys.executable, SCRIPT] + list(args or []), env=env,
+                          capture_output=True, text=True, timeout=90)
     out = open(summary).read() if os.path.exists(summary) else ""
     return proc, out
 
@@ -287,11 +288,77 @@ def parser_tests():
         ("lookalike login", verdict(), "iammohammedashraff", "INVALID"),
         ("plain discussion", "Nice fix, thanks.", "iammohammedashraf", "NOT_A_VERDICT"),
         ("unfenced prose that merely mentions the words", "VERDICT: APPROVE and HEAD: %s somewhere in prose" % HEAD, "iammohammedashraf", "NOT_A_VERDICT"),
+        # A comment edited in the browser can be stored with CRLF line endings. Before this
+        # case existed the fence never matched, a correct verdict read as PENDING, and the
+        # checker trained its reader to ignore it.
+        ("CRLF line endings throughout", REAL_PR90_APPROVE.replace("\n", "\r\n"), "iammohammedashraf", "CURRENT"),
+        ("CRLF inside the fence only", REAL_PR90_APPROVE.replace("VERDICT: APPROVE\nHEAD", "VERDICT: APPROVE\r\nHEAD").replace("FINDINGS: none\n```", "FINDINGS: none\r\n```"), "iammohammedashraf", "CURRENT"),
+        # A Model line may record the selector rather than the full display form.
+        ("Model line names only the selector id", verdict(model="gemini-3.5-flash-lite"), "iammohammedashraf", "CURRENT"),
+        ("Model line names only the display name", verdict(model="Gemini 3.5 Flash Lite"), "iammohammedashraf", "CURRENT"),
     ]
     for name, body, author, want in cases:
         got, reason = state_for(body, author)
         check("parser: %s" % name, got == want, "got %s (%s)" % (got, reason))
-    check("parser: 16 cases executed", len(cases) == 16, "count %d" % len(cases))
+    check("parser: 20 cases executed", len(cases) == 20, "count %d" % len(cases))
+
+
+# --------------------------------------------------------------------------- #
+# 1b. Gate mode: the exit code, which is the whole point of it
+# --------------------------------------------------------------------------- #
+def pull_request_event(number, head=HEAD):
+    return {"pull_request": {"number": number, "head": {"sha": head},
+                             "base": {"ref": "main"}}}
+
+
+def gate_tests():
+    # A current approval that names the head is the only passing state.
+    fake = Fake()
+    fake.add_pr(7, HEAD)
+    fake.add_comment(verdict(), created="2026-12-05T12:00:00Z")
+    srv, url = start_fake(fake)
+    try:
+        proc, out = run(url, "pull_request", pull_request_event(7), args=["--gate"])
+        check("gate: approval naming the head exits 0", proc.returncode == 0, proc.stderr[-300:])
+        check("gate: says PASS and names the head", "PASS" in out and HEAD in out, out[:200])
+        check("gate: writes no comment", len(fake.sticky()) == 0 and fake.posts == 0,
+              "posts %d" % fake.posts)
+    finally:
+        srv.shutdown()
+
+    # Every other state fails, and each failure names what it saw.
+    cases = [
+        ("no verdict at all", [], "PENDING"),
+        ("a verdict on another head", [verdict(head=OLD)], "STALE"),
+        ("a current rejection", [verdict("REJECT")], "CURRENT REJECTION"),
+        ("a verdict with no Model line",
+         ["```\nVERDICT: APPROVE\nHEAD: %s\nFINDINGS: none\n```\n" % HEAD], "INVALID"),
+    ]
+    for name, bodies, want in cases:
+        fake = Fake()
+        fake.add_pr(7, HEAD)
+        for b in bodies:
+            fake.add_comment(b, created="2026-12-05T12:00:00Z")
+        srv, url = start_fake(fake)
+        try:
+            proc, out = run(url, "pull_request", pull_request_event(7), args=["--gate"])
+            check("gate: %s exits 1" % name, proc.returncode == 1, "exit %d" % proc.returncode)
+            check("gate: %s reports %s" % (name, want), want in out, out[:200])
+        finally:
+            srv.shutdown()
+
+    # A read that fails is not a pass.
+    fake = Fake()
+    fake.add_pr(7, HEAD)
+    fake.fail[("GET", "issues/7/comments")] = 500
+    srv, url = start_fake(fake)
+    try:
+        proc, out = run(url, "pull_request", pull_request_event(7), args=["--gate"])
+        check("gate: an unreadable comment history exits 1", proc.returncode == 1,
+              "exit %d" % proc.returncode)
+        check("gate: an unreadable history fails closed in words", "FAIL" in out, out[:200])
+    finally:
+        srv.shutdown()
 
 
 # --------------------------------------------------------------------------- #
@@ -711,6 +778,7 @@ def workflow_tests():
 
 def main():
     parser_tests()
+    gate_tests()
     sticky_tests()
     robustness_tests()
     failclosed_tests()
