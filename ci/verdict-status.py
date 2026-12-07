@@ -194,11 +194,28 @@ def main(argv=None):
 
     try:
         head = live_head(args.pr)
+    except PublishError as e:
+        # The head is unknown, so there is nothing to attach a status to. Publishing nothing
+        # keeps a required check blocked, which is the fail-closed direction.
+        print("verdict status: NOT PUBLISHED for #%s. %s\n" % (args.pr, e))
+        return 1
+
+    try:
         shared = open_prs_for(head)
     except PublishError as e:
-        # Nothing to attach a status to. Publishing nothing keeps a required check
-        # blocked, which is the fail-closed direction.
-        print("verdict status: NOT PUBLISHED for #%s. %s\n" % (args.pr, e))
+        # The head is known and a status may already be standing on it. A sharing lookup that
+        # could not be read is published as an error against that head rather than swallowed:
+        # publishing nothing here leaves an earlier success green on a head whose approval may
+        # have been withdrawn, which is the opposite of failing closed. If even that write
+        # fails, nothing is published and the previous status stands, which the run reports.
+        try:
+            publish(head, "error", "the shared-head check could not be read")
+        except PublishError as publish_error:
+            print("verdict status: NOT PUBLISHED for #%s at %s. %s\n"
+                  % (args.pr, short(head), publish_error))
+            return 1
+        print("verdict status: published error on %s for #%s: the shared-head check failed (%s).\n"
+              % (short(head), args.pr, e))
         return 1
 
     state, detail = decide(gate_exit, gate_head, head, shared_by=shared)
