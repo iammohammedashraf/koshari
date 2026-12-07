@@ -18,6 +18,8 @@ The full head SHA is written into the pack before it is sent, so the verdict nam
 
 Three things are checked before the verdict is used: that the verdict reads APPROVE, that the head in the verdict is the head being merged, character for character, and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
 
+Where a decision entry summarises this condition as the verdict "naming" the head, D-051's merge note does, it is read as an APPROVE naming that head and nothing less: D-052 states the operative rule, a rejection that names the head does not meet the condition, and no decision entry's wording is edited to say so. This paragraph is the clarification, recorded here because the merge condition lives here (CodeRabbit finding on PR 182, comment 7475515510).
+
 ## A pull request is not open until it is tracked and gated
 
 Opening a pull request is not the same as putting it under review. A pull request counts as open only when a todo tracks it and its gate is queued: CodeRabbit's first pass, then the separate authenticated verdict on the exact head. Anything found open without that is gated or closed the same day it is found, rather than left to wait.
