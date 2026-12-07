@@ -675,7 +675,15 @@ def workflow_tests():
 
     steps = doc["jobs"]["verdict"]["steps"]
     uses = [s["uses"] for s in steps if "uses" in s]
-    check("workflow: exactly one action, actions/checkout", uses == ["actions/checkout@v4"], str(uses))
+    # The action is pinned by commit SHA, with the human tag in a trailing comment, so the check is
+    # on the action and on the ref being a full commit rather than on a tag that can move.
+    pinned = (
+        len(uses) == 1
+        and uses[0].startswith("actions/checkout@")
+        and len(uses[0].split("@", 1)[1]) == 40
+        and all(c in "0123456789abcdef" for c in uses[0].split("@", 1)[1])
+    )
+    check("workflow: exactly one action, actions/checkout pinned to a commit", pinned, str(uses))
     co = steps[0]["with"]
     check("workflow: checkout ref is the default branch", co["ref"] == "${{ github.event.repository.default_branch }}", str(co))
     check("workflow: credentials are not persisted", co["persist-credentials"] is False, str(co))

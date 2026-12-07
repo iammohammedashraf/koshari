@@ -137,7 +137,13 @@ exceptions, a status flip to superseded and renumbering a relayed entry; the ope
 neither, by O-006. Run it locally with `bash ci/docs-check.sh`; without a base it skips those two
 checks and says so.
 
-`ci.yml` runs one job set per workflow and ref: a new push to a pull request cancels the run it
+Every action in both workflows is pinned by commit SHA, with the human tag in a trailing comment, so
+a tag moving cannot change what runs in the gate. They are on their current majors: `actions/checkout`
+and `actions/cache` v5.1.0, `actions/setup-java` v5.7.0, `gradle/actions/setup-gradle` v5.0.2,
+`actions/upload-artifact` v5.0.0 and `reactivecircus/android-emulator-runner` v2.36.0, which has no
+newer major. The v4 actions were the ones still running on Node 20.
+
+`ci.yml` also runs one job set per workflow and ref: a new push to a pull request cancels the run it
 supersedes, and a push to `main` is never cancelled, because a cancelled run there would leave a
 merged head with no checks. Workflow permissions are read-only by default; a job that needs more says
 so on itself.
