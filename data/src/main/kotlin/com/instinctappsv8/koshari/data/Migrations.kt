@@ -172,6 +172,23 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
  *
  * The DDL matches the exported 11.json.
  */
+/**
+ * DIR-08: an issued card statement stores the amount it was issued with.
+ *
+ * The column is nullable and nothing is backfilled. A statement issued before this migration had
+ * no stored amount, and the only figure available for it now is one derived from the ledger as it
+ * stands today, which is not what that statement said when it was issued. Writing that figure into
+ * the row would manufacture a historical claim out of later data, so the column stays empty for
+ * those rows and the app derives their figure as it did before. A statement issued after this
+ * migration always writes the column, and [LedgerStore.saveIssuedStatement] refuses to rewrite a
+ * frozen row, so the stored amount cannot move once written.
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `issued_statement` ADD COLUMN `owed_at_closing_minor` INTEGER DEFAULT NULL")
+    }
+}
+
 val MIGRATION_10_11 = object : Migration(10, 11) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `account` ADD COLUMN `phone_number` TEXT DEFAULT NULL")
@@ -234,5 +251,5 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 val KOSHARI_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
 )

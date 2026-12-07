@@ -728,6 +728,15 @@ class IssueStatement(private val repo: LedgerRepository) {
         require(repo.loadIssuedStatement(accountId, closing) == null) {
             "statement $closing for $accountId is already issued and its cycle is frozen"
         }
+        // DIR-08: the amount owed at the closing day is read from the ledger once, here, and
+        // stored with the snapshot. The closing date has already ended (D-044), so no further
+        // entry can land in it, and the stored figure is the statement's own for good.
+        val owedAtClosing = CardStatements.statementFor(
+            ledger = repo.load(),
+            accountId = accountId,
+            closing = closing,
+            asOf = closing,
+        ).owedAtClosing
         val issued = IssuedStatement(
             accountId = accountId,
             closing = closing,
@@ -735,6 +744,7 @@ class IssueStatement(private val repo: LedgerRepository) {
             dueDay = dueDay,
             dueDate = CardCycle.dueDateFor(closing, dueDay),
             issuedAtUtcMs = issuedAtUtcMs,
+            owedAtClosing = owedAtClosing,
         )
         repo.saveIssuedStatement(issued)
         return issued

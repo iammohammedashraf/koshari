@@ -164,6 +164,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 dueDay = statement.dueDay,
                 dueDate = statement.dueDate.toString(),
                 issuedAt = statement.issuedAtUtcMs,
+                owedAtClosingMinor = statement.owedAtClosing?.minor,
             ),
         )
     }
@@ -177,6 +178,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 dueDay = it.dueDay,
                 dueDate = LocalDate.parse(it.dueDate),
                 issuedAtUtcMs = it.issuedAt,
+                owedAtClosing = it.owedAtClosingMinor?.let { minor -> Money(minor, Currency.EGP) },
             )
         }
 

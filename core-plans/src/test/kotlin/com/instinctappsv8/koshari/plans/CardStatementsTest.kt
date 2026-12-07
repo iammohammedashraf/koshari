@@ -50,6 +50,45 @@ class CardStatementsTest {
         assertEquals(egp("2800"), next.owedAtClosing)
     }
 
+    @Test fun an_issued_statement_keeps_the_amount_it_was_issued_with() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("2000"), d("2027-01-10"), t0)
+        val closing = d("2027-01-15")
+        val atIssue = CardStatements.statementFor(l, "card", closing, closing)
+        assertEquals(egp("2000"), atIssue.owedAtClosing)
+        val issued = IssuedStatement(
+            accountId = "card",
+            closing = closing,
+            statementDay = 15,
+            dueDay = 5,
+            dueDate = d("2027-02-05"),
+            issuedAtUtcMs = 1L,
+            owedAtClosing = atIssue.owedAtClosing,
+        )
+        // DIR-08: a later entry inside the closed period restates the ledger, not the statement.
+        l.postExpense("card", "food", egp("700"), d("2027-01-12"), t0)
+        val recomputed = CardStatements.statementFor(l, "card", closing, d("2027-02-01"))
+        assertEquals(egp("2700"), recomputed.owedAtClosing, "the ledger figure moves")
+        val frozen = CardStatements.statementFor(l, "card", closing, d("2027-02-01"), issued = issued)
+        assertEquals(egp("2000"), frozen.owedAtClosing, "the issued amount does not")
+        assertEquals(egp("2000"), frozen.remainingDue)
+        // A payment after closing reduces what is still due and leaves the issued amount alone.
+        l.postTransfer("cash", "card", egp("500"), d("2027-01-20"), t0)
+        val afterPayment = CardStatements.statementFor(l, "card", closing, d("2027-02-01"), issued = issued)
+        assertEquals(egp("2000"), afterPayment.owedAtClosing)
+        assertEquals(egp("500"), afterPayment.paidSinceClosing)
+        assertEquals(egp("1500"), afterPayment.remainingDue)
+    }
+
+    @Test fun an_issued_statement_without_a_stored_amount_still_derives_one() {
+        // A row issued before DIR-08 has no stored amount, and its figure stays derived.
+        val l = ledger()
+        l.postExpense("card", "food", egp("2000"), d("2027-01-10"), t0)
+        val issued = IssuedStatement("card", d("2027-01-15"), 15, 5, d("2027-02-05"), 1L, owedAtClosing = null)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-20"), issued = issued)
+        assertEquals(egp("2000"), s.owedAtClosing)
+    }
+
     @Test fun due_date_is_stated_date_with_weekend_note() {
         val l = ledger()
         l.postExpense("card", "food", egp("100"), d("2027-01-10"), t0)
