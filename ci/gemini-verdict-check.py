@@ -498,7 +498,22 @@ def write_head_file(path, head_sha):
                          "(%s)" % type(e).__name__) from None
 
 
-def gate(number, head_file=None):
+def event_head(event_name, event):
+    """The head this run was queued for, when the event names one.
+
+    A pull_request event carries the head the run was created for. A re-run keeps the original
+    run's payload, so this is that commit and not whatever the branch has since become. A comment
+    or manual run carries no head: the pull request is resolved from the event and the head is
+    whatever the pull request has when the gate reads it.
+    """
+    if event_name not in ("pull_request", "pull_request_target"):
+        return None
+    pr = (event or {}).get("pull_request") or {}
+    sha = ((pr.get("head") or {}).get("sha") or "")
+    return sha.lower() if isinstance(sha, str) and SHA40.match(sha.lower()) else None
+
+
+def gate(number, head_file=None, expected_head=None):
     """Require a current approval on this pull request's head. Exit 0 only when one exists.
 
     This is the gate the advisory status comment never was: it writes nothing, it
@@ -514,6 +529,16 @@ def gate(number, head_file=None):
         if not SHA40.match(head_sha):
             raise CheckError("the pull request's head could not be read as a full commit SHA.",
                              partial=comments)
+        if expected_head and expected_head != head_sha:
+            # The run was queued for another commit and the branch has moved since. A verdict on
+            # the head the branch has now is not a verdict on the head this run evaluated, and a
+            # re-run must not turn an old run green for a commit it never saw (CodeRabbit finding
+            # 4822733736 on PR 186).
+            write_summary("Verdict gate: FAIL for #%s. This run was queued for head %s and the "
+                          "pull request's head is now %s, so this run cannot approve the head it "
+                          "would publish against.\n"
+                          % (number, expected_head[:12], head_sha[:12]))
+            return 1
         write_head_file(head_file, head_sha)
         candidates, (status, note, latest) = evaluate(comments, head_sha)
     except (ApiError, CheckError) as e:
@@ -544,7 +569,8 @@ def main():
             write_summary("Gemini verdict check: not applicable (the event is not on a pull request).\n")
             return 0 if "--gate" not in sys.argv[1:] else 1
         if "--gate" in sys.argv[1:]:
-            return gate(number, head_file=arg_value("--head-file"))
+            return gate(number, head_file=arg_value("--head-file"),
+                        expected_head=event_head(event_name, event))
         return recalculate(number)
     except (ApiError, CheckError) as e:
         if "--gate" in sys.argv[1:]:
