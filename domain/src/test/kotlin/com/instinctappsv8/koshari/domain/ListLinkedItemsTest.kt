@@ -80,6 +80,21 @@ class ListLinkedItemsTest {
     ) : LedgerRepository {
         override fun load(): Ledger = ledger
         override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) = throw UnsupportedOperationException()
+        override fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String>) =
+            throw UnsupportedOperationException()
+        override fun saveAccountWithOpening(
+            account: Account,
+            openingEventId: String?,
+            ledger: Ledger,
+            fromSeqExclusive: Int,
+        ) = throw UnsupportedOperationException()
+        override fun saveAccountWithOpening(
+            account: Account,
+            openingEventId: String?,
+            ledger: Ledger,
+            fromSeqExclusive: Int,
+            newCategories: Collection<Category>,
+        ) = throw UnsupportedOperationException()
         override fun saveCategories(categories: Collection<Category>) = throw UnsupportedOperationException()
         override fun loadLoans(): List<Loan> = loans
         override fun loadInstalmentPlans(): List<InstalmentPlan> = plans
@@ -122,15 +137,30 @@ class ListLinkedItemsTest {
 
     @Test
     fun `debts are newest first and the kinds keep a stable order`() {
+        // All three kinds on one account, so the order is asserted across every kind the list can
+        // hold rather than only between debts and the kind that happens to be last.
         val repo = FakeRepo(
             debts = listOf(
                 debt("old", recv.id, 1, "100.00"),
                 debt("new", recv.id, 9, "200.00"),
             ),
             plans = listOf(plan(recv.id)),
+            loans = listOf(loan(recv.id)),
         )
         val items = ListLinkedItems(repo)(recv.id)
-        assertEquals(listOf("new", "old"), items.filterIsInstance<LinkedItem.DebtItem>().map { it.debt.id })
-        assertTrue(items.last() is LinkedItem.InstalmentPlanItem)
+        assertEquals(
+            listOf("new", "old"),
+            items.filterIsInstance<LinkedItem.DebtItem>().map { it.debt.id },
+        )
+        assertEquals(
+            listOf(
+                LinkedItem.DebtItem::class,
+                LinkedItem.DebtItem::class,
+                LinkedItem.InstalmentPlanItem::class,
+                LinkedItem.LoanItem::class,
+            ),
+            items.map { it::class },
+        )
+        assertTrue(items.last() is LinkedItem.LoanItem)
     }
 }
