@@ -120,6 +120,13 @@ class ListLinkedItemsTest {
 
         val onPlan = ListLinkedItems(repo)(planAccount.id)
         assertTrue(onPlan.single() is LinkedItem.InstalmentPlanItem)
+        // The figure is what the plan can still absorb: unpaid principal plus a fee only once it is
+        // recognised. The fixture's fee is unrecognised, so a selector that added it would read 1320
+        // here and pass a test that asserted nothing but the item's type.
+        assertEquals(egp("1200.00"), onPlan.single().figure)
+        val recognised = (onPlan.single() as LinkedItem.InstalmentPlanItem).plan
+            .copy(rows = (onPlan.single() as LinkedItem.InstalmentPlanItem).plan.rows.map { it.copy(feeRecognised = true) })
+        assertEquals(egp("1320.00"), LinkedItem.InstalmentPlanItem(recognised).figure)
 
         val onOther = ListLinkedItems(repo)(other.id)
         assertTrue(onOther.single() is LinkedItem.LoanItem)
