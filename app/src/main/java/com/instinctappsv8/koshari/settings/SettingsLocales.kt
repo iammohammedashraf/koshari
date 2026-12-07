@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.LocaleList
 import java.util.Locale
 
+// Path-filter proof for the motion lane: the app locale decides LTR or RTL.
+
 /**
  * The app's own language, independent of the phone's (F-124).
  *
