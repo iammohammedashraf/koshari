@@ -27,11 +27,13 @@ cat > "$work/bin/adb" <<'FAKE'
 #!/usr/bin/env bash
 state=${FAKE_STATE:?}
 case "$*" in
+  # Each refusal is its own switch, so a case can fail on one handler being removed while the
+  # other still works. A single switch for both would let one handler cover for the other.
   "install -r -t app/build/outputs/apk/debug/app-debug.apk")
-    [ "${FAKE_INSTALL_FAIL:-0}" = 1 ] && exit 1
+    case "${FAKE_INSTALL_FAIL:-0}" in app|both) exit 1 ;; esac
     exit 0 ;;
   "install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
-    [ "${FAKE_INSTALL_FAIL:-0}" = 1 ] && exit 1
+    case "${FAKE_INSTALL_FAIL:-0}" in test|both) exit 1 ;; esac
     exit 0 ;;
   "shell screenrecord"*)
     sleep 300 &
@@ -110,7 +112,8 @@ run_case() {
 
 run_case "a pass that produces its evidence exits 0" zero
 run_case "a failed build stops the lane" nonzero FAKE_BUILD_FAIL=1
-run_case "a refused install stops the lane" nonzero FAKE_INSTALL_FAIL=1
+run_case "a refused app install stops the lane" nonzero FAKE_INSTALL_FAIL=app
+run_case "a refused test apk install stops the lane" nonzero FAKE_INSTALL_FAIL=test
 run_case "a failed test run stops the lane" nonzero FAKE_TEST_FAIL=1
 run_case "a missing still stops the lane" nonzero FAKE_NO_STILL=1
 run_case "a missing recording stops the lane" nonzero FAKE_NO_RECORDING=1
