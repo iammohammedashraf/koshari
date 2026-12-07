@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +37,15 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {
 
+    /**
+     * Issue 116: the v2 rule, not the deprecated one. The v1 rule creates its environment with an
+     * UnconfinedTestDispatcher, which runs composition and effect work eagerly on the thread that
+     * triggers it, so a recomposition could be applied on the instrumentation thread while the
+     * activity's view hierarchy belongs to the main thread. That is the CalledFromWrongThreadException
+     * this lane used to fail with, inside Compose's own focus invalidation, and on a slow
+     * software-rendered emulator it also stalled the waits. v2 uses StandardTestDispatcher, which
+     * queues that work instead. The rule type is the same, so the test body is unchanged.
+     */
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
 
