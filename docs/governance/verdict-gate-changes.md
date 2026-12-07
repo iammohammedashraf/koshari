@@ -13,3 +13,4 @@ why, and who decided it. A row without that is not an exemption.
 
 | Pull request | What changed | Why | Decided by |
 | --- | --- | --- | --- |
+| PR #192 | The guard's protected inventory grows from four files to nine. Added: `.github/workflows/verdict-status.yml`, `.github/workflows/ci.yml`, `ci/verdict-status.py`, `ci/verdict-status-selftest.py`, `ci/verdict-gate-guard-selftest.sh`. The merge-hold files stay out until their own design is accepted. | A control outside the inventory can be removed or weakened by an ordinary pull request without the guard noticing. The publisher, its workflow, its tests and the wiring that runs the guard's own regression evidence all sat outside it. | Mohamed, Telegram approval at 20:13 on 7 December 2026, on ruling 5 of the Director's ten rulings, issue 3 comment 7491305951 |
