@@ -18,12 +18,56 @@ tone_instructions: >-
   Be concise and direct. Cite file and line, say what breaks and when. Separate confirmed defects from speculative risks and label each. Skip praise and style-only remarks. Say plainly when a change is fine.
 
 reviews:
+  # Excluded from review because something else already owns them, or because nothing in
+  # them can be wrong in a way that costs money. Every path below was checked to exist on
+  # main before it was written here: a glob that matches nothing is worse than no rule.
+  path_filters:
+    - "!docs/generated/**"              # machine-written by ci/gen-docs.sh; docs-verify fails when stale
+    - "!docs/decision-packets/**/evidence/**"  # PNG and PDF probes, evidence rather than code
+    - "!docs/AE.png"
+    - "!docs/BF.png"
+    - "!docs/CD.png"
+    - "!docs/android-p1.png"
+    - "!docs/android-p2.png"
+    - "!docs/08-font-lab.md"            # font lab write-up; the subject is deferred, not in 1.0
+    - "!licences/**"                    # verbatim third-party licence texts
+    - "!gradle/wrapper/**"              # pinned wrapper; a bump is its own change
+    - "!gradlew"
+    - "!gradlew.bat"
+    - "!**/build/**"
+    - "!**/__pycache__/**"
+
   # Balanced, high-signal. This does not mean fewer serious findings: correctness,
   # financial integrity, data protection and security findings are always reported.
   profile: chill
 
+  # Reviewing is requested by hand, before the Gemini pack, on every substantive pull
+  # request. Automatic review on each push is off: a head is pushed several times before
+  # it is ready, an automatic pass on each push produced a superseded review on PR 138,
+  # and on PR 180 the automatic pass was still running when the pull request merged.
+  # `enabled: false` is the switch; `auto_incremental_review: false` stops the per-push
+  # re-run as well, so a review only happens when it is asked for.
+  auto_review:
+    enabled: false
+    auto_incremental_review: false
+
   # Advisory only. Never a merge gate.
   fail_commit_status: false
+  request_changes_workflow: false
+
+  # A review of a pull request that has closed has nothing left to say. Stop it rather
+  # than let it finish and report on a change nobody can act on.
+  abort_on_close: true
+
+  # No PR-body summary and no walkthrough. On PR 179 CodeRabbit's summary was appended to
+  # the pull request body, which then needed a manual repair through the browser because
+  # the token cannot edit a PR body. The record a reviewer reads stays ours.
+  high_level_summary: false
+  high_level_summary_in_walkthrough: false
+  review_details: false
+  collapse_walkthrough: false
+  changed_files_summary: false
+  assess_linked_issues: false
   auto_approvals:
     enabled: false
 
@@ -85,6 +129,12 @@ reviews:
           changing financial policy, scope or architecture; if code contradicts a decision, say which
           decision and where.
         - Documented claims are in docs/claims.md. Flag a claim the code or its test does not support.
+        - On any change that adds or edits a test, or a check under ci/**, ask what input makes it
+          fail and whether that input is in the test. A check that cannot fail is worse than no
+          check, and it is the one class the merge gate has missed repeatedly: the append-only
+          check passed a governance file that had been deleted, and a verdict gate passed while
+          reading the wrong branch. State the failing input you would expect, or say the change
+          has none.
     - path: "app/src/main/java/com/instinctappsv8/koshari/**"
       instructions: |
         Kotlin and Compose screens (minSdk 29, targetSdk 36, Arabic and English).
@@ -155,6 +205,27 @@ reviews:
       instructions: |
         Design and decision documents. Review for contradictions with a recorded decision and for
         claims the code does not support. Skip prose style.
+    - path: "docs/inbox/director.md"
+      instructions: |
+        The Director's own words, append-only. Flag any edit to existing text, any reordering and
+        any deletion. Nobody but the Director writes here; an agent may only apply a correction he
+        has specified, and it must be visible as his instruction.
+
+    - path: "docs/governance/**"
+      instructions: |
+        These documents state what agents are permitted to do: the review procedure, CodeRabbit's
+        role, the application register and the verdict-gate record. Flag any change that widens a
+        permission, weakens a gate, removes a required step or makes a check optional. A change
+        here needs the decision that authorises it named in the change itself.
+
+    - path: "data/src/main/kotlin/com/instinctappsv8/koshari/data/Backup*.kt"
+      instructions: |
+        Backup and restore. Flag a restore that writes before it validates the file, a format or
+        version check that happens after data has been replaced, a partial apply that leaves the
+        database half-restored, and any path that can discard a user's records without a journal
+        entry. RestoreJournal.kt is the record of what a restore did: flag anything that can make
+        it disagree with what actually happened.
+
     - path: "decisions.md"
       instructions: |
         Append-only log of finalized rulings. Flag any edit to an existing entry other than a
@@ -173,6 +244,8 @@ knowledge_base:
       - "docs/claims.md"
       - "docs/project-identity.md"
       - "docs/governance/*.md"
+      - "docs/01-feature-inventory.md"
+      - "docs/02-policy-register.md"
   learnings:
     # Only Koshari's own learnings apply. Chat-sourced learnings wait 30 days (or until
     # Instinct approves or rejects them on the Learnings dashboard) before they apply.
