@@ -124,6 +124,14 @@ percentiles in the job log, and bounds every adb and Gradle call so a wedged dev
 the run instead of hanging the job. `ci/benchmark-selftest.sh` proves those checks against a fake
 device and a fake Gradle, so they are tested in the `verify` job on every pull request.
 
+The motion lane's path filter is the list of files whose change makes motion worth re-measuring:
+everything under `ui/`, the manifest, the resources, the instrumented tests, the root package's own
+files, the locale and screenshot-protection settings, the notification and reminder code, and the
+build and workflow files the lane itself depends on. A change outside that list skips the lane, and
+the filter runs the lane rather than skipping it whenever it cannot answer, whether the base does not
+resolve, the diff fails, or the match errors. A skipped lane is a lane that measured nothing, so the
+filter is written to be wrong in the direction of running.
+
 `ci/docs-check.sh` is the documentation gate: generated files must match their generator, internal
 links must resolve, every numbered document that anything in the tree cites must exist, the claims
 register must point at code and a test, and the governance files must stay append-only. Two of those checks need a comparison base. `ci/resolve-docs-base.sh` picks it: a

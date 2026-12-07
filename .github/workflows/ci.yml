@@ -193,9 +193,22 @@ jobs:
             echo "base $base is not resolvable; running the lane"
             echo "motion=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          git diff --name-only "$base" HEAD > /tmp/changed.txt || true
+          # Fail closed. A diff that fails would leave an empty file, the filter would find nothing
+          # to match, and the lane would be skipped while the log said nothing was wrong. The lane
+          # runs instead: a spare run costs minutes, a skipped one costs the evidence.
+          if ! git diff --name-only "$base" HEAD > /tmp/changed.txt; then
+            echo "diff against $base failed; running the lane"
+            echo "motion=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           cat /tmp/changed.txt
-          if grep -qE '^(app/src/main/java/com/instinctappsv8/koshari/ui/|app/src/main/res/|app/src/androidTest/|app/src/main/java/com/instinctappsv8/koshari/MainActivity\.kt|app/build\.gradle\.kts|build\.gradle\.kts|gradle/|gradlew|gradle\.properties|\.github/workflows/ci\.yml|ci/motion-lane\.sh)' /tmp/changed.txt; then
+          # Everything a person can see or feel, and everything that decides how it is laid out:
+          # the screens, the root package's own files, the locale and screenshot-protection
+          # settings, the notification and reminder code, the manifest, the resources, the
+          # instrumented tests, and the build and workflow files this lane runs on.
+          if grep -qE '^(app/src/main/java/com/instinctappsv8/koshari/ui/|app/src/main/java/com/instinctappsv8/koshari/settings/|app/src/main/java/com/instinctappsv8/koshari/notifications/|app/src/main/java/com/instinctappsv8/koshari/reminders/|app/src/main/java/com/instinctappsv8/koshari/[^/]*\.kt|app/src/main/res/|app/src/main/AndroidManifest\.xml|app/src/androidTest/|app/build\.gradle\.kts|build\.gradle\.kts|gradle/|gradlew|gradle\.properties|\.github/workflows/ci\.yml|ci/motion-lane\.sh)' /tmp/changed.txt; then
+            echo "motion=true" >> "$GITHUB_OUTPUT"
+          elif [ $? -gt 1 ]; then
+            echo "the path filter itself failed; running the lane"
             echo "motion=true" >> "$GITHUB_OUTPUT"
           else
             echo "motion=false" >> "$GITHUB_OUTPUT"
