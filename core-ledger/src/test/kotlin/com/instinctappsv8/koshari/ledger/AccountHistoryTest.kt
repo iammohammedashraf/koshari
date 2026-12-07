@@ -6,6 +6,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -231,5 +232,27 @@ class AccountHistoryTest {
         val history = l.accountHistory(cash.id)
         assertEquals(Money(Long.MAX_VALUE, Currency.EGP), history.closingBalance)
         assertEquals(l.rebuildBalance(cash.id), history.closingBalance, "the read agrees with the ledger's own rebuild")
+    }
+
+    /**
+     * D-045 (issue #141, option 2): a period can hold rows that are all readable while their total
+     * is not. The rows stay, the closing balance stays, and only the total reports itself as
+     * unavailable. It is never worked out from the closing and opening balances instead.
+     */
+    @Test
+    fun `a period whose total does not fit keeps its rows and reports no total`() {
+        val l = Ledger(listOf(cash).associateBy { it.id }, listOf(food, salary).associateBy { it.id })
+        val max = Money(Long.MAX_VALUE, Currency.EGP)
+        l.postExpense(cash.id, food.id, max, LocalDate.of(2026, 11, 30), t())
+        l.postIncome(cash.id, salary.id, max, LocalDate.of(2026, 12, 2), t())
+        l.postIncome(cash.id, salary.id, Money(1, Currency.EGP), LocalDate.of(2026, 12, 3), t())
+
+        val december = l.accountHistory(cash.id, ReportPeriod(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)))
+        assertEquals(listOf(Money(1, Currency.EGP), max), december.rows.map { it.amount }, "both rows are still readable")
+        assertEquals(Money(1, Currency.EGP), december.closingBalance, "the closing balance is representable")
+        assertNull(december.netMovement, "the total does not fit, so it reports itself unavailable")
+
+        val whole = l.accountHistory(cash.id)
+        assertEquals(Money(1, Currency.EGP), whole.netMovement, "the whole trail still adds up")
     }
 }

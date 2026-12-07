@@ -69,7 +69,15 @@ data class AccountHistory(
     val accountId: String,
     val period: ReportPeriod?,
     val rows: List<AccountTransaction>,
-    val netMovement: Money,
+    /**
+     * The sum of [rows], or null when that sum is not representable as money (D-045).
+     *
+     * A period can hold rows that are all readable while their total is not: the sum leaves the
+     * range the amount type can hold. The rows are still returned and the screen shows them; only
+     * the total reports itself as unavailable. It is never worked out from the closing and opening
+     * balances instead, because then the figure on screen would not be the total of the list.
+     */
+    val netMovement: Money?,
     val closingBalance: Money,
 )
 
@@ -99,9 +107,17 @@ fun Ledger.accountHistory(accountId: String, period: ReportPeriod? = null): Acco
     // Summed in the ledger's own event order rather than in display order. The ledger never lets a
     // running balance leave the representable range, so an event that nets to zero for this account
     // cannot make the total overflow by being added before the event that offsets it.
-    val net = events
-        .filter { event -> period == null || event.effectiveDate in period }
-        .fold(zeroEgp()) { acc, event -> acc + event.accountDelta(accountId) }
+    var net: Money? = zeroEgp()
+    for (event in events) {
+        if (period != null && event.effectiveDate !in period) continue
+        val running = net ?: break
+        net = try {
+            running + event.accountDelta(accountId)
+        } catch (e: ArithmeticException) {
+            // D-045: the total does not fit. The rows are unaffected and are still returned.
+            null
+        }
+    }
     return AccountHistory(accountId, period, rows, net, balanceThrough(accountId, period?.to))
 }
 
