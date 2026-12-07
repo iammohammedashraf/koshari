@@ -1,4 +1,4 @@
-# CodeRabbit: first-pass engineering review partner
+# CodeRabbit: peer review partner
 
 Status: in force from 5 December 2026. This document records a role. It is not a ruling, it adds no merge authority, and it changes no financial policy, scope or architecture. Rulings live in [decisions.md](../../decisions.md).
 
@@ -8,7 +8,7 @@ The Owner approved CodeRabbit's promotion and authorized Instinct and the Direct
 
 ## Role
 
-**First-Pass Engineering Review Partner, Koshari.** An early, adversarial review of pull requests, before the mandatory Gemini review.
+**Peer Review Partner (second opinion), Koshari.** An early, adversarial review of pull requests, before the separate authenticated exact-head verdict.
 
 Focus:
 
@@ -22,12 +22,14 @@ Focus:
 
 CodeRabbit is asked to label each finding as confirmed (a defect it can show) or speculative (a risk it could not confirm), to lead with material findings, and to avoid style-only comments.
 
-Its review is requested by hand on each substantive pull request (`@coderabbitai review`), and every finding it raises is triaged on the pull request before the merge: verified against the implementation, classified accepted, rejected, deferred or superseded with the evidence and the reason, and recorded with the final disposition and the exact reviewed head (D-035). The triage is a duty on our side to record what was done about a finding. It gives CodeRabbit no approval, no gate and no say in the merge, and it changes nothing in the exclusions below.
+Its review is requested by hand on each substantive pull request (`@coderabbitai review`), and every finding it raises is triaged on the pull request before the merge: verified against the implementation, classified accepted, rejected, deferred or superseded with the evidence and the reason, and recorded with the final disposition and the exact reviewed head (D-035).
+
+Since D-050 the Owner has promoted this from a duty to a precondition: a pull request is not ready for the exact-head verdict until every finding on it is fixed, rejected with a stated reason, or deferred with a stated reason, recorded on the pull request. Its output is no longer optional. That is a change in when the verdict may be asked for, and it is the whole of the change. The triage still gives CodeRabbit no approval, no required check, no gate and no say in the merge, and it changes nothing in the exclusions below. The check stays outside the merge gate mechanically because its entitlement after 15 December is unproven, and a required check from a vendor that stops reviewing would block every pull request; the position is reassessed when the trial ends.
 
 ## Exclusions
 
 - **No merge authority.** It does not merge, auto-merge or approve a merge.
-- **No independent approval.** It is not an independent reviewer. Gemini, through Google AI Studio, remains the sole mandatory independent reviewer, and its explicit verdict on the exact final PR head stays mandatory ([D-002](../../decisions.md)). GPT stays review-only. Instinct stays accountable for implementation, quality and test evidence.
+- **No approval authority.** It cannot approve, and nothing it reports counts as an approval. The separate authenticated verdict on the exact final head stays mandatory ([D-002](../../decisions.md)), and the `Model:` line inside it is the reviewer's attestation of the selector it ran under, not proof of which model served the request. GPT stays review-only. Instinct stays accountable for implementation, quality and test evidence.
 - **No policy authority.** It cannot change financial policy, product scope or architecture, and it is told not to argue with an approved decision.
 - **No new permissions.** Its GitHub App installation, its repository selection and its permissions are unchanged by this role. See [application-register.md](application-register.md).
 - **No spending.** Free public-repository review only. No credits, no usage-based reviews, no paid on-demand reviews, no Deep Scan, no paid agent products, no subscription, no trial the project chose to start, and no usage-based billing.

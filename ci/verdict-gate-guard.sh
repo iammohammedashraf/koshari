@@ -17,11 +17,22 @@ set -euo pipefail
 fail=0
 bad() { printf 'FAIL: %s\n' "$*"; fail=1; }
 
+# The inventory is the enforcement boundary, not just the two files the gate job runs.
+# Every file here can disable or weaken the gate from inside an ordinary pull request:
+# the job that runs the guard, the publisher and its workflow, the checker, the guard
+# itself and the regression evidence for each. The merge-hold files are deliberately
+# absent: the Director's ruling of 7 December defers them to their own design review,
+# and folding them in here would quietly implement a design nobody has accepted.
 files=(
   ".github/workflows/verdict-gate.yml"
+  ".github/workflows/verdict-status.yml"
+  ".github/workflows/ci.yml"
   "ci/gemini-verdict-check.py"
-  "ci/verdict-gate-guard.sh"
   "ci/gemini-verdict-selftest.py"
+  "ci/verdict-gate-guard.sh"
+  "ci/verdict-gate-guard-selftest.sh"
+  "ci/verdict-status.py"
+  "ci/verdict-status-selftest.py"
 )
 
 event=${GITHUB_EVENT_PATH:-}
