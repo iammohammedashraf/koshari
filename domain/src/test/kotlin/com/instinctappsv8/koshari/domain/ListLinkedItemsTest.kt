@@ -170,17 +170,20 @@ class ListLinkedItemsTest {
     fun `debts are newest first and the kinds keep a stable order`() {
         // All three kinds on one account, so the order is asserted across every kind the list can
         // hold rather than only between debts and the kind that happens to be last.
+        // The ids sort the opposite way to the dates on purpose: "a-old" is the older debt and
+        // sorts first by id, so a selector that ordered by id alone would produce a-old, z-new and
+        // fail here. With ids "old" and "new" the two orders coincide and the test proves nothing.
         val repo = FakeRepo(
             debts = listOf(
-                debt("old", recv.id, 1, "100.00"),
-                debt("new", recv.id, 9, "200.00"),
+                debt("a-old", recv.id, 1, "100.00"),
+                debt("z-new", recv.id, 9, "200.00"),
             ),
             plans = listOf(plan(recv.id)),
             loans = listOf(loan(recv.id)),
         )
         val items = ListLinkedItems(repo)(recv.id)
         assertEquals(
-            listOf("new", "old"),
+            listOf("z-new", "a-old"),
             items.filterIsInstance<LinkedItem.DebtItem>().map { it.debt.id },
         )
         assertEquals(
