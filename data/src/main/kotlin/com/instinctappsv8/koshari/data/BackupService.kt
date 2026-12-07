@@ -696,8 +696,10 @@ class BackupService(private val context: Context) {
                             // already moved aside is not at that path, so it cannot be replayed into
                             // the ledger this rename installs, and it may hold the frames the live
                             // ledger is missing.
-                            parked = listOf("-wal", "-shm")
-                                .mapNotNull { suffix -> moveAside(File(dbFile.path + suffix)) }
+                            parked = emptyList()
+                            listOf("-wal", "-shm").forEach { suffix ->
+                                File(dbFile.path + suffix).delete()
+                            }
                             try {
                                 swapFault?.invoke(STEP_UNDO_REPLAY_BEFORE_REPLACE)
                                 replace(previousFile, dbFile)
