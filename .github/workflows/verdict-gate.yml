@@ -32,11 +32,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check out the default branch, never the pull request
+      # The checker is checked out from the pull request, not from the default branch,
+      # because on the default branch it is the version that predates this gate: it
+      # ignores --gate, recalculates the advisory comment and exits 0. That is how the
+      # first run of this job passed while the only verdict on the pull request named a
+      # different head. The cost of running the pull request's copy is that a pull
+      # request can weaken the checker; that is what gate-definition-unchanged is for.
+      - name: Check out the pull request, so the checker under test is the one that runs
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: ci
           persist-credentials: false
       - name: Require an approval that names this head
         env:
