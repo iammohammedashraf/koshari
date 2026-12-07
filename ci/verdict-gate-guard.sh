@@ -50,7 +50,13 @@ if ! git cat-file -e "origin/$base:ci/verdict-gate-guard.sh" 2>/dev/null; then
   exit 0
 fi
 
-changed=$(git diff --name-only "origin/$base" "$head" -- "${files[@]}" || true)
+# A failed comparison is not "unchanged". This line used to end in `|| true`, which
+# turned a git diff failure into empty output and reported the gate definition unchanged:
+# the exact fail-open this guard exists to prevent, in the guard itself.
+if ! changed=$(git diff --name-only "origin/$base" "$head" -- "${files[@]}"); then
+  echo "FAIL: git diff against origin/$base failed, so the gate's own definition could not be compared with the base. Treating an unreadable comparison as 'unchanged' is the fail-open this guard exists to prevent."
+  exit 1
+fi
 if [ -z "$changed" ]; then
   echo "The gate's own definition is unchanged by this pull request."
   exit 0
