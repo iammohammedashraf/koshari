@@ -118,3 +118,21 @@ The reason is a loop rather than a doubt about any particular change: an agent t
 The block records the selector line, and the answer's own `MODEL:` line is recorded separately, immediately below the block and labelled as the answer's claim. The order is not a preference: the checker reads the first `Model` line in the comment, which is the one inside the block, so an answer's line placed inside the block is read as the selector and a line naming another vendor makes the verdict INVALID. The two lines are not reconciled, and neither one is evidence of which model served the request. Over three runs on one night, on the same selector `gemini-3.5-flash-lite` and the same prompt, the answer's own line came back `gemini-2.5-pro`, then `gemini-2.5-flash`, then `claude-3-5-sonnet-20241022`: three names, one selector, and one of them a different vendor. That is the evidence for this limitation, and it is why the line is kept as a claim rather than treated as proof.
 
 What the gate rests on does not need the name to be true. It rests on an independent model having answered, on that answer approving the exact full head, and on the implementer never approving its own work. A serving-model check is not available from inside AI Studio, it is not chased here, and it is recorded as unverified rather than assumed.
+
+## Everything posted through the Owner's session says which part wrote it
+
+Every comment, review request, disposition and verdict posted through the Owner's signed-in session ends with a signature line naming the part of the work that wrote it, in exactly this form:
+
+```
+— Instinct (role), acting for Mohamed
+```
+
+The role is the one that fits the post: `build` for work on a change, `review` for a verdict or a review request, `governance` for a ruling, a report to the Director or a decision-log entry, `research` for evidence gathering. A post carrying words the Owner or Main wrote keeps their opening and closing lines as they are, and the signature goes below them.
+
+The rule exists because the Owner's session is the only identity that writes to this repository. Every post made through it appears on GitHub as the Owner's, so without the line a reader cannot tell the Owner's own words from the work's, and the Owner cannot tell whether he did something himself. The instruction is his, given on 7 December 2026 and relayed the same day; this section is where it lives so it survives any loss of an agent's working context.
+
+Three limits on it:
+
+- It is not retroactive. Posts made before the rule are not edited, because editing a verdict comment changes its history and the gate reads that history.
+- It goes below a verdict block, never inside it. The checker reads the first `Model` line in the comment and the block is the record; a signature inside the fence would be read as part of the verdict.
+- It must not change how the gate reads a verdict. Verified on 7 December 2026 against `ci/gemini-verdict-check.py` with the allowlist configured as the workflow configures it: a signed APPROVE and a signed REJECT, with the signature directly below the fence and again below the answer's own model line, both classify as a current verdict at that head; a comment carrying only the signature is not verdict-shaped and is ignored. The fixture is local and nothing was posted to test it.
