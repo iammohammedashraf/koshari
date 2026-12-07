@@ -10,6 +10,7 @@ import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.DebtDirection
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.InstalmentRow
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.Loan
 import java.time.LocalDate
 import kotlin.test.Test
@@ -29,11 +30,13 @@ class ListLinkedItemsTest {
     private val recv = Account("acc-recv", "Owed by Sara", AccountKind.WALLET)
     private val planAccount = Account("acc-plan", "Phone plan", AccountKind.PAYLATER)
     private val other = Account("acc-other", "Other", AccountKind.BANK)
+    private val card = Account("acc-card", "Visa", AccountKind.CARD, statementDay = 10, dueDay = 25)
+    private val cardNoCycle = Account("acc-card-plain", "Plain card", AccountKind.CARD)
 
     private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
 
     private val ledger = Ledger(
-        accounts = listOf(cash, recv, planAccount, other).associateBy { it.id },
+        accounts = listOf(cash, recv, planAccount, other, card, cardNoCycle).associateBy { it.id },
         categories = emptyMap<String, Category>(),
     )
 
@@ -103,6 +106,8 @@ class ListLinkedItemsTest {
         override fun savePostingWithInstalmentPlan(ledger: Ledger, fromSeqExclusive: Int, plan: InstalmentPlan) =
             throw UnsupportedOperationException()
         override fun loadDebts(): List<Debt> = debts
+        override fun loadStatementMinimum(accountId: String, closing: LocalDate): Money? = null
+        override fun loadIssuedStatement(accountId: String, closing: LocalDate): IssuedStatement? = null
     }
 
     @Test
@@ -133,6 +138,21 @@ class ListLinkedItemsTest {
             loans = listOf(loan(other.id)),
         )
         assertTrue(ListLinkedItems(repo)(cash.id).isEmpty())
+    }
+
+    @Test
+    fun `a card lists the statement that has closed, and a card with no cycle lists nothing`() {
+        // 7 December with a statement day of 10: the cycle that closes on 10 December is still
+        // running, so the statement shown is the one that closed on 10 November.
+        val today = LocalDate.of(2026, 12, 7)
+        val items = ListLinkedItems(FakeRepo())(card.id, today)
+        val statement = (items.single() as LinkedItem.CardStatementItem).statement
+        assertEquals(LocalDate.of(2026, 11, 10), statement.closing)
+        assertEquals(LocalDate.of(2026, 11, 25), statement.dueDate.date)
+        // Nothing has been posted, so nothing is due; the figure is the statement's own, not a guess.
+        assertEquals(Money.zero(Currency.EGP), items.single().figure)
+
+        assertTrue(ListLinkedItems(FakeRepo())(cardNoCycle.id, today).isEmpty())
     }
 
     @Test

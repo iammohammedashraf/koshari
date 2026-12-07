@@ -323,6 +323,7 @@
     <string name="detail_linked_debt">دين مع %1$s</string>
     <string name="detail_linked_instalment">خطة تقسيط</string>
     <string name="detail_linked_loan">قرض</string>
+    <string name="detail_linked_statement">كشف حساب ينتهي في %1$s</string>
     <string name="detail_closing_balance">الرصيد في النهاية</string>
     <string name="detail_net_movement_unavailable">غير متاح لهذه الفترة</string>
     <string name="detail_net_movement">الحركة في هذه الفترة</string>

@@ -80,7 +80,7 @@ fun AccountDetailScreen(
     }
 
     LaunchedEffect(accountId, refreshKey) {
-        linked = withContext(Dispatchers.IO) { ListLinkedItems(repo)(accountId) }
+        linked = withContext(Dispatchers.IO) { ListLinkedItems(repo)(accountId, LocalDate.now()) }
     }
 
     val current = view
@@ -298,4 +298,15 @@ private fun linkedLabel(item: LinkedItem): String = when (item) {
     is LinkedItem.DebtItem -> stringResource(R.string.detail_linked_debt, item.debt.counterparty)
     is LinkedItem.InstalmentPlanItem -> stringResource(R.string.detail_linked_instalment)
     is LinkedItem.LoanItem -> stringResource(R.string.detail_linked_loan)
+    is LinkedItem.CardStatementItem -> {
+        // The closing date is the statement's identity: two statements of the same card differ by
+        // it, and a row that only said "statement" would not say which one.
+        val locale = LocalConfiguration.current.locales[0]
+        val closing = remember(locale, item.statement.closing) {
+            item.statement.closing.format(
+                DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag(locale.toLanguageTag())),
+            )
+        }
+        stringResource(R.string.detail_linked_statement, closing)
+    }
 }

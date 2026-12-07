@@ -1,11 +1,15 @@
 package com.instinctappsv8.koshari.domain
 
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.CardCycle
+import com.instinctappsv8.koshari.plans.CardStatement
+import com.instinctappsv8.koshari.plans.CardStatements
 import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.loanOutstanding
 import com.instinctappsv8.koshari.plans.payableOutstanding
+import java.time.LocalDate
 
 /**
  * F-011, the fourth acceptance item: one record that hangs off an account.
@@ -34,12 +38,26 @@ sealed interface LinkedItem {
 
     /** A loan held on this account (F-064). */
     data class LoanItem(val loan: Loan, override val figure: Money) : LinkedItem
+
+    /**
+     * The card statement that has closed on this account (F-070). The figure is what is still due
+     * on it: what was owed at the close less what has been paid since, never below zero. It is the
+     * same number the statement screen shows, read from the same place rather than recomputed.
+     */
+    data class CardStatementItem(val statement: CardStatement) : LinkedItem {
+        override val figure: Money get() = statement.remainingDue
+    }
 }
 
 /**
  * The records attached to one account, newest first within each kind.
  *
- * Only the three kinds the repository can enumerate today are listed. Goals earmark an account
+ * A card statement comes first because it is about this account rather than merely hanging off
+ * it: the card's own cycle is what produced it. It is the last statement whose closing day has
+ * ended ([CardCycle.closingBefore]), never one that is still accruing, so the figure does not
+ * move under the reader during the day.
+ *
+ * Only the kinds the repository can enumerate today are listed. Goals earmark an account
  * through a book the caller holds rather than through a stored link, and Gam3ya and recurring
  * series are stored without a repository reader, so none of the three can be listed here yet; the
  * screen says what it shows rather than implying the list is everything.
@@ -49,8 +67,26 @@ sealed interface LinkedItem {
  */
 class ListLinkedItems(private val repo: LedgerRepository) {
 
-    operator fun invoke(accountId: String): List<LinkedItem> {
+    operator fun invoke(accountId: String, today: LocalDate = LocalDate.now()): List<LinkedItem> {
         val ledger = repo.load()
+        val account = ledger.accounts[accountId]
+        val statements = if (account != null && CardStatements.hasCycle(account)) {
+            val closing = CardCycle.closingBefore(today, account.statementDay!!)
+            listOf(
+                LinkedItem.CardStatementItem(
+                    CardStatements.statementFor(
+                        ledger,
+                        accountId,
+                        closing,
+                        today,
+                        enteredMinimum = repo.loadStatementMinimum(accountId, closing),
+                        issued = repo.loadIssuedStatement(accountId, closing),
+                    ),
+                ),
+            )
+        } else {
+            emptyList()
+        }
         val debts = repo.loadDebts()
             .filter { it.trackingAccountId == accountId }
             .sortedWith(compareByDescending<Debt> { it.date }.thenBy { it.id })
@@ -63,6 +99,6 @@ class ListLinkedItems(private val repo: LedgerRepository) {
             .filter { it.loanAccountId == accountId }
             .sortedBy { it.id }
             .map { LinkedItem.LoanItem(it, ledger.loanOutstanding(it)) }
-        return debts + plans + loans
+        return statements + debts + plans + loans
     }
 }
