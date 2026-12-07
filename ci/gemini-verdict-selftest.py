@@ -292,13 +292,19 @@ def parser_tests():
         ("bare approved selector", verdict(model="gemini-3.5-flash-lite"), "iammohammedashraf", "CURRENT"),
         ("the same approved selector twice", verdict(model="gemini-3.5-flash-lite gemini-3.5-flash-lite"), "iammohammedashraf", "CURRENT"),
         ("approved selector plus an unapproved display name", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) Gemini 3 Pro"), "iammohammedashraf", "INVALID"),
+        # CodeRabbit on PR 186: the approved model id with an unapproved route beside it, and a
+        # different selector whose text is a prefix of the approved one, both read as approved.
+        ("approved model through an unapproved route", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Vertex AI"), "iammohammedashraf", "INVALID"),
+        ("a different selector that prefixes the approved one", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash`)"), "iammohammedashraf", "INVALID"),
+        ("the approved form, display name and route", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio"), "iammohammedashraf", "CURRENT"),
+        ("the display name alone", verdict(model="Gemini 3.5 Flash Lite"), "iammohammedashraf", "CURRENT"),
         ("plain discussion", "Nice fix, thanks.", "iammohammedashraf", "NOT_A_VERDICT"),
         ("unfenced prose that merely mentions the words", "VERDICT: APPROVE and HEAD: %s somewhere in prose" % HEAD, "iammohammedashraf", "NOT_A_VERDICT"),
     ]
     for name, body, author, want in cases:
         got, reason = state_for(body, author)
         check("parser: %s" % name, got == want, "got %s (%s)" % (got, reason))
-    check("parser: 21 cases executed", len(cases) == 21, "count %d" % len(cases))
+    check("parser: 25 cases executed", len(cases) == 25, "count %d" % len(cases))
 
 
 # --------------------------------------------------------------------------- #
