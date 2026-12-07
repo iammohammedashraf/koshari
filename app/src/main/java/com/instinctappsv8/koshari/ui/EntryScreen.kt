@@ -99,6 +99,13 @@ fun EntryScreen(
     // effect is not ordered with the next tap. Comparing the draft makes an edited form
     // unconfirmed the moment it changes, whatever the effect has or has not run.
     var confirmedFor by remember { mutableStateOf<EntryForm?>(null) }
+    // Every edit withdraws the confirmation, including an edit that puts the draft back exactly as
+    // it was. The confirmation belongs to the draft the user saw the warning on, not to a value
+    // that happens to compare equal again later, so restoring a field must not revive the prompt.
+    fun editDraft(change: () -> Unit) {
+        change()
+        confirmedFor = null
+    }
     var creatingCategory by remember { mutableStateOf(false) }
     var createCategoryRequested by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
@@ -147,7 +154,7 @@ fun EntryScreen(
         val created = withContext(Dispatchers.IO) { EntryFlow.createCategory(repo, name, kindToCreate) }
         if (created != null) {
             ledger = withContext(Dispatchers.IO) { repo.load() }
-            categoryId = created.id
+            editDraft { categoryId = created.id }
         }
         newCategoryName = ""
         creatingCategory = false
@@ -181,7 +188,7 @@ fun EntryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        picker.selectedDateMillis?.let { date = dateFromPickerMillis(it) }
+                        picker.selectedDateMillis?.let { millis -> editDraft { date = dateFromPickerMillis(millis) } }
                         showDatePicker = false
                     },
                 ) { Text(stringResource(R.string.entry_save)) }
@@ -205,19 +212,19 @@ fun EntryScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = kind == EntryKind.EXPENSE,
-                onClick = { kind = EntryKind.EXPENSE },
+                onClick = { editDraft { kind = EntryKind.EXPENSE } },
                 label = { Text(stringResource(R.string.entry_kind_expense)) },
             )
             FilterChip(
                 selected = kind == EntryKind.INCOME,
-                onClick = { kind = EntryKind.INCOME },
+                onClick = { editDraft { kind = EntryKind.INCOME } },
                 label = { Text(stringResource(R.string.entry_kind_income)) },
             )
         }
 
         OutlinedTextField(
             value = amountText,
-            onValueChange = { amountText = it },
+            onValueChange = { value -> editDraft { amountText = value } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.entry_amount)) },
             singleLine = true,
@@ -229,7 +236,7 @@ fun EntryScreen(
             accounts.forEach { account ->
                 FilterChip(
                     selected = account.id == accountId,
-                    onClick = { accountId = account.id },
+                    onClick = { editDraft { accountId = account.id } },
                     label = { Text(account.name) },
                 )
             }
@@ -250,7 +257,7 @@ fun EntryScreen(
             categories.forEach { category ->
                 FilterChip(
                     selected = category.id == categoryId,
-                    onClick = { categoryId = category.id },
+                    onClick = { editDraft { categoryId = category.id } },
                     label = { Text(category.name) },
                 )
             }
@@ -291,7 +298,7 @@ fun EntryScreen(
 
         OutlinedTextField(
             value = note,
-            onValueChange = { note = it },
+            onValueChange = { value -> editDraft { note = value } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.entry_note)) },
             singleLine = true,
