@@ -248,3 +248,5 @@ bespoke tween; an exception is justified in the PR that needs it.
 
 This document covers motion only. Screen layout, colour, typography and content live in their own
 documents and are unaffected.
+
+<!-- Path-filter proof: a docs-only change is not motion work. -->
