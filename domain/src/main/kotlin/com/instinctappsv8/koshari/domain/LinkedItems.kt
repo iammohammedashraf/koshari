@@ -5,6 +5,7 @@ import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.loanOutstanding
+import com.instinctappsv8.koshari.plans.payableOutstanding
 
 /**
  * F-011, the fourth acceptance item: one record that hangs off an account.
@@ -28,7 +29,7 @@ sealed interface LinkedItem {
 
     /** An instalment plan whose pay-later account is this one (F-068). */
     data class InstalmentPlanItem(val plan: InstalmentPlan) : LinkedItem {
-        override val figure: Money get() = plan.outstanding
+        override val figure: Money get() = plan.payableOutstanding()
     }
 
     /** A loan held on this account (F-064). */
