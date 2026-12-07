@@ -556,8 +556,9 @@ class EntryScreenTest {
         val expenses = store.load().events.filter { it.kind == EventKind.EXPENSE }
         assertEquals(2, expenses.size)
         assertTrue(
-            "the checked draft was not the one posted: " + expenses.map { it.amount.toString() },
-            expenses.any { it.amount == egp("120.00") } && expenses.none { it.amount == egp("999.00") },
+            "the checked draft was not the one posted: " + expenses.map { EntryFlow.duplicateAmount(it).toString() },
+            expenses.any { EntryFlow.duplicateAmount(it) == egp("120.00") } &&
+                expenses.none { EntryFlow.duplicateAmount(it) == egp("999.00") },
         )
     }
 }
