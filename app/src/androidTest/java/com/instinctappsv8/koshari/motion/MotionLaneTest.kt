@@ -11,7 +11,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +57,13 @@ import org.junit.runner.RunWith
 @SdkSuppress(minSdkVersion = 36)
 class MotionLaneTest {
 
+    /**
+     * Issue 116: the v2 rule, for the same reason the smoke lane moved to it. The v1 rule builds its
+     * environment with an UnconfinedTestDispatcher, which can run composition and effect work on the
+     * instrumentation thread while the activity's views belong to the main thread. This lane had not
+     * failed that way yet; it is the same latent race, on a lane that is diagnostic rather than a
+     * merge gate. The rule type is identical, so nothing else in the test changes.
+     */
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
 
