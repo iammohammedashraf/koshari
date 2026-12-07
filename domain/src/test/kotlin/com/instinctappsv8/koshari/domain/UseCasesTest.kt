@@ -112,6 +112,17 @@ private class FakeLedgerRepository : LedgerRepository {
         accounts[accountId] = a.copy(archived = archived)
     }
 
+    /** DR-002: the minimum payment the user typed, when a test gives one. */
+    val statementMinimums = mutableMapOf<Pair<String, String>, Money>()
+
+    override fun saveStatementMinimum(accountId: String, closing: java.time.LocalDate, minimum: Money?, enteredAtUtcMs: Long) {
+        if (minimum == null) statementMinimums.remove(accountId to closing.toString())
+        else statementMinimums[accountId to closing.toString()] = minimum
+    }
+
+    override fun loadStatementMinimum(accountId: String, closing: java.time.LocalDate): Money? =
+        statementMinimums[accountId to closing.toString()]
+
     /** DIR-08: issued statements, keyed the way the database keys them. */
     val issuedStatements = mutableMapOf<Pair<String, String>, IssuedStatement>()
 
