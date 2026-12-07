@@ -477,4 +477,45 @@ class EntryScreenTest {
         rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
         assertEquals(3, store.load().events.count { it.kind == EventKind.EXPENSE })
     }
+
+    /**
+     * F-028: the confirmation belongs to the draft the warning was shown on. Editing the draft and
+     * putting it back exactly as it was has to ask again rather than save, because the user has not
+     * seen the warning since they changed it, and the procedure says an edit withdraws the warning.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
+    fun `an edited and restored draft warns again before it saves`() {
+        val store = store()
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
+        val saved = java.util.concurrent.atomic.AtomicInteger(0)
+        show(store, onSaved = { saved.incrementAndGet() })
+
+        val warning = ctx.getString(R.string.entry_duplicate_warning)
+        fun warningShown() = rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+        fun amountField() = rule.onAllNodes(hasSetTextAction()).onFirst()
+
+        amountField().performTextInput("120")
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        assertEquals(0, saved.get())
+
+        // Change the draft and put it back. The warning goes when the draft changes, and it must not
+        // come back on its own when the same value is restored.
+        amountField().performTextClearance()
+        amountField().performTextInput("130")
+        rule.waitUntil(timeoutMillis = 10_000) { !warningShown() }
+        amountField().performTextClearance()
+        amountField().performTextInput("120")
+        rule.waitForIdle()
+        assertTrue("the warning came back on its own after the draft was restored", !warningShown())
+        assertEquals(0, saved.get())
+
+        // The next tap asks again rather than posting.
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        assertEquals(0, saved.get())
+        assertEquals(1, store.load().events.count { it.kind == EventKind.EXPENSE })
+    }
 }
