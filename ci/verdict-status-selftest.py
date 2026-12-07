@@ -302,6 +302,25 @@ finally:
 
 
 # --------------------------------------------------------------------------- #
+# 3b. Resolving the pull request for a push, which carries none in its payload
+# --------------------------------------------------------------------------- #
+def prs(items):
+    return lambda method, path, payload=None: items
+
+
+check("a push on an open pull request's head resolves to it",
+      pub.resolve_pr(GOOD, api_fn=prs([{"number": 186, "state": "open", "head": {"sha": GOOD}}])) == "186")
+check("a closed pull request does not resolve",
+      pub.resolve_pr(GOOD, api_fn=prs([{"number": 186, "state": "closed", "head": {"sha": GOOD}}])) == "")
+check("a pull request that merely contains the commit does not resolve",
+      pub.resolve_pr(GOOD, api_fn=prs([{"number": 186, "state": "open", "head": {"sha": OTHER}}])) == "")
+check("a commit on no pull request resolves to nothing",
+      pub.resolve_pr(GOOD, api_fn=prs([])) == "")
+check("a short SHA is never resolved",
+      pub.resolve_pr("abc1234", api_fn=prs([{"number": 1, "state": "open", "head": {"sha": GOOD}}])) == "")
+
+
+# --------------------------------------------------------------------------- #
 # 4. The workflow that carries it
 # --------------------------------------------------------------------------- #
 with open(os.path.join(ROOT, ".github/workflows/verdict-status.yml")) as f:
@@ -324,6 +343,14 @@ check("workflow: publishes from the gate's exit code and verified head",
 check("workflow: no event payload value is placed in a shell command",
       "github.event.comment.body" not in wf and "issue.title" not in wf)
 check("workflow: superseded runs are cancelled", "cancel-in-progress: true" in wf)
+# A status lives on a SHA, so a force-push back onto a head that once carried green restores it.
+# A push has to recalculate, and it has to find its pull request without one in the payload.
+check("workflow: recalculates on a push, not only on comment events",
+      "\n  push:\n" in wf)
+check("workflow: a push resolves its pull request from the pushed commit",
+      "--resolve-pr" in wf and "github.sha" in wf)
+check("workflow: publishes nothing when no open pull request carries the commit",
+      "steps.resolve.outputs.pr == ''" in wf)
 
 
 print()

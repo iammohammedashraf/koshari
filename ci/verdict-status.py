@@ -117,6 +117,23 @@ def publish(sha, state, description, api_fn=None):
     return (api_fn or api)("POST", "/repos/%s/statuses/%s" % (REPO, sha.lower()), payload)
 
 
+def resolve_pr(sha, api_fn=None):
+    """The open pull request whose head is exactly this commit, or "".
+
+    A push carries no pull request in its payload. This finds the one it belongs to, and only
+    when the commit is that pull request's current head: a commit that is merely in a branch's
+    history must not cause a status to be published on it.
+    """
+    if not isinstance(sha, str) or not SHA40.match(sha.lower()):
+        return ""
+    prs = (api_fn or api)("GET", "/repos/%s/commits/%s/pulls" % (REPO, sha.lower()))
+    for pr in prs or []:
+        head = ((pr or {}).get("head") or {}).get("sha")
+        if pr.get("state") == "open" and isinstance(head, str) and head.lower() == sha.lower():
+            return str(pr.get("number"))
+    return ""
+
+
 def live_head(number, api_fn=None):
     pr = (api_fn or api)("GET", "/repos/%s/pulls/%d" % (REPO, number))
     head = ((pr or {}).get("head") or {}).get("sha")
@@ -125,12 +142,27 @@ def live_head(number, api_fn=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--pr", required=True, type=int)
+    ap.add_argument("--pr", type=int)
+    ap.add_argument("--resolve-pr", default=None, metavar="SHA",
+                    help="print the open pull request whose head is this commit, then exit")
     ap.add_argument("--gate-exit", default=None,
                     help="the gate step's exit code; anything but 0 or 1 is treated as unreadable")
     ap.add_argument("--head-file", default=None,
                     help="file the gate wrote its verified head into")
     args = ap.parse_args(argv)
+
+    if args.resolve_pr is not None:
+        try:
+            print(resolve_pr(args.resolve_pr))
+        except PublishError as e:
+            print("verdict status: the pull request for %s could not be resolved (%s)"
+                  % (short(args.resolve_pr), e))
+            return 1
+        return 0
+
+    if args.pr is None:
+        print("verdict status: no pull request was named")
+        return 1
 
     gate_exit = None
     if args.gate_exit is not None:

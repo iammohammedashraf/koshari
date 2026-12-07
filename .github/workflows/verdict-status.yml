@@ -29,9 +29,18 @@ name: Verdict status
 # is declared here and the steps use `github.token` and nothing else.
 # This workflow changes no branch protection. The status becomes a required check only
 # after it is complete and independently verified, and that change is the Owner's to make.
+#
+# Why a push trigger as well as the comment events. D-052 requires recalculation when a verdict
+# comment is created, edited or deleted; that list is a floor, not a ceiling. A commit status is
+# attached to a SHA, so a branch force-pushed back onto a head that once carried green restores that
+# green with no comment event to recalculate it, and a rejection posted while the head was elsewhere
+# would not clear it. A push runs the same gate on the head it just pushed and republishes the
+# status, so the reused head is decided again on a fresh read. It only adds recalculation: it cannot
+# produce a success without an APPROVE naming that head.
 on:
   issue_comment:
     types: [created, edited, deleted]
+  push:
   workflow_dispatch:
     inputs:
       pull_request:
@@ -50,7 +59,7 @@ concurrency:
 
 jobs:
   verdict-status:
-    if: github.event_name == 'workflow_dispatch' || github.event.issue.pull_request != null
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request != null
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -62,13 +71,33 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: ci
           persist-credentials: false
+      # A comment and a manual run name the pull request. A push does not, so it is resolved from
+      # the commit that was pushed, and only when that commit is the pull request's current head.
+      - name: Resolve the pull request this run is about
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          case "${{ github.event_name }}" in
+            issue_comment)
+              echo "pr=${{ github.event.issue.number }}" >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch)
+              echo "pr=${{ github.event.inputs.pull_request }}" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "pr=$(python3 ci/verdict-status.py --resolve-pr "${{ github.sha }}")" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Nothing to publish when no open pull request carries this commit
+        if: steps.resolve.outputs.pr == ''
+        run: echo "No open pull request has this commit as its head; no status is published."
       - name: Decide the verdict (writes nothing)
         id: gate
+        if: steps.resolve.outputs.pr != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ALLOWED_AUTHORS: iammohammedashraf
           ALLOWED_MODELS: 'Gemini 3.5 Flash Lite|gemini-3.5-flash-lite'
-          PR_NUMBER: ${{ github.event.issue.number || github.event.inputs.pull_request }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr }}
         run: |
           set +e
           python3 ci/gemini-verdict-check.py --gate --head-file "$RUNNER_TEMP/gate-head.txt"
@@ -78,10 +107,10 @@ jobs:
       # Runs even when the gate step failed, timed out or produced nothing: the status has to
       # reflect the failure rather than leave the previous one standing.
       - name: Publish the commit status for the exact head
-        if: always()
+        if: always() && steps.resolve.outputs.pr != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.issue.number || github.event.inputs.pull_request }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr }}
         run: |
           python3 ci/verdict-status.py \
             --pr "$PR_NUMBER" \
