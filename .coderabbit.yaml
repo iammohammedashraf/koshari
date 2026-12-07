@@ -135,6 +135,15 @@ reviews:
           check passed a governance file that had been deleted, and a verdict gate passed while
           reading the wrong branch. State the failing input you would expect, or say the change
           has none.
+        - When a change adds or edits a test, check that the test asserts the property the change
+          claims, not a nearby one. A test that passes for a wrong reason is a finding: name the
+          assertion you would expect, and the input that would fail without the change. The merge
+          gate has missed this class as well: a check that only ever ran against the input it was
+          written for looked like proof.
+        - Before a document, comment or pull request body claims that a record, decision ID, issue,
+          pull request, file or path exists, check that it exists on the ref the change is based on.
+          A citation that does not resolve is a confirmed finding. A claim with nothing behind it is
+          challenged by naming the evidence that is missing, not by asking for a rewording.
     - path: "app/src/main/java/com/instinctappsv8/koshari/**"
       instructions: |
         Kotlin and Compose screens (minSdk 29, targetSdk 36, Arabic and English).

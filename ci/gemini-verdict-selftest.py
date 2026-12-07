@@ -285,13 +285,20 @@ def parser_tests():
         ("no Model line", "```\nVERDICT: APPROVE\nHEAD: %s\nFINDINGS: none\n```\n" % HEAD, "iammohammedashraf", "INVALID"),
         ("outsider, perfect format", verdict(), "random-contributor", "INVALID"),
         ("lookalike login", verdict(), "iammohammedashraff", "INVALID"),
+        # CodeRabbit on PR 181: GEMINI_NAME required whitespace after "gemini", so a hyphenated
+        # selector was invisible and a second model could be named next to the approved one.
+        ("two hyphenated selectors on one line", verdict(model="gemini-3.5-flash-lite gemini-3-pro"), "iammohammedashraf", "INVALID"),
+        ("approved selector plus a second model in full form", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) and gemini-3-pro"), "iammohammedashraf", "INVALID"),
+        ("bare approved selector", verdict(model="gemini-3.5-flash-lite"), "iammohammedashraf", "CURRENT"),
+        ("the same approved selector twice", verdict(model="gemini-3.5-flash-lite gemini-3.5-flash-lite"), "iammohammedashraf", "CURRENT"),
+        ("approved selector plus an unapproved display name", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) Gemini 3 Pro"), "iammohammedashraf", "INVALID"),
         ("plain discussion", "Nice fix, thanks.", "iammohammedashraf", "NOT_A_VERDICT"),
         ("unfenced prose that merely mentions the words", "VERDICT: APPROVE and HEAD: %s somewhere in prose" % HEAD, "iammohammedashraf", "NOT_A_VERDICT"),
     ]
     for name, body, author, want in cases:
         got, reason = state_for(body, author)
         check("parser: %s" % name, got == want, "got %s (%s)" % (got, reason))
-    check("parser: 16 cases executed", len(cases) == 16, "count %d" % len(cases))
+    check("parser: 21 cases executed", len(cases) == 21, "count %d" % len(cases))
 
 
 # --------------------------------------------------------------------------- #
@@ -546,7 +553,13 @@ def api_unit_tests():
         check("api: a body cut short without an exception becomes ApiError", ok, detail)
 
         g.urllib.request.urlopen = lambda *a, **k: Resp(b"")
-        check("api: an empty body is None, not an error", g.api("GET", "/x") is None)
+        # An empty body on a read is a failure to read, not a None that crashes later in a
+        # caller that assumed a dict. A DELETE's 204 is the only empty body that is not.
+        try:
+            g.api("GET", "/x")
+            check("api: an empty body on a read is an error, not None", False)
+        except g.ApiError:
+            check("api: an empty body on a read is an error, not None", True)
     finally:
         g.urllib.request.urlopen = orig
 

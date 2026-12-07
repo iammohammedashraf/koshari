@@ -16,7 +16,30 @@ FINDINGS: one short line per finding, or "none"
 
 The full head SHA is written into the pack before it is sent, so the verdict names the commit it judges and a short SHA is never accepted. The verdict is then posted as a comment on the pull request, quoting the three lines verbatim and naming the head again in the comment body, so the record on the PR is tied to that commit and not to the branch. Any further commit moves the head and needs a fresh review; an earlier verdict is evidence for the head it names and for nothing else.
 
-Three things are checked before the verdict is used: that the verdict reads APPROVE, that the head in the verdict is the head being merged, character for character, and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
+The comment carries the verdict inside a fenced code block, and the checker reads it there and nowhere else. `ci/gemini-verdict-check.py` collects the `VERDICT` and `HEAD` keys only from inside a fence, using the `FENCE` pattern near the top of that file: three backticks, an optional language word, a newline, the block, and a closing three backticks. It also requires a `Model` line naming the approved model, so a comment written as plain text parses as no verdict at all. It is dropped before classification: it can never be read as an approval, and it does not appear as an INVALID verdict either, because it is not a verdict. What it does not do is block anything, so a plain-text verdict looks like a verdict on the page and leaves the pull request with none. The strictness is deliberate: a parser that also accepted loose lines would let a quoted template, or an example pasted out of this page, be read as an approval. The posted comment therefore looks like this:
+
+```text
+VERDICT: APPROVE
+HEAD: 65649e332486cb6c915872247adde3ab4dfc8c4f
+Model: gemini-3.5-flash-lite
+FINDINGS: none
+```
+
+The model line sits above `FINDINGS:` on purpose. The findings text runs from the `FINDINGS:` line to the end of the fence, so a model line placed after it becomes part of the findings and a no-findings verdict reads as though it carried one.
+
+Two verdicts on this repository were posted as plain text and read as no verdict at all until they were corrected in place (pull requests 185 and 182, 7 December 2026). The comment looked right on the page, and only the checker could tell. The fence is the difference between a verdict a person can read and a verdict the gate can use.
+
+Three things are checked before the verdict is used: that the verdict reads APPROVE, that the head in the verdict is the head being merged, character for character, and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again, except where the findings are demonstrably a misreading, which the section below on a rejection founded on a misreading governs. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
+
+## The verdict comment records an answer, and who may write it
+
+The comment carries the model's answer. The person who implemented the change never writes the verdict, and posting a verdict that was not obtained is a false record rather than a shortcut. The checker validates shape, head, model line and author, and it cannot establish authorship, so a comment written by hand in the right shape passes it: the rule is procedural because the check cannot carry it.
+
+The block carries `Model:` as the selector that was configured for the run, because that is the only thing the person posting can attest to. The answer's own model line goes immediately below the block, verbatim, labelled as the answer's claim. Neither line proves which model served the request, and the section below on the model line is why.
+
+## A rejection founded on a misreading
+
+A rejection whose findings are demonstrably a misreading may be re-attempted once, on the same head, with a pack that removes the ambiguity the reviewer fell into and with the reason recorded on the pull request. This is the one exception to the rule above that a REJECT ends the attempt, and it is Instinct's ruling of 7 December 2026 under D-051, recorded on pull request 186 at comment 7476592967. The head does not move, and the code is not changed to please a reviewer that misread it. A second rejection from the same reviewer on the same head stops the attempt and goes to the Director, whatever its reason. The hatch exists so that a misreading costs one cycle rather than a change, and it cannot be walked through twice.
 
 Where a decision entry summarises this condition as the verdict "naming" the head, D-051's merge note does, it is read as an APPROVE naming that head and nothing less: D-052 states the operative rule, a rejection that names the head does not meet the condition, and no decision entry's wording is edited to say so. The clarification is recorded here because the merge condition lives here (CodeRabbit finding on PR 182, comment 7475515510).
 
@@ -47,6 +70,8 @@ The sequence, run in this order (D-035):
 6. Only then request the exact-head verdict, and name in that request the head the completed CodeRabbit review covered.
 
 A finding with no disposition, evidence and reason recorded is untriaged, and the record on the pull request is not complete until it has one. A thread going out of date is not evidence that a finding was fixed: it is re-checked against the current implementation, and if it still stands it stays open in the work plan or in a linked follow-up with an explicit risk statement. A credible unresolved risk to financial correctness, transaction history, data recovery, privacy or security pauses the affected merge or work and is escalated. Apart from that pause, the triage adds no merge condition: the merge gate stays exactly as it stands, which is the required checks on the exact head and Gemini's verdict on that same head, plus, for a Step 2 pull request only, D-009's additional Step 2 conditions (the ten-section report recorded, no unresolved financial-correctness blocker, no unresolved Gemini HIGH or MEDIUM with a LOW deferrable only on a documented follow-up, any Product Owner decision resolved, and a disclosed GPT pass recorded if one was performed). Other pull requests keep the general gate (Director Entry 015, D-015). A fix moves the head, so the review against the updated head comes before the Gemini verdict is taken on that head; a verdict taken earlier names the head it judged and nothing later.
+
+A head that moves during a CodeRabbit review loses that review, so the order is push, then request, then wait (D-035, the triage order this section already runs, and the hand request it makes step 1). On this repository the bot drops a review in flight rather than finishing it on the older head: on pull request 186 a request answered "Head commit changed" because the head had moved, and a later request answered "Review triggered" and then never reached a terminal state because the head moved again. A push made while a review is running therefore costs a full cycle and leaves the newest head uncovered until another request is made. Everything the change needs goes in before the review is requested.
 
 ## The review diff is built from a fetched base
 
@@ -100,6 +125,6 @@ The reason is a loop rather than a doubt about any particular change: an agent t
 
 ## The model line records what the answer claimed, not what served it
 
-The verdict block records the answer's own `MODEL:` line verbatim, and records the selector line separately. The two are not reconciled, and neither one is evidence of which model served the request. Over three runs on one night, on the same selector `gemini-3.5-flash-lite` and the same prompt, the answer's own line came back `gemini-2.5-pro`, then `gemini-2.5-flash`, then `claude-3-5-sonnet-20241022`: three names, one selector, and one of them a different vendor. That is the evidence for this limitation, and it is why the line is kept as a claim rather than treated as proof.
+The block records the selector line, and the answer's own `MODEL:` line is recorded separately, immediately below the block and labelled as the answer's claim. The order is not a preference: the checker reads the first `Model` line in the comment, which is the one inside the block, so an answer's line placed inside the block is read as the selector and a line naming another vendor makes the verdict INVALID. The two lines are not reconciled, and neither one is evidence of which model served the request. Over three runs on one night, on the same selector `gemini-3.5-flash-lite` and the same prompt, the answer's own line came back `gemini-2.5-pro`, then `gemini-2.5-flash`, then `claude-3-5-sonnet-20241022`: three names, one selector, and one of them a different vendor. That is the evidence for this limitation, and it is why the line is kept as a claim rather than treated as proof.
 
 What the gate rests on does not need the name to be true. It rests on an independent model having answered, on that answer approving the exact full head, and on the implementer never approving its own work. A serving-model check is not available from inside AI Studio, it is not chased here, and it is recorded as unverified rather than assumed.

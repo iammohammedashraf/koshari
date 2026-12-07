@@ -123,6 +123,11 @@ percentiles, keeps each rule's benchmark data before the next rule can overwrite
 percentiles in the job log, and bounds every adb and Gradle call so a wedged device or build fails
 the run instead of hanging the job. `ci/benchmark-selftest.sh` proves those checks against a fake
 device and a fake Gradle, so they are tested in the `verify` job on every pull request.
+`ci/motion-lane-selftest.sh` does the same for the motion lane's failure paths, because the lane is
+non-blocking and a check in it that cannot fire is invisible until the next real run: against the
+same fakes it fails on a refused build, a refused install of either APK, a failed test run, a
+missing still, a missing recording and a missing keyboard retry count, and passes when a pass
+produces its evidence.
 
 The motion lane's path filter is the list of files whose change makes motion worth re-measuring:
 everything under `ui/`, the manifest, the resources, the instrumented tests, the root package's own
@@ -242,3 +247,9 @@ claim authorship the record cannot support.
 
 The licence covers the software, not the name. No permission is granted to use the Koshari name or
 logo as a mark, or to imply endorsement. No trademark registration is claimed.
+
+## The verdict gate
+
+`.github/workflows/verdict-gate.yml` reports whether a pull request's head carries a verdict that names it. It is advisory: it is not in the required-check set, and nothing about it changes branch protection. `ci/gemini-verdict-check.py --gate` is the check itself, and `ci/verdict-gate-guard.sh` fails when a pull request changes the gate's own definition without a record on the base branch. See `docs/governance/verdict-gate-changes.md`.
+
+The guard's protected inventory is the whole enforcement boundary, not only the two files the gate job runs: `.github/workflows/verdict-gate.yml`, `.github/workflows/verdict-status.yml`, `.github/workflows/ci.yml`, `ci/gemini-verdict-check.py`, `ci/gemini-verdict-selftest.py`, `ci/verdict-gate-guard.sh`, `ci/verdict-gate-guard-selftest.sh`, `ci/verdict-status.py` and `ci/verdict-status-selftest.py`. A file outside that list can be removed or weakened by an ordinary pull request without the guard noticing. The merge-hold files are deliberately absent until their own design has been reviewed and accepted. `ci/verdict-gate-guard-selftest.sh` pins the list, so a silent widening or narrowing fails.

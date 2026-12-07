@@ -51,7 +51,7 @@ MAX_PAGES = 10
 PAGE_SIZE = 100
 FINDINGS_LIMIT = 800
 
-FENCE = re.compile(r"```[A-Za-z0-9_+-]*\n(.*?)```", re.S)
+FENCE = re.compile(r"```[A-Za-z0-9_+-]*\r?\n(.*?)```", re.S)
 KEYLINE = re.compile(r"^[ \t>*_#-]*\**\s*(VERDICT|HEAD|FINDINGS)\s*\**\s*:\s*(.*)$", re.I | re.M)
 MODELLINE = re.compile(r"^[ \t>*_#-]*\**\s*Model\s*\**\s*:\s*(.+)$", re.I | re.M)
 SHA40 = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -102,7 +102,13 @@ def api(method, path, payload=None):
         detail = "%s%s" % (type(e).__name__, (": " + str(e)) if str(e) else "")
         raise ApiError(0, "the response could not be read (%s)" % detail[:200]) from None
     if not raw.strip():
-        return None
+        # An empty body used to come back as None, and the next .get() on it raised an
+        # AttributeError that fell into the advisory recovery path. No read expects an
+        # empty response, so it is a failure to read like any other. A DELETE is the one
+        # call whose 204 has no body, and its result is never used.
+        if method == "DELETE":
+            return None
+        raise ApiError(0, "the response body was empty")
     try:
         return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as e:
@@ -147,7 +153,7 @@ def parse(body):
     m, keys = block
     out = {"verdict": None, "head": None, "findings": None, "model": None, "model_id": None}
 
-    inner = m.group(1)
+    inner = m.group(1).replace("\r\n", "\n")
     fm = re.search(r"^[ \t>*_#-]*\**\s*FINDINGS\s*\**\s*:\s*(.*)$", inner, re.I | re.M)
     if fm:
         tail = inner[fm.start():]
@@ -157,13 +163,7 @@ def parse(body):
     if mm:
         line = mm.group(1).strip()
         out["model"] = line
-        for entry in ALLOWED_MODELS:
-            display, _, mid = entry.partition("|")
-            pattern = (r"^" + re.escape(display) + r"\s*\(`?" + re.escape(mid) +
-                       r"`?\)\s*through\s+Google AI Studio\b")
-            if re.match(pattern, line, re.I):
-                out["model_id"] = mid
-                break
+        out["model_id"] = approved_model(line)
 
     v = (keys.get("VERDICT") or "").strip().upper()
     if v in ("APPROVE", "REJECT"):
@@ -172,6 +172,64 @@ def parse(body):
     if SHA40.match(h):
         out["head"] = h.lower()
     return out
+
+
+OTHER_VENDORS = re.compile(r"chatgpt|gpt-|openai|claude|deepseek|grok|copilot", re.I)
+GEMINI_NAME = re.compile(r"gemini[\s\-]+[0-9][0-9A-Za-z.\- ]*", re.I)
+# Every distinct Gemini identifier on a Model line, normalised, so a line that names two
+# of them can be rejected as a conflict rather than read as naming one.
+GEMINI_IDENT = re.compile(r"gemini[\s\-]+[0-9][0-9A-Za-z.\-]*", re.I)
+
+
+def _norm_model(text):
+    """One normalised spelling, so `Gemini 3.5 Flash Lite` and `gemini-3.5-flash-lite` compare."""
+    return re.sub(r"[\s\-]+", "-", (text or "").strip().lower())
+
+
+def approved_model(line):
+    """The approved model id this line names, or None.
+
+    Two shapes are accepted, because both are records of the same thing:
+
+      * the full form the procedure writes, display name, id and route together;
+      * a line that names only the selector, the display name or the model id.
+
+    What is not accepted is a line that names something else as well: another
+    vendor, or a different Gemini model next to the approved id. Those are the
+    shapes that used to smuggle an unapproved model past a substring test, and
+    they still fail here.
+    """
+    if not line or OTHER_VENDORS.search(line):
+        return None
+    # A line naming two different Gemini selectors is not a record of one review. This is the
+    # bypass CodeRabbit found on PR 181: with the allowlist configured, the hyphenated ids were
+    # invisible to the old pattern, so "gemini-3.5-flash-lite gemini-3-pro" read as approved.
+    tokens = {_norm_model(m.group(0)) for m in GEMINI_IDENT.finditer(line)}
+    named = {_norm_model(m.group(0)) for m in GEMINI_NAME.finditer(line)}
+    for entry in ALLOWED_MODELS:
+        display, _, mid = entry.partition("|")
+        display, mid = display.strip(), mid.strip()
+        if not mid:
+            continue
+        has_id = re.search(r"(?<![0-9A-Za-z.\-])" + re.escape(mid) + r"(?![0-9A-Za-z.\-])", line, re.I)
+        has_display = display.lower() in line.lower()
+        if not (has_id or has_display):
+            continue
+        # Every Gemini identifier on the line has to be this model. The display-name form
+        # contributes a shorter token of its own ("Gemini 3.5"), which is allowed only when the
+        # full display name is on the line; anything else is a second model named next to the
+        # approved one, which is the bypass CodeRabbit found on PR 181.
+        extra = tokens - {_norm_model(mid)}
+        if extra:
+            shown_name = display.lower()
+            if not (shown_name in line.lower() and all(_norm_model(mid).startswith(t) for t in tokens)):
+                continue
+        # Any other Gemini model named on the same line is a different claim.
+        shown = _norm_model(display)
+        if any(not (n.startswith(shown) or shown.startswith(n)) for n in named):
+            continue
+        return mid
+    return None
 
 
 def classify(c, head_sha):
@@ -397,7 +455,7 @@ def drop_duplicates(comments, keep):
 # Main
 # --------------------------------------------------------------------------- #
 def pr_number(event_name, event):
-    if event_name == "pull_request_target":
+    if event_name in ("pull_request", "pull_request_target"):
         pr = event.get("pull_request") or {}
         return pr.get("number")
     issue = event.get("issue") or {}
@@ -414,29 +472,109 @@ class CheckError(Exception):
         self.partial = partial
 
 
+def write_head_file(path, head_sha):
+    """Record the head this run established a verdict against, for the status publisher."""
+    if not path:
+        return
+    try:
+        with open(path, "w") as f:
+            f.write(head_sha or "")
+    except OSError as e:
+        raise CheckError("the verified head could not be recorded for the status publisher "
+                         "(%s)" % type(e).__name__) from None
+
+
+def gate(number, head_file=None):
+    """Require a current approval on this pull request's head. Exit 0 only when one exists.
+
+    This is the gate the advisory status comment never was: it writes nothing, it
+    reads the same comments the status comment reads, and it fails closed. Any
+    state other than a current approval at the head is a failure, including a
+    current rejection, a verdict naming another head, an invalid verdict and a
+    history it could not read to the end.
+    """
+    try:
+        pr = api("GET", "/repos/%s/pulls/%d" % (REPO, number))
+        comments = list_comments(number)
+        head_sha = ((pr.get("head") or {}).get("sha") or "").lower()
+        if not SHA40.match(head_sha):
+            raise CheckError("the pull request's head could not be read as a full commit SHA.",
+                             partial=comments)
+        write_head_file(head_file, head_sha)
+        candidates, (status, note, latest) = evaluate(comments, head_sha)
+    except (ApiError, CheckError) as e:
+        detail = ("GitHub returned %s." % e) if isinstance(e, ApiError) else str(e)
+        write_summary("Verdict gate: FAIL for #%s. %s No verdict can be established, so the "
+                      "gate fails closed.\n" % (number, detail))
+        return 1
+    if status == "CURRENT APPROVAL":
+        write_summary("Verdict gate: PASS for #%s at head %s. A current approval names this "
+                      "head: comment %s by %s.\n"
+                      % (number, head_sha, (latest or {}).get("id"), (latest or {}).get("author")))
+        return 0
+    write_summary("Verdict gate: FAIL for #%s at head %s. %s. %s\n"
+                  % (number, head_sha, status, note))
+    return 1
+
+
 def main():
     number = None
     try:
         event_name = os.environ.get("GITHUB_EVENT_NAME", "")
         with open(os.environ["GITHUB_EVENT_PATH"]) as f:
             event = json.load(f)
-        number = pr_number(event_name, event)
+        # A workflow_dispatch carries no pull request in its payload, so the run names one.
+        override = (os.environ.get("PR_NUMBER") or "").strip()
+        number = int(override) if override.isdigit() else pr_number(event_name, event)
         if number is None:
             write_summary("Gemini verdict check: not applicable (the event is not on a pull request).\n")
-            return 0
+            return 0 if "--gate" not in sys.argv[1:] else 1
+        if "--gate" in sys.argv[1:]:
+            return gate(number, head_file=arg_value("--head-file"))
         return recalculate(number)
     except (ApiError, CheckError) as e:
+        if "--gate" in sys.argv[1:]:
+            return gate_failed_closed(e, number)
         if number is None:
             write_summary("Gemini verdict check: UNVERIFIED. The event could not be read (%s).\n" % e)
             return 0
         detail = ("GitHub returned %s." % e) if isinstance(e, ApiError) else str(e)
         return unverified(number, detail, getattr(e, "partial", None))
     except Exception as e:  # noqa: BLE001 - a crash must not leave an old verdict standing
+        if "--gate" in sys.argv[1:]:
+            return gate_failed_closed(e, number)
         if number is None:
             write_summary("Gemini verdict check: UNVERIFIED. The check failed unexpectedly (%s).\n"
                           % type(e).__name__)
             return 0
         return unverified(number, "the check failed unexpectedly (%s)." % type(e).__name__, None)
+
+
+def gate_failed_closed(e, number):
+    """Gate mode: any failure is a failed gate, and a failed gate writes no comment.
+
+    The advisory mode reports UNVERIFIED by writing a comment. Gate mode must not: it
+    publishes a commit status and nothing else, so a failure here is exit 1 with the
+    reason in the run summary. This is the CodeRabbit finding on PR 181 - a gate that
+    recovered into the advisory path could exit 0 with no verdict, and would write a
+    comment it has no business writing.
+    """
+    detail = ("GitHub returned %s." % e) if isinstance(e, ApiError) else \
+             ("%s" % e if isinstance(e, CheckError) else
+              "the check failed unexpectedly (%s)." % type(e).__name__)
+    write_summary("Verdict gate: FAIL for #%s. %s No verdict can be established, so the gate "
+                  "fails closed and writes nothing.\n" % (number, detail))
+    return 1
+
+
+def arg_value(flag):
+    """The value after a `--flag value` pair, or None."""
+    argv = sys.argv[1:]
+    if flag in argv:
+        i = argv.index(flag)
+        if i + 1 < len(argv):
+            return argv[i + 1]
+    return None
 
 
 def unverified(number, detail, partial=None):

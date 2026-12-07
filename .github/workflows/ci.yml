@@ -41,10 +41,22 @@ jobs:
       # and a debuggable target are each caught rather than silently measured.
       - name: Benchmark script self-test (proves the measurement checks discriminate)
         run: bash ci/benchmark-selftest.sh
+      # D-053: the motion lane stays non-blocking, so its own checks are proved here instead. Two of
+      # them could not fire at all before this test existed: a failed build and a refused install both
+      # reported and then carried on, and the lane measured an app that was never built.
+      - name: Motion lane self-test (proves the lane fails when its evidence is missing)
+        run: bash ci/motion-lane-selftest.sh
       # The verdict check is advisory, but its parser and its sticky comment still have to
       # discriminate: a wrong SHA, an unapproved model or an outsider must not read as an approval.
       - name: Gemini verdict check self-test (parser, sticky comment, API failures)
         run: python3 ci/gemini-verdict-selftest.py
+      # The status this publishes is meant to become a required check (D-052), so its
+      # fail-closed matrix is proved here: the success state is reachable only from a gate
+      # that passed for the head that is still the head.
+      - name: Verdict status self-test (fail-closed matrix, workflow shape)
+        run: python3 ci/verdict-status-selftest.py
+      - name: The verdict-gate guard fails closed
+        run: bash ci/verdict-gate-guard-selftest.sh
       - name: Evidence PDF extracts present (Director cannot open PDFs)
         run: bash ci/evidence-check.sh
       # Robolectric fetches its android-all jars from Maven Central at test time, outside Gradle's
@@ -283,7 +295,15 @@ jobs:
             echo "base $base is not resolvable; running the benchmark"
             echo "benchmark=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          git diff --name-only "$base" HEAD > /tmp/changed.txt || true
+          # Fail closed, the same way the motion filter does. A diff that fails leaves an empty file,
+          # the filter finds nothing to match, and the benchmark is skipped while the log says nothing
+          # was wrong. The benchmark runs instead: a spare run costs minutes, a skipped one costs the
+          # evidence.
+          if ! git diff --name-only "$base" HEAD > /tmp/changed.txt; then
+            echo "diff against $base failed; running the benchmark"
+            echo "benchmark=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           cat /tmp/changed.txt
           if grep -qE '^(app/|macrobenchmark/|build\.gradle\.kts|settings\.gradle\.kts|gradle/|gradlew|gradle\.properties|\.github/workflows/ci\.yml|ci/benchmark\.sh)' /tmp/changed.txt; then
             echo "benchmark=true" >> "$GITHUB_OUTPUT"
