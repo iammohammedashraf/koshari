@@ -1399,4 +1399,133 @@ class BackupServiceTest {
         assertTrue(outcome?.isSuccess == true, "the restore finished: ${outcome?.exceptionOrNull()}")
         assertTrue(service.canUndo(), "the ledger the restore replaced is offered")
     }
+
+    /**
+     * Issue 126: the kept ledger is what the undo puts back, so it has to be readable, not just
+     * shaped like a database. The header and the length are the first page and the file's size, and
+     * a copy damaged after it was kept has both; the old check passed it, the rename replaced a
+     * readable live ledger with it, and the undo consumed the good one before Room found out.
+     */
+    @Test
+    fun `an undo refuses a kept ledger whose body was damaged after it was kept`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo(), "the restore is waiting for a decision")
+
+        val kept = java.io.File(dbDir(), "restore-previous.db")
+        val bytes = kept.readBytes()
+        assertTrue(bytes.size > 8192, "the kept copy is more than one page")
+        // The header and enough length to pass the old check survive; everything the pages need
+        // after them does not.
+        kept.writeBytes(bytes.copyOfRange(0, 512))
+
+        val e = assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(live()) }
+        assertTrue(e.message!!.contains("cannot be opened"), e.message!!)
+
+        assertTrue(service.canUndo(), "nothing moved, so the restore is still a decision to offer")
+        assertEquals(egp("475.00"), balanceOfLive(), "the live ledger is untouched")
+    }
+
+    /**
+     * Issue 128: the undo retires the side files it parked only after the rename is on the device.
+     * When that flush fails the record has to stay, or the next start reads a finished undo over a
+     * ledger whose parked log was never retired.
+     */
+    @Test
+    fun `an undo whose directory flush fails after the rename keeps the record for the next start`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo(), "the restore is waiting for a decision")
+
+        var renamed = false
+        var fired = false
+        service.swapFault = { step -> if (step == BackupService.STEP_UNDO_BEFORE_REPLACE) renamed = true }
+        service.directorySyncFault = {
+            if (renamed && !fired) {
+                fired = true
+                throw KoshariBackup.BackupException("the directory could not be flushed")
+            }
+        }
+        assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(live()) }
+        service.directorySyncFault = null
+        service.swapFault = null
+
+        assertEquals(
+            RestorePhase.UNDOING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start finishes the undo",
+        )
+
+        service.recoverInterruptedRestore()
+        assertEquals(
+            egp("975.00"), balanceOfLive(),
+            "the ledger the undo put back is the one the app starts on",
+        )
+        assertFalse(service.canUndo(), "the undo is finished, not a decision to offer")
+        assertFalse(java.io.File(dbDir(), "koshari.db-wal.moving").exists(), "nothing is left moved aside")
+        assertFalse(java.io.File(dbDir(), "koshari.db-shm.moving").exists(), "nothing is left moved aside")
+        kotlin.test.assertNull(
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record is cleared once the undo is finished",
+        )
+    }
+
+    /**
+     * Issue 128, the replay: recovery finishes an undo whose rename had not run, and its flush can
+     * fail the same way. The parked log is the live ledger's, so it is retired only after the
+     * rename is on the device, and a failed flush leaves both the log and the record for next time.
+     */
+    @Test
+    fun `an undo replay whose directory flush fails keeps the parked log and the record`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        val log = java.io.File(dbDir(), "koshari.db-wal")
+        val parked = java.io.File(dbDir(), "koshari.db-wal.moving")
+        log.writeBytes(ByteArray(4096) { 7 })
+        record(RestorePhase.UNDOING)
+
+        var fired = false
+        service.directorySyncFault = {
+            if (!fired) {
+                fired = true
+                throw KoshariBackup.BackupException("the directory could not be flushed")
+            }
+        }
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+        service.directorySyncFault = null
+
+        assertTrue(parked.exists(), "the log the rename parked is still there")
+        assertEquals(
+            RestorePhase.UNDOING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start retires the parked log",
+        )
+
+        service.recoverInterruptedRestore()
+        assertEquals(egp("975.00"), balanceOfLive(), "the kept ledger is the one the app starts on")
+        assertFalse(parked.exists(), "the parked log is retired once the rename is on the device")
+        kotlin.test.assertNull(
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the undo is finished",
+        )
+    }
 }

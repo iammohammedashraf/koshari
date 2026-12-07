@@ -148,6 +148,16 @@ class BackupService(private val context: Context) {
     /** Fires after the record's rename and before its directory is flushed, as a failed flush would. */
     internal var journalSyncFault: (() -> Unit)? = null
 
+    /**
+     * Fires before each flush of the database directory, so a test can make one fail.
+     *
+     * [journalSyncFault] covers the record's own directory only: it runs inside [RestoreJournal],
+     * and the flushes that follow a rename of the ledger files never went through it. Those are the
+     * flushes that decide whether a rename is on the device before the files it parked are retired,
+     * so a test could not reach them at all. Production never sets this.
+     */
+    internal var directorySyncFault: (() -> Unit)? = null
+
     private val journal = RestoreJournal(File(context.filesDir, JOURNAL_FILE)) {
         journalSyncFault?.invoke()
     }
@@ -203,6 +213,17 @@ class BackupService(private val context: Context) {
     private fun record(phase: RestorePhase) {
         journalFault?.invoke(phase)
         journal.write(phase)
+    }
+
+    /**
+     * Flushes [dir] so a rename in it is on the device, in one place so a test can fail it.
+     *
+     * Every flush of the database directory goes through here. One place is what makes the failure
+     * a property of the flush rather than of the caller, which is what the undo tests need.
+     */
+    private fun syncDirectory(dir: File?) {
+        directorySyncFault?.invoke()
+        journal.syncDirectory(dir)
     }
 
     /**
@@ -348,7 +369,7 @@ class BackupService(private val context: Context) {
             // record that outlived a copy still in the page cache would offer an undo of a ledger
             // that is not there after a power loss.
             syncFile(previousFile)
-            journal.syncDirectory(previousFile.parentFile)
+            syncDirectory(previousFile.parentFile)
 
             // 3. Record the transition, then swap. A process that dies from here on is finished or
             //    undone by recoverInterruptedRestore() on the next start.
@@ -383,7 +404,7 @@ class BackupService(private val context: Context) {
                     // The record may only go once the live ledger is there: a cleared record over a
                     // missing file is an app that opens an empty ledger and writes over what is left.
                     requireLiveLedger()
-                    journal.syncDirectory(dbFile.parentFile)
+                    syncDirectory(dbFile.parentFile)
                     deleteDatabaseFiles(tempFile)
                     noteTransition()
                     journal.clear()
@@ -401,7 +422,7 @@ class BackupService(private val context: Context) {
             swapFault?.invoke(STEP_AFTER_REPLACE)
             // The rename has to be on the device before the record says the swap is done: a record that
             // outlived the rename it describes is a kept ledger the app no longer offers.
-            journal.syncDirectory(dbFile.parentFile)
+            syncDirectory(dbFile.parentFile)
             record(RestorePhase.REPLACED)
             deleteDatabaseFiles(tempFile)
             noteTransition()
@@ -418,7 +439,7 @@ class BackupService(private val context: Context) {
             // The kept copy is what the undo puts back, so it has to be a database before anything
             // moves. A truncated or corrupt copy would replace a readable ledger with an unreadable
             // one, and the live ledger is still open here, so refusing costs nothing.
-            if (!isUsableLedger(previousFile)) {
+            if (!canReadKeptLedger()) {
                 throw KoshariBackup.BackupException(
                     "the ledger the undo would put back cannot be opened, so nothing was changed",
                 )
@@ -475,7 +496,7 @@ class BackupService(private val context: Context) {
                 // The rename has to be on the device before the record is cleared. A clear that outlived
                 // the rename it describes would leave the kept ledger on the device with nothing saying
                 // it is there, which is the one way an undo is lost without the user choosing it.
-                journal.syncDirectory(dbFile.parentFile)
+                syncDirectory(dbFile.parentFile)
             } catch (e: Exception) {
                 if (!renamed) {
                     // The kept ledger never moved, so the live ledger and its log go back as they were.
@@ -494,7 +515,7 @@ class BackupService(private val context: Context) {
                     // outlived the move back would leave recovery reading a ledger whose log is
                     // still beside it. If it is not durable the record stays UNDOING and the next
                     // start finishes the undo the user asked for.
-                    if (runCatching { journal.syncDirectory(dbFile.parentFile) }.isFailure) {
+                    if (runCatching { syncDirectory(dbFile.parentFile) }.isFailure) {
                         throw KoshariBackup.BackupException(
                             "the undo could not be stopped cleanly; it is finished the next time the app starts",
                             e,
@@ -608,7 +629,7 @@ class BackupService(private val context: Context) {
                             requireLiveLedger()
                             // The rename has to be on the device before the record goes, or a power
                             // loss can keep the clear and lose the rename it described.
-                            journal.syncDirectory(dbFile.parentFile)
+                            syncDirectory(dbFile.parentFile)
                             deleteDatabaseFiles(tempFile)
                             journal.clear()
                             noteTransition()
@@ -622,7 +643,7 @@ class BackupService(private val context: Context) {
                                 // The rename lives in the database directory: it has to be on the
                                 // device before the record says REPLACED, or a power loss can keep
                                 // the record and revert the rename it describes.
-                                journal.syncDirectory(dbFile.parentFile)
+                                syncDirectory(dbFile.parentFile)
                                 journal.write(RestorePhase.REPLACED)
                                 noteTransition()
                             }
@@ -632,7 +653,7 @@ class BackupService(private val context: Context) {
                                 // finished and stopped before its record was cleared, not a decision
                                 // to offer. A completed restore always has a kept copy.
                                 requireLiveLedger()
-                                journal.syncDirectory(dbFile.parentFile)
+                                syncDirectory(dbFile.parentFile)
                                 deleteDatabaseFiles(tempFile)
                                 journal.clear()
                                 noteTransition()
@@ -682,7 +703,7 @@ class BackupService(private val context: Context) {
                             // finished here, and only over a copy this app could open: putting an
                             // unreadable file in the live path is worse than leaving the undo
                             // unfinished.
-                            if (!isUsableLedger(previousFile)) {
+                            if (!canReadKeptLedger()) {
                                 throw KoshariBackup.BackupException(
                                     "the ledger the undo would put back cannot be opened, so nothing was changed",
                                 )
@@ -717,7 +738,7 @@ class BackupService(private val context: Context) {
                     // A missing kept copy means the rename ran; a missing live file as well is not a
                     // finished undo but a lost ledger, and the app must not open an empty one.
                     requireLiveLedger()
-                    journal.syncDirectory(dbFile.parentFile)
+                    syncDirectory(dbFile.parentFile)
                     for (moved in parked) moved.delete()
                     // The kept ledger is the live one now and the rename is on the device, so a log an
                     // earlier undo parked beside it is spent: nothing will replay it, and it is not
@@ -775,7 +796,7 @@ class BackupService(private val context: Context) {
                             "the dump a legacy undo came from could not be removed, so the conversion is unfinished and is retried at the next start",
                         )
                     }
-                    journal.syncDirectory(context.filesDir)
+                    syncDirectory(context.filesDir)
                     journal.write(RestorePhase.REPLACED)
                     noteTransition()
                 }
@@ -820,7 +841,7 @@ class BackupService(private val context: Context) {
                         // dump is cleared: the rescued ledger, the dump's removal, and the record's
                         // own removal. Anything less can leave a dump with no record, which the next
                         // start offers as an undo of the very ledger it became.
-                        journal.syncDirectory(dbFile.parentFile)
+                        syncDirectory(dbFile.parentFile)
                         dump.deleteRecursively()
                         if (dump.exists()) {
                             throw KoshariBackup.BackupException(
@@ -828,7 +849,7 @@ class BackupService(private val context: Context) {
                             )
                         }
                         deleteDatabaseFiles(tempFile)
-                        journal.syncDirectory(context.filesDir)
+                        syncDirectory(context.filesDir)
                         journal.clear()
                         noteTransition()
                         }
@@ -889,6 +910,39 @@ class BackupService(private val context: Context) {
         val header = ByteArray(SQLITE_HEADER.size)
         val read = runCatching { file.inputStream().use { it.read(header) } }.getOrDefault(-1)
         return read == header.size && header.contentEquals(SQLITE_HEADER)
+    }
+
+    /**
+     * Whether the kept ledger can actually be read, not just whether it starts like a database.
+     *
+     * [isUsableLedger] reads the first sixteen bytes and the file's length. A copy damaged after it
+     * was staged keeps both: the header is the first page, and the length does not change when a
+     * page in the middle is destroyed. That copy passed, replaced a readable live ledger, and the
+     * undo consumed it before Room found out it could not be opened, which left the user with no
+     * ledger at all. Opening it here, through the same opener the app uses, is what proves it: the
+     * open recovers the file's log and runs the committed migrations, and a query then reads a real
+     * page rather than the header. The check runs before any file moves, while the live ledger is
+     * still in place, so a refusal costs nothing.
+     */
+    private fun canReadKeptLedger(): Boolean {
+        if (!isUsableLedger(previousFile)) return false
+        return runCatching {
+            // Read-only, and not through Room: Room's default corruption handler DELETES a database
+            // it finds corrupt and recreates it, so opening the kept copy that way would destroy the
+            // ledger on exactly the case this check exists for. A read-only connection cannot
+            // create, delete or migrate anything, and the kept copy is one sealed file, so it needs
+            // no log recovered into it. quick_check reads every page and answers "ok" or names the
+            // damage.
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                previousFile.path,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            ).use { kept ->
+                kept.rawQuery("PRAGMA quick_check", null).use { rows ->
+                    rows.moveToFirst() && rows.getString(0) == "ok"
+                }
+            }
+        }.getOrDefault(false)
     }
 
     /**
@@ -985,7 +1039,7 @@ class BackupService(private val context: Context) {
             removeLiveSideFiles()
             replace(tempFile, dbFile)
             swapFault?.invoke(STEP_AFTER_RESCUE_REPLACE)
-            journal.syncDirectory(dbFile.parentFile)
+            syncDirectory(dbFile.parentFile)
             // The dump is spent and the record goes with it: nothing here is a decision to offer.
             // Both removals have to be durable before the record is cleared, or a power loss can
             // restore the dump with nothing saying a rescue finished.
@@ -995,7 +1049,7 @@ class BackupService(private val context: Context) {
                     "the dump a rescue came from could not be removed, so the rescue is unfinished and is retried at the next start",
                 )
             }
-            journal.syncDirectory(context.filesDir)
+            syncDirectory(context.filesDir)
             journal.clear()
             noteTransition()
             return
@@ -1022,7 +1076,7 @@ class BackupService(private val context: Context) {
         // lost the kept database would leave a record pointing at a copy that is not there, and the
         // next start clears it.
         syncFile(previousFile)
-        journal.syncDirectory(previousFile.parentFile)
+        syncDirectory(previousFile.parentFile)
         // The conversion is recorded before the dump is removed, so a stop between the two is
         // finished by recovery instead of converting the same dump again.
         journal.write(RestorePhase.MIGRATED)
@@ -1032,7 +1086,7 @@ class BackupService(private val context: Context) {
                 "the dump a legacy undo came from could not be removed, so the conversion is unfinished and is retried at the next start",
             )
         }
-        journal.syncDirectory(context.filesDir)
+        syncDirectory(context.filesDir)
         journal.write(RestorePhase.REPLACED)
     }
 
