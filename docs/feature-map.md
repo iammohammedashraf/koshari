@@ -1,10 +1,23 @@
 # Koshari Phase 1 feature map
 
-As of `main` at `d446d08` (7 December 2026), plus the rows this change touches: F-081 is recorded as
-IN, which is its class in the pack; F-028 is recorded as Done, with the surface and the tests it
-names; and the counts below are the counts of the rows in this file.
-Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit
-message or an intention.
+As of `main` at `d446d08` (7 December 2026), plus the rows later changes touch: F-081 is recorded as
+IN, which is its class in the pack; F-028 is recorded as Done by the change that re-read it, with the
+surface and the tests it names; and this change re-reads F-011, F-029 and F-030. The counts below are
+the counts of the rows in this file. Nothing is inferred from a roadmap, a commit message or an
+intention.
+
+**Which tree each re-read row was checked against.** This change checked F-011, F-029 and F-030
+against `de02830` (7 December 2026), which is the tree the earlier version of this header named. F-028
+was re-read by the change that recorded it Done, against the tree it merged as, `c7f69bc`. F-060 and
+F-062 were read during the debts journey A1 recorded below. Every other row is as of `d446d08`.
+
+**Which rows were read against that tree, and which were not.** This change re-read three rows
+against the pack's own acceptance items: F-011, F-029 and F-030. Two more, F-060 and F-062, were read
+during the debts journey A1 recorded under "What this map does not do" below, and F-028 was re-read by
+the change that records it as Done. The other 63 rows carry the status they were given when the map
+was first written against `d446d08` and have not been re-read since. Those rows are not claimed
+current: where one of them says a piece of the app does not exist, that is a statement about
+`d446d08` and not about this tree. The counts below are the counts of the rows in this file.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, restored to `main` from branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new), plus two rows that exist only in Koshari and belong to no pack row: F-139 (the motion layer) and F-140 (the CI gates), both class `repo`. 69 rows in total. The 7 LATER and 11 OUT rows are out of scope and are not listed.
 
@@ -18,7 +31,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, r
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 69 rows listed below: **10 Done, 39 Partial, 20 Not started.**
+Current counts across the 69 rows listed below: **10 Done, 40 Partial, 19 Not started.**
 
 ## Keeping this file current
 
@@ -36,7 +49,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-006 | Exclude account from totals / from bank total | IN | Not started | No exclusion flag in Account, Model.kt:14; no reference in Ledger totals, Ledger.kt:505 | - | Needs a flag, migration and every total to honour it. | none stated |
 | F-007 | Savings account target, yield, lock-until | IN | Not started | SAVINGS and DEPOSIT kinds exist, Model.kt:12; no target/yield/lock fields | - | Informational fields only; needs model, migration and form. | none stated |
 | F-009 | Reconcile account or card balance against a real figure | IN* | Done | ReconcileAccount UseCases.kt:351; the form and its rules, ui/ReconcileFlow.kt; the screen, ui/ReconcileScreen.kt | UseCasesTest.kt, ReconcileFlowTest.kt | none. The entry point is in scope through P-19, which is in the approved acceptance register, so this closes a Slice 1 item rather than adding one to D-025's list. | none stated |
-| F-011 | Account detail: period strip, filters, search, linked items | IN | Not started | No account detail screen in app/src/main/java/.../ui (15 files, none for account detail) | - | Depends on the transaction query and filter layer, which does not exist. | none stated |
+| F-011 | Account detail: period strip, filters, search, linked items | IN | Partial | The screen and its read side: ui/AccountDetailScreen.kt (period chips :133, search field :141, filter chips :149, rows :179), ui/AccountDetailView.kt (HistoryPeriod :23, RowFilter :52, build :122, the search's own rule :173), ui/AccountDetailState.kt:33 (the ledger is read only when the account or the refresh key changes, so the period, the filter and the search narrow a snapshot already loaded and never trigger a read; AccountDetailStateTest.kt covers that sequential case), ui/AccountDetailPresentation.kt | AccountDetailViewBuilderTest.kt, AccountDetailStateTest.kt, AccountDetailPresentationTest.kt | **Linked items are missing.** The period strip, a type filter and a search are present: the strip is this month, last month, this year or all; the filter is spending, income, transfers or adjustments; the search matches the counterpart's name and the note, case-insensitively, within one account. Nothing on the screen connects the account to the records that hang off it, so its card statements, instalment plans, debts, recurring series and goals have no surface here. The previous version of this row was wrong in both directions: it said the feature had not started, and that the query layer it depends on did not exist. | none stated |
 | F-012 | Net worth with history chart and snapshots | IN* | Partial | NetWorthHistory UseCases.kt:415; Ledger.netWorth Ledger.kt:505; snapshot issuing Ledger.kt:176 | NetWorth tests in LedgerTest.kt | No chart, no snapshot screen. | none stated |
 | F-020 | Income and expense entry with date, note, category, account | IN | Done | AddExpense UseCases.kt:48; AddIncome UseCases.kt:66; Posting.kt; the form and its rules, ui/EntryFlow.kt; the screen, ui/EntryScreen.kt; inline category creation from the form (D-030); last used account remembered, settings/AppSettings.kt, settings/SettingsStore.kt | EntryFlowTest.kt, EntryScreenTest.kt, UseCasesTest.kt; both locales rendered in EntryScreenTest.kt | none. Amount entry is the plain amount field; F-021's keypad replaces it later without changing these rules. | none stated |
 | F-021 | Numeric keypad with an expression evaluator (12+30*2) | IN | Not started | No evaluator in main; AmountInput.kt handles plain amount entry only | - | Needs the evaluator in core-money with tests, then the keypad UI. | none stated |
@@ -46,8 +59,8 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-026 | Edit, delete with undo, trash with restore, auto-delete after N days | IN* | Partial | EditTransaction UseCases.kt:225; ReverseTransaction :326; DeleteTransaction :465; RestoreTrashEntry :505; PurgeTrashEntry :533; ListTrash :541 | LedgerRestoreTest.kt; TrashPersistenceTest.kt | No trash screen, no undo surface, no scheduled purge job. | none stated |
 | F-027 | Bulk edit and bulk date change | IN | Partial | BulkEditTransactions UseCases.kt:294 | EditDateSemanticsTest.kt | No multi-select or bulk-edit UI. | none stated |
 | F-028 | Possible duplicate warning | IN | Done | FindPossibleDuplicates UseCases.kt:404; EntryFlow.possibleDuplicates and EntryFlow.duplicateAmount, ui/EntryFlow.kt:176 and :196; the warning, one row per match and the confirming button, ui/EntryScreen.kt:306 and :336; strings in both locales, res/values/strings.xml and res/values-ar/strings.xml | SplitsTest.kt (the comparison itself), EntryFlowTest.kt:325 and :341, EntryScreenTest.kt:443 | none. The first tap on Save shows what the draft matches and saves nothing; the button becomes Save anyway and the second tap posts it, so the warning never blocks an entry. | none stated |
-| F-029 | Filters: type, accounts, categories, dates, instalments, Gam3ya | IN | Not started | No query/filter layer in data or domain | - | Depends on F-020's list surface. | F-020 |
-| F-030 | Search | IN | Not started | No search query in Daos.kt or LedgerStore.kt | - | Depends on F-020's list surface. | F-020 |
+| F-029 | Filters: type, accounts, categories, dates, instalments, Gam3ya | IN | Not started | No query layer for a transaction list: nothing in data or domain filters events across accounts. What exists is account-scoped and does not satisfy this row: RowFilter in ui/AccountDetailView.kt:52 narrows one account's history by type only | AccountDetailViewBuilderTest.kt (the type filter) | Depends on F-020's list surface. Multi-account, category, date, instalment and Gam3ya filters are all still to build. | F-020 |
+| F-030 | Search | IN | Not started | No search query in Daos.kt or LedgerStore.kt. Account-scoped text search exists over one account's history (AccountDetailView.contains :173, matching the counterpart's name and the note, case-insensitive, no transliteration), which is not this row: it does not search across accounts, and it is not a query layer | AccountDetailViewBuilderTest.kt (the matching rule) | Depends on F-020's list surface. | F-020 |
 | F-033 | Per-transaction paid-via account (pay-later parent) | IN* | Partial | AddCardPurchase UseCases.kt:386; liability posting in Posting.kt; CardStatements.kt | - | No paid-via selector in any form. | none stated |
 | F-034 | Notes, auto category suggestion, auto icon by name | IN | Not started | No suggestion or icon-scoring code in main | - | Notes exist only as a field where the engine needs one; the suggestion behaviour does not exist. | none stated |
 | F-040 | Category tree, colour, icon, reorder | IN | Partial | AddCategory UseCases.kt:192; CategoryKind; Categories in Model.kt | - | No category screen, no tree editing, no reorder. | none stated |
