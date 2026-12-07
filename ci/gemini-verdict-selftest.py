@@ -206,7 +206,7 @@ def start_fake(fake):
     return srv, "http://127.0.0.1:%d" % srv.server_address[1]
 
 
-def run(api_url, event_name, event, extra_env=None):
+def run(api_url, event_name, event, extra_env=None, args=None):
     env = dict(os.environ)
     env.update({
         "GITHUB_API_URL": api_url,
@@ -226,7 +226,8 @@ def run(api_url, event_name, event, extra_env=None):
         json.dump(event, f)
     env["GITHUB_EVENT_PATH"] = ev
     env["GITHUB_STEP_SUMMARY"] = summary
-    proc = subprocess.run([sys.executable, SCRIPT], env=env, capture_output=True, text=True, timeout=90)
+    proc = subprocess.run([sys.executable, SCRIPT] + list(args or []), env=env, capture_output=True,
+                          text=True, timeout=90)
     out = open(summary).read() if os.path.exists(summary) else ""
     return proc, out
 
@@ -728,8 +729,33 @@ def workflow_tests():
           "head.sha" not in raw and "head_ref" not in raw and "github.sha" not in raw)
 
 
+def gate_tests():
+    """Gate mode must judge the head the run was queued for, not only the head the branch has now.
+
+    A re-run keeps its original run's payload, so the event names the commit the run was created
+    for while the branch may have moved on. CodeRabbit finding 4822733736 on PR 186.
+    """
+    fake = Fake()
+    fake.add_pr(9, NEW)
+    fake.add_comment(verdict(head=NEW), created="2026-12-05T12:00:00Z")
+    srv, url = start_fake(fake)
+    try:
+        proc, out = run(url, "pull_request", pr_target_event(9), args=["--gate"])
+        check("gate: a run queued for an older head fails", proc.returncode == 1, out[:200])
+        check("gate: the failure names the head the run was queued for",
+              "queued for" in out, out[:300])
+
+        fake.add_pr(9, HEAD)
+        fake.add_comment(verdict(), created="2026-12-05T13:00:00Z")
+        proc, out = run(url, "pull_request", pr_target_event(9), args=["--gate"])
+        check("gate: a run for the head the pull request has now passes", proc.returncode == 0, out[:300])
+    finally:
+        srv.shutdown()
+
+
 def main():
     parser_tests()
+    gate_tests()
     sticky_tests()
     robustness_tests()
     failclosed_tests()
