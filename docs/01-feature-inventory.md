@@ -127,3 +127,11 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 ## 1.8 Totals
 
 IN: 67 items. LATER: 7 (F-010 and F-023 added by your EGP-only decision). OUT: 11. Total 85 rows. Nothing is unclassified. If you disagree with any row, tell me the ID.
+
+## 1.9 Amendments
+
+Append-only. A later decision that changes a row above is recorded here with its decision ID, and the row above keeps its original wording so the scope as it stood at the time stays readable.
+
+| Date | Decision | Feature | Effect on the rows above |
+|---|---|---|---|
+| 2026-12-07 | D-049 | F-042 | The row reads "monthly or custom period". 1.0 is calendar-month only: a budget period runs from the first through the last calendar day of a month, with the per-budget start month, the optional roll-over and the P-15 rules unchanged. Weekly, fortnightly and user-defined cycles are deferred beyond 1.0, to be reconsidered after the monthly implementation is validated. F-042 stays IN*. |
