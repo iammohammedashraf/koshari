@@ -462,11 +462,16 @@ class EntryScreenTest {
         assertEquals(2, store.load().events.count { it.kind == EventKind.EXPENSE })
 
         // One row per match, each carrying the date of the entry it matches rather than the draft's.
+        // The date alone is not enough to identify a row: the form shows the draft's own date too,
+        // so a row is matched by its date together with the amount, which only the warning carries.
         val english = java.util.Locale("en")
         val todayLabel = EntryFlow.dateLabel(today, english, arabicDigits = false)
         val yesterdayLabel = EntryFlow.dateLabel(yesterday, english, arabicDigits = false)
-        assertEquals(1, rule.onAllNodes(hasText(todayLabel, substring = true)).fetchSemanticsNodes().size)
-        assertEquals(1, rule.onAllNodes(hasText(yesterdayLabel, substring = true)).fetchSemanticsNodes().size)
+        fun warningRowsFor(label: String) =
+            rule.onAllNodes(hasText(label, substring = true) and hasText("120", substring = true))
+                .fetchSemanticsNodes().size
+        assertEquals(1, warningRowsFor(todayLabel))
+        assertEquals(1, warningRowsFor(yesterdayLabel))
 
         rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
