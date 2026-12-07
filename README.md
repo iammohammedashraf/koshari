@@ -86,13 +86,14 @@ Exact versions, module inventory and SDK levels are generated from the build fil
 
 ## Building from source
 
-Requirements: JDK 21, Android SDK platform 37 and build-tools, and Gradle 9.9.3. **The repository does
-not carry a Gradle wrapper**, so Gradle has to be installed separately; CI supplies 9.9.3 through
+Requirements: JDK 21, Android SDK platform 37 and build-tools. The repository carries a Gradle
+wrapper pinned to Gradle 9.9.3, and the wrapper's distribution checksum is set, so the first run
+downloads that exact distribution rather than whatever is installed. CI runs the same wrapper through
 `gradle/actions/setup-gradle`.
 
 ```bash
-gradle --no-daemon test                  # unit tests, every module
-gradle --no-daemon assembleDebug         # debug APK at app/build/outputs/apk/debug/
+./gradlew --no-daemon test               # unit tests, every module
+./gradlew --no-daemon assembleDebug      # debug APK at app/build/outputs/apk/debug/
 ```
 
 The instrumented lanes need KVM and an emulator image:
