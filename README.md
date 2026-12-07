@@ -137,6 +137,11 @@ exceptions, a status flip to superseded and renumbering a relayed entry; the ope
 neither, by O-006. Run it locally with `bash ci/docs-check.sh`; without a base it skips those two
 checks and says so.
 
+`ci.yml` runs one job set per workflow and ref: a new push to a pull request cancels the run it
+supersedes, and a push to `main` is never cancelled, because a cancelled run there would leave a
+merged head with no checks. Workflow permissions are read-only by default; a job that needs more says
+so on itself.
+
 `.github/workflows/gemini-verdict-check.yml` keeps one comment on each pull request in step with the
 Gemini exact-head verdict. It is advisory: not a required check, not a merge gate, and it cannot
 block or allow a merge. It runs on comment events only: a `pull_request_target` trigger was removed
