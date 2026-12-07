@@ -7,11 +7,12 @@ the counts of the rows in this file. Nothing is inferred from a roadmap, a commi
 intention.
 
 **Which rows were read against that tree, and which were not.** This change re-read three rows
-against the pack's own acceptance items: F-011, F-029 and F-030. F-028 was re-read by the change that
-records it as Done, and is not re-read again here. The other 65 rows carry the status they were given
-when the map was first written against `d446d08` and have not been re-read since; they are not claimed
-current, and a reader should treat them as of that earlier tree until a later change says otherwise.
-The counts below are the counts of the rows in this file.
+against the pack's own acceptance items: F-011, F-029 and F-030. Two more, F-060 and F-062, were read
+during the debts journey A1 recorded under "What this map does not do" below, and F-028 was re-read by
+the change that records it as Done. The other 63 rows carry the status they were given when the map
+was first written against `d446d08` and have not been re-read since. Those rows are not claimed
+current: where one of them says a piece of the app does not exist, that is a statement about
+`d446d08` and not about this tree. The counts below are the counts of the rows in this file.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, restored to `main` from branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new), plus two rows that exist only in Koshari and belong to no pack row: F-139 (the motion layer) and F-140 (the CI gates), both class `repo`. 69 rows in total. The 7 LATER and 11 OUT rows are out of scope and are not listed.
 
