@@ -146,6 +146,9 @@
     <string name="entry_account">الحساب</string>
     <string name="entry_note">ملاحظة (اختياري)</string>
     <string name="entry_save">حفظ</string>
+    <string name="entry_duplicate_warning">يبدو أن هذا القيد مسجَّل من قبل. لم يُحفظ شيء بعد.</string>
+    <string name="entry_duplicate_row">%1$s، %2$s</string>
+    <string name="entry_save_anyway">احفظ على أي حال</string>
     <string name="entry_add_action">إضافة قيد</string>
     <string name="entry_error_amount_invalid">أدخل مبلغاً صحيحاً</string>
     <string name="entry_error_amount_not_positive">يجب أن يكون المبلغ أكبر من صفر</string>

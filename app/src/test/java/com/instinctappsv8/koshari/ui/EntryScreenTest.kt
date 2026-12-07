@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -28,9 +29,11 @@ import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.spendingReport
@@ -432,4 +435,130 @@ class EntryScreenTest {
         }
     }
 
+    /**
+     * F-028: a draft that matches an entry already recorded is not saved on the first tap. The
+     * warning names every entry it matches by that entry's own date, the button changes to "Save
+     * anyway", and the second tap posts exactly one more entry. The first tap is the one that must
+     * not write, and a row showing the draft's date instead of the match's would fail here.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
+    fun `a repeated entry warns before it is saved and saves on the second tap`() {
+        val store = store()
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val yesterday = today.minusDays(1)
+        AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
+        AddExpense(store)(cashId, "f", egp("120.00"), yesterday, Instant.parse("2026-12-04T07:00:00Z"), null)
+        val saved = java.util.concurrent.atomic.AtomicInteger(0)
+        show(store, onSaved = { saved.incrementAndGet() })
+
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("120")
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+
+        val warning = ctx.getString(R.string.entry_duplicate_warning)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(0, saved.get())
+        assertEquals(2, store.load().events.count { it.kind == EventKind.EXPENSE })
+
+        // One row per match, each carrying the date of the entry it matches rather than the draft's.
+        // The date alone is not enough to identify a row: the form shows the draft's own date too,
+        // so a row is matched by its date together with the amount, which only the warning carries.
+        val english = java.util.Locale("en")
+        val todayLabel = EntryFlow.dateLabel(today, english, arabicDigits = false)
+        val yesterdayLabel = EntryFlow.dateLabel(yesterday, english, arabicDigits = false)
+        fun warningRowsFor(label: String) =
+            rule.onAllNodes(hasText(label, substring = true) and hasText("120", substring = true))
+                .fetchSemanticsNodes().size
+        assertEquals(1, warningRowsFor(todayLabel))
+        assertEquals(1, warningRowsFor(yesterdayLabel))
+
+        rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
+        assertEquals(3, store.load().events.count { it.kind == EventKind.EXPENSE })
+    }
+
+    /**
+     * F-028: the confirmation belongs to the draft the warning was shown on. Editing the draft and
+     * putting it back exactly as it was has to ask again rather than save, because the user has not
+     * seen the warning since they changed it, and the procedure says an edit withdraws the warning.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
+    fun `an edited and restored draft warns again before it saves`() {
+        val store = store()
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
+        val saved = java.util.concurrent.atomic.AtomicInteger(0)
+        show(store, onSaved = { saved.incrementAndGet() })
+
+        val warning = ctx.getString(R.string.entry_duplicate_warning)
+        fun warningShown() = rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+        fun amountField() = rule.onAllNodes(hasSetTextAction()).onFirst()
+
+        amountField().performTextInput("120")
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        assertEquals(0, saved.get())
+
+        // Change the draft and put it back. The warning goes when the draft changes, and it must not
+        // come back on its own when the same value is restored.
+        amountField().performTextClearance()
+        amountField().performTextInput("130")
+        rule.waitUntil(timeoutMillis = 10_000) { !warningShown() }
+        amountField().performTextClearance()
+        amountField().performTextInput("120")
+        rule.waitForIdle()
+        assertTrue("the warning came back on its own after the draft was restored", !warningShown())
+        assertEquals(0, saved.get())
+
+        // The next tap asks again rather than posting.
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        assertEquals(0, saved.get())
+        assertEquals(1, store.load().events.count { it.kind == EventKind.EXPENSE })
+    }
+
+    /**
+     * F-028: the entry that posts is the draft that was checked, not whatever the form holds when
+     * the posting effect starts. Nothing disables the fields while a save is in flight, so an edit
+     * that lands between the confirming tap and the effect is a case a real tap can hit. The clock
+     * is held still across that gap so the edit is guaranteed to land inside it.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
+    fun `the entry that posts is the draft that was checked, not a later edit`() {
+        val store = store()
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
+        val saved = java.util.concurrent.atomic.AtomicInteger(0)
+        show(store, onSaved = { saved.incrementAndGet() })
+
+        val warning = ctx.getString(R.string.entry_duplicate_warning)
+        fun warningShown() = rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+        fun amountField() = rule.onAllNodes(hasSetTextAction()).onFirst()
+
+        amountField().performTextInput("120")
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        assertEquals(0, saved.get())
+
+        // Confirm, then change the amount before the posting effect can start. The confirmed draft
+        // is 120.00 and that is what must be written; 999 must never reach the ledger.
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
+        amountField().performTextClearance()
+        amountField().performTextInput("999")
+        rule.mainClock.autoAdvance = true
+
+        rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
+        val expenses = store.load().events.filter { it.kind == EventKind.EXPENSE }
+        assertEquals(2, expenses.size)
+        assertTrue(
+            "the checked draft was not the one posted: " + expenses.map { EntryFlow.duplicateAmount(it).toString() },
+            expenses.any { EntryFlow.duplicateAmount(it) == egp("120.00") } &&
+                expenses.none { EntryFlow.duplicateAmount(it) == egp("999.00") },
+        )
+    }
 }

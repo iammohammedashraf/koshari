@@ -320,4 +320,32 @@ class EntryFlowTest {
             after.events.last().legs.mapNotNull { it.categoryId }.single(),
         )
     }
+
+    @Test
+    fun `F-028 a repeated draft is flagged, and the ledger would still accept it`() {
+        val fx = fixture()
+        val first = EntryFlow.submit(fx.store, form(fx, amount = "45.00"), at)
+        assertTrue(first is EntryOutcome.Posted)
+
+        val ledger = fx.store.load()
+        val flagged = EntryFlow.possibleDuplicates(ledger, form(fx, amount = "45.00"))
+        assertEquals(1, flagged.size)
+        assertEquals("45.00", EntryFlow.duplicateAmount(flagged.single()).format())
+
+        // A warning is not a rule: the same draft posts a second time, which is what the second tap
+        // on "Save anyway" does.
+        assertTrue(EntryFlow.submit(fx.store, form(fx, amount = "45.00"), at) is EntryOutcome.Posted)
+    }
+
+    @Test
+    fun `F-028 nothing is flagged for an unfinished draft, another amount, or the other kind`() {
+        val fx = fixture()
+        assertTrue(EntryFlow.submit(fx.store, form(fx, amount = "45.00"), at) is EntryOutcome.Posted)
+        val ledger = fx.store.load()
+
+        assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, amount = "")).isEmpty())
+        assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, amount = "45.01")).isEmpty())
+        assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, kind = EntryKind.INCOME, amount = "45.00")).isEmpty())
+        assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, accountId = "missing", amount = "45.00")).isEmpty())
+    }
 }

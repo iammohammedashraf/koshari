@@ -37,6 +37,7 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.settings.SettingsStore
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import androidx.compose.ui.platform.LocalConfiguration
@@ -88,8 +89,26 @@ fun EntryScreen(
     var note by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
-    var saveRequested by remember { mutableStateOf(false) }
+    // The draft that was checked and confirmed, not a flag: the posting effect must submit the
+    // entry the user actually saw the warning on. A Boolean here lets the effect read whatever the
+    // form holds when it starts, which can be a draft no comparison ever saw.
+    var saveRequested by remember { mutableStateOf<EntryForm?>(null) }
     var refused by remember { mutableStateOf<List<EntryError>>(emptyList()) }
+    // F-028: a draft that matches an entry already recorded shows what it matches and asks once
+    // before saving. It is a warning, not a rule: the second tap posts it, and the ledger would
+    // have accepted the first.
+    var duplicates by remember { mutableStateOf<List<LedgerEvent>>(emptyList()) }
+    // The draft the user confirmed, not a flag: a flag has to be cleared by an effect, and an
+    // effect is not ordered with the next tap. Comparing the draft makes an edited form
+    // unconfirmed the moment it changes, whatever the effect has or has not run.
+    var confirmedFor by remember { mutableStateOf<EntryForm?>(null) }
+    // Every edit withdraws the confirmation, including an edit that puts the draft back exactly as
+    // it was. The confirmation belongs to the draft the user saw the warning on, not to a value
+    // that happens to compare equal again later, so restoring a field must not revive the prompt.
+    fun editDraft(change: () -> Unit) {
+        change()
+        confirmedFor = null
+    }
     var creatingCategory by remember { mutableStateOf(false) }
     var createCategoryRequested by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
@@ -138,7 +157,7 @@ fun EntryScreen(
         val created = withContext(Dispatchers.IO) { EntryFlow.createCategory(repo, name, kindToCreate) }
         if (created != null) {
             ledger = withContext(Dispatchers.IO) { repo.load() }
-            categoryId = created.id
+            editDraft { categoryId = created.id }
         }
         newCategoryName = ""
         creatingCategory = false
@@ -148,17 +167,17 @@ fun EntryScreen(
     // The posting runs in an effect rather than straight from the click: the store call is off the
     // main thread, and an effect is what Compose guarantees will finish its work and be waited for.
     LaunchedEffect(saveRequested) {
-        if (!saveRequested) return@LaunchedEffect
-        val outcome = withContext(Dispatchers.IO) { EntryFlow.submit(repo, form, Instant.now()) }
+        val draft = saveRequested ?: return@LaunchedEffect
+        val outcome = withContext(Dispatchers.IO) { EntryFlow.submit(repo, draft, Instant.now()) }
         when (outcome) {
             is EntryOutcome.Posted -> {
-                form.accountId?.let { settingsStore.setLastUsedAccountId(it) }
+                draft.accountId?.let { settingsStore.setLastUsedAccountId(it) }
                 onSaved()
             }
             is EntryOutcome.Refused -> {
                 refused = outcome.errors
                 submitting = false
-                saveRequested = false
+                saveRequested = null
             }
         }
     }
@@ -172,7 +191,7 @@ fun EntryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        picker.selectedDateMillis?.let { date = dateFromPickerMillis(it) }
+                        picker.selectedDateMillis?.let { millis -> editDraft { date = dateFromPickerMillis(millis) } }
                         showDatePicker = false
                     },
                 ) { Text(stringResource(R.string.entry_save)) }
@@ -196,19 +215,19 @@ fun EntryScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = kind == EntryKind.EXPENSE,
-                onClick = { kind = EntryKind.EXPENSE },
+                onClick = { editDraft { kind = EntryKind.EXPENSE } },
                 label = { Text(stringResource(R.string.entry_kind_expense)) },
             )
             FilterChip(
                 selected = kind == EntryKind.INCOME,
-                onClick = { kind = EntryKind.INCOME },
+                onClick = { editDraft { kind = EntryKind.INCOME } },
                 label = { Text(stringResource(R.string.entry_kind_income)) },
             )
         }
 
         OutlinedTextField(
             value = amountText,
-            onValueChange = { amountText = it },
+            onValueChange = { value -> editDraft { amountText = value } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.entry_amount)) },
             singleLine = true,
@@ -220,7 +239,7 @@ fun EntryScreen(
             accounts.forEach { account ->
                 FilterChip(
                     selected = account.id == accountId,
-                    onClick = { accountId = account.id },
+                    onClick = { editDraft { accountId = account.id } },
                     label = { Text(account.name) },
                 )
             }
@@ -241,7 +260,7 @@ fun EntryScreen(
             categories.forEach { category ->
                 FilterChip(
                     selected = category.id == categoryId,
-                    onClick = { categoryId = category.id },
+                    onClick = { editDraft { categoryId = category.id } },
                     label = { Text(category.name) },
                 )
             }
@@ -282,21 +301,50 @@ fun EntryScreen(
 
         OutlinedTextField(
             value = note,
-            onValueChange = { note = it },
+            onValueChange = { value -> editDraft { note = value } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.entry_note)) },
             singleLine = true,
         )
+
+        // F-028: what the draft matches, named by date and amount, before anything is written.
+        if (duplicates.isNotEmpty() && confirmedFor == form) {
+            Text(stringResource(R.string.entry_duplicate_warning))
+            duplicates.forEach { event ->
+                Text(
+                    stringResource(
+                        R.string.entry_duplicate_row,
+                        EntryFlow.dateLabel(event.effectiveDate, locale, arabicDigits),
+                        moneyText(EntryFlow.duplicateAmount(event)),
+                    ),
+                )
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 enabled = !submitting && current != null && errors.isEmpty(),
                 onClick = {
                     if (submitting) return@Button
+                    val loaded = current
+                    val confirmed = confirmedFor == form
+                    val found = if (loaded == null || confirmed) emptyList() else EntryFlow.possibleDuplicates(loaded, form)
+                    if (found.isNotEmpty()) {
+                        duplicates = found
+                        confirmedFor = form
+                        return@Button
+                    }
                     submitting = true
-                    saveRequested = true
+                    saveRequested = form
                 },
-            ) { Text(stringResource(R.string.entry_save)) }
+            ) {
+                Text(
+                    stringResource(
+                        if (duplicates.isNotEmpty() && confirmedFor == form) R.string.entry_save_anyway
+                        else R.string.entry_save,
+                    ),
+                )
+            }
             TextButton(onClick = onCancel, enabled = !submitting) {
                 Text(stringResource(R.string.settle_cancel))
             }

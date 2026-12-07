@@ -7,8 +7,11 @@ import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.possibleDuplicates
+import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
@@ -159,6 +162,42 @@ object EntryFlow {
     fun dateLabel(date: LocalDate, locale: Locale, arabicDigits: Boolean): String {
         val text = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
         return if (arabicDigits) toArabicIndicDigits(text) else text
+    }
+
+    /**
+     * F-028: the entries this draft may be a repeat of.
+     *
+     * The comparison is not re-implemented here: `Ledger.possibleDuplicates` owns it, and this
+     * decides only whether the form is complete enough to compare. An unfinished form produces no
+     * warning, and neither does one that would be refused, so a warning never appears about an
+     * entry that could not be saved anyway.
+     *
+     * It is a warning, not a rule: the ledger accepts the posting whatever this returns.
+     */
+    fun possibleDuplicates(ledger: Ledger, form: EntryForm): List<LedgerEvent> {
+        if (validate(form, ledger).isNotEmpty()) return emptyList()
+        val amount = parseAmount(form.amountText) ?: return emptyList()
+        return ledger.possibleDuplicates(
+            kind = when (form.kind) {
+                EntryKind.EXPENSE -> EventKind.EXPENSE
+                EntryKind.INCOME -> EventKind.INCOME
+            },
+            accountId = requireNotNull(form.accountId),
+            categoryId = requireNotNull(form.categoryId),
+            amount = amount,
+            date = form.date,
+        )
+    }
+
+    /**
+     * The amount a stored entry moved, as a magnitude, so a duplicate warning can show it beside the
+     * date. It reads the category legs, which is where the magnitude of an expense or income lives;
+     * the account leg carries the same figure with the opposite sign.
+     */
+    fun duplicateAmount(event: LedgerEvent): Money {
+        val sum = event.legs.filter { it.accountId == null }
+            .fold(Money.zero(Currency.EGP)) { acc, leg -> acc + leg.amount }
+        return if (sum.minor < 0L) -sum else sum
     }
 
     /** The note as it will be stored: trimmed, and absent when the user typed nothing. */
