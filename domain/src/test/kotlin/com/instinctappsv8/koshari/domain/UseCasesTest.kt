@@ -12,6 +12,7 @@ import com.instinctappsv8.koshari.ledger.netWorthOn
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.Test
@@ -192,8 +193,6 @@ private fun seededRepo(): Pair<FakeLedgerRepository, Pair<Account, Category>> {
     repo.saveCategories(listOf(food, salary, opening))
     return repo to (cash to food)
 }
-
-import com.instinctappsv8.koshari.plans.IssuedStatement
 
 class UseCasesTest {
     private val date = LocalDate.of(2026, 12, 2)
