@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
@@ -156,11 +157,20 @@ fun AccountDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(linkedLabel(item), style = MaterialTheme.typography.bodyMedium)
+                            // The label takes what is left after the amount is measured, so a long
+                            // counterparty name shortens the name and never the figure.
+                            Text(
+                                linkedLabel(item),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
                             Text(
                                 moneyText(item.figure),
                                 style = MaterialTheme.typography.bodyLarge,
                                 textAlign = TextAlign.End,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -231,7 +241,10 @@ fun AccountDetailScreen(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            is DetailList.Rows -> items(list.rows, key = { it.eventId }) { row ->
+            // Prefixed, so a stored event id that happens to equal a control key ("title",
+            // "summary", "linked", "periods", "search", "filters", ...) cannot collide with it and
+            // fail the whole list at draw time.
+            is DetailList.Rows -> items(list.rows, key = { "row:" + it.eventId }) { row ->
                 HistoryLine(row)
                 HorizontalDivider()
             }

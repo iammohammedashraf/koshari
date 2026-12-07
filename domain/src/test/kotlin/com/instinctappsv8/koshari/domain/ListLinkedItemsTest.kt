@@ -11,6 +11,7 @@ import com.instinctappsv8.koshari.plans.DebtDirection
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.InstalmentRow
 import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.LoanRow
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -130,6 +131,29 @@ class ListLinkedItemsTest {
 
         val onOther = ListLinkedItems(repo)(other.id)
         assertTrue(onOther.single() is LinkedItem.LoanItem)
+
+        // The figure, not just the type: a selector that returned zero for every loan would pass an
+        // assertion on the variant alone. 12,000 due, 1,000 paid, interest not yet recognised.
+        val scheduled = loan(other.id).copy(
+            rows = listOf(
+                LoanRow(
+                    id = "row-1",
+                    dueDate = LocalDate.of(2026, 2, 1),
+                    principalDue = egp("12000.00"),
+                    interestDue = egp("1200.00"),
+                    feesDue = Money.zero(Currency.EGP),
+                    paidPrincipal = egp("1000.00"),
+                    paidInterest = Money.zero(Currency.EGP),
+                    paidFees = Money.zero(Currency.EGP),
+                ),
+            ),
+        )
+        val scheduledItem = ListLinkedItems(FakeRepo(loans = listOf(scheduled)))(other.id).single()
+        assertEquals(egp("11000.00"), scheduledItem.figure)
+        // Recognising the interest makes the commitment real, so the figure rises by the interest.
+        val recognised = scheduled.copy(rows = scheduled.rows.map { it.copy(interestRecognised = true) })
+        val recognisedItem = ListLinkedItems(FakeRepo(loans = listOf(recognised)))(other.id).single()
+        assertEquals(egp("12200.00"), recognisedItem.figure)
     }
 
     @Test

@@ -110,8 +110,10 @@ class AccountDetailScreenTest {
 
         val scroller = rule.onAllNodes(hasScrollAction()).onFirst()
         // The last linked record is below the fold on a 400dp viewport, and scrolling has to reach it.
-        scroller.performScrollToNode(hasText("Debt with Person 12"))
-        rule.onNodeWithText("Debt with Person 12").assertIsDisplayed()
+        // All fixture debts share a date, so the order is by id as a string: d1, d10, d11, d12, d2 ...
+        // d9. Person 9 is therefore last, and a screen that drew only the first four would fail here.
+        scroller.performScrollToNode(hasText("Debt with Person 9"))
+        rule.onNodeWithText("Debt with Person 9").assertIsDisplayed()
         // And the history below it is reachable in the same scroller rather than buried under it.
         scroller.performScrollToNode(hasText("10.00", substring = true))
         rule.waitForIdle()
