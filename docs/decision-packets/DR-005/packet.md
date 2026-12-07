@@ -22,8 +22,9 @@ So a statement issued at 10:00 on its closing date freezes a total that cannot i
 
 **Option A: tighten the rule. A statement becomes issuable the day after it closes.**
 - What it does: `IssueStatement` refuses a closing date equal to today, and the statement screen shows the closing day as "closes today" with the Issue action unavailable until tomorrow.
-- What it costs: one day of waiting before a user can issue. A small code change, a regression test that same-day issuance is refused, and one sentence of screen copy.
+- What it costs: one day of waiting before a user can issue. A small code change, a regression test that same-day issuance is refused, and screen copy that states the rule.
 - Failure mode: a user who wants to issue on the closing day finds the action missing and may read it as a bug unless the screen says why.
+- Condition of taking Option A: the screen has to say plainly that the statement closes today and can be issued from tomorrow, in both languages, wherever the statement appears. A greyed-out button with no explanation would be a worse experience than the defect it removes, so that copy is part of the fix, not a follow-up.
 
 **Option B: move the wording to "on or after the closing date".**
 - What it does: same-day issuance stays allowed, and D-018 is amended to say so.
@@ -44,6 +45,8 @@ None. This is a policy question about a financial rule, not a code review. The f
 
 ## 7. Risks, assumptions, unknowns
 Under Option A the app has no statement to show as issuable on the closing day itself, so the screen has to keep showing the previous statement, or show the closing one as explicitly not yet issuable. Which of those two reads better is a screen decision, not a policy one, and Instinct will pick the clearer one and report it.
+
+Either way the closing day must not look like a broken button. The screen states the rule in the user's language: the statement closes today, it can be issued from tomorrow. If a ruling picks Option A, that copy ships in the same change as the refusal, and a test asserts what the screen draws on the closing day.
 
 Nothing here changes how posted events are counted, how balances are computed, or the due-date rule in D-017.
 
