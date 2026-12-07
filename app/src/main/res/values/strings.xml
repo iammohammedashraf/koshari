@@ -146,6 +146,9 @@
     <string name="entry_account">Account</string>
     <string name="entry_note">Note (optional)</string>
     <string name="entry_save">Save</string>
+    <string name="entry_duplicate_warning">This looks like an entry you already recorded. Nothing has been saved yet.</string>
+    <string name="entry_duplicate_row">%1$s, %2$s</string>
+    <string name="entry_save_anyway">Save anyway</string>
     <string name="entry_add_action">Add entry</string>
     <string name="entry_error_amount_invalid">Enter an amount</string>
     <string name="entry_error_amount_not_positive">The amount must be more than zero</string>

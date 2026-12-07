@@ -28,9 +28,11 @@ import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.spendingReport
@@ -432,4 +434,31 @@ class EntryScreenTest {
         }
     }
 
+    /**
+     * F-028: a draft that matches an entry already recorded is not saved on the first tap. The
+     * warning names the entry it matches, the button changes to "Save anyway", and the second tap
+     * posts exactly one more entry. The first tap is the one that must not write.
+     */
+    @Test
+    fun `a repeated entry warns before it is saved and saves on the second tap`() {
+        val store = store()
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
+        val saved = java.util.concurrent.atomic.AtomicInteger(0)
+        show(store, onSaved = { saved.incrementAndGet() })
+
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("120")
+        rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+
+        val warning = ctx.getString(R.string.entry_duplicate_warning)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(0, saved.get())
+        assertEquals(1, store.load().events.count { it.kind == EventKind.EXPENSE })
+
+        rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
+        assertEquals(2, store.load().events.count { it.kind == EventKind.EXPENSE })
+    }
 }

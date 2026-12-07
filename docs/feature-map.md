@@ -1,7 +1,8 @@
 # Koshari Phase 1 feature map
 
 As of `main` at `d446d08` (7 December 2026), plus the rows this change touches: F-081 is recorded as
-IN, which is its class in the pack, and the counts below are the counts of the rows in this file.
+IN, which is its class in the pack; F-028 is recorded as Done, with the surface and the tests it
+names; and the counts below are the counts of the rows in this file.
 Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit
 message or an intention.
 
@@ -17,7 +18,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, r
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 69 rows listed below: **9 Done, 40 Partial, 20 Not started.**
+Current counts across the 69 rows listed below: **10 Done, 39 Partial, 20 Not started.**
 
 ## Keeping this file current
 
@@ -44,7 +45,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-025 | Split a payment across several accounts | IN | Partial | Splits.kt | SplitPersistenceTest.kt | Cross-account split not confirmed end to end; unverified rather than claimed. | none stated |
 | F-026 | Edit, delete with undo, trash with restore, auto-delete after N days | IN* | Partial | EditTransaction UseCases.kt:225; ReverseTransaction :326; DeleteTransaction :465; RestoreTrashEntry :505; PurgeTrashEntry :533; ListTrash :541 | LedgerRestoreTest.kt; TrashPersistenceTest.kt | No trash screen, no undo surface, no scheduled purge job. | none stated |
 | F-027 | Bulk edit and bulk date change | IN | Partial | BulkEditTransactions UseCases.kt:294 | EditDateSemanticsTest.kt | No multi-select or bulk-edit UI. | none stated |
-| F-028 | Possible duplicate warning | IN | Partial | FindPossibleDuplicates UseCases.kt:404 | - | Not surfaced anywhere; no test found for the warning path itself. | none stated |
+| F-028 | Possible duplicate warning | IN | Done | FindPossibleDuplicates UseCases.kt:404; EntryFlow.possibleDuplicates and EntryFlow.duplicateAmount, ui/EntryFlow.kt:176 and :196; the warning, one row per match and the confirming button, ui/EntryScreen.kt:306 and :336; strings in both locales, res/values/strings.xml and res/values-ar/strings.xml | SplitsTest.kt (the comparison itself), EntryFlowTest.kt:325 and :341, EntryScreenTest.kt:443 | none. The first tap on Save shows what the draft matches and saves nothing; the button becomes Save anyway and the second tap posts it, so the warning never blocks an entry. | none stated |
 | F-029 | Filters: type, accounts, categories, dates, instalments, Gam3ya | IN | Not started | No query/filter layer in data or domain | - | Depends on F-020's list surface. | F-020 |
 | F-030 | Search | IN | Not started | No search query in Daos.kt or LedgerStore.kt | - | Depends on F-020's list surface. | F-020 |
 | F-033 | Per-transaction paid-via account (pay-later parent) | IN* | Partial | AddCardPurchase UseCases.kt:386; liability posting in Posting.kt; CardStatements.kt | - | No paid-via selector in any form. | none stated |

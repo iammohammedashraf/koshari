@@ -37,6 +37,7 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.settings.SettingsStore
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import androidx.compose.ui.platform.LocalConfiguration
@@ -90,6 +91,11 @@ fun EntryScreen(
     var submitting by remember { mutableStateOf(false) }
     var saveRequested by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<List<EntryError>>(emptyList()) }
+    // F-028: a draft that matches an entry already recorded shows what it matches and asks once
+    // before saving. It is a warning, not a rule: the second tap posts it, and the ledger would
+    // have accepted the first.
+    var duplicates by remember { mutableStateOf<List<LedgerEvent>>(emptyList()) }
+    var duplicateConfirmed by remember { mutableStateOf(false) }
     var creatingCategory by remember { mutableStateOf(false) }
     var createCategoryRequested by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
@@ -127,6 +133,13 @@ fun EntryScreen(
         note = note,
     )
     val errors = current?.let { EntryFlow.validate(form, it) } ?: emptyList()
+
+    // Editing any part of the draft makes an earlier duplicate warning stale: it described the
+    // draft as it was, so it is withdrawn rather than left pointing at the wrong comparison.
+    LaunchedEffect(form) {
+        duplicates = emptyList()
+        duplicateConfirmed = false
+    }
 
     // D-030: the new category is created through the existing use case, then the ledger is re-read
     // so the form sees it. Everything else the user typed stays exactly as it was, and the new
@@ -288,15 +301,43 @@ fun EntryScreen(
             singleLine = true,
         )
 
+        // F-028: what the draft matches, named by date and amount, before anything is written.
+        if (duplicates.isNotEmpty()) {
+            Text(stringResource(R.string.entry_duplicate_warning))
+            duplicates.take(3).forEach { event ->
+                Text(
+                    stringResource(
+                        R.string.entry_duplicate_row,
+                        EntryFlow.dateLabel(event.effectiveDate, locale, arabicDigits),
+                        moneyText(EntryFlow.duplicateAmount(event)),
+                    ),
+                )
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 enabled = !submitting && current != null && errors.isEmpty(),
                 onClick = {
                     if (submitting) return@Button
+                    val loaded = current
+                    val found = if (loaded == null) emptyList() else EntryFlow.possibleDuplicates(loaded, form)
+                    if (found.isNotEmpty() && !duplicateConfirmed) {
+                        duplicates = found
+                        duplicateConfirmed = true
+                        return@Button
+                    }
                     submitting = true
                     saveRequested = true
                 },
-            ) { Text(stringResource(R.string.entry_save)) }
+            ) {
+                Text(
+                    stringResource(
+                        if (duplicates.isNotEmpty() && duplicateConfirmed) R.string.entry_save_anyway
+                        else R.string.entry_save,
+                    ),
+                )
+            }
             TextButton(onClick = onCancel, enabled = !submitting) {
                 Text(stringResource(R.string.settle_cancel))
             }
