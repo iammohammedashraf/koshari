@@ -84,51 +84,60 @@ fun AccountDetailScreen(
     }
 
     val current = view
-    Column(
+    // One scroller for the whole page. The linked records sit above the history, and as fixed
+    // content they could grow until the history had no height left; as items they scroll away
+    // like everything else and the list keeps whatever room the controls leave it.
+    LazyColumn(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                current?.accountName ?: "",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
+        item(key = "title") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    current?.accountName ?: "",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
+            }
         }
 
         if (failed) {
-            Text(stringResource(R.string.detail_unavailable), style = MaterialTheme.typography.bodyMedium)
-            return@Column
+            item(key = "unavailable") {
+                Text(stringResource(R.string.detail_unavailable), style = MaterialTheme.typography.bodyMedium)
+            }
+            return@LazyColumn
         }
 
         if (current != null) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+            item(key = "summary") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(stringResource(R.string.detail_closing_balance), style = MaterialTheme.typography.bodyMedium)
-                        Text(moneyText(current.closingBalance), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(stringResource(R.string.detail_net_movement), style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            current.netMovement?.let { moneyText(it) }
-                                ?: stringResource(R.string.detail_net_movement_unavailable),
-                            style = MaterialTheme.typography.bodyLarge,
-                            textAlign = TextAlign.End,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.detail_closing_balance), style = MaterialTheme.typography.bodyMedium)
+                            Text(moneyText(current.closingBalance), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.detail_net_movement), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                current.netMovement?.let { moneyText(it) }
+                                    ?: stringResource(R.string.detail_net_movement_unavailable),
+                                style = MaterialTheme.typography.bodyLarge,
+                                textAlign = TextAlign.End,
+                            )
+                        }
                     }
                 }
             }
@@ -139,78 +148,92 @@ fun AccountDetailScreen(
         // quiet month. Only the three kinds the repository can enumerate are listed; the heading
         // says what is shown rather than implying the list is everything.
         if (linked.isNotEmpty()) {
-            Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)
-            linked.forEach { item ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(linkedLabel(item), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        moneyText(item.figure),
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.End,
+            item(key = "linked") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)
+                    linked.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(linkedLabel(item), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                moneyText(item.figure),
+                                style = MaterialTheme.typography.bodyLarge,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "periods") {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HistoryPeriod.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == choice,
+                        onClick = { choice = option },
+                        label = { Text(stringResource(periodLabel(option))) },
                     )
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HistoryPeriod.entries.forEach { option ->
-                FilterChip(
-                    selected = option == choice,
-                    onClick = { choice = option },
-                    label = { Text(stringResource(periodLabel(option))) },
-                )
-            }
+        item(key = "search") {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.detail_search_label)) },
+            )
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.detail_search_label)) },
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            RowFilter.entries.forEach { option ->
-                FilterChip(
-                    selected = option == filter,
-                    onClick = { filter = option },
-                    label = { Text(stringResource(filterLabel(option))) },
-                )
+        item(key = "filters") {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RowFilter.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == filter,
+                        onClick = { filter = option },
+                        label = { Text(stringResource(filterLabel(option))) },
+                    )
+                }
             }
         }
 
         current?.showingCount?.let { (shown, total) ->
-            Text(
-                stringResource(R.string.detail_showing_of, shown, total),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            item(key = "showing") {
+                Text(
+                    stringResource(R.string.detail_showing_of, shown, total),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
 
         when (val list = current?.detailList) {
             null -> Unit
-            DetailList.NoMatches -> Text(
-                stringResource(R.string.detail_no_matches),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            DetailList.EmptyPeriod -> Text(
-                stringResource(R.string.detail_empty),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            is DetailList.Rows -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                items(list.rows, key = { it.eventId }) { row ->
-                    HistoryLine(row)
-                    HorizontalDivider()
-                }
+            DetailList.NoMatches -> item(key = "no_matches") {
+                Text(
+                    stringResource(R.string.detail_no_matches),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            DetailList.EmptyPeriod -> item(key = "empty") {
+                Text(
+                    stringResource(R.string.detail_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            is DetailList.Rows -> items(list.rows, key = { it.eventId }) { row ->
+                HistoryLine(row)
+                HorizontalDivider()
             }
         }
     }
