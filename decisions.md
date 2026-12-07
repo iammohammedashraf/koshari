@@ -432,3 +432,13 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Reference: pull request 153, merged at head `5ff700d829a1a95ed4f3dc382944abd6cd76ff67`, read back from the repository on 7 December 2026.
 - Packet: none (no packet was opened)
 - Status: completed
+
+## D-044
+- Date: 2026-12-07
+- Decision and authorized scope: Card statement issuance date (DR-005, issue #125). A statement may be issued only after its closing date has fully ended. It may not be issued on the closing date itself, and not on the morning of that date: the closing date has to be behind the user, not today. `IssueStatement` refuses a closing date that is not strictly before today, and the statement screen shows the most recent statement whose closing date has passed. The screen must make the next eligible issuance date clear, in both languages, shipped in the same change as the refusal, with a test on what the screen draws.
+- Authorizing role: the Director, ruling on the Owner's delegation of D-018 (D-038), carried by the Owner and relayed by Instinct on 7 December 2026. The question is the one D-038 recorded as above Instinct's authority: whether the rule tightens to refuse same-day issuance or the wording moves to "on or after" the closing date. He chose the first.
+- Conditions and exclusions: D-018 and D-038 are not rewritten by this entry; this entry supplies the rule they left open and the behaviour that follows from it. Nothing here changes when a statement becomes a draft, how the frozen cycle basis and due date are recorded under D-017, or what the statement contains: the owed-at-closing figure still counts every ledger entry dated on or before the closing date, and the rule now guarantees that the whole of that date has happened before the figure can be frozen. The copy requirement is part of the fix, not a follow-up: a disabled action with no explanation is not an acceptable implementation. No automatic issuance, no inferred approval, no timeout rule is added, and no posted financial event may be altered to make issuance succeed. No product scope, architecture, security posture, repository setting, permission, licence or spending is touched.
+- Related: D-018; D-038; D-017; P-13; F-003; F-070; docs/decision-packets/DR-005/packet.md; issue #125
+- Reference: relayed by the Owner on 7 December 2026 as the Director's ruling. Issue #125 records the defect this closes: `IssueStatement` required only that the closing date was not after today, and `CardStatementScreen` chose the closing date with `CardCycle.closingOnOrBefore`, which on the closing day returns that day.
+- Packet: DR-005
+- Status: active

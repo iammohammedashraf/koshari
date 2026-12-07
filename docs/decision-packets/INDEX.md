@@ -6,7 +6,6 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 
 | ID | Title | Class | Opened | Packet |
 | --- | --- | --- | --- | --- |
-| DR-005 | Card statement issued on its closing date | Owner | 2026-12-07 | [DR-005/packet.md](DR-005/packet.md) |
 
 ## Answered (ruling recorded, not yet archived)
 
@@ -16,6 +15,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | DR-002 | Card minimum payment | Owner | 2026-12-04 | D-016 | [DR-002/packet.md](DR-002/packet.md) |
 | DR-003 | Card statement due-month rule | Owner (ruled by the Director under Owner delegation) | 2026-12-04 | D-017 | [DR-003/packet.md](DR-003/packet.md) |
 | DR-004 | Card statement issuance trigger | Owner (ruled by the Director at the Owner's request) | 2026-12-04 | D-018 | [DR-004/packet.md](DR-004/packet.md) |
+| DR-005 | Card statement issued on its closing date | Owner (ruled by the Director under Owner delegation) | 2026-12-07 | D-044 | [DR-005/packet.md](DR-005/packet.md) |
 
 ## Archived
 
