@@ -22,7 +22,9 @@ Focus:
 
 CodeRabbit is asked to label each finding as confirmed (a defect it can show) or speculative (a risk it could not confirm), to lead with material findings, and to avoid style-only comments.
 
-Its review is requested by hand on each substantive pull request (`@coderabbitai review`), and every finding it raises is triaged on the pull request before the merge: verified against the implementation, classified accepted, rejected, deferred or superseded with the evidence and the reason, and recorded with the final disposition and the exact reviewed head (D-035). The triage is a duty on our side to record what was done about a finding. It gives CodeRabbit no approval, no gate and no say in the merge, and it changes nothing in the exclusions below.
+Its review is requested by hand on each substantive pull request (`@coderabbitai review`), and every finding it raises is triaged on the pull request before the merge: verified against the implementation, classified accepted, rejected, deferred or superseded with the evidence and the reason, and recorded with the final disposition and the exact reviewed head (D-035).
+
+Since D-050 the Owner has promoted this from a duty to a precondition: a pull request is not ready for the exact-head verdict until every finding on it is fixed, rejected with a stated reason, or deferred with a stated reason, recorded on the pull request. Its output is no longer optional. That is a change in when the verdict may be asked for, and it is the whole of the change. The triage still gives CodeRabbit no approval, no required check, no gate and no say in the merge, and it changes nothing in the exclusions below. The check stays outside the merge gate mechanically because its entitlement after 15 December is unproven, and a required check from a vendor that stops reviewing would block every pull request; the position is reassessed when the trial ends.
 
 ## Exclusions
 

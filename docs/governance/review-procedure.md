@@ -26,6 +26,20 @@ The rule exists because of what happened without it. Two pull requests recording
 
 A separate sweep now reads the open pull requests twice a day and reports any that are untracked or ungated, so a pull request that slips surfaces instead of sitting quietly. The sweep reports gaps to the main agent; it does not approve, merge or close anything itself, and it does not replace the review.
 
+## CodeRabbit's findings are triaged before the verdict
+
+Since D-050 (the Owner's promotion of CodeRabbit, 7 December 2026) the triage below is a
+precondition for the exact-head verdict, not a duty that runs alongside it. A verdict is not
+asked for until every CodeRabbit finding on the pull request is dispositioned on the pull
+request itself: fixed, rejected with a stated reason, or deferred with a stated reason. A
+verdict taken before that names a head, not a change that is ready.
+
+What the promotion does not change: CodeRabbit's check is not a required check and stays
+outside the merge gate mechanically. The gate is still the required checks plus the
+authenticated verdict naming the exact head, and no finding can block a merge by itself.
+What blocks is the absence of a disposition. The position is reassessed when its trial ends,
+because a required check from a vendor that stops reviewing would block every pull request.
+
 ## CodeRabbit's findings are triaged before the merge
 
 CodeRabbit is still not the gate. Its pass is advisory, nothing it reports can block or allow a merge, and the merge rests on the required checks and Gemini's explicit verdict on the exact head (D-002, D-009, D-012, D-015). What it must not be is ignored, and this is the order the triage is run in (D-035).
