@@ -927,14 +927,20 @@ class BackupService(private val context: Context) {
     private fun canReadKeptLedger(): Boolean {
         if (!isUsableLedger(previousFile)) return false
         return runCatching {
-            val kept = openKoshariDatabase(context, PREVIOUS_DB)
-            try {
-                kept.eventDao().maxSeq()
-                kept.query("PRAGMA quick_check", null).use { rows ->
+            // Read-only, and not through Room: Room's default corruption handler DELETES a database
+            // it finds corrupt and recreates it, so opening the kept copy that way would destroy the
+            // ledger on exactly the case this check exists for. A read-only connection cannot
+            // create, delete or migrate anything, and the kept copy is one sealed file, so it needs
+            // no log recovered into it. quick_check reads every page and answers "ok" or names the
+            // damage.
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                previousFile.path,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            ).use { kept ->
+                kept.rawQuery("PRAGMA quick_check", null).use { rows ->
                     rows.moveToFirst() && rows.getString(0) == "ok"
                 }
-            } finally {
-                kept.close()
             }
         }.getOrDefault(false)
     }

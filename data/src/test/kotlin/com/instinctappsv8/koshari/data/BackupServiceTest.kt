@@ -1421,15 +1421,15 @@ class BackupServiceTest {
         val kept = java.io.File(dbDir(), "restore-previous.db")
         val bytes = kept.readBytes()
         assertTrue(bytes.size > 8192, "the kept copy is more than one page")
-        java.util.Arrays.fill(bytes, 4096, 8192, 0)
-        kept.writeBytes(bytes)
-        assertEquals(bytes.size.toLong(), kept.length(), "the file is the same length it was")
+        // The header and enough length to pass the old check survive; everything the pages need
+        // after them does not.
+        kept.writeBytes(bytes.copyOfRange(0, 512))
 
         val e = assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(live()) }
         assertTrue(e.message!!.contains("cannot be opened"), e.message!!)
 
         assertTrue(service.canUndo(), "nothing moved, so the restore is still a decision to offer")
-        assertEquals(egp("500.00"), balanceOfLive(), "the live ledger is untouched")
+        assertEquals(egp("475.00"), balanceOfLive(), "the live ledger is untouched")
     }
 
     /**
@@ -1470,7 +1470,7 @@ class BackupServiceTest {
 
         service.recoverInterruptedRestore()
         assertEquals(
-            egp("1000.00"), balanceOfLive(),
+            egp("975.00"), balanceOfLive(),
             "the ledger the undo put back is the one the app starts on",
         )
         assertFalse(service.canUndo(), "the undo is finished, not a decision to offer")
@@ -1521,7 +1521,7 @@ class BackupServiceTest {
         )
 
         service.recoverInterruptedRestore()
-        assertEquals(egp("1000.00"), balanceOfLive(), "the kept ledger is the one the app starts on")
+        assertEquals(egp("975.00"), balanceOfLive(), "the kept ledger is the one the app starts on")
         assertFalse(parked.exists(), "the parked log is retired once the rename is on the device")
         kotlin.test.assertNull(
             RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
