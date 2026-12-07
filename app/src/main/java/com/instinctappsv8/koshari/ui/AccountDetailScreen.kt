@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.LinkedItem
+import com.instinctappsv8.koshari.domain.ListLinkedItems
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -61,6 +63,9 @@ fun AccountDetailScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var view by remember { mutableStateOf<AccountDetailView?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // F-011's fourth item: the records attached to this account, loaded with the same refresh key
+    // as the history so a change made elsewhere is not shown stale here.
+    var linked by remember { mutableStateOf<List<LinkedItem>>(emptyList()) }
 
     // The ledger is read when the account or the refresh key changes; a period, a filter or a
     // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
@@ -72,6 +77,10 @@ fun AccountDetailScreen(
         }
         view = state.view
         failed = view == null
+    }
+
+    LaunchedEffect(accountId, refreshKey) {
+        linked = withContext(Dispatchers.IO) { ListLinkedItems(repo)(accountId) }
     }
 
     val current = view
@@ -121,6 +130,27 @@ fun AccountDetailScreen(
                             textAlign = TextAlign.End,
                         )
                     }
+                }
+            }
+        }
+
+        // What is attached to this account, above the history: a debt, an instalment plan or a loan
+        // is not a transaction, and an account with none of them must not look like one with a
+        // quiet month. Only the three kinds the repository can enumerate are listed; the heading
+        // says what is shown rather than implying the list is everything.
+        if (linked.isNotEmpty()) {
+            Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)
+            linked.forEach { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(linkedLabel(item), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        moneyText(item.figure),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.End,
+                    )
                 }
             }
         }
@@ -237,4 +267,12 @@ internal fun periodLabel(choice: HistoryPeriod): Int = when (choice) {
     HistoryPeriod.LAST_MONTH -> R.string.detail_period_last_month
     HistoryPeriod.THIS_YEAR -> R.string.detail_period_this_year
     HistoryPeriod.ALL -> R.string.detail_period_all
+}
+
+/** What a linked record is called, in the user's language. The figure is drawn beside it. */
+@Composable
+private fun linkedLabel(item: LinkedItem): String = when (item) {
+    is LinkedItem.DebtItem -> stringResource(R.string.detail_linked_debt, item.debt.counterparty)
+    is LinkedItem.InstalmentPlanItem -> stringResource(R.string.detail_linked_instalment)
+    is LinkedItem.LoanItem -> stringResource(R.string.detail_linked_loan)
 }
