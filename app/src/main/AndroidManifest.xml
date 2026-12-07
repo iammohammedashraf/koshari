@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Path-filter proof for the motion lane: a manifest change must run it. -->
     <!--
       Threat model (docs/04-threat-model.md): no INTERNET permission, no cloud
       backup, no analytics. ci/manifest-check.sh fails the build if the
