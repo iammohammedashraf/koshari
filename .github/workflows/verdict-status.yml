@@ -21,6 +21,12 @@ name: Verdict status
 # how a gate misses a deletion, so the run recalculates on every created, edited or deleted
 # comment on a pull request and lets the gate decide.
 #
+
+# Why the token matters, verified on the rule itself (Settings > Branches > "main", 7 December
+# 2026): every required check in this repository accepts updates only from the GitHub Actions app.
+# A status written with a personal access token lands on the head and never satisfies the required
+# check, so the status has to come from the workflow's own GITHUB_TOKEN, which is why the permission
+# is declared here and the steps use `github.token` and nothing else.
 # This workflow changes no branch protection. The status becomes a required check only
 # after it is complete and independently verified, and that change is the Owner's to make.
 on:
