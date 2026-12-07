@@ -1,11 +1,11 @@
 # Koshari Phase 1 feature map
 
-As of `main` at `0c51985` (6 December 2026), plus the rows this change touches: F-041 records that
-the Owner's ruling replaced its nested default subcategories with the flat default category set D-037
-records, which is built in this change. Every row below describes what exists in that tree. Nothing is
-inferred from a roadmap, a commit message or an intention.
+As of `main` at `d446d08` (7 December 2026), plus the rows this change touches: F-081 is recorded as
+IN, which is its class in the pack, and the counts below are the counts of the rows in this file.
+Every row below describes what exists in that tree. Nothing is inferred from a roadmap, a commit
+message or an intention.
 
-Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new). The 7 LATER and 11 OUT rows are out of scope and are not listed.
+Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, restored to `main` from branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 67 in-scope rows, which are the 41 IN, the 24 IN* and the 2 IN (new), plus two rows that exist only in Koshari and belong to no pack row: F-139 (the motion layer) and F-140 (the CI gates), both class `repo`. 69 rows in total. The 7 LATER and 11 OUT rows are out of scope and are not listed.
 
 ## What the status words mean
 
@@ -17,7 +17,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md` on
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the rows listed below: **8 Done, 40 Partial, 21 Not started.**
+Current counts across the 69 rows listed below: **9 Done, 40 Partial, 20 Not started.**
 
 ## Keeping this file current
 
@@ -72,7 +72,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-073 | Recurring transfers | IN | Partial | RecurringSeries.kt covers series creation; transfer linkage not confirmed | - | Unverified; no screen. | none stated |
 | F-074 | Upcoming 7 / 45 day commitments | IN | Partial | Outlook.kt Commitment :130; project :184 | OutlookTest.kt | No surface. | none stated |
 | F-080 | Circles: amount, members, frequency, turn order | IN* | Partial | Gam3ya.kt; Entities.kt | Gam3yaTest.kt | No circle screen. | none stated |
-| F-081 | Mark contribution paid creates exactly one transaction; un-mark reverses | IN* | Partial | Gam3ya.kt | Gam3yaTest.kt | Engine only; no screen. | none stated |
+| F-081 | Mark contribution paid creates exactly one transaction; un-mark reverses | IN | Partial | Gam3ya.kt | Gam3yaTest.kt | Engine only; no screen. | none stated |
 | F-082 | Payout received, payout log, undo, edit | IN* | Partial | Gam3ya.kt | Gam3yaTest.kt | Log and undo surfaces absent. | none stated |
 | F-083 | Skip a period, missed and partial contributions | IN | Partial | Gam3ya.kt | Gam3yaTest.kt | No screen; skip semantics unverified. | none stated |
 | F-084 | Gam3ya reminders and auto-pay | IN | Not started | No notification code in main | - | Needs F-128. | F-128 |
