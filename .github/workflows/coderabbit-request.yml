@@ -1,0 +1,20 @@
+# Trial only: asks CodeRabbit for a review when a pull request opens or its head moves.
+# This exists to find out whether CodeRabbit answers a request posted by the actions bot.
+# It is not to be merged; the real change is shown to the Owner and the Director first.
+name: coderabbit-request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  request:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask CodeRabbit for a review
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --body "@coderabbitai review"
