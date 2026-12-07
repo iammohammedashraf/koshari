@@ -442,3 +442,12 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Reference: relayed by the Owner on 7 December 2026 as the Director's ruling. Issue #125 records the defect this closes: `IssueStatement` required only that the closing date was not after today, and `CardStatementScreen` chose the closing date with `CardCycle.closingOnOrBefore`, which on the closing day returns that day.
 - Packet: DR-005
 - Status: active
+
+## D-045
+- Date: 2026-12-07
+- Decision and authorized scope: An account period whose total does not fit the amount type (issue #141, option 2). The transaction rows are shown as they are, and the period total is displayed as unavailable when it cannot be represented. Valid rows are never hidden. The total is never derived from the closing and opening balances instead, because then the figure on screen would not be the total of the list above it. The read no longer refuses the period.
+- Authorizing role: the Director, ruling on the Owner's delegated product questions and carried by the Owner, relayed by Instinct on 7 December 2026. The question is the one #141 recorded as Mohamed's: what a money screen says when it cannot say everything.
+- Conditions and exclusions: the closing balance is unchanged and still the balance at the end of the period; only the movement total gains an unavailable state. The unavailable state is shown in both languages. No other screen, no reporting figure and no ledger posting rule changes. This does not settle the remaining six product questions, which stay on hold. No product scope, architecture, security posture, repository setting, permission, licence or spending is touched.
+- Related: #141; #140; #139; F-011; P-01; AccountHistory; AccountDetailScreen
+- Reference: relayed by the Owner on 7 December 2026 as the Director's ruling. The case is an expense of `-M` before the period and income of `+M` and `+1` inside it: the closing balance is one minor unit and representable, the movement is `M + 1` and is not.
+- Status: active

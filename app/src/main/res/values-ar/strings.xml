@@ -320,6 +320,7 @@
     <string name="detail_period_this_year">هذه السنة</string>
     <string name="detail_period_all">الكل</string>
     <string name="detail_closing_balance">الرصيد في النهاية</string>
+    <string name="detail_net_movement_unavailable">غير متاح لهذه الفترة</string>
     <string name="detail_net_movement">الحركة في هذه الفترة</string>
     <string name="detail_empty">لا يوجد شيء في هذه الفترة</string>
     <string name="detail_split_categories">%1$d فئات</string>

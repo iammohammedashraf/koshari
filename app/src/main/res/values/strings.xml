@@ -320,6 +320,7 @@
     <string name="detail_period_this_year">This year</string>
     <string name="detail_period_all">All</string>
     <string name="detail_closing_balance">Balance at the end</string>
+    <string name="detail_net_movement_unavailable">Not available for this period</string>
     <string name="detail_net_movement">Moved in this period</string>
     <string name="detail_empty">Nothing in this period</string>
     <string name="detail_split_categories">%1$d categories</string>

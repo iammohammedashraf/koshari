@@ -114,7 +114,12 @@ fun AccountDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(stringResource(R.string.detail_net_movement), style = MaterialTheme.typography.bodyMedium)
-                        Text(moneyText(current.netMovement), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                        Text(
+                            current.netMovement?.let { moneyText(it) }
+                                ?: stringResource(R.string.detail_net_movement_unavailable),
+                            style = MaterialTheme.typography.bodyLarge,
+                            textAlign = TextAlign.End,
+                        )
                     }
                 }
             }

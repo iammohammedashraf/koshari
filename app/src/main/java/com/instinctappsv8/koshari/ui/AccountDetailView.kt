@@ -98,7 +98,8 @@ data class AccountDetailView(
     val rows: List<HistoryRow>,
     /** How many rows the period holds before the filter and the search, so the screen can say. */
     val periodRowCount: Int,
-    val netMovement: Money,
+    /** The period's total, or null when it is not representable and the screen says so (D-045). */
+    val netMovement: Money?,
     val closingBalance: Money,
 ) {
     val isEmpty: Boolean get() = rows.isEmpty()
