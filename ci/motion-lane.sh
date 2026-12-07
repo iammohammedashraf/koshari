@@ -81,11 +81,25 @@ ime_state() {
 # keyed by package and cannot be set for a package that is not installed. connectedDebugAndroidTest
 # is then told to leave them installed, so the stills can be pulled afterwards and the second pass
 # inherits an installed app.
-gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tail -5
+# A build that fails must stop the lane, not be piped into tail and forgotten: pipefail makes the
+# pipeline's status Gradle's, but nothing checked it, so a failed assemble carried on to an install
+# that could not succeed and a pass that measured an app that was never built.
+if ! gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tail -5; then
+  echo "::error::the motion lane could not build the app or the test apk; nothing is measured"
+  exit 1
+fi
 
 install_apps() {
-  adb install -r -t app/build/outputs/apk/debug/app-debug.apk > /dev/null || echo "::error::could not install the app"
-  adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > /dev/null || echo "::error::could not install the test apk"
+  # `|| echo` reported the failure and then succeeded, so a device that refused both APKs still ran
+  # the journey against whatever was installed before. Both are errors, and both are counted.
+  if ! adb install -r -t app/build/outputs/apk/debug/app-debug.apk > /dev/null; then
+    echo "::error::could not install the app"
+    fail=1
+  fi
+  if ! adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > /dev/null; then
+    echo "::error::could not install the test apk"
+    fail=1
+  fi
 }
 
 # The app's own external files dir is not readable by the shell user on Android 11+, so the stills

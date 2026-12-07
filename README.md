@@ -123,6 +123,11 @@ percentiles, keeps each rule's benchmark data before the next rule can overwrite
 percentiles in the job log, and bounds every adb and Gradle call so a wedged device or build fails
 the run instead of hanging the job. `ci/benchmark-selftest.sh` proves those checks against a fake
 device and a fake Gradle, so they are tested in the `verify` job on every pull request.
+`ci/motion-lane-selftest.sh` does the same for the motion lane's failure paths, because the lane is
+non-blocking and a check in it that cannot fire is invisible until the next real run: against the
+same fakes it fails on a refused build, a refused install of either APK, a failed test run, a
+missing still, a missing recording and a missing keyboard retry count, and passes when a pass
+produces its evidence.
 
 The motion lane's path filter is the list of files whose change makes motion worth re-measuring:
 everything under `ui/`, the manifest, the resources, the instrumented tests, the root package's own
