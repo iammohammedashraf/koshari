@@ -1,12 +1,12 @@
 # DR-005 Card statement issued on its closing date
 
-- Status: open
+- Status: answered
 - Opened: 2026-12-07
 - Requested by: Instinct
 - Approval class: Owner
 - Authority required: Owner: product direction and financial policy (D-012). D-038 records the Owner delegating D-018 to the Director; this question is the one D-038 left open.
 - Related: D-018; D-038; D-017; P-13; F-003; F-070; issue #125
-- Ruling: none yet
+- Ruling: D-044
 
 ## 1. Decision requested
 Can a card statement be issued on its closing date, or only after that day has ended?
@@ -54,4 +54,9 @@ Nothing here changes how posted events are counted, how balances are computed, o
 D-018 is the rule being clarified, not changed: Option A applies the wording it already has, and Option B amends that wording. D-017's due-date calculation is untouched either way. D-038's authority provenance is untouched: this is the question it deliberately left open.
 
 ## 9. Ruling
-Open. No code changes until a ruling lands.
+
+**Answered 2026-12-07. Option A: a statement may be issued only after its closing date has fully ended. Recorded as D-044 in `decisions.md`.**
+
+What was ruled, carried by the Owner as the Director's decision on the D-018 delegation: a statement may not be issued on its closing date, and not on the morning of it. `IssueStatement` refuses a closing date that is not strictly before today, the screen shows the most recent statement whose closing date has passed, and the screen states the next eligible issuance date in both languages, in the same change as the refusal, with a test on what the screen draws.
+
+The copy condition recorded in section 3 stands as part of the fix: a greyed action with no explanation is a failure mode, not an implementation detail.

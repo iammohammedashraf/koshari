@@ -719,7 +719,12 @@ class IssueStatement(private val repo: LedgerRepository) {
         require(CardCycle.statementClosingFor(closing, statementDay) == closing) {
             "$closing is not a statement closing date for this card's current cycle"
         }
-        require(!closing.isAfter(today)) { "a statement can only be issued once it has closed ($closing is after $today)" }
+        // D-044: the closing date has to have fully ended. Issuing on the closing date itself is
+        // refused, because that day's entries are still arriving and the frozen figure would be
+        // taken before the date it claims to close.
+        require(closing.isBefore(today)) {
+            "a statement can only be issued after its closing date has ended ($closing has not ended as of $today)"
+        }
         require(repo.loadIssuedStatement(accountId, closing) == null) {
             "statement $closing for $accountId is already issued and its cycle is frozen"
         }

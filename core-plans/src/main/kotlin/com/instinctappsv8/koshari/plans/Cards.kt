@@ -37,6 +37,16 @@ object CardCycle {
      * closed. [statementClosingFor] gives the closing of the period a date falls in, which
      * is still in the future until the closing day arrives.
      */
+    /**
+     * D-044: the most recent closing date that has fully ended. The closing day itself is never
+     * returned: on that day this is the previous cycle's closing date, because a statement may
+     * only be issued once its closing date is behind the user, not on the morning of it.
+     */
+    fun closingBefore(date: LocalDate, closingDay: Int): LocalDate {
+        val candidate = closingOnOrBefore(date, closingDay)
+        return if (candidate == date) closingOnOrBefore(date.minusDays(1), closingDay) else candidate
+    }
+
     fun closingOnOrBefore(date: LocalDate, closingDay: Int): LocalDate {
         val next = statementClosingFor(date, closingDay)
         return if (next <= date) next else previousClosing(next, closingDay)

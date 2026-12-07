@@ -14,6 +14,7 @@
     <string name="statement_due_weekend_note">تاريخ الاستحقاق يقع في عطلة نهاية الأسبوع. يُعرض كما ورد في كشفك تمامًا.</string>
     <string name="statement_frozen_note">هذا الكشف صادر. دورته وتاريخ استحقاقه ثابتان ولا يتغيران إذا عُدِّلت أيام دورة البطاقة لاحقًا.</string>
     <string name="statement_draft_note">مسودة. راجع الكشف ثم أصدره لتثبيت دورته وتاريخ استحقاقه.</string>
+    <string name="statement_closes_today">يُقفل هذا الكشف اليوم. يمكن إصداره بدءًا من %1$s، بعد انتهاء يوم الإقفال بالكامل.</string>
     <string name="statement_issue_action">أصدر الكشف</string>
     <string name="settle_action">سدد البطاقة</string>
     <string name="settle_title">سداد هذه البطاقة</string>
