@@ -322,6 +322,10 @@
     <string name="detail_period_last_month">Last month</string>
     <string name="detail_period_this_year">This year</string>
     <string name="detail_period_all">All</string>
+    <string name="detail_linked_title">Linked to this account</string>
+    <string name="detail_linked_debt">Debt with %1$s</string>
+    <string name="detail_linked_instalment">Instalment plan</string>
+    <string name="detail_linked_loan">Loan</string>
     <string name="detail_closing_balance">Balance at the end</string>
     <string name="detail_net_movement_unavailable">Not available for this period</string>
     <string name="detail_net_movement">Moved in this period</string>

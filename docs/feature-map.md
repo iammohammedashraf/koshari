@@ -2,19 +2,23 @@
 
 As of `main` at `d446d08` (7 December 2026), plus the rows later changes touch: F-081 is recorded as
 IN, which is its class in the pack; F-028 is recorded as Done by the change that re-read it, with the
-surface and the tests it names; and this change re-reads F-011, F-029 and F-030. The counts below are
-the counts of the rows in this file. Nothing is inferred from a roadmap, a commit message or an
-intention.
+surface and the tests it names; and the change that corrected this map's stale rows re-read F-011,
+F-029 and F-030. The counts below are the counts of the rows in this file. Nothing is inferred from a
+roadmap, a commit message or an intention.
 
-**Which tree each re-read row was checked against.** This change checked F-011, F-029 and F-030
-against `de02830` (7 December 2026), which is the tree the earlier version of this header named. F-028
-was re-read by the change that recorded it Done, against the tree it merged as, `c7f69bc`. F-060 and
-F-062 were read during the debts journey A1 recorded below. Every other row is as of `d446d08`.
+**Which tree each re-read row was checked against.** The change that corrected the stale rows checked
+F-011, F-029 and F-030 against `de02830` (7 December 2026), which is the tree the earlier version of
+this header named. F-028 was re-read by the change that recorded it Done, against the tree it merged
+as, `c7f69bc`. F-060 and F-062 were read during the debts journey A1 recorded below. Every other row
+is as of `d446d08`.
 
-**Which rows were read against that tree, and which were not.** This change re-read three rows
-against the pack's own acceptance items: F-011, F-029 and F-030. Two more, F-060 and F-062, were read
-during the debts journey A1 recorded under "What this map does not do" below, and F-028 was re-read by
-the change that records it as Done. The other 63 rows carry the status they were given when the map
+**Which rows were read against that tree, and which were not.** Five rows were re-read against the
+pack's own acceptance items: F-011, F-029 and F-030 by the change that corrected the stale rows, and
+F-060 and F-062 during the debts journey A1 recorded under "What this map does not do" below; F-028
+was re-read by the change that records it as Done. This change re-reads F-011 again, because it adds
+the linked section that row said was missing, and it cites two files it adds (`domain/LinkedItems.kt`
+and its test) and the lines of `ui/AccountDetailScreen.kt` it changes; those citations resolve in this
+change's head and not in `de02830`. The other 63 rows carry the status they were given when the map
 was first written against `d446d08` and have not been re-read since. Those rows are not claimed
 current: where one of them says a piece of the app does not exist, that is a statement about
 `d446d08` and not about this tree. The counts below are the counts of the rows in this file.
@@ -49,7 +53,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-006 | Exclude account from totals / from bank total | IN | Not started | No exclusion flag in Account, Model.kt:14; no reference in Ledger totals, Ledger.kt:505 | - | Needs a flag, migration and every total to honour it. | none stated |
 | F-007 | Savings account target, yield, lock-until | IN | Not started | SAVINGS and DEPOSIT kinds exist, Model.kt:12; no target/yield/lock fields | - | Informational fields only; needs model, migration and form. | none stated |
 | F-009 | Reconcile account or card balance against a real figure | IN* | Done | ReconcileAccount UseCases.kt:351; the form and its rules, ui/ReconcileFlow.kt; the screen, ui/ReconcileScreen.kt | UseCasesTest.kt, ReconcileFlowTest.kt | none. The entry point is in scope through P-19, which is in the approved acceptance register, so this closes a Slice 1 item rather than adding one to D-025's list. | none stated |
-| F-011 | Account detail: period strip, filters, search, linked items | IN | Partial | The screen and its read side: ui/AccountDetailScreen.kt (period chips :133, search field :141, filter chips :149, rows :179), ui/AccountDetailView.kt (HistoryPeriod :23, RowFilter :52, build :122, the search's own rule :173), ui/AccountDetailState.kt:33 (the ledger is read only when the account or the refresh key changes, so the period, the filter and the search narrow a snapshot already loaded and never trigger a read; AccountDetailStateTest.kt covers that sequential case), ui/AccountDetailPresentation.kt | AccountDetailViewBuilderTest.kt, AccountDetailStateTest.kt, AccountDetailPresentationTest.kt | **Linked items are missing.** The period strip, a type filter and a search are present: the strip is this month, last month, this year or all; the filter is spending, income, transfers or adjustments; the search matches the counterpart's name and the note, case-insensitively, within one account. Nothing on the screen connects the account to the records that hang off it, so its card statements, instalment plans, debts, recurring series and goals have no surface here. The previous version of this row was wrong in both directions: it said the feature had not started, and that the query layer it depends on did not exist. | none stated |
+| F-011 | Account detail: period strip, filters, search, linked items | IN | Partial | The screen and its read side: ui/AccountDetailScreen.kt (period chips :176, search field :186, filter chips :201, rows :234, and the linked section below the balance card at :151 and :153, added by this change), ui/AccountDetailView.kt (HistoryPeriod :23, RowFilter :52, build :122, the search's own rule :173), ui/AccountDetailState.kt:33 (the ledger is read only when the account or the refresh key changes, so the period, the filter and the search narrow a snapshot already loaded and never trigger a read; AccountDetailStateTest.kt covers that sequential case), ui/AccountDetailPresentation.kt; linked items, domain/LinkedItems.kt (added by this change: ListLinkedItems, the kinds it can enumerate and why it cannot enumerate the others) | AccountDetailViewBuilderTest.kt, AccountDetailStateTest.kt, AccountDetailPresentationTest.kt, ListLinkedItemsTest.kt (added by this change) | **Linked items are partial.** The period strip, a type filter and a search are present: this month, last month, this year or all; spending, income, transfers or adjustments; the counterpart's name and the note, case-insensitive, within one account. The linked section names what is attached to the account and the figure each record stands at, for the three kinds the repository can enumerate: debts tracked on the account, instalment plans whose pay-later account it is, and loans held on it. Goals, Gam3ya, recurring series and card statements are not surfaced: goals have no stored link to read, Gam3ya and recurring series have no repository reader at all, and card statements have a reader for one statement by account and closing date (LedgerRepository.loadIssuedStatement) but no account-wide enumeration, so all four are named as missing rather than implied present. The earlier version of this row said the feature had not started and that the query layer it depends on did not exist; both were false at the commit it named. | none stated |
 | F-012 | Net worth with history chart and snapshots | IN* | Partial | NetWorthHistory UseCases.kt:415; Ledger.netWorth Ledger.kt:505; snapshot issuing Ledger.kt:176 | NetWorth tests in LedgerTest.kt | No chart, no snapshot screen. | none stated |
 | F-020 | Income and expense entry with date, note, category, account | IN | Done | AddExpense UseCases.kt:48; AddIncome UseCases.kt:66; Posting.kt; the form and its rules, ui/EntryFlow.kt; the screen, ui/EntryScreen.kt; inline category creation from the form (D-030); last used account remembered, settings/AppSettings.kt, settings/SettingsStore.kt | EntryFlowTest.kt, EntryScreenTest.kt, UseCasesTest.kt; both locales rendered in EntryScreenTest.kt | none. Amount entry is the plain amount field; F-021's keypad replaces it later without changing these rules. | none stated |
 | F-021 | Numeric keypad with an expression evaluator (12+30*2) | IN | Not started | No evaluator in main; AmountInput.kt handles plain amount entry only | - | Needs the evaluator in core-money with tests, then the keypad UI. | none stated |
