@@ -143,10 +143,11 @@ and `actions/cache` v5.1.0, `actions/setup-java` v5.7.0, `gradle/actions/setup-g
 `actions/upload-artifact` v5.0.0 and `reactivecircus/android-emulator-runner` v2.36.0, which has no
 newer major. The v4 actions were the ones still running on Node 20.
 
-`ci.yml` also runs one job set per workflow and ref: a new push to a pull request cancels the run it
-supersedes, and a push to `main` is never cancelled, because a cancelled run there would leave a
-merged head with no checks. Workflow permissions are read-only by default; a job that needs more says
-so on itself.
+`ci.yml` runs one job set per workflow and ref. The concurrency group is the workflow name plus the
+ref, so two pull requests never share a group and a new push to a pull request cancels the run it
+supersedes. A push to `main` is never cancelled, because a cancelled run there would leave a merged
+head with no checks. Workflow permissions are read-only by default, `contents: read`; a job that
+needs more says so on itself, which is why `docs-verify` still carries its own block.
 
 `.github/workflows/gemini-verdict-check.yml` keeps one comment on each pull request in step with the
 Gemini exact-head verdict. It is advisory: not a required check, not a merge gate, and it cannot
