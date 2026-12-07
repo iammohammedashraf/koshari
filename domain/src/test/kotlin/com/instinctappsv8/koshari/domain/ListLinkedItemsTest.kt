@@ -151,8 +151,8 @@ class ListLinkedItemsTest {
         val scheduledItem = ListLinkedItems(FakeRepo(loans = listOf(scheduled)))(other.id).single()
         assertEquals(egp("11000.00"), scheduledItem.figure)
         // Recognising the interest makes the commitment real, so the figure rises by the interest.
-        val recognised = scheduled.copy(rows = scheduled.rows.map { it.copy(interestRecognised = true) })
-        val recognisedItem = ListLinkedItems(FakeRepo(loans = listOf(recognised)))(other.id).single()
+        val recognisedLoan = scheduled.copy(rows = scheduled.rows.map { it.copy(interestRecognised = true) })
+        val recognisedItem = ListLinkedItems(FakeRepo(loans = listOf(recognisedLoan)))(other.id).single()
         assertEquals(egp("12200.00"), recognisedItem.figure)
     }
 
