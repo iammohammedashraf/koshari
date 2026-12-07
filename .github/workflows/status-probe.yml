@@ -1,0 +1,44 @@
+name: Status write probe
+
+# Throwaway probe. Answers one question with a real run rather than from documentation:
+# can this repository's GITHUB_TOKEN set a commit status on a pull request head? The
+# answer decides whether the verdict gate can be driven by a scheduled job that writes a
+# commit status, instead of a pull_request job that cannot re-run on a comment.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set a commit status on this pull request's head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/resp.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -d '{"state":"success","context":"status-write-probe","description":"permission probe"}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA")
+          echo "HTTP $code"
+          cat /tmp/resp.json
+          if [ "$code" != "201" ]; then
+            echo "::error::the token could not set a commit status (HTTP $code)"
+            exit 1
+          fi
+      - name: Read the statuses back for this head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses" \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print([(s["context"], s["state"], s["creator"]["login"]) for s in d])'
