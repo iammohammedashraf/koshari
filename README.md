@@ -242,3 +242,5 @@ claim authorship the record cannot support.
 
 The licence covers the software, not the name. No permission is granted to use the Koshari name or
 logo as a mark, or to imply endorsement. No trademark registration is claimed.
+
+The motion lane must run when its path filter cannot answer, so this line exists to make the workflow change carry a documentation change.
