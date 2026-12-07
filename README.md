@@ -242,3 +242,7 @@ claim authorship the record cannot support.
 
 The licence covers the software, not the name. No permission is granted to use the Koshari name or
 logo as a mark, or to imply endorsement. No trademark registration is claimed.
+
+## The verdict gate
+
+`.github/workflows/verdict-gate.yml` reports whether a pull request's head carries a verdict that names it. It is advisory: it is not in the required-check set, and nothing about it changes branch protection. `ci/gemini-verdict-check.py --gate` is the check itself, and `ci/verdict-gate-guard.sh` fails when a pull request changes the gate's own definition without a record on the base branch. See `docs/governance/verdict-gate-changes.md`.

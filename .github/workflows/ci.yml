@@ -45,6 +45,13 @@ jobs:
       # discriminate: a wrong SHA, an unapproved model or an outsider must not read as an approval.
       - name: Gemini verdict check self-test (parser, sticky comment, API failures)
         run: python3 ci/gemini-verdict-selftest.py
+      # The status this publishes is meant to become a required check (D-052), so its
+      # fail-closed matrix is proved here: the success state is reachable only from a gate
+      # that passed for the head that is still the head.
+      - name: Verdict status self-test (fail-closed matrix, workflow shape)
+        run: python3 ci/verdict-status-selftest.py
+      - name: The verdict-gate guard fails closed
+        run: bash ci/verdict-gate-guard-selftest.sh
       - name: Evidence PDF extracts present (Director cannot open PDFs)
         run: bash ci/evidence-check.sh
       # Robolectric fetches its android-all jars from Maven Central at test time, outside Gradle's
