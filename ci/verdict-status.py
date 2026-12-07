@@ -71,7 +71,22 @@ def short(sha):
     return sha[:12] if isinstance(sha, str) and len(sha) >= 12 else "unknown"
 
 
-def decide(gate_exit, gate_head, live_head):
+def open_prs_for(sha, api_fn=None):
+    """Every open pull request whose head is exactly this commit."""
+    if not isinstance(sha, str) or not SHA40.match(sha.lower()):
+        return []
+    prs = (api_fn or api)("GET", "/repos/%s/commits/%s/pulls" % (REPO, sha.lower()))
+    out = []
+    for pr in prs or []:
+        if not isinstance(pr, dict):
+            continue
+        head = ((pr or {}).get("head") or {}).get("sha")
+        if pr.get("state") == "open" and isinstance(head, str) and head.lower() == sha.lower():
+            out.append(str(pr.get("number")))
+    return out
+
+
+def decide(gate_exit, gate_head, live_head, shared_by=None):
     """(state, description), or (None, reason) when no status may be published at all.
 
     Pure, so the fail-closed matrix can be tested without a network. `live_head` is what
@@ -81,6 +96,11 @@ def decide(gate_exit, gate_head, live_head):
     if not isinstance(live_head, str) or not SHA40.match(live_head.lower()):
         return None, "the pull request head could not be read as a full commit SHA"
     live_head = live_head.lower()
+    # A commit status is attached to a SHA and carries one context, so two open pull requests that
+    # share a head would share one status: an approval on one would make the other pass without a
+    # verdict of its own. Ambiguous is not success.
+    if shared_by and len(shared_by) > 1:
+        return "failure", "head shared by #%s" % ", #".join(shared_by)
     if not isinstance(gate_exit, int) or gate_exit not in (0, 1):
         return "error", "no readable verdict for %s" % short(live_head)
     if not isinstance(gate_head, str) or not SHA40.match(gate_head.lower()):
@@ -174,13 +194,14 @@ def main(argv=None):
 
     try:
         head = live_head(args.pr)
+        shared = open_prs_for(head)
     except PublishError as e:
         # Nothing to attach a status to. Publishing nothing keeps a required check
         # blocked, which is the fail-closed direction.
         print("verdict status: NOT PUBLISHED for #%s. %s\n" % (args.pr, e))
         return 1
 
-    state, detail = decide(gate_exit, gate_head, head)
+    state, detail = decide(gate_exit, gate_head, head, shared_by=shared)
     if state is None:
         print("verdict status: NOT PUBLISHED for #%s. %s\n" % (args.pr, detail))
         return 1

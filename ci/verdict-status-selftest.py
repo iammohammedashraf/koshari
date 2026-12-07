@@ -68,6 +68,15 @@ check("an unreadable pull request head publishes nothing",
       pub.decide(0, GOOD, None)[0] is None)
 check("a pull request head that is not a full SHA publishes nothing",
       pub.decide(0, GOOD, "abc1234")[0] is None)
+# A status lives on a SHA with one context, so two open pull requests on one head would share it.
+check("a head shared by two open pull requests is a failure, not a success",
+      pub.decide(0, GOOD, GOOD, shared_by=["186", "188"])[0] == "failure")
+check("the shared-head failure names both pull requests",
+      all(x in pub.decide(0, GOOD, GOOD, shared_by=["186", "188"])[1] for x in ("186", "188")))
+check("one pull request on the head is the normal case",
+      pub.decide(0, GOOD, GOOD, shared_by=["186"])[0] == "success")
+check("no pull request on the head does not make it ambiguous",
+      pub.decide(0, GOOD, GOOD, shared_by=[])[0] == "success")
 check("an uppercase verified head is the same commit",
       pub.decide(0, GOOD.upper(), GOOD)[0] == "success")
 check("an uppercase live head is the same commit",
@@ -96,12 +105,14 @@ except pub.PublishError:
 # --------------------------------------------------------------------------- #
 # 2. main(): what actually reaches the API
 # --------------------------------------------------------------------------- #
-def run_main(argv, pulls_result, post_error=None):
+def run_main(argv, pulls_result, post_error=None, extra_api=None):
     calls = []
 
     def fake_api(method, path, payload=None):
         calls.append((method, path, payload))
-        if path.startswith("/repos/") and "/pulls/" in path:
+        if extra_api is not None and "/commits/" in path:
+            return extra_api(method, path, payload)
+        if path.startswith("/repos/") and "/pulls/" in path and "/commits/" not in path:
             if isinstance(pulls_result, Exception):
                 raise pulls_result
             return pulls_result
@@ -153,6 +164,16 @@ with tempfile.TemporaryDirectory() as tmp:
           posts and posts[0][1].endswith("/statuses/" + GOOD))
 
     write_head(GOOD)
+    code, calls, text = run_main(
+        ["--pr", "182", "--gate-exit", "0", "--head-file", head_file],
+        {"head": {"sha": GOOD}},
+        extra_api=lambda method, path, payload=None: [
+            {"number": 182, "state": "open", "head": {"sha": GOOD}},
+            {"number": 189, "state": "open", "head": {"sha": GOOD}}])
+    posts = [c for c in calls if c[0] == "POST"]
+    check("a passing gate on a head shared by two pull requests publishes failure",
+          posts and posts[0][2].get("state") == "failure")
+
     code, calls, text = run_main(
         ["--pr", "182", "--gate-exit", "1", "--head-file", head_file],
         {"head": {"sha": GOOD}})
@@ -306,6 +327,13 @@ finally:
 # --------------------------------------------------------------------------- #
 def prs(items):
     return lambda method, path, payload=None: items
+
+
+check("open_prs_for lists both pull requests on one head",
+      pub.open_prs_for(GOOD, api_fn=prs([
+          {"number": 186, "state": "open", "head": {"sha": GOOD}},
+          {"number": 188, "state": "open", "head": {"sha": GOOD}},
+          {"number": 190, "state": "closed", "head": {"sha": GOOD}}])) == ["186", "188"])
 
 
 check("a push on an open pull request's head resolves to it",
