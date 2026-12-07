@@ -45,6 +45,8 @@ jobs:
       # discriminate: a wrong SHA, an unapproved model or an outsider must not read as an approval.
       - name: Gemini verdict check self-test (parser, sticky comment, API failures)
         run: python3 ci/gemini-verdict-selftest.py
+      - name: The verdict-gate guard fails closed
+        run: bash ci/verdict-gate-guard-selftest.sh
       - name: Evidence PDF extracts present (Director cannot open PDFs)
         run: bash ci/evidence-check.sh
       # Robolectric fetches its android-all jars from Maven Central at test time, outside Gradle's

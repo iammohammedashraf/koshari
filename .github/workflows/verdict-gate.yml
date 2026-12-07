@@ -24,11 +24,17 @@ name: Verdict gate
 #
 # What that costs, and what is done about it: with this trigger the workflow definition
 # comes from the pull request's merge ref, so a pull request could weaken the job that
-# judges it. The second job fails when this workflow, the script it runs or the guard
-# itself differs from the base branch, unless the base branch already records the change
-# in docs/governance/verdict-gate-changes.md. That is not airtight and does not need to
-# be: it turns weakening the gate into a red check that names the files, instead of a
-# change that passes quietly.
+# judges it, and it could alter or omit the job that checks for exactly that. The second
+# job fails when this workflow, the script it runs or the guard itself differs from the
+# base branch, unless the base branch already records the change in
+# docs/governance/verdict-gate-changes.md.
+#
+# What that is, in plain terms: detection for ordinary changes. It is not a tamper-proof
+# boundary and must not be read as one. A pull request that edits this file can remove
+# this job, so this check cannot independently secure its own execution. The
+# authoritative controls remain human review, the required CI checks, and the separate
+# authenticated verdict on the exact final head. This job exists to make an ordinary
+# change to the gate visible and red, not to make a determined one impossible.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
