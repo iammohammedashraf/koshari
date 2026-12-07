@@ -35,7 +35,14 @@ jobs:
           set -euo pipefail
           base="${{ github.event.pull_request.base.ref }}"
           git fetch --no-tags origin "+refs/heads/${base}:refs/remotes/origin/${base}"
-          git show "refs/remotes/origin/${base}:docs/governance/merge-hold-register.md" > /tmp/base-register.md
+          # The base branch may not hold a register yet, which is the one state the check reports as
+          # BOOTSTRAP. Writing an empty file in that case keeps the check's input shape constant.
+          if git cat-file -e "refs/remotes/origin/${base}:docs/governance/merge-hold-register.md" 2>/dev/null; then
+            git show "refs/remotes/origin/${base}:docs/governance/merge-hold-register.md" > /tmp/base-register.md
+          else
+            : > /tmp/base-register.md
+            echo "the base branch holds no register yet"
+          fi
           git diff --name-only "refs/remotes/origin/${base}...${{ github.event.pull_request.head.sha }}" > /tmp/changed.txt
           echo "changed paths:"
           cat /tmp/changed.txt

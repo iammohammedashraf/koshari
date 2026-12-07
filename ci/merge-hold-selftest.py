@@ -22,8 +22,8 @@ OTHER_HEAD = "89abcdef0123456789abcdef0123456789abcdef"
 
 HEADER = """# Merge hold register
 
-| Pull request | Head | Approved by | Approved at (UTC) | What was approved |
-| --- | --- | --- | --- | --- |
+| Pull request | Head | Approved by | Approved at (UTC) | Where the approval came from | What was approved |
+| --- | --- | --- | --- | --- | --- |
 """
 
 failures = []
@@ -36,7 +36,7 @@ def case(name, register_text, args, expect_code, expect_in="", expect_not_in="")
             handle.write(register_text)
         base = os.path.join(tmp, "base.md")
         with open(base, "w", encoding="utf-8") as handle:
-            handle.write(HEADER)
+            handle.write("" if args.pop("empty_base", False) else HEADER)
         files = os.path.join(tmp, "changed.txt")
         with open(files, "w", encoding="utf-8") as handle:
             handle.write("".join(line + "\n" for line in args.pop("changed", [])))
@@ -63,8 +63,15 @@ def flags(pr="189", head=HEAD):
     return ["--pr", pr, "--head", head]
 
 
-def row(pr, sha, who="the Owner, relayed by Main", when="2026-12-07T10:00:00Z", what="leave the four merges in place"):
-    return "| %s | %s | %s | %s | %s |\n" % (pr, sha, who, when, what)
+def row(
+    pr,
+    sha,
+    who="the Owner, relayed by Main",
+    when="2026-12-07T10:00:00Z",
+    source="Main message, Telegram 6291xxxxxx",
+    what="leave the four merges in place",
+):
+    return "| %s | %s | %s | %s | %s | %s |\n" % (pr, sha, who, when, source, what)
 
 
 # The ordinary refusal: no entry at all.
@@ -108,6 +115,29 @@ case(
     {"flags": flags(), "changed": ["app/Foo.kt"]},
     1,
     expect_in="no approval entry names this pull request",
+)
+
+# Provenance is part of an entry, not decoration.
+case(
+    "an entry with no provenance is a fault",
+    HEADER + row(189, HEAD, source=""),
+    {"flags": flags(), "changed": ["app/Foo.kt"]},
+    2,
+    expect_in="it does not say where the approval came from",
+)
+case(
+    "an entry with no approver is a fault",
+    HEADER + row(189, HEAD, who=""),
+    {"flags": flags(), "changed": ["app/Foo.kt"]},
+    2,
+    expect_in="it does not name who approved",
+)
+case(
+    "the pass prints the whole row, including where the approval came from",
+    HEADER + row(189, HEAD, source="Main message, Telegram 6291xxxxxx"),
+    {"flags": flags(), "changed": ["app/Foo.kt"]},
+    0,
+    expect_in="came from:    Main message, Telegram 6291xxxxxx",
 )
 
 # A typo must not read as approval.
@@ -172,6 +202,22 @@ case(
     {"flags": flags(), "changed": []},
     1,
     expect_in="MERGE HOLD: REFUSED",
+)
+
+# Bootstrap: the change that creates the register cannot cite itself, and says so.
+case(
+    "a head that creates the register on a base that has none is reported as bootstrap",
+    HEADER,
+    {"flags": flags(), "changed": [REGISTER, "ci/merge-hold-check.py"], "empty_base": True},
+    0,
+    expect_in="MERGE HOLD: BOOTSTRAP",
+)
+case(
+    "no register on either side is a fault",
+    "",
+    {"flags": flags(), "changed": [REGISTER], "empty_base": True},
+    2,
+    expect_in="MERGE HOLD: ERROR",
 )
 
 # Append-only: an approval cannot be laundered by rewriting or removing what stood in the way.

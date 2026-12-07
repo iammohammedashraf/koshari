@@ -34,7 +34,9 @@ import sys
 
 REGISTER = "docs/governance/merge-hold-register.md"
 SHA40 = re.compile(r"^[0-9a-fA-F]{40}$")
-ROW = re.compile(r"^\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*(.*?)\s*\|\s*$")
+ROW = re.compile(
+    r"^\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*(.*?)\s*\|\s*$"
+)
 PR_CELL = re.compile(r"^[0-9]+$")
 
 
@@ -60,17 +62,19 @@ def read_entries(path):
         match = ROW.match(line)
         if not match:
             continue
-        pr, sha, approved_by, approved_at, what = match.groups()
+        pr, sha, approved_by, approved_at, provenance, what = match.groups()
         if not PR_CELL.match(pr):
             # Header, separator, or prose table: not an entry.
             continue
         entries.append(
             {
                 "line": number,
+                "raw": line,
                 "pr": int(pr),
                 "sha": sha.lower(),
                 "by": approved_by,
                 "at": approved_at,
+                "from": provenance,
                 "what": what,
             }
         )
@@ -78,8 +82,22 @@ def read_entries(path):
 
 
 def malformed(entries):
-    """Entry-shaped rows whose SHA is not a full commit id. A typo must not read as approval."""
-    return [e for e in entries if not SHA40.match(e["sha"])]
+    """Entry-shaped rows that cannot be an approval.
+
+    A row is malformed when its head is not a full commit id, or when it does not say where the
+    approval came from. Both are faults rather than refusals: a typo must not read as approval, and
+    "approved by the Owner" with no message id, decision or comment behind it is an assertion
+    rather than an entry. The row is reported by line so the person reading it can fix it.
+    """
+    broken = []
+    for entry in entries:
+        if not SHA40.match(entry["sha"]):
+            broken.append((entry["line"], "its head is not a full 40-character commit id"))
+        elif not entry["from"].strip():
+            broken.append((entry["line"], "it does not say where the approval came from"))
+        elif not entry["by"].strip():
+            broken.append((entry["line"], "it does not name who approved"))
+    return broken
 
 
 def append_only_problem(base_path, head_path):
@@ -122,11 +140,27 @@ def main(argv):
     broken = malformed(entries)
     if broken:
         raise CheckError(
-            "the register has %d entry row(s) whose head is not a full 40-character commit id: line(s) %s"
-            % (len(broken), ", ".join(str(e["line"]) for e in broken))
+            "the register has %d row(s) that cannot be an approval: %s"
+            % (len(broken), "; ".join("line %d, %s" % (line, why) for line, why in broken))
         )
 
-    if args.base_register:
+    # The base branch is given the register by the workflow, always, even when it does not hold
+    # one. An empty base register is the one state that cannot be approved by an entry: the change
+    # that creates the register cannot cite itself, because the row would have to name the commit
+    # that contains the row. That state ends the moment the register exists, since the register is
+    # append-only and deleting it is refused below, so it cannot be reached twice.
+    if args.base_register is not None:
+        base_exists = os.path.isfile(args.base_register) and open(args.base_register, encoding="utf-8").read().strip()
+        if not base_exists:
+            if not os.path.isfile(args.register) or not open(args.register, encoding="utf-8").read().strip():
+                raise CheckError("neither the base branch nor this head holds a register, so nothing can be checked")
+            print("MERGE HOLD: BOOTSTRAP (the base branch holds no register yet)")
+            print("  pull request: %d" % pr)
+            print("  head:         %s" % head)
+            print("  this change creates %s, and no entry can name the commit that contains it." % args.register)
+            print("  Every pull request after this one needs an entry naming its own head, because a")
+            print("  register that exists is append-only and cannot be removed to reach this state again.")
+            return 0
         problem = append_only_problem(args.base_register, args.register)
         if problem:
             raise CheckError("%s (%s)" % (problem, args.register))
@@ -134,11 +168,17 @@ def main(argv):
     # An entry approves one pull request at one head, and nothing else.
     for entry in entries:
         if entry["pr"] == pr and entry["sha"] == head:
+            # The whole row is printed, not a summary of it. At merge time the approval has to be
+            # visible: who it names, when, where it came from and what it approved.
             print("MERGE HOLD: OK")
             print("  pull request: %d" % pr)
             print("  head:         %s" % head)
-            print("  entry:        line %d, approved by %s at %s" % (entry["line"], entry["by"], entry["at"]))
-            print("  what was approved: %s" % entry["what"])
+            print("  entry:        line %d" % entry["line"])
+            print("  row:          %s" % entry["raw"].strip())
+            print("  approved by:  %s" % entry["by"])
+            print("  approved at:  %s" % entry["at"])
+            print("  came from:    %s" % entry["from"])
+            print("  approved:     %s" % entry["what"])
             return 0
 
     # The register update itself. Narrow on purpose: nothing but the register, and only appended.

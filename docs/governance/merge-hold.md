@@ -45,9 +45,27 @@ the register and anything else is not exempt and needs an entry naming its own h
 rule is checked against the base branch on every run, so an approval cannot be laundered by rewriting
 or deleting the entry that stood in the way.
 
-## What this does not do
+## What this control does, and what it does not do
 
-It does not replace the verdict gate or the independent review, and it does not decide whether an
-approval was properly given. It answers one question only: does a written approval naming this exact
-head exist. Whether the approval behind an entry was the Owner's to give is a question for the entry's
-own text, which quotes what was said and who said it.
+It is worth being exact about this, because the exemption above is a forge path. A pull request that
+only appends to the register merges without an approval entry, so anything able to open and merge that
+pull request can write its own entry and then merge the head that entry names. The work runs inside one
+human identity, so no check in this repository can tell his approval from an assertion that claims to
+be one. Nothing here closes that, and a check that pretended to would be lying.
+
+What it does do, and what it is for:
+
+- **An accidental merge after a context loss becomes impossible.** This is the failure that happened.
+  The rule lived in a conversation, a compaction dropped it, and four pull requests went through. A
+  required check that reads the repository cannot be forgotten the way a conversation can.
+- **A deliberate merge becomes a named, dated, append-only row that a person can audit.** Writing it
+  is a separate, visible act, it names the head, and it cannot be edited or removed afterwards.
+
+What it does not do:
+
+- **It does not prove the Owner approved anything.** It proves a row exists that says so. Whether the
+  approval behind a row was his to give is a question for the row's provenance, which names the
+  message, decision or comment it rests on, and for the person reading it.
+- It does not replace the verdict gate or the independent review, and it does not decide whether an
+  approval was properly given. It answers one question only: does a written approval naming this exact
+  head exist.
