@@ -78,7 +78,7 @@ else
 fi
 
 # 2. Each protected file, one at a time.
-for f in .github/workflows/verdict-gate.yml ci/gemini-verdict-check.py ci/verdict-gate-guard.sh ci/gemini-verdict-selftest.py; do
+for f in .github/workflows/verdict-gate.yml .github/workflows/verdict-status.yml .github/workflows/ci.yml ci/gemini-verdict-check.py ci/gemini-verdict-selftest.py ci/verdict-gate-guard.sh ci/verdict-gate-guard-selftest.sh ci/verdict-status.py ci/verdict-status-selftest.py; do
   printf '\n# selftest touch\n' >> "$worktree/$f"
   G add -- "$f" || exit 1
   G $ident commit -q -m "selftest: touch $f" || exit 1
@@ -91,6 +91,28 @@ for f in .github/workflows/verdict-gate.yml ci/gemini-verdict-check.py ci/verdic
   fi
   G reset -q --hard "$base_sha" || exit 1
 done
+
+# 2b. The inventory itself is fixed. A silent widening or narrowing changes what the gate
+# protects, so it has to fail here and be argued for, not slip through in a diff nobody reads.
+expected_inventory=$(printf '%s\n' \
+  .github/workflows/verdict-gate.yml \
+  .github/workflows/verdict-status.yml \
+  .github/workflows/ci.yml \
+  ci/gemini-verdict-check.py \
+  ci/gemini-verdict-selftest.py \
+  ci/verdict-gate-guard.sh \
+  ci/verdict-gate-guard-selftest.sh \
+  ci/verdict-status.py \
+  ci/verdict-status-selftest.py | sort)
+got_inventory=$(sed -n '/^files=(/,/^)/p' "$worktree/ci/verdict-gate-guard.sh" \
+  | grep -oE '"[^"]+"' | tr -d '"' | sort)
+if [ "$got_inventory" = "$expected_inventory" ]; then
+  ok 'the protected inventory is exactly the expected enforcement boundary'
+else
+  printf '%s\n' 'FAIL: the protected inventory changed' > "$log"
+  diff <(printf '%s\n' "$expected_inventory") <(printf '%s\n' "$got_inventory") >> "$log" 2>&1
+  bad 'the protected inventory should be exactly the expected enforcement boundary'
+fi
 
 # 3. The same change, recorded on the base.
 printf '\n# selftest touch\n' >> "$worktree/ci/gemini-verdict-check.py"
