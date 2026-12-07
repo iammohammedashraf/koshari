@@ -95,7 +95,10 @@ fun EntryScreen(
     // before saving. It is a warning, not a rule: the second tap posts it, and the ledger would
     // have accepted the first.
     var duplicates by remember { mutableStateOf<List<LedgerEvent>>(emptyList()) }
-    var duplicateConfirmed by remember { mutableStateOf(false) }
+    // The draft the user confirmed, not a flag: a flag has to be cleared by an effect, and an
+    // effect is not ordered with the next tap. Comparing the draft makes an edited form
+    // unconfirmed the moment it changes, whatever the effect has or has not run.
+    var confirmedFor by remember { mutableStateOf<EntryForm?>(null) }
     var creatingCategory by remember { mutableStateOf(false) }
     var createCategoryRequested by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
@@ -133,13 +136,6 @@ fun EntryScreen(
         note = note,
     )
     val errors = current?.let { EntryFlow.validate(form, it) } ?: emptyList()
-
-    // Editing any part of the draft makes an earlier duplicate warning stale: it described the
-    // draft as it was, so it is withdrawn rather than left pointing at the wrong comparison.
-    LaunchedEffect(form) {
-        duplicates = emptyList()
-        duplicateConfirmed = false
-    }
 
     // D-030: the new category is created through the existing use case, then the ledger is re-read
     // so the form sees it. Everything else the user typed stays exactly as it was, and the new
@@ -302,9 +298,9 @@ fun EntryScreen(
         )
 
         // F-028: what the draft matches, named by date and amount, before anything is written.
-        if (duplicates.isNotEmpty()) {
+        if (duplicates.isNotEmpty() && confirmedFor == form) {
             Text(stringResource(R.string.entry_duplicate_warning))
-            duplicates.take(3).forEach { event ->
+            duplicates.forEach { event ->
                 Text(
                     stringResource(
                         R.string.entry_duplicate_row,
@@ -321,10 +317,11 @@ fun EntryScreen(
                 onClick = {
                     if (submitting) return@Button
                     val loaded = current
-                    val found = if (loaded == null) emptyList() else EntryFlow.possibleDuplicates(loaded, form)
-                    if (found.isNotEmpty() && !duplicateConfirmed) {
+                    val confirmed = confirmedFor == form
+                    val found = if (loaded == null || confirmed) emptyList() else EntryFlow.possibleDuplicates(loaded, form)
+                    if (found.isNotEmpty()) {
                         duplicates = found
-                        duplicateConfirmed = true
+                        confirmedFor = form
                         return@Button
                     }
                     submitting = true
@@ -333,7 +330,7 @@ fun EntryScreen(
             ) {
                 Text(
                     stringResource(
-                        if (duplicates.isNotEmpty() && duplicateConfirmed) R.string.entry_save_anyway
+                        if (duplicates.isNotEmpty() && confirmedFor == form) R.string.entry_save_anyway
                         else R.string.entry_save,
                     ),
                 )

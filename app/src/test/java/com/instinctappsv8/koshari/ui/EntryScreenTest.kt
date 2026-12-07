@@ -436,14 +436,18 @@ class EntryScreenTest {
 
     /**
      * F-028: a draft that matches an entry already recorded is not saved on the first tap. The
-     * warning names the entry it matches, the button changes to "Save anyway", and the second tap
-     * posts exactly one more entry. The first tap is the one that must not write.
+     * warning names every entry it matches by that entry's own date, the button changes to "Save
+     * anyway", and the second tap posts exactly one more entry. The first tap is the one that must
+     * not write, and a row showing the draft's date instead of the match's would fail here.
      */
     @Test
+    @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
     fun `a repeated entry warns before it is saved and saves on the second tap`() {
         val store = store()
         val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val yesterday = today.minusDays(1)
         AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
+        AddExpense(store)(cashId, "f", egp("120.00"), yesterday, Instant.parse("2026-12-04T07:00:00Z"), null)
         val saved = java.util.concurrent.atomic.AtomicInteger(0)
         show(store, onSaved = { saved.incrementAndGet() })
 
@@ -455,10 +459,17 @@ class EntryScreenTest {
             rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(0, saved.get())
-        assertEquals(1, store.load().events.count { it.kind == EventKind.EXPENSE })
+        assertEquals(2, store.load().events.count { it.kind == EventKind.EXPENSE })
+
+        // One row per match, each carrying the date of the entry it matches rather than the draft's.
+        val english = java.util.Locale("en")
+        val todayLabel = EntryFlow.dateLabel(today, english, arabicDigits = false)
+        val yesterdayLabel = EntryFlow.dateLabel(yesterday, english, arabicDigits = false)
+        assertEquals(1, rule.onAllNodes(hasText(todayLabel, substring = true)).fetchSemanticsNodes().size)
+        assertEquals(1, rule.onAllNodes(hasText(yesterdayLabel, substring = true)).fetchSemanticsNodes().size)
 
         rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
-        assertEquals(2, store.load().events.count { it.kind == EventKind.EXPENSE })
+        assertEquals(3, store.load().events.count { it.kind == EventKind.EXPENSE })
     }
 }
