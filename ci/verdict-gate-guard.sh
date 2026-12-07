@@ -41,15 +41,12 @@ PY
 git rev-parse --verify --quiet "origin/$base^{commit}" >/dev/null \
   || { echo "FAIL: the base branch origin/$base is not in this checkout, so the comparison cannot run"; exit 1; }
 
-# Bootstrap: when the base branch has none of these files at all, the gate does not
-# exist yet and this change is introducing it. That is the only case that needs no
-# record, because there is nothing on the base for a pull request to weaken.
-present=0
-for f in "${files[@]}"; do
-  if git cat-file -e "origin/$base:$f" 2>/dev/null; then present=1; fi
-done
-if [ "$present" -eq 0 ]; then
-  echo "The gate's definition does not exist on $base yet, so this change introduces it."
+# Bootstrap: the change that introduces the guard is the one case that cannot have an
+# exemption, because the record it would cite does not exist on the base yet. Keyed on
+# the guard itself, not on the other files: once the guard is on the base, every later
+# change to any of these files needs a row in the record.
+if ! git cat-file -e "origin/$base:ci/verdict-gate-guard.sh" 2>/dev/null; then
+  echo "The verdict gate does not exist on $base yet, so this change introduces it."
   exit 0
 fi
 
