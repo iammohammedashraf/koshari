@@ -1,0 +1,123 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.Debt
+import com.instinctappsv8.koshari.plans.DebtDirection
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * F-011's account detail is one scroller. The linked records sit above the history and grow with
+ * the account, so as fixed content they could take the room the history needs and leave a screen
+ * that cannot be scrolled to reach it. This proves the page scrolls as one list: with a linked
+ * section long enough to fill a short viewport, the records at the end of it and the history below
+ * are both reachable by scrolling.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AccountDetailScreenTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private fun store(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        return store
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a long linked section scrolls, and the history below it is reachable`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        repeat(20) { i ->
+            AddExpense(store)(
+                cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z").plusSeconds(i.toLong()),
+                null,
+            )
+        }
+        // The linked section is what makes the page long: twelve records, each a row of its own.
+        val repo = object : LedgerRepository by store {
+            override fun loadDebts(): List<Debt> = (1..12).map { n ->
+                Debt(
+                    id = "d$n",
+                    direction = DebtDirection.LENT,
+                    counterparty = "Person $n",
+                    trackingAccountId = cashId,
+                    principal = egp("100.00"),
+                    date = today,
+                )
+            }
+        }
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val scroller = rule.onAllNodes(hasScrollAction()).onFirst()
+        // The last linked record is below the fold on a 400dp viewport, and scrolling has to reach it.
+        scroller.performScrollToNode(hasText("Debt with Person 12"))
+        rule.onNodeWithText("Debt with Person 12").assertIsDisplayed()
+        // And the history below it is reachable in the same scroller rather than buried under it.
+        scroller.performScrollToNode(hasText("10.00", substring = true))
+        rule.waitForIdle()
+        assertTrue(
+            "the history is not reachable by scrolling the page",
+            rule.onAllNodesWithText("10.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+}
