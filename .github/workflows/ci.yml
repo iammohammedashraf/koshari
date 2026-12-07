@@ -5,6 +5,19 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+# Read-only by default. A job that needs more says so on itself, as docs-verify does.
+permissions:
+  contents: read
+
+# One run per branch. A new push to a pull request cancels the run it supersedes: a superseded head
+# has no verdict waiting on it, and leaving it to finish spends minutes on a commit nobody reads.
+# A push to main is not cancelled, because a cancelled run there leaves a merged head with no checks
+# at all.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
