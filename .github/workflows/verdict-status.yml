@@ -1,0 +1,83 @@
+name: Verdict status
+
+# D-052: the required check, published as a commit status on the pull request's exact head.
+#
+# Why this shape. The advisory `Verdict gate` job runs on `pull_request`, so its definition
+# comes from the pull request and it can only report on whatever head the push left behind.
+# This workflow runs from a comment event, so the definition that executes is always the
+# default branch's, a pull request cannot change it, and a verdict posted after a push
+# still lands on the right head.
+#
+# What it publishes. One commit status, context `verdict/gemini-approval`, on the head sha
+# the pull request has at the moment the status is written. Success only when the gate
+# exits 0 for a head that is still the head. A moved head, a failed gate, missing or
+# unreadable verdict data, an API failure or an unexpected error all publish failure or
+# error; if the pull request itself cannot be read, nothing is published, which leaves a
+# required check unsatisfied.
+#
+# Why every comment event, not only verdict-shaped ones. The gate reads the whole comment
+# history: editing or deleting a comment can remove the approval that is currently holding
+# the status green. Deciding "is this body verdict-shaped" before reading that history is
+# how a gate misses a deletion, so the run recalculates on every created, edited or deleted
+# comment on a pull request and lets the gate decide.
+#
+# This workflow changes no branch protection. The status becomes a required check only
+# after it is complete and independently verified, and that change is the Owner's to make.
+on:
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number
+        required: true
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: verdict-status-${{ github.event.issue.number || github.event.inputs.pull_request }}
+  cancel-in-progress: true
+
+jobs:
+  verdict-status:
+    if: github.event_name == 'workflow_dispatch' || github.event.issue.pull_request != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The definition and the scripts that run are the default branch's. Pull request code is
+      # never checked out, built or executed.
+      - name: Check out the default branch, never the pull request
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Decide the verdict (writes nothing)
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALLOWED_AUTHORS: iammohammedashraf
+          ALLOWED_MODELS: 'Gemini 3.5 Flash Lite|gemini-3.5-flash-lite'
+          PR_NUMBER: ${{ github.event.issue.number || github.event.inputs.pull_request }}
+        run: |
+          set +e
+          python3 ci/gemini-verdict-check.py --gate --head-file "$RUNNER_TEMP/gate-head.txt"
+          code=$?
+          set -e
+          echo "gate_exit=$code" >> "$GITHUB_OUTPUT"
+      # Runs even when the gate step failed, timed out or produced nothing: the status has to
+      # reflect the failure rather than leave the previous one standing.
+      - name: Publish the commit status for the exact head
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number || github.event.inputs.pull_request }}
+        run: |
+          python3 ci/verdict-status.py \
+            --pr "$PR_NUMBER" \
+            --gate-exit "${{ steps.gate.outputs.gate_exit }}" \
+            --head-file "$RUNNER_TEMP/gate-head.txt"
