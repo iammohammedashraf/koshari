@@ -29,7 +29,7 @@ The model line sits above `FINDINGS:` on purpose. The findings text runs from th
 
 Two verdicts on this repository were posted as plain text and read as no verdict at all until they were corrected in place (pull requests 185 and 182, 7 December 2026). The comment looked right on the page, and only the checker could tell. The fence is the difference between a verdict a person can read and a verdict the gate can use.
 
-Three things are checked before the verdict is used: that the verdict reads APPROVE, that the head in the verdict is the head being merged, character for character, and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
+Three things are checked before the verdict is used: that the verdict reads APPROVE, that the head in the verdict is the head being merged, character for character, and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again, except where the findings are demonstrably a misreading, which the section below on a rejection founded on a misreading governs. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
 
 ## The verdict comment records an answer, and who may write it
 
@@ -39,7 +39,7 @@ The block carries `Model:` as the selector that was configured for the run, beca
 
 ## A rejection founded on a misreading
 
-A rejection whose findings are demonstrably a misreading may be re-attempted once, on the same head, with a pack that removes the ambiguity the reviewer fell into and with the reason recorded on the pull request. The head does not move, and the code is not changed to please a reviewer that misread it. A second rejection from the same reviewer on the same head stops the attempt and goes to the Director, whatever its reason. The hatch exists so that a misreading costs one cycle rather than a change, and it cannot be walked through twice.
+A rejection whose findings are demonstrably a misreading may be re-attempted once, on the same head, with a pack that removes the ambiguity the reviewer fell into and with the reason recorded on the pull request. This is the one exception to the rule above that a REJECT ends the attempt, and it is Instinct's ruling of 7 December 2026 under D-051, recorded on pull request 186 at comment 7476592967. The head does not move, and the code is not changed to please a reviewer that misread it. A second rejection from the same reviewer on the same head stops the attempt and goes to the Director, whatever its reason. The hatch exists so that a misreading costs one cycle rather than a change, and it cannot be walked through twice.
 
 ## A pull request is not open until it is tracked and gated
 
@@ -115,6 +115,6 @@ The reason is a loop rather than a doubt about any particular change: an agent t
 
 ## The model line records what the answer claimed, not what served it
 
-The verdict block records the answer's own `MODEL:` line verbatim, and records the selector line separately. The two are not reconciled, and neither one is evidence of which model served the request. Over three runs on one night, on the same selector `gemini-3.5-flash-lite` and the same prompt, the answer's own line came back `gemini-2.5-pro`, then `gemini-2.5-flash`, then `claude-3-5-sonnet-20241022`: three names, one selector, and one of them a different vendor. That is the evidence for this limitation, and it is why the line is kept as a claim rather than treated as proof.
+The block records the selector line, and the answer's own `MODEL:` line is recorded separately, immediately below the block and labelled as the answer's claim. The order is not a preference: the checker reads the first `Model` line in the comment, which is the one inside the block, so an answer's line placed inside the block is read as the selector and a line naming another vendor makes the verdict INVALID. The two lines are not reconciled, and neither one is evidence of which model served the request. Over three runs on one night, on the same selector `gemini-3.5-flash-lite` and the same prompt, the answer's own line came back `gemini-2.5-pro`, then `gemini-2.5-flash`, then `claude-3-5-sonnet-20241022`: three names, one selector, and one of them a different vendor. That is the evidence for this limitation, and it is why the line is kept as a claim rather than treated as proof.
 
 What the gate rests on does not need the name to be true. It rests on an independent model having answered, on that answer approving the exact full head, and on the implementer never approving its own work. A serving-model check is not available from inside AI Studio, it is not chased here, and it is recorded as unverified rather than assumed.
