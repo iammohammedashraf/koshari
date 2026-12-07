@@ -16,6 +16,17 @@ FINDINGS: one short line per finding, or "none"
 
 The full head SHA is written into the pack before it is sent, so the verdict names the commit it judges and a short SHA is never accepted. The verdict is then posted as a comment on the pull request, quoting the three lines verbatim and naming the head again in the comment body, so the record on the PR is tied to that commit and not to the branch. Any further commit moves the head and needs a fresh review; an earlier verdict is evidence for the head it names and for nothing else.
 
+The comment carries the verdict inside a fenced code block, and the checker reads it there and nowhere else. `ci/gemini-verdict-check.py` collects the `VERDICT` and `HEAD` keys only from inside a fence, using the `FENCE` pattern near the top of that file: three backticks, an optional language word, a newline, the block, and a closing three backticks. It also requires a `Model` line naming the approved model, so a comment written as plain text parses as no verdict at all. That is classified INVALID, and an INVALID verdict is never an approval. The strictness is deliberate: a parser that also accepted loose lines would let a quoted template, or an example pasted out of this page, be read as an approval. The posted comment therefore looks like this:
+
+```text
+VERDICT: APPROVE
+HEAD: 65649e332486cb6c915872247adde3ab4dfc8c4f
+FINDINGS: none
+Model: gemini-3.5-flash-lite
+```
+
+Two verdicts on this repository were posted as plain text and read as INVALID until they were corrected in place (pull requests 185 and 182, 7 December 2026). The comment looked right on the page, and only the checker could tell. The fence is the difference between a verdict a person can read and a verdict the gate can use.
+
 Three things are checked before the verdict is used: that the verdict reads APPROVE, that the head in the verdict is the head being merged, character for character, and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
 
 ## A pull request is not open until it is tracked and gated
@@ -37,6 +48,8 @@ CodeRabbit is still not the gate. Its pass is advisory, nothing it reports can b
 5. Record the finding-disposition record on the pull request and the exact reviewed head SHA: for each finding the source tool and its original severity, the head and the file or location, the scenario and the evidence that separates a confirmed defect from a speculative risk, the disposition and its reason, the fix and regression test where it was accepted, and what verified the resolution and against which head. An accepted finding is recorded as fixed once the fix is on the head that was reviewed.
 
 A finding with no disposition, evidence and reason recorded is untriaged, and the record on the pull request is not complete until it has one. A thread going out of date is not evidence that a finding was fixed: it is re-checked against the current implementation, and if it still stands it stays open in the work plan or in a linked follow-up with an explicit risk statement. A credible unresolved risk to financial correctness, transaction history, data recovery, privacy or security pauses the affected merge or work and is escalated. Apart from that pause, the triage adds no merge condition: the merge gate stays exactly as it stands, which is the required checks on the exact head and Gemini's verdict on that same head, plus, for a Step 2 pull request only, D-009's additional Step 2 conditions (the ten-section report recorded, no unresolved financial-correctness blocker, no unresolved Gemini HIGH or MEDIUM with a LOW deferrable only on a documented follow-up, any Product Owner decision resolved, and a disclosed GPT pass recorded if one was performed). Other pull requests keep the general gate (Director Entry 015, D-015). A fix moves the head, so the review against the updated head comes before the Gemini verdict is taken on that head; a verdict taken earlier names the head it judged and nothing later.
+
+A head that moves during a CodeRabbit review loses that review, so the order is push, then request, then wait. On this repository the bot drops a review in flight rather than finishing it on the older head: on pull request 186 a request answered "Head commit changed" because the head had moved, and a later request answered "Review triggered" and then never reached a terminal state because the head moved again. A push made while a review is running therefore costs a full cycle and leaves the newest head uncovered until another request is made. Everything the change needs goes in before the review is requested.
 
 ## The review diff is built from a fetched base
 
