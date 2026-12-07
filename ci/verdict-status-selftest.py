@@ -110,13 +110,19 @@ def run_main(argv, pulls_result, post_error=None, extra_api=None):
 
     def fake_api(method, path, payload=None):
         calls.append((method, path, payload))
-        if extra_api is not None and "/commits/" in path:
-            return extra_api(method, path, payload)
+        if "/commits/" in path and path.endswith("/pulls"):
+            # The shared-head lookup, which is a read. It is answered here rather than falling
+            # through to the injected POST error, because a case that means to fail the publish
+            # used to fail on this read instead and never reach the POST at all (CodeRabbit
+            # finding 4822733797 on PR 186).
+            if extra_api is not None:
+                return extra_api(method, path, payload)
+            return []
         if path.startswith("/repos/") and "/pulls/" in path and "/commits/" not in path:
             if isinstance(pulls_result, Exception):
                 raise pulls_result
             return pulls_result
-        if post_error is not None:
+        if method == "POST" and post_error is not None:
             raise post_error
         return {"id": 1, "state": (payload or {}).get("state")}
 
@@ -204,9 +210,25 @@ with tempfile.TemporaryDirectory() as tmp:
     code, calls, text = run_main(
         ["--pr", "182", "--gate-exit", "0", "--head-file", head_file],
         {"head": {"sha": GOOD}}, post_error=pub.PublishError("GitHub returned 403"))
+    posts = [c for c in calls if c[0] == "POST"]
+    check("a rejected status publish reaches the POST", bool(posts), text.strip())
     check("a rejected status publish exits 1", code == 1)
     check("a rejected status publish is reported, not swallowed",
           "NOT PUBLISHED" in text, text.strip())
+
+    # A sharing lookup that fails after the head is known must publish an error against that
+    # head. Publishing nothing leaves an earlier success standing on a head whose approval may
+    # have been withdrawn (CodeRabbit finding 4822733806 on PR 186).
+    def sharing_error(method, path, payload=None):
+        raise pub.PublishError("GitHub returned 500")
+
+    code, calls, text = run_main(
+        ["--pr", "182", "--gate-exit", "0", "--head-file", head_file],
+        {"head": {"sha": GOOD}}, extra_api=sharing_error)
+    posts = [c for c in calls if c[0] == "POST"]
+    check("a failed shared-head check publishes error on the known head",
+          bool(posts) and posts[0][2].get("state") == "error", text.strip())
+    check("a failed shared-head check exits 1", code == 1)
 
 
 # --------------------------------------------------------------------------- #
