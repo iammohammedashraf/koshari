@@ -14,6 +14,7 @@
     <string name="statement_due_weekend_note">The due date falls on a weekend. It is shown exactly as your statement states it.</string>
     <string name="statement_frozen_note">This statement has been issued. Its cycle and due date are fixed and will not change if the card\'s cycle days are changed later.</string>
     <string name="statement_draft_note">Draft. Review the statement, then issue it to fix its cycle and due date.</string>
+    <string name="statement_closes_today">This statement closes today. It can be issued from %1$s, once the closing date has fully ended.</string>
     <string name="statement_issue_action">Issue statement</string>
     <string name="settle_action">Settle card</string>
     <string name="settle_title">Settle this card</string>

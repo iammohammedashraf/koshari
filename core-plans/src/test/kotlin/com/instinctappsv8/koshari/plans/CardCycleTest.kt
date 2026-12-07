@@ -114,4 +114,13 @@ class CardCycleTest {
         // Clamping still applies at month ends: closing day 31 in February.
         assertEquals(LocalDate.of(2027, 2, 28), CardCycle.closingOnOrBefore(LocalDate.of(2027, 3, 5), 31))
     }
+
+    /** D-044: the closing date itself is never returned as a closing date that has fully ended. */
+    @Test
+    fun closingBeforeNeverReturnsTheClosingDayItself() {
+        assertEquals(LocalDate.of(2026, 12, 15), CardCycle.closingBefore(LocalDate.of(2027, 1, 15), 15))
+        assertEquals(LocalDate.of(2027, 1, 15), CardCycle.closingBefore(LocalDate.of(2027, 1, 16), 15))
+        assertEquals(LocalDate.of(2027, 1, 15), CardCycle.closingBefore(LocalDate.of(2027, 1, 20), 15))
+        assertEquals(LocalDate.of(2027, 1, 31), CardCycle.closingBefore(LocalDate.of(2027, 2, 1), 31))
+    }
 }

@@ -80,6 +80,7 @@ fun CardStatementScreen(
     var settleFromId by remember { mutableStateOf<String?>(null) }
     var settleError by remember { mutableStateOf<SettleError?>(null) }
     var settled by remember { mutableStateOf<Money?>(null) }
+    var issueFrom by remember { mutableStateOf<LocalDate?>(null) }
 
     LaunchedEffect(reloads, selectedId) {
         val loaded = withContext(Dispatchers.IO) {
@@ -89,15 +90,18 @@ fun CardStatementScreen(
             val ledger = repo.load()
             val card = accounts.firstOrNull { it.id == selectedId } ?: accounts.firstOrNull()
             if (card == null) {
-                Loaded(accounts, null, null, false, SettleFlow.fundingAccounts(ledger))
+                Loaded(accounts, null, null, false, SettleFlow.fundingAccounts(ledger), null)
             } else {
-                val closing = CardCycle.closingOnOrBefore(today, card.statementDay!!)
+                // D-044: show the most recent statement whose closing date has fully ended.
+                val closing = CardCycle.closingBefore(today, card.statementDay!!)
+                val issueFrom = closingDayIssueDate(today, card.statementDay!!)
                 Loaded(
                     accounts = accounts,
                     selectedId = card.id,
                     statement = GetCardStatement(repo)(card.id, closing, today),
                     issued = repo.loadIssuedStatement(card.id, closing) != null,
                     funding = SettleFlow.fundingAccounts(ledger),
+                    issueFrom = issueFrom,
                 )
             }
         }
@@ -106,6 +110,7 @@ fun CardStatementScreen(
         statement = loaded.statement
         issued = loaded.issued
         funding = loaded.funding
+        issueFrom = loaded.issueFrom
         loadedOnce = true
     }
 
@@ -150,6 +155,7 @@ fun CardStatementScreen(
                 // D-018: the closing date has passed, so the statement is a draft. It freezes
                 // only when the user presses Issue statement; nothing issues it on its own.
                 DraftActions(
+                    issueFrom = issueFrom,
                     onIssue = {
                         val id = current.accountId
                         val closing = current.closing
@@ -257,12 +263,33 @@ fun CardStatementScreen(
  * way a statement is frozen; there is no timer, background job or inferred approval.
  */
 @Composable
-private fun DraftActions(onIssue: () -> Unit) {
+private fun DraftActions(issueFrom: LocalDate?, onIssue: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.statement_draft_note), style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = onIssue) { Text(stringResource(R.string.statement_issue_action)) }
+        if (issueFrom != null) {
+            // D-044: the closing date has not fully ended yet, so this statement cannot be issued
+            // today. The screen says when it can be, instead of offering an action that refuses.
+            val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+            val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("d MMM yyyy", locale) }
+            Text(
+                stringResource(
+                    R.string.statement_closes_today,
+                    dateValue(dateFormat.format(issueFrom)),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            Button(onClick = onIssue) { Text(stringResource(R.string.statement_issue_action)) }
+        }
     }
 }
+
+/**
+ * D-044: the first date a statement that closes today can be issued, or null on any other day.
+ * The closing date has to have fully ended, so the answer on the closing day is the next day.
+ */
+internal fun closingDayIssueDate(today: LocalDate, statementDay: Int): LocalDate? =
+    if (CardCycle.closingOnOrBefore(today, statementDay) == today) today.plusDays(1) else null
 
 /** One load of the screen's data, produced off the main thread. */
 private data class Loaded(
@@ -271,6 +298,8 @@ private data class Loaded(
     val statement: CardStatement?,
     val issued: Boolean,
     val funding: List<Account>,
+    /** Set when today is the closing date: the first date the statement can be issued. */
+    val issueFrom: LocalDate?,
 )
 
 @Composable
