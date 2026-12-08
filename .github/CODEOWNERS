@@ -8,8 +8,8 @@
 # The approval attests that the Gemini verdict for the exact head and the required
 # checks are present. It does not judge the code, and it does not replace the verdict.
 #
-# Recorded in decisions.md D-054 and in docs/inbox/director.md Entry 038, both of which land
-# in pull request 213, which merges before this file can take effect.
+# Recorded in decisions.md D-054, which lands in pull request 213 before this file can take
+# effect.
 #
 # GitHub assigns a Code Owner only to an account that holds explicit write access to the
 # repository. The Owner grants @reviewagent1 that access before branch protection requires
