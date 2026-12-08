@@ -114,6 +114,21 @@ A verdict that names this head but not this scope reads as `STALE SCOPE`, with t
 named, and the gate fails on it. The status comment shows the live base and the three values the
 latest verdict names, so a reader about to merge sees both sides without opening the comment.
 
+A verdict whose base cannot be placed on the base branch, because the lookup failed or ran out of
+its budget, is a third thing and reads as `UNVERIFIED`. It is not `STALE SCOPE`: a failed request
+proves nothing about the verdict, and treating it as proof let a later rejection be dropped while
+an older approval stayed current (issue 233). `UNVERIFIED` takes precedence over every other
+state, so no approval is shown while a verdict at this head cannot be placed. Lookups are made
+only for verdicts written by an author who may write them, once per distinct base, and at most
+six requests or sixty seconds per recalculation; what the budget does not cover is `UNVERIFIED`.
+
+The status comment is a freshness indicator and nothing more. A target branch that moves does not
+move the head, so nothing recalculates it, and it can read CURRENT APPROVAL for a scope the live
+base no longer produces. The merger therefore recomputes the live scope immediately before
+merging, with `python3 ci/gemini-verdict-check.py --print-scope --pr <number>`, compares `BASE`,
+`MERGE-BASE` and `DIFF-SHA256` with the verdict, and stops on a mismatch or on a scope that
+cannot be read. It never relies on the status comment alone (D-054).
+
 What the identity does not do, stated plainly. It binds the change set the verdict names, not the
 bytes pasted into the chat: it shows that a verdict was written against this change set and no
 other, and it does not show that the reviewer read every line of it. A change set of 300 files or

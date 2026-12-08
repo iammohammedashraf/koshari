@@ -57,6 +57,7 @@ import os
 import re
 import socket
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -86,6 +87,12 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # One comparison reports at most 300 files and does not say when it truncated, so a change
 # set at that size has no identity this script can stand behind. It fails closed instead.
 MAX_DIFF_FILES = 300
+# The ancestry of a base a verdict names costs one API request, and a comment can name any base.
+# Only verdicts that could decide the status are looked up, each distinct base once, within this
+# many requests and this many seconds. What is not looked up is not established, and a status
+# that depends on something not established is UNVERIFIED (issue 233).
+MAX_ANCESTRY_LOOKUPS = 6
+ANCESTRY_BUDGET_SECONDS = 60
 
 
 # --------------------------------------------------------------------------- #
@@ -383,18 +390,42 @@ def read_scope(pr, api_fn=None):
             "diff_sha": diff_identity(scoped), "ancestors": {}}
 
 
-def live_scope(pr, comments, api_fn=None):
-    """read_scope, plus whether each base a verdict names is on the base branch."""
+def live_scope(pr, comments, api_fn=None, clock=None):
+    """read_scope, plus whether each base a verdict names is on the base branch.
+
+    A base is looked up only for a verdict that could decide the status: written by an author
+    who may write verdicts, and complete and naming this head. Each distinct base is looked up
+    once, within MAX_ANCESTRY_LOOKUPS requests and ANCESTRY_BUDGET_SECONDS. A lookup that fails,
+    or that the budget does not allow, records None: not established. None is never read as
+    "not on the branch", because that would let a rejection be dropped as stale on the strength
+    of a failed request and leave an older approval standing (issue 233).
+    """
     live = read_scope(pr, api_fn=api_fn)
+    head_sha = ((pr.get("head") or {}).get("sha") or "").lower()
+    now = clock or time.monotonic
+    deadline = now() + ANCESTRY_BUDGET_SECONDS
+    lookups = 0
     for c in comments or []:
-        p = parse(c.get("body") or "")
-        base = (p or {}).get("base")
-        if not base or base in live["ancestors"]:
+        body = c.get("body") or ""
+        author = ((c.get("user") or {}).get("login") or "").lower()
+        if author not in ALLOWED_AUTHORS or (STICKY_MARKER in body and author == STICKY_AUTHOR):
             continue
+        p = parse(body)
+        if p is None or classify(p, head_sha)[0] != "CURRENT":
+            continue
+        base = p["base"]
+        if base in live["ancestors"]:
+            continue
+        if base.lower() == live["base"].lower():
+            live["ancestors"][base] = True
+            continue
+        if lookups >= MAX_ANCESTRY_LOOKUPS or now() >= deadline:
+            live["ancestors"][base] = None
+            continue
+        lookups += 1
         try:
             live["ancestors"][base] = base_on_branch(base, live["base"], api_fn=api_fn)
         except ApiError:
-            # Unreadable is not established, and not established is not current.
             live["ancestors"][base] = None
     return live
 
@@ -408,7 +439,14 @@ def scope_problem(c, live):
     """
     if live is None:
         return None
-    if live["ancestors"].get(c["base"]) is not True:
+    on_branch = live["ancestors"].get(c["base"])
+    if on_branch is None:
+        # Not established is not the same as established to be wrong. A verdict whose base could
+        # not be placed is neither current nor shown stale, and the status that depends on it
+        # cannot be decided: decide() reports UNVERIFIED instead of letting another verdict win.
+        return "UNVERIFIED", ("whether the base it names (%s) is on the base branch could not "
+                              "be established" % short(c["base"]))
+    if on_branch is not True:
         return "STALE SCOPE", ("the base it names (%s) is not on the base branch"
                                % short(c["base"]))
     if c["merge_base"] != live["merge_base"]:
@@ -464,6 +502,11 @@ def evaluate(comments, head_sha, live=None):
 
 
 def decide(candidates):
+    # A verdict at this head whose scope could not be established comes first: whichever way it
+    # would have gone, a status that ignored it could show an older approval as current.
+    unverified = [c for c in candidates if c["state"] == "UNVERIFIED"]
+    if unverified:
+        return "UNVERIFIED", unverified[-1]["reason"], None
     current = [c for c in candidates if c["state"] == "CURRENT"]
     if current:
         latest = current[-1]
