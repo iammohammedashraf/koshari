@@ -321,6 +321,9 @@ class AccountDetailScreenTest {
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
         val pending = CountDownLatch(1)
         val blockReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
