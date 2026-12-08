@@ -180,7 +180,8 @@ and its Current head and Checked rows read the same way. A fresh conversation co
 against the head the pull request actually has. It reads that head and its complete comment
 history,
 and edits a single comment of its own rather than posting a new one each time. It reports CURRENT
-APPROVAL, CURRENT REJECTION, STALE, CONFLICT, INCOMPLETE, INVALID, PENDING or UNVERIFIED, and it
+APPROVAL, CURRENT REJECTION, STALE, STALE SCOPE, CONFLICT, INCOMPLETE, INVALID, PENDING or
+UNVERIFIED, and it
 reports UNVERIFIED when it cannot read the history rather than implying a verdict it did not see.
 It fails closed. A read that times out, is cut short, or stops at the 1,000-comment pagination limit
 means the history cannot be established, and the check then publishes UNVERIFIED and overwrites the
@@ -190,9 +191,31 @@ saying that any earlier one is no longer asserted. Only a failure to write the c
 with the run summary carrying the failure and nothing on the pull request changed, because there is
 then nowhere left to say it. The authorised transcriber is also the repository owner and the pull
 request author, so the allowlist establishes who may post a verdict, not that Gemini produced it.
+A verdict names more than the head. The fenced block carries `HEAD`, `BASE`, `MERGE-BASE` and
+`DIFF-SHA256`, and the checker recomputes the last three from the live base on every run: `BASE`
+has to be a commit the base branch contains, `MERGE-BASE` has to be the merge base of the live base
+and the head, and `DIFF-SHA256` has to be the identity of the change set between those two commits,
+which is a SHA-256 over each file's name, status, added and removed line counts, blob sha and
+previous name, sorted by name. A verdict that names this head but not this scope reads as `STALE
+SCOPE`, with the divergence named, and the gate fails on it. That is what makes the base-scope
+check in `docs/governance/review-procedure.md` auditable rather than asserted: before it, the
+parser read `VERDICT` and `HEAD` and nothing else, so a verdict could be shown to name a commit and
+could not be shown to have been written against a base at all (issue 208, the Director's ruling of
+8 December 2026, comment 7526617734). `python3 ci/gemini-verdict-check.py --print-scope --pr
+<number>` prints the three lines for a pack, from the same code that validates them, so the two
+cannot drift. What the identity does not prove: that the text pasted into the review chat was that
+diff. It binds the change set the verdict names, not the paste. And a change set at the
+comparison's 300-file cap has no identity this can establish, because one comparison reports at
+most 300 files and does not say when it truncated, so the gate fails closed there rather than
+digesting a partial list. The cost, stated rather than hidden: a verdict posted before this change
+names no scope, so it reads as `INCOMPLETE` and every open pull request needs a fresh review under
+the new form.
+
 `ci/gemini-verdict-selftest.py` runs in the `verify` job and proves the parser against the two real
 PR 90 verdict comments, the sticky comment's creation, update, recreation and duplicate collapse, the
-stale and conflict transitions, concurrent runs, the pagination limits, the API failure paths, the
+the scope matrix (a base off the branch, a moved merge base, a changed change set, a missing
+scope line, and an ancestry that could not be read), the gate's scope handling and its failure when
+the scope cannot be read at all, the stale and conflict transitions, concurrent runs, the pagination limits, the API failure paths, the
 transport failures that used to escape (`IncompleteRead`, a socket timeout, a reset connection, a
 body cut short without an exception), and the transition from an existing CURRENT APPROVAL to
 UNVERIFIED in each of those cases. It also asserts the workflow's security boundary from the

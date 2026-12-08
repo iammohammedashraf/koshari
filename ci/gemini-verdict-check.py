@@ -22,9 +22,35 @@ Security boundary, held by the workflow and by this script:
     workflow already has, so an earlier approval is never left standing as if it
     still applied. Nothing here reports a verdict it did not read.
 
+What the verdict has to name, and what that is checked against
+
+A verdict used to name one thing: the head commit. A verdict belongs to a commit, and a
+pull request's scope is not its head alone. The same head reviewed against a different
+base, or against a base that has since been rewritten, is a different change. So the
+block carries the scope too, and every field is checked against what the pull request
+says now:
+
+  * HEAD         the full 40-character head, as before.
+  * BASE         the commit the pull request's target branch was at when the pack was
+                 built. It has to be a commit the base branch still contains.
+  * MERGE-BASE   the merge base of BASE and HEAD, which is what the diff was built from.
+                 It has to equal the merge base of the live base and the head.
+  * DIFF-SHA256  the identity of the change set the reviewer read (see diff_identity).
+                 It has to equal the identity recomputed from the live base and head.
+
+The last two are what make the base scope auditable rather than asserted: both are
+recomputed here from the live base, so a verdict written against another base, another
+merge base or another change set is not current, whatever its head says. BASE is allowed
+to be older than the base branch tip, because an unrelated commit on the base does not
+change what was reviewed; it is not allowed to be a commit the branch does not contain.
+
+What this does not prove: that the text pasted into the review chat was the diff this
+identity describes. The identity binds the change set the verdict names, not the paste.
+
 Run locally with the same environment the workflow supplies, or through
 ci/gemini-verdict-selftest.py, which exercises it against a fake GitHub.
 """
+import hashlib
 import http.client
 import json
 import os
@@ -52,9 +78,14 @@ PAGE_SIZE = 100
 FINDINGS_LIMIT = 800
 
 FENCE = re.compile(r"```[A-Za-z0-9_+-]*\r?\n(.*?)```", re.S)
-KEYLINE = re.compile(r"^[ \t>*_#-]*\**\s*(VERDICT|HEAD|FINDINGS)\s*\**\s*:\s*(.*)$", re.I | re.M)
+KEYLINE = re.compile(r"^[ \t>*_#-]*\**\s*(VERDICT|HEAD|BASE|MERGE-BASE|MERGE BASE|"
+                     r"DIFF-SHA256|DIFF SHA256|FINDINGS)\s*\**\s*:\s*(.*)$", re.I | re.M)
 MODELLINE = re.compile(r"^[ \t>*_#-]*\**\s*Model\s*\**\s*:\s*(.+)$", re.I | re.M)
 SHA40 = re.compile(r"^[0-9a-fA-F]{40}$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# One comparison reports at most 300 files and does not say when it truncated, so a change
+# set at that size has no identity this script can stand behind. It fails closed instead.
+MAX_DIFF_FILES = 300
 
 
 # --------------------------------------------------------------------------- #
@@ -144,14 +175,15 @@ def parse(body):
     body = body or ""
     block = None
     for m in FENCE.finditer(body):
-        keys = {k.upper(): v.strip() for k, v in KEYLINE.findall(m.group(1))}
+        keys = {k.upper().replace(" ", "-"): v.strip() for k, v in KEYLINE.findall(m.group(1))}
         if "VERDICT" in keys and "HEAD" in keys:
             block = (m, keys)
             break
     if block is None:
         return None
     m, keys = block
-    out = {"verdict": None, "head": None, "findings": None, "model": None, "model_id": None}
+    out = {"verdict": None, "head": None, "base": None, "merge_base": None,
+           "diff_sha": None, "findings": None, "model": None, "model_id": None}
 
     inner = m.group(1).replace("\r\n", "\n")
     fm = re.search(r"^[ \t>*_#-]*\**\s*FINDINGS\s*\**\s*:\s*(.*)$", inner, re.I | re.M)
@@ -171,6 +203,17 @@ def parse(body):
     h = (keys.get("HEAD") or "").strip().strip("`")
     if SHA40.match(h):
         out["head"] = h.lower()
+    b = (keys.get("BASE") or "").strip().strip("`")
+    if SHA40.match(b):
+        out["base"] = b.lower()
+    mb = (keys.get("MERGE-BASE") or "").strip().strip("`")
+    if SHA40.match(mb):
+        out["merge_base"] = mb.lower()
+    d = (keys.get("DIFF-SHA256") or "").strip().strip("`").lower()
+    if d.startswith("sha256:"):
+        d = d[len("sha256:"):]
+    if SHA256.match(d):
+        out["diff_sha"] = d
     return out
 
 
@@ -237,6 +280,15 @@ def classify(c, head_sha):
         return "INVALID", "verdict word is not APPROVE or REJECT"
     if c["head"] is None:
         return "INCOMPLETE", "HEAD is not a full 40-character SHA"
+    # A verdict that names no base, merge base or diff identity says nothing about the scope
+    # it was written against, so it cannot be read as current. Verdicts posted before these
+    # fields existed land here: evidence for the head they name, and for nothing else.
+    if c["base"] is None:
+        return "INCOMPLETE", "no BASE line naming the target base commit"
+    if c["merge_base"] is None:
+        return "INCOMPLETE", "no MERGE-BASE line naming the commit the diff was built from"
+    if c["diff_sha"] is None:
+        return "INCOMPLETE", "no DIFF-SHA256 line naming the change set the reviewer read"
     if c["findings"] is None:
         return "INCOMPLETE", "no FINDINGS section"
     if not c["model"]:
@@ -246,8 +298,135 @@ def classify(c, head_sha):
     return ("CURRENT" if c["head"] == head_sha else "STALE"), None
 
 
-def evaluate(comments, head_sha):
-    """Classify every comment, then decide the status of the pull request."""
+# --------------------------------------------------------------------------- #
+# The scope a verdict was written against
+# --------------------------------------------------------------------------- #
+def short(sha):
+    """A commit SHA cut to the length a status description and a comment table can hold."""
+    return sha[:12] if isinstance(sha, str) and len(sha) >= 12 else (sha or "unknown")
+
+
+def diff_identity(comparison):
+    """The identity of one change set: a SHA-256 over the files it touches.
+
+    `comparison` is GitHub's compare response for the merge base to the head, so its
+    files are the diff the reviewer was given. Each file contributes its name, its
+    status, its line counts, its blob sha and the name it had before a rename, sorted by
+    name, so two comparisons of the same change agree byte for byte and any change to the
+    set changes the digest.
+
+    What it identifies is the change set, not the bytes pasted into the review chat. That
+    is the honest limit: it shows the verdict was written against this change set and no
+    other, and it does not show the reviewer read every line of it.
+
+    A comparison reports at most 300 files and does not say when it truncated, so a change
+    set at that size has no identity this function can stand behind: it raises rather than
+    returning a digest over a list it cannot know is whole.
+    """
+    files = comparison.get("files")
+    if files is None:
+        files = []
+    if not isinstance(files, list):
+        raise CheckError("the comparison's file list was not a list")
+    if len(files) >= MAX_DIFF_FILES:
+        raise CheckError("the change set has at least %d files, which is more than one "
+                         "comparison reports, so its identity cannot be established"
+                         % MAX_DIFF_FILES)
+    rows = []
+    for f in sorted(files, key=lambda x: ((x.get("filename") or ""),
+                                          (x.get("previous_filename") or ""))):
+        rows.append("\0".join([
+            f.get("filename") or "",
+            f.get("status") or "",
+            str(f.get("additions")) if f.get("additions") is not None else "",
+            str(f.get("deletions")) if f.get("deletions") is not None else "",
+            f.get("sha") or "",
+            f.get("previous_filename") or "",
+        ]))
+    return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
+
+
+def base_on_branch(base, live_base, api_fn=None):
+    """Whether `base` is on the base branch's history as it stands at `live_base`.
+
+    An unrelated commit landing on the base branch does not change what a review covered,
+    so the base a verdict names is allowed to be older than the tip. It is not allowed to
+    be a commit the branch does not contain: that is a force-push, a rebase, or a verdict
+    written against another branch, and none of them describes this pull request's scope.
+    """
+    if not SHA40.match(base or "") or not SHA40.match(live_base or ""):
+        return False
+    if base.lower() == live_base.lower():
+        return True
+    cmp = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, base, live_base))
+    return cmp.get("status") in ("ahead", "identical")
+
+
+def read_scope(pr, api_fn=None):
+    """The base, merge base and diff identity the pull request has now.
+
+    Raises CheckError when any of them cannot be established. A scope that cannot be read
+    is not a scope that matches.
+    """
+    head = ((pr.get("head") or {}).get("sha") or "").lower()
+    base = ((pr.get("base") or {}).get("sha") or "").lower()
+    if not SHA40.match(head):
+        raise CheckError("the pull request's head could not be read as a full commit SHA")
+    if not SHA40.match(base):
+        raise CheckError("the pull request's base could not be read as a full commit SHA")
+    cmp = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, base, head))
+    merge_base = ((cmp.get("merge_base_commit") or {}).get("sha") or "").lower()
+    if not SHA40.match(merge_base):
+        raise CheckError("the merge base of the base and the head could not be read")
+    scoped = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, merge_base, head))
+    return {"base": base, "merge_base": merge_base,
+            "diff_sha": diff_identity(scoped), "ancestors": {}}
+
+
+def live_scope(pr, comments, api_fn=None):
+    """read_scope, plus whether each base a verdict names is on the base branch."""
+    live = read_scope(pr, api_fn=api_fn)
+    for c in comments or []:
+        p = parse(c.get("body") or "")
+        base = (p or {}).get("base")
+        if not base or base in live["ancestors"]:
+            continue
+        try:
+            live["ancestors"][base] = base_on_branch(base, live["base"], api_fn=api_fn)
+        except ApiError:
+            # Unreadable is not established, and not established is not current.
+            live["ancestors"][base] = None
+    return live
+
+
+def scope_problem(c, live):
+    """(state, reason) when the verdict's recorded scope is not the live scope, else None.
+
+    Pure, so the matrix is testable without a network. `live` is what the pull request and
+    its base say now: the base tip, the merge base of that base and the head, the identity
+    of that change set, and for each base a verdict names whether it is on the branch.
+    """
+    if live is None:
+        return None
+    if live["ancestors"].get(c["base"]) is not True:
+        return "STALE SCOPE", ("the base it names (%s) is not on the base branch"
+                               % short(c["base"]))
+    if c["merge_base"] != live["merge_base"]:
+        return "STALE SCOPE", ("its merge base (%s) is not the merge base of the live base (%s)"
+                               % (short(c["merge_base"]), short(live["merge_base"])))
+    if c["diff_sha"] != live["diff_sha"]:
+        return "STALE SCOPE", ("the change set it names is not the change set against the "
+                               "live base")
+    return None
+
+
+def evaluate(comments, head_sha, live=None):
+    """Classify every comment, then decide the status of the pull request.
+
+    `live` is the scope the pull request has now (see read_scope). When it is supplied, a
+    verdict that names this head is also required to name this scope; without it only the
+    head is compared, which is all the parser alone can do.
+    """
     candidates = []
     for c in comments:
         body = c.get("body") or ""
@@ -258,6 +437,10 @@ def evaluate(comments, head_sha):
         if p is None:
             continue
         state, reason = classify(p, head_sha)
+        if state == "CURRENT":
+            problem = scope_problem(p, live)
+            if problem is not None:
+                state, reason = problem
         if author not in ALLOWED_AUTHORS:
             state, reason = "INVALID", "author %s is not on the allowlist" % (author or "(unknown)")
         candidates.append({
@@ -267,6 +450,9 @@ def evaluate(comments, head_sha):
             "updated": c.get("updated_at") or "",
             "verdict": p["verdict"],
             "head": p["head"],
+            "base": p["base"],
+            "merge_base": p["merge_base"],
+            "diff_sha": p["diff_sha"],
             "findings": p["findings"],
             "model": p["model"],
             "state": state,
@@ -290,6 +476,12 @@ def decide(candidates):
         return "CURRENT APPROVAL", "the latest valid verdict at this head is an approval", latest
     if any(c["state"] == "STALE" for c in candidates):
         return "STALE", "verdicts exist, none for the current head", None
+    scoped = [c for c in candidates if c["state"] == "STALE SCOPE"]
+    if scoped:
+        # A verdict names this head but not this scope. That is the case the base-scope check
+        # exists for, so it is reported as its own state, naming the divergence, rather than
+        # as a verdict for another head.
+        return "STALE SCOPE", scoped[-1]["reason"], None
     if candidates:
         last = candidates[-1]
         return last["state"], last["reason"], None
@@ -329,6 +521,12 @@ def sticky_body(number, pr, status, note, latest, candidates, now):
         "allow a merge. The gate is unchanged: the required CI checks plus an explicit Gemini",
         "APPROVE on the exact final head commit.",
         "",
+        "**Scope.** A verdict names the head it judged, the base it was reviewed against, the",
+        "merge base the diff was built from and the identity of that change set. Those last three",
+        "are recomputed here from the live base, so a verdict written against another base, or",
+        "against a change set the live base no longer produces, reads as STALE SCOPE rather than",
+        "as an approval for this head.",
+        "",
         "**Freshness.** This comment is recalculated on a pull request conversation comment",
         "(the `issue_comment` event): posted, edited or deleted. An inline review comment or a",
         "review submission does not trigger it. It reports the head it reads when the run executes,",
@@ -342,6 +540,7 @@ def sticky_body(number, pr, status, note, latest, candidates, now):
         "| --- | --- |",
         "| Pull request | #%d (%s) |" % (number, state),
         "| Current head | `%s` |" % head,
+        "| Current base | `%s` |" % esc(((pr.get("base") or {}).get("sha") or "-"), 40),
         "| Status | **%s**, %s |" % (status, esc(note, 160)),
     ]
     if latest:
@@ -349,6 +548,9 @@ def sticky_body(number, pr, status, note, latest, candidates, now):
                      % (esc(latest["verdict"]), esc(latest["author"], 60), esc(latest["created"], 40)))
         has_findings = findings_block(latest["findings"]) != "none"
         lines.append("| Findings | %s |" % ("present, quoted below" if has_findings else "none"))
+        lines.append("| Verdict base | `%s` |" % esc(latest.get("base") or "-", 40))
+        lines.append("| Verdict merge base | `%s` |" % esc(latest.get("merge_base") or "-", 40))
+        lines.append("| Verdict diff identity | `%s` |" % esc(latest.get("diff_sha") or "-", 64))
     if RUN_ID:
         lines.append("| Checked | %s, [run %s](%s/%s/actions/runs/%s) |"
                      % (now, esc(RUN_ID, 40), SERVER, REPO, esc(RUN_ID, 40)))
@@ -501,7 +703,10 @@ def gate(number, head_file=None):
             raise CheckError("the pull request's head could not be read as a full commit SHA.",
                              partial=comments)
         write_head_file(head_file, head_sha)
-        candidates, (status, note, latest) = evaluate(comments, head_sha)
+        # The scope is read before anything is decided. A base, merge base or diff identity
+        # that cannot be established is a failed gate, not a head that passes on its own.
+        live = live_scope(pr, comments)
+        candidates, (status, note, latest) = evaluate(comments, head_sha, live=live)
     except (ApiError, CheckError) as e:
         detail = ("GitHub returned %s." % e) if isinstance(e, ApiError) else str(e)
         write_summary("Verdict gate: FAIL for #%s. %s No verdict can be established, so the "
@@ -517,8 +722,33 @@ def gate(number, head_file=None):
     return 1
 
 
+def print_scope(number):
+    """The three scope lines a pack carries, for the pull request as it stands now.
+
+    This is how the pack gets its BASE, MERGE-BASE and DIFF-SHA256: the same functions the
+    gate validates with, so the value written into the pack and the value checked against
+    the live base cannot drift apart.
+    """
+    try:
+        pr = api("GET", "/repos/%s/pulls/%d" % (REPO, number))
+        live = read_scope(pr)
+    except (ApiError, CheckError) as e:
+        print("scope: could not be established (%s)" % (e,), file=sys.stderr)
+        return 1
+    print("BASE: %s" % live["base"])
+    print("MERGE-BASE: %s" % live["merge_base"])
+    print("DIFF-SHA256: %s" % live["diff_sha"])
+    return 0
+
+
 def main():
     number = None
+    if "--print-scope" in sys.argv[1:]:
+        raw = (arg_value("--pr") or os.environ.get("PR_NUMBER") or "").strip()
+        if not raw.isdigit() or int(raw) < 1:
+            print("scope: --print-scope needs --pr with a pull request number", file=sys.stderr)
+            return 2
+        return print_scope(int(raw))
     try:
         event_name = os.environ.get("GITHUB_EVENT_NAME", "")
         with open(os.environ["GITHUB_EVENT_PATH"]) as f:
@@ -593,7 +823,8 @@ def recalculate(number):
         raise CheckError("the pull request's head could not be read as a full commit SHA.",
                          partial=comments)
 
-    candidates, (status, note, latest) = evaluate(comments, head_sha)
+    live = live_scope(pr, comments)
+    candidates, (status, note, latest) = evaluate(comments, head_sha, live=live)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     body = sticky_body(number, pr, status, note, latest, candidates, now)
 

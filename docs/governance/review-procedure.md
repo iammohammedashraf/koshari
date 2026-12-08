@@ -6,23 +6,29 @@ Status: in force. This describes the procedure, not a ruling. The gate itself is
 
 Every pull request gets one separate authenticated verdict on its exact head, and the merge waits for it. The verdict is produced by Gemini through Google AI Studio, in the browser profile that is already signed in there (config-h), and D-027 allows another Gemini model on the same route when the preferred one is rate-limited. The `Model:` line in the verdict is the reviewer's own attestation of the selector it ran under, not proof of which model served the request, and this repository does not claim otherwise. CodeRabbit is not part of this gate.
 
-The review is one prompt in a new AI Studio chat, and it is built from two parts: a pack written for that pull request, and the unified diff from the merge base of `main` and the head to the head (`git diff $(git merge-base origin/main <head>) <head>`). The merge base rather than `origin/main..<head>`, because a two-dot range against a `main` that has moved shows those later commits as reverse changes and can read as deletions that the merge would not make. The pack says what the repository is, what the change claims, which constraints it must respect, what to judge, and the exact answer form. The claims are the substance: each one is a sentence the reviewer can check against the diff, so a claim that is not true in the code is the finding. The diff is pasted after the pack, split into parts when it is long, into the chat's input box, and sent once.
+The review is one prompt in a new AI Studio chat, and it is built from two parts: a pack written for that pull request, and the unified diff from the merge base of the pull request's own target base branch and the head to the head. The base is the branch the pull request names, read from the pull request (`base.ref`), and never assumed to be `main`: `main` is the default branch, and a pull request into any other branch is reviewed against that branch. It is fetched first, and the diff is `git diff $(git merge-base origin/<base-ref> <head>) <head>`. The merge base rather than `origin/<base-ref>..<head>`, because a two-dot range against a base that has moved shows those later commits as reverse changes and can read as deletions that the merge would not make. The pack says what the repository is, what the change claims, which constraints it must respect, what to judge, and the exact answer form. The claims are the substance: each one is a sentence the reviewer can check against the diff, so a claim that is not true in the code is the finding. The diff is pasted after the pack, split into parts when it is long, into the chat's input box, and sent once.
 
 The answer form is fixed and is the only thing accepted:
 
 ```
 VERDICT: APPROVE or REJECT
 HEAD: <the full 40-character head SHA, copied from the pack>
+BASE: <the full 40-character base commit, copied from the pack>
+MERGE-BASE: <the full 40-character merge base, copied from the pack>
+DIFF-SHA256: <the identity of the change set, copied from the pack>
 FINDINGS: one short line per finding, or "none"
 ```
 
-The full head SHA is written into the pack before it is sent, so the verdict names the commit it judges and a short SHA is never accepted. The verdict is then posted as a comment on the pull request, quoting the three lines verbatim and naming the head again in the comment body, so the record on the PR is tied to that commit and not to the branch. Any further commit moves the head and needs a fresh review; an earlier verdict is evidence for the head it names and for nothing else.
+The full head SHA is written into the pack before it is sent, so the verdict names the commit it judges and a short SHA is never accepted. The base, the merge base and the diff identity go into the pack the same way, printed by `python3 ci/gemini-verdict-check.py --print-scope --pr <number>` for the pull request as it stands. That is the same code the gate validates with, so the value written into the pack and the value checked against the live base cannot drift apart. The verdict is then posted as a comment on the pull request, quoting the three lines verbatim and naming the head again in the comment body, so the record on the PR is tied to that commit and not to the branch. Any further commit moves the head and needs a fresh review; an earlier verdict is evidence for the head it names and for nothing else.
 
 The comment carries the verdict inside a fenced code block, and the checker reads it there and nowhere else. `ci/gemini-verdict-check.py` collects the `VERDICT` and `HEAD` keys only from inside a fence, using the `FENCE` pattern near the top of that file: three backticks, an optional language word, a newline, the block, and a closing three backticks. It also requires a `Model` line naming the approved model, so a comment written as plain text parses as no verdict at all. It is dropped before classification: it can never be read as an approval, and it does not appear as an INVALID verdict either, because it is not a verdict. What it does not do is block anything, so a plain-text verdict looks like a verdict on the page and leaves the pull request with none. The strictness is deliberate: a parser that also accepted loose lines would let a quoted template, or an example pasted out of this page, be read as an approval. The posted comment therefore looks like this:
 
 ```text
 VERDICT: APPROVE
 HEAD: 65649e332486cb6c915872247adde3ab4dfc8c4f
+BASE: ab86f809fb105beacfa9d2132ee27bb52426f77f
+MERGE-BASE: 7c73632c2d4a1f3e5b6c7d8e9f0a1b2c3d4e5f60
+DIFF-SHA256: 9f2c0b7a1d3e4f5061728394a5b6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e
 Model: gemini-3.5-flash-lite
 FINDINGS: none
 ```
@@ -31,7 +37,7 @@ The model line sits above `FINDINGS:` on purpose. The findings text runs from th
 
 Two verdicts on this repository were posted as plain text and read as no verdict at all until they were corrected in place (pull requests 185 and 182, 7 December 2026). The comment looked right on the page, and only the checker could tell. The fence is the difference between a verdict a person can read and a verdict the gate can use.
 
-Three things are checked before the verdict is used: that the verdict reads APPROVE, that the head in the verdict is the head being merged, character for character, and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again, except where the findings are demonstrably a misreading, which the section below on a rejection founded on a misreading governs. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
+Six things are checked before the verdict is used: that the verdict reads APPROVE; that the head in the verdict is the head being merged, character for character; that the base it names is a commit the base branch contains; that the merge base it names is the merge base of the live base and that head; that the diff identity it names is the identity of the change set between those two commits; and that every required check on that head is green. A REJECT, or a verdict naming any other commit, ends the attempt: the change is amended and reviewed again, except where the findings are demonstrably a misreading, which the section below on a rejection founded on a misreading governs. The merge is then pinned to that head, and the changed files are read back from `main` afterwards.
 
 ## The verdict comment records an answer, and who may write it
 
@@ -77,7 +83,47 @@ A head that moves during a CodeRabbit review loses that review, so the order is 
 
 ## The review diff is built from a fetched base
 
-Before the pack and the diff are assembled, the repository is fetched, and the diff is built against the base as it stands after that fetch, never against a local `origin/main` that may be behind. A stale base shows changes that are already on `main` and can hide changes that were removed, so the reviewer would be judging a tree that is not the one being merged. This closes CodeRabbit finding 4813952623 on PR 104, a major finding that the procedure never required a fetch before building the diff.
+Before the pack and the diff are assembled, the repository is fetched, and the diff is built against the pull request's target base branch as it stands after that fetch: never against a local `origin/main` that may be behind, and never against `main` when the pull request targets another branch. A stale base shows changes that are already on `main` and can hide changes that were removed, so the reviewer would be judging a tree that is not the one being merged. This closes CodeRabbit finding 4813952623 on PR 104, a major finding that the procedure never required a fetch before building the diff.
+
+## The verdict names the change it was written against
+
+A head SHA is not a scope. The same commit reviewed against a different base, or against a base
+that has since been rewritten, is a different change. Until 8 December 2026 the verdict recorded
+only the head: `ci/gemini-verdict-check.py` read `VERDICT` and `HEAD` and nothing else, so a
+verdict could be shown to name a commit and could not be shown to have been written against a base
+at all. The Director's ruling on issue 208 (comment 7526617734, 8 December 2026) required the
+parser to record and validate the base, the merge base and the diff identity before the manual
+base-scope check could be called auditable.
+
+The block carries three more lines, and each is checked against the pull request as it stands when
+the gate runs:
+
+- `BASE` is the commit the target branch was at when the pack was built. It has to be a commit
+  that branch still contains. An unrelated commit landing on the base afterwards does not change
+  what was reviewed, so `BASE` may be older than the tip; a commit the branch does not contain is
+  a force-push, a rebase or another branch, and the verdict is not current.
+- `MERGE-BASE` has to equal the merge base of the live base and the head. That is the commit the
+  diff was built from.
+- `DIFF-SHA256` has to equal the identity recomputed from the live base and head. The identity is
+  a SHA-256 over the change set from the merge base to the head: for each file, its name, its
+  status, its added and removed line counts, its blob sha and the name it had before a rename,
+  sorted by name. It is computed by `ci/gemini-verdict-check.py`, which is also what validates it,
+  so there is one implementation rather than two that can disagree.
+
+A verdict that names this head but not this scope reads as `STALE SCOPE`, with the divergence
+named, and the gate fails on it. The status comment shows the live base and the three values the
+latest verdict names, so a reader about to merge sees both sides without opening the comment.
+
+What the identity does not do, stated plainly. It binds the change set the verdict names, not the
+bytes pasted into the chat: it shows that a verdict was written against this change set and no
+other, and it does not show that the reviewer read every line of it. A change set of 300 files or
+more has no identity this can establish, because one comparison reports at most 300 files and does
+not say when it truncated, so the gate fails closed there rather than digesting a partial list.
+
+The cost, which is real. A verdict posted before this change names no scope, so it reads as
+`INCOMPLETE` rather than as an approval, and every open pull request needs a fresh review under
+the new form. The alternative was to keep accepting a verdict that cannot be shown to describe the
+change in front of the merger, which is the defect the ruling is about.
 
 ## The status comment reports a moment, not the live head
 

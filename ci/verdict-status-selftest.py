@@ -129,10 +129,20 @@ except pub.PublishError:
 # --------------------------------------------------------------------------- #
 # 2. A fake GitHub: pull requests, their comments, and the statuses on a head
 # --------------------------------------------------------------------------- #
+SCOPE_BASE = "ab86f809fb105beacfa9d2132ee27bb52426f77f"
+SCOPE_MERGE_BASE = "7c73632c2d4a1f3e5b6c7d8e9f0a1b2c3d4e5f60"
+SCOPE_DIFF = "9f2c0b7a1d3e4f5061728394a5b6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e"
+
+
 def verdict_comment(head, verdict="APPROVE", cid=1, author="iammohammedashraf",
                     model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio"):
-    body = ("## Gemini verdict - head `%s`\n\n```\nVERDICT: %s\nHEAD: %s\nFINDINGS: none\n```\n\n"
-            "- Model: %s, 8 December 2026, 10:00 local.\n" % (head, verdict, head, model))
+    # The block carries the scope as well as the head. These fixtures are read by the checker's
+    # parser, which refuses a verdict that names no base, merge base or diff identity, so a
+    # fixture without them would test the parser's rejection instead of the publisher.
+    body = ("## Gemini verdict - head `%s`\n\n```\nVERDICT: %s\nHEAD: %s\n"
+            "BASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\nFINDINGS: none\n```\n\n"
+            "- Model: %s, 8 December 2026, 10:00 local.\n"
+            % (head, verdict, head, SCOPE_BASE, SCOPE_MERGE_BASE, SCOPE_DIFF, model))
     return {"id": cid, "body": body, "user": {"login": author},
             "created_at": "2026-12-08T08:00:00Z", "updated_at": "2026-12-08T08:00:00Z",
             "html_url": ""}
