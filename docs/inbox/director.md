@@ -1019,3 +1019,49 @@ The previously approved strict main-branch protection and no-bypass boundary rem
 - Reference: Owner's conversation on 7 December 2026; the external research was separately delivered by the Owner to Instinct. No message IDs or decision packet were supplied in this conversation.
 - Scope: documentation and execution direction only. This entry itself changes no application code, workflow, repository setting, third-party permission, account, subscription or credential.
 - Merge boundary: because this entry changes documents that describe agent permissions and responsibilities, D-040 applies. It must stop for Instinct's decision before merge; it also retains the required CI and exact-head Gemini review. No self-merge by the author of this entry.
+
+### Amendment, 2026-12-08: reviewer and approver are separate roles
+
+Authority: the Director's ruling on issue 208, comment 7509972000, and Mohamed's decision of 8 December 2026, relayed through Main at 09:52, that the matter stays with the Director and that the Director account is the approver.
+
+This amends sections 4 and 5. Both said Gemini is the sole approved reviewer, which did not distinguish reviewing code from approving a merge, so a required Code Owner approval would have contradicted them as written.
+
+Section 4, where it reads "Gemini remains the sole approved reviewer and its exact-final-head verdict remains mandatory", is superseded by:
+
+> Gemini remains the sole reviewer of code, and its verdict on the exact final head remains mandatory. The Director's GitHub account is the sole required approver. It approves a pull request only after verifying that the verdict on that exact head and the required checks are present, and its approval attests to their presence without judging the code. Review and approval are separate roles, and neither substitutes for the other.
+
+Section 5, where it reads "Gemini remains the only mandatory reviewer", is superseded by:
+
+> Gemini remains the only mandatory reviewer of code. The required approval described in section 4 is the only mandatory approval, and it is given on that reviewer's verdict rather than in place of it.
+
+The closing section says this entry does not authorise a change to branch protection. The Owner has now authorised one specific change, the code-owner requirement recorded in D-054, and that sentence continues to bar every other change to branch protection, rulesets, visibility, licensing, spending and credentials.
+
+What this amendment does not do: it does not make the Director a reviewer of code, it does not let an approval stand without a verdict on the exact head, and it adds no paid service, account, application or credential.
+
+## Entry 038 — 2026-12-08 — Code Owner approval as the merge boundary, and what recalculation is
+
+The Director's final ruling on issue 208 (comment 7509972000) names a mechanism available to this public repository on a personal account: an individual Code Owner named in `CODEOWNERS`, with branch protection requiring Code Owner approval. The Owner has decided that the matter stays with the Director and that the Director account is the approver. This entry records the ruling and the shape it takes here.
+
+### What the boundary is
+
+- `.github/CODEOWNERS` on `main` names the Director's account as the owner of every path. The last matching pattern wins and a catch-all pattern covers the file itself, so one line owns everything, and a pull request cannot delete the file without an approval from the very account the file names.
+- Branch protection on `main` then requires a pull request, one approving review, review from Code Owners, dismissal of stale approvals when a commit is pushed, and approval of the most recent push, with the protections applied to administrators and no bypass.
+- The Director approves a pull request only after verifying the Gemini verdict on that exact head and the required checks on that same head. The approval attests to their presence. It does not judge the code, and it does not replace the verdict.
+
+### Why this and not the alternatives
+
+A commit status belongs to a commit rather than to a pull request, so a success written for one pull request can be inherited by a later one at the same head. Event-driven recalculation narrows that window and cannot close it, because a window remains a window. The merge queue that would close it is not offered to a repository owned by a personal account, and an organisation transfer is not required now that this mechanism exists. A GitHub App as the sole required approver remains unavailable here, because the repository cannot require one selected App identity.
+
+### What this entry does not authorise
+
+It authorises no organisation transfer, no merge queue, no GitHub App, no new account, credential or paid service, and no change to the repository's ownership or visibility. The protection change itself is the Owner's action. `verdict/gemini-approval` stays advisory. The recalculation work in PR 210 is hygiene underneath this boundary and is not presented as the boundary.
+
+### Verification before issue 208 closes
+
+Issue 208 stays open until the boundary exists on `main` and has been verified on throwaway pull requests: the same head with the same base, the same head with a different base, a stale approval after the head or base moves, and an unapproved pull request that stays unmergeable.
+
+### Authority and record boundary
+
+- Authorizing role: the Director (issue 208, comment 7509972000, 8 December 2026) and the Owner's decision of 8 December 2026 relayed through Main.
+- Scope: documentation only. This entry changes no repository setting, no workflow, no permission, no account and no credential.
+- Merge boundary: D-040 applies to documents describing agent permissions and responsibilities, so this stops for Instinct's decision before merge, retains the required CI and the exact-head Gemini verdict, and is not self-merged by its author.
