@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +51,21 @@ import kotlinx.coroutines.withContext
  * begins and ends are the ledger's, and what a row says is [AccountDetailViewBuilder]. This draws
  * what those produce, in the user's language.
  */
+/**
+ * The page scroller's test handle, carrying the number of history rows the screen decided to draw.
+ *
+ * The page is one lazy list, so a row below the fold is in the data before it is in the
+ * composition. A test cannot find such a row until it scrolls, and it cannot scroll until the list
+ * holds the rows, so it has to be able to tell "not drawn yet" from "drawn with these rows". The
+ * count says which state the screen is in, and a screen that drew no rows, or the wrong number of
+ * them, changes it.
+ */
+internal object AccountDetailTags {
+    const val historyPrefix = "account-detail-history-list"
+
+    fun historyList(rows: Int): String = "$historyPrefix:$rows"
+}
+
 @Composable
 fun AccountDetailScreen(
     repo: LedgerRepository,
@@ -95,11 +111,13 @@ fun AccountDetailScreen(
     }
 
     val current = view
+    val drawnRows = (current?.detailList as? DetailList.Rows)?.rows?.size ?: 0
     // One scroller for the whole page. The linked records sit above the history, and as fixed
     // content they could grow until the history had no height left; as items they scroll away
     // like everything else and the list keeps whatever room the controls leave it.
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(16.dp)
+            .testTag(AccountDetailTags.historyList(drawnRows)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "title") {

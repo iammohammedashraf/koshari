@@ -146,9 +146,11 @@ before it. A run that cannot resolve a base fails instead of skipping the checks
 deletion and a reorder of an existing governance line each fail, in `decisions.md` and in
 `docs/operational-decisions.md`, as does deleting a governance file outright. The comparison is
 `ci/check-append-only.py`: the head file's first lines must match the base file, because a removed
-bullet renders as `-- ...` and a diff pattern cannot see it. `decisions.md` keeps its two written
-exceptions, a status flip to superseded and renumbering a relayed entry; the operational log has
-neither, by O-006. Run it locally with `bash ci/docs-check.sh`; without a base it skips those two
+bullet renders as `-- ...` and a diff pattern cannot see it. `decisions.md` keeps its three written
+exceptions: a status flip to superseded, renumbering a relayed entry, and the one sentence in its
+preamble that stated the numbering rule before the Owner moved allocation to Instinct, which is
+named for that sentence alone and is not a licence to edit the preamble; the operational log has
+none of them, by O-006. Run it locally with `bash ci/docs-check.sh`; without a base it skips those two
 checks and says so.
 
 Every action in both workflows is pinned by commit SHA, with the human tag in a trailing comment, so

@@ -260,6 +260,68 @@ EDITOP
 git -C "$tree" $ident commit -qam 'selftest: edit an existing operational line'
 expect 1 'an edit to an existing operational line fails' docs_check "$push_base"
 
+# 10. The named preamble exception is bound to the preamble's own line, and to nothing else.
+# The exception exists so the log's numbering sentence could be replaced once, when the Owner moved
+# allocation to Instinct. A rule that matched the sentence wherever it appeared would let anyone
+# append a copy and replace that, so the duplicate is the case that matters and it has to fail. The
+# near-miss and the deletion are here because both are one edit away from the permitted one.
+git -C "$tree" reset -q --hard "$push_base"
+# The python block exits non-zero when a case fails, so a non-zero exit is what sets fail.
+if ! python3 - "$tree/decisions.md" "$repo" <<'PREAMBLE'
+import importlib.util, os, subprocess, sys, tempfile
+head_path, repo = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("cap", os.path.join(repo, "ci/check-append-only.py"))
+cap = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cap)
+head = open(head_path, encoding="utf-8").read().split("\n")
+before, after = cap.PREAMBLE_NUMBERING_BEFORE, cap.PREAMBLE_NUMBERING_AFTER
+if after not in head:
+    print("FAIL: the log does not carry the sentence the exception names, so it cannot be tested")
+    raise SystemExit(1)
+index = head.index(after)
+base = list(head)
+base[index] = before  # the log as it stood before this change
+
+
+def check(base_lines, head_lines):
+    with tempfile.TemporaryDirectory() as work:
+        base_file = os.path.join(work, "base.md")
+        head_file = os.path.join(work, "head.md")
+        with open(base_file, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(base_lines))
+        with open(head_file, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(head_lines))
+        result = subprocess.run(
+            ["python3", os.path.join(repo, "ci/check-append-only.py"), base_file, head_file, "decisions.md", "1"],
+            capture_output=True, text=True,
+        )
+        return result.returncode
+
+
+near = list(head)
+near[index] = after.replace("Director.", "Director!")
+duplicate_base = base + [before]
+duplicate_head = duplicate_base[:-1] + [after]
+cases = [
+    ("the preamble sentence may be replaced on its own line", base, head, 0),
+    ("a one-character near-miss on that line fails", base, near, 1),
+    ("deleting the preamble sentence fails", base, [line for i, line in enumerate(head) if i != index], 1),
+    ("a copy of the sentence appended elsewhere cannot be replaced under the exception", duplicate_base, duplicate_head, 1),
+]
+failed = 0
+for description, base_lines, head_lines, want in cases:
+    got = check(base_lines, head_lines)
+    if got == want:
+        print("PASS: " + description)
+    else:
+        print("FAIL: %s (exit %d, wanted %d)" % (description, got, want))
+        failed = 1
+raise SystemExit(failed)
+PREAMBLE
+then
+  fail=1
+fi
+
 # 9. A local run without a base still works and says the checks were skipped.
 expect 0 'a local run without a base passes' \
   env -u DOCS_BASE -u DOCS_REQUIRE_BASE bash -c "cd '$tree' && bash ci/docs-check.sh"
