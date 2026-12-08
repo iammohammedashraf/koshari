@@ -95,6 +95,7 @@ done
 # 2b. The inventory itself is fixed. A silent widening or narrowing changes what the gate
 # protects, so it has to fail here and be argued for, not slip through in a diff nobody reads.
 expected_inventory=$(printf '%s\n' \
+  .github/CODEOWNERS \
   .github/workflows/verdict-gate.yml \
   .github/workflows/verdict-status.yml \
   .github/workflows/ci.yml \
