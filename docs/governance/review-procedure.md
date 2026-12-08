@@ -117,7 +117,9 @@ latest verdict names, so a reader about to merge sees both sides without opening
 A verdict whose base cannot be placed on the base branch, because the lookup failed or ran out of
 its budget, is a third thing and reads as `UNVERIFIED`. It is not `STALE SCOPE`: a failed request
 proves nothing about the verdict, and treating it as proof let a later rejection be dropped while
-an older approval stayed current (issue 233). It outranks the verdicts posted before it, so no
+an older approval stayed current (issue 233, under the Director's disposition on pull request 228 at
+comment 7527612518, relayed by Mohamed and confirmed by his instruction of 8 December 2026 that it be
+closed in pull request 234). It outranks the verdicts posted before it, so no
 approval is shown while the verdict that decides is one that cannot be placed, and a verdict posted
 after it supersedes it: a fresh `APPROVE` at the live scope clears an older one that could not be
 placed, because the older verdict is no longer the one that decides. Lookups are made
@@ -141,9 +143,9 @@ rather than an older one surviving.
 The status comment is a freshness indicator and nothing more. A target branch that moves does not
 move the head, so nothing recalculates it, and it can read CURRENT APPROVAL for a scope the live
 base no longer produces. The merger therefore recomputes the live scope immediately before
-merging, with `python3 ci/gemini-verdict-check.py --print-scope --pr <number>`, compares `BASE`,
-`MERGE-BASE` and `DIFF-SHA256` with the verdict, and stops on a mismatch or on a scope that
-cannot be read. It never relies on the status comment alone (D-054).
+merging, with `python3 ci/gemini-verdict-check.py --print-scope --pr <number>`, checks that the
+verdict's `BASE` is a commit the live base still contains, compares `MERGE-BASE` and `DIFF-SHA256`
+with the verdict, and stops on a mismatch or on a scope that cannot be read. It never relies on the status comment alone (D-054).
 
 What the identity does not do, stated plainly. It binds the change set the verdict names, not the
 bytes pasted into the chat: it shows that a verdict was written against this change set and no
