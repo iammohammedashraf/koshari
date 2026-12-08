@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -201,7 +203,13 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
+        try {
+            rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
+        } catch (missing: AssertionError) {
+            println("DIAG wanted: [$rowDate]")
+            println("DIAG tree:\n" + rule.onRoot().printToString())
+            throw missing
+        }
         rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
 }
