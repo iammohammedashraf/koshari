@@ -4,16 +4,17 @@ name: Verdict status
 #
 # Why this shape. The advisory `Verdict gate` job runs on `pull_request`, so its definition
 # comes from the pull request and it can only report on whatever head the push left behind.
-# This workflow runs from a comment event, so the definition that executes is always the
-# default branch's, a pull request cannot change it, and a verdict posted after a push
-# still lands on the right head.
+# This workflow runs from an event that carries no pull request definition, so the definition
+# that executes is always the default branch's, a pull request cannot change it, and a verdict
+# posted after a push still lands on the right head.
 #
 # What it publishes. One commit status, context `verdict/gemini-approval`, on the head sha
 # the pull request has at the moment the status is written. Success only when the gate
-# exits 0 for a head that is still the head. A moved head, a failed gate, missing or
-# unreadable verdict data, an API failure or an unexpected error all publish failure or
-# error; if the pull request itself cannot be read, nothing is published, which leaves a
-# required check unsatisfied.
+# exits 0 for a head that is still the head, and only when the pull request this run
+# evaluated is the only open pull request at that head. A moved head, a failed gate, missing
+# or unreadable verdict data, a second pull request on the same head, an API failure or an
+# unexpected error all publish failure or error; if the pull request itself cannot be read,
+# nothing is published, which leaves a required check unsatisfied.
 #
 # Why every comment event, not only verdict-shaped ones. The gate reads the whole comment
 # history: editing or deleting a comment can remove the approval that is currently holding
@@ -37,10 +38,23 @@ name: Verdict status
 # would not clear it. A push runs the same gate on the head it just pushed and republishes the
 # status, so the reused head is decided again on a fresh read. It only adds recalculation: it cannot
 # produce a success without an APPROVE naming that head.
+#
+# Why `workflow_run` on `Verdict recalc` (issue 208). A status outlives the pull request that
+# earned it: a pull request that closes leaves its success standing on the head, and a later
+# pull request at the same head could inherit it with a different reviewed scope. Opening,
+# reopening, synchronizing, marking ready, converting to draft and closing a pull request are
+# therefore recalculated too. Those events cannot run this publisher directly, because a
+# `pull_request` workflow executes the pull request's own definition, so they run the trivial
+# `Verdict recalc` workflow and this one watches it complete. That keeps every step that holds
+# `statuses: write` on the default branch's definition, with no pull request code checked out,
+# built or executed.
 on:
   issue_comment:
     types: [created, edited, deleted]
   push:
+  workflow_run:
+    workflows: ["Verdict recalc"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pull_request:
@@ -53,8 +67,13 @@ permissions:
   pull-requests: read
   statuses: write
 
+# One group per head. A push, a comment and a pull request event can all land on the same head,
+# and a run that is superseded by a later run of the same head is safe to cancel because the
+# later run decides that same head again from a fresh read. Keying on the pull request number
+# instead let a push on one pull request cancel a push on another, and a cancelled run publishes
+# nothing, so the status it should have corrected stayed standing.
 concurrency:
-  group: verdict-status-${{ github.event.issue.number || github.event.inputs.pull_request }}
+  group: verdict-status-${{ github.event.workflow_run.head_sha || github.event.issue.number || github.event.inputs.pull_request || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -72,47 +91,43 @@ jobs:
           sparse-checkout: ci
           persist-credentials: false
       # A comment and a manual run name the pull request. A push does not, so it is resolved from
-      # the commit that was pushed, and only when that commit is the pull request's current head.
-      - name: Resolve the pull request this run is about
+      # the commit that was pushed. A `workflow_run` carries the pull request it followed, and its
+      # `github.sha` is the default branch tip, which is why the head comes from the payload and is
+      # then re-read from the API before anything is published.
+      - name: Resolve the pull requests this run is about
         id: resolve
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          case "${{ github.event_name }}" in
-            issue_comment)
-              echo "pr=${{ github.event.issue.number }}" >> "$GITHUB_OUTPUT" ;;
-            workflow_dispatch)
-              echo "pr=${{ github.event.inputs.pull_request }}" >> "$GITHUB_OUTPUT" ;;
-            *)
-              echo "pr=$(python3 ci/verdict-status.py --resolve-pr "${{ github.sha }}")" >> "$GITHUB_OUTPUT" ;;
-          esac
-      - name: Nothing to publish when no open pull request carries this commit
-        if: steps.resolve.outputs.pr == ''
-        run: echo "No open pull request has this commit as its head; no status is published."
+        run: python3 ci/verdict-status.py --resolve-event >> "$GITHUB_OUTPUT"
+      - name: Nothing to publish when no pull request is involved
+        if: steps.resolve.outputs.prs == ''
+        run: echo "No pull request is involved in this event; no status is published."
       - name: Decide the verdict (writes nothing)
         id: gate
-        if: steps.resolve.outputs.pr != ''
+        if: steps.resolve.outputs.count == '1'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ALLOWED_AUTHORS: iammohammedashraf
           ALLOWED_MODELS: 'Gemini 3.5 Flash Lite|gemini-3.5-flash-lite'
-          PR_NUMBER: ${{ steps.resolve.outputs.pr }}
+          PR_NUMBER: ${{ steps.resolve.outputs.prs }}
         run: |
           set +e
           python3 ci/gemini-verdict-check.py --gate --head-file "$RUNNER_TEMP/gate-head.txt"
           code=$?
           set -e
           echo "gate_exit=$code" >> "$GITHUB_OUTPUT"
-      # Runs even when the gate step failed, timed out or produced nothing: the status has to
-      # reflect the failure rather than leave the previous one standing.
+      # Runs even when the gate step failed, timed out or was skipped: the status has to
+      # reflect the failure rather than leave the previous one standing, and a head shared by
+      # two pull requests publishes failure without any gate result at all.
       - name: Publish the commit status for the exact head
-        if: always() && steps.resolve.outputs.pr != ''
+        if: always() && steps.resolve.outputs.prs != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ steps.resolve.outputs.pr }}
+          PRS: ${{ steps.resolve.outputs.prs }}
+          EVENT_HEAD: ${{ steps.resolve.outputs.head }}
         run: |
           python3 ci/verdict-status.py \
-            --pr "$PR_NUMBER" \
+            --prs "$PRS" \
+            --head "$EVENT_HEAD" \
             --gate-exit "${{ steps.gate.outputs.gate_exit }}" \
             --head-file "$RUNNER_TEMP/gate-head.txt"

@@ -1,0 +1,40 @@
+name: Verdict recalc
+
+# The trigger the verdict status needs and cannot take directly.
+#
+# `verdict/gemini-approval` is a commit status, and a commit status belongs to a SHA, not to
+# a pull request. A status that outlives the pull request that earned it can be inherited by
+# a later pull request at the same head with a different reviewed scope, which is the defect
+# in issue 208. Closing that path needs the publisher to recalculate when a pull request is
+# opened, reopened, synchronized, marked ready, converted to draft or closed - and none of
+# those events can run the publisher directly, because a `pull_request` workflow executes the
+# pull request's own definition and must never hold status-write authority.
+#
+# So this workflow does one thing: it exists, it runs on those events, and it completes in
+# seconds. `Verdict status` watches it with `workflow_run`, which runs the default branch's
+# definition with the write token, and recalculates. Nothing here reads the event payload
+# into a command, checks anything out, or uses a token.
+#
+# Why not `workflow_run` on `ci.yml` instead: all five required contexts are jobs of `ci.yml`,
+# so it completes only after the last required check, which is after the window this exists to
+# close. Why a pull request cannot disable this to keep an inherited green: an inherited status
+# requires a byte-identical tree, so the same head SHA, so this file present and unmodified.
+# Changing it changes the tree and the SHA, and the inherited status is no longer on that head.
+# `ci/verdict-gate-guard.sh` also lists it, so a change to it is visible and red.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+
+permissions: {}
+
+jobs:
+  recalc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ask the verdict publisher to recalculate
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+          PR_ACTION: ${{ github.event.action }}
+        run: |
+          echo "Pull request $PR_NUMBER, action $PR_ACTION: recalculation requested."
