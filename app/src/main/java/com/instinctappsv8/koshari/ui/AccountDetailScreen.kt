@@ -84,6 +84,9 @@ fun AccountDetailScreen(
     // A read that has not answered is not an account with no history: until it answers the page
     // draws its title alone and the handle is not published.
     var loaded by remember { mutableStateOf(false) }
+    // Which account and refresh key the linked records in hand belong to, so the read is repeated
+    // only when it can have changed.
+    var linkedSnapshotKey by remember { mutableStateOf<String?>(null) }
     // F-011's fourth item: the records attached to this account, loaded with the same refresh key
     // as the history so a change made elsewhere is not shown stale here.
     var linked by remember { mutableStateOf<List<LinkedItem>>(emptyList()) }
@@ -96,25 +99,34 @@ fun AccountDetailScreen(
     // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
     val state = remember(repo) { AccountDetailState { repo.load() } }
 
+    // Both reads answer into one snapshot, published together. The list is built once, from what
+    // the page holds, instead of having its items changed under a measure pass that is already
+    // running: that is the state issue 217 failed in. The linked read is only repeated when the
+    // account or the refresh key changes, so a keystroke narrows the snapshot without reading
+    // again.
     LaunchedEffect(accountId, choice, filter, query, refreshKey) {
+        val snapshotKey = accountId + "#" + refreshKey
+        val rereadLinked = linkedSnapshotKey != snapshotKey
         runCatching {
             withContext(Dispatchers.IO) {
                 state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
             }
         }
-        view = state.view
-        failed = view == null
-        loaded = true
-    }
-
-    LaunchedEffect(accountId, refreshKey) {
         // Caught here rather than left to escape: a storage failure on this read must not take the
         // screen down when the history above it is already reporting the same failure recoverably.
-        val read = withContext(Dispatchers.IO) {
-            runCatching { ListLinkedItems(repo)(accountId) }
+        val items = if (rereadLinked) {
+            withContext(Dispatchers.IO) { runCatching { ListLinkedItems(repo)(accountId) } }
+        } else {
+            null
         }
-        linkedFailed = read.isFailure
-        linked = read.getOrDefault(emptyList())
+        view = state.view
+        failed = view == null
+        if (items != null) {
+            linkedFailed = items.isFailure
+            linked = items.getOrDefault(emptyList())
+            linkedSnapshotKey = snapshotKey
+        }
+        loaded = true
     }
 
     val current = view
