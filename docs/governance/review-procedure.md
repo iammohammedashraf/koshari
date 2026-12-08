@@ -114,6 +114,39 @@ A verdict that names this head but not this scope reads as `STALE SCOPE`, with t
 named, and the gate fails on it. The status comment shows the live base and the three values the
 latest verdict names, so a reader about to merge sees both sides without opening the comment.
 
+A verdict whose base cannot be placed on the base branch, because the lookup failed or ran out of
+its budget, is a third thing and reads as `UNVERIFIED`. It is not `STALE SCOPE`: a failed request
+proves nothing about the verdict, and treating it as proof let a later rejection be dropped while
+an older approval stayed current (issue 233, under the Director's disposition on pull request 228 at
+comment 7527612518, relayed by Mohamed and confirmed by his instruction of 8 December 2026 that it be
+closed in pull request 234). It outranks the verdicts posted before it, so no
+approval is shown while the verdict that decides is one that cannot be placed, and a verdict posted
+after it supersedes it: a fresh `APPROVE` at the live scope clears an older one that could not be
+placed, because the older verdict is no longer the one that decides. Lookups are made
+only for verdicts written by an author who may write them, once per distinct base, and at most
+six requests per recalculation, against a sixty-second budget. The budget bounds what counts, not
+how long a request may run: each request is given only the time the budget has left as its socket
+timeout, and an answer that arrives after the deadline is discarded rather than counted, so a
+recalculation can overrun the deadline by however long the last read keeps making progress.
+Nothing that arrives late is ever counted, and anything the budget does not cover is
+`UNVERIFIED`.
+A rejection is never looked up at all.
+
+A rejection is not placed by its scope. A `REJECT` naming this head is current whatever base,
+merge base or change set it names, and it is never dropped as `STALE SCOPE` or hidden behind an
+older approval. The asymmetry is deliberate: a rejection can only make the status more
+restrictive, so honouring one written against another base costs a fresh review, while dropping
+one leaves an approval standing that a reviewer had already withdrawn. A later `APPROVE` at the
+live scope still supersedes an earlier rejection, because that is a new verdict on this head
+rather than an older one surviving.
+
+The status comment is a freshness indicator and nothing more. A target branch that moves does not
+move the head, so nothing recalculates it, and it can read CURRENT APPROVAL for a scope the live
+base no longer produces. The merger therefore recomputes the live scope immediately before
+merging, with `python3 ci/gemini-verdict-check.py --print-scope --pr <number>`, checks that the
+verdict's `BASE` is a commit the live base still contains, compares `MERGE-BASE` and `DIFF-SHA256`
+with the verdict, and stops on a mismatch or on a scope that cannot be read. It never relies on the status comment alone (D-054).
+
 What the identity does not do, stated plainly. It binds the change set the verdict names, not the
 bytes pasted into the chat: it shows that a verdict was written against this change set and no
 other, and it does not show that the reviewer read every line of it. A change set of 300 files or

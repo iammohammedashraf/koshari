@@ -181,7 +181,8 @@ against the head the pull request actually has. It reads that head and its compl
 history,
 and edits a single comment of its own rather than posting a new one each time. It reports CURRENT
 APPROVAL, CURRENT REJECTION, STALE, STALE SCOPE, CONFLICT, INCOMPLETE, INVALID, PENDING or
-UNVERIFIED, and it
+UNVERIFIED (also when the last verdict at this head names a base that cannot be placed on the base
+branch, which outranks the verdicts before it), and it
 reports UNVERIFIED when it cannot read the history rather than implying a verdict it did not see.
 It fails closed. A read that times out, is cut short, or stops at the 1,000-comment pagination limit
 means the history cannot be established, and the check then publishes UNVERIFIED and overwrites the

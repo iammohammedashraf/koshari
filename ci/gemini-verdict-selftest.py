@@ -386,7 +386,7 @@ def parser_tests():
     check("scope: a base off the branch is STALE SCOPE", st == "STALE SCOPE", "%s %s" % (st, rs))
     st, rs = g.scope_problem(p, {"base": BASE, "merge_base": MERGE_BASE, "diff_sha": DIFF,
                                  "ancestors": {BASE: None}})
-    check("scope: an ancestry that could not be read is not current", st == "STALE SCOPE", "%s %s" % (st, rs))
+    check("scope: an ancestry that could not be read is UNVERIFIED, not stale and not current", st == "UNVERIFIED", "%s %s" % (st, rs))
     check("scope: without live data the head alone is compared",
           g.scope_problem(p, None) is None)
 
@@ -898,8 +898,142 @@ def gate_tests():
     check("gate: no verdict at all still fails", proc.returncode == 1, summary[:200])
 
 
+def ancestry_failclosed_tests():
+    """An ancestry lookup that fails must never let an approval survive (issue 233).
+
+    The sequence that used to fail open: an older approval, then a later rejection that names
+    another base whose ancestry lookup alone fails. The rejection was read as proof of a scope
+    mismatch, dropped as stale, and the older approval stayed current. No network: the
+    comparison API is a function that fails for the bases the case names.
+    """
+    G.ALLOWED_AUTHORS = ["iammohammedashraf"]
+    G.ALLOWED_MODELS = ["Gemini 3.5 Flash Lite|gemini-3.5-flash-lite"]
+    pr = {"head": {"sha": HEAD}, "base": {"sha": BASE}}
+
+    def comment(cid, body, author="iammohammedashraf"):
+        t = "2026-12-08T18:%02d:00Z" % cid
+        return {"id": cid, "body": body, "user": {"login": author}, "created_at": t,
+                "updated_at": t, "html_url": "https://example.invalid/%d" % cid}
+
+    def fake(failing=(), onbranch=True):
+        calls = []
+        timeouts = []
+
+        def api_fn(method, path, **kw):
+            calls.append(path)
+            timeouts.append(kw.get("timeout"))
+            m = re.match(r"^/repos/.*/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$", path)
+            assert m, path
+            a, b = m.group(1), m.group(2)
+            if a in failing:
+                raise G.ApiError(500, "the comparison could not be read")
+            if b == HEAD:
+                return {"merge_base_commit": {"sha": MERGE_BASE}, "files": FILES}
+            return {"status": "ahead" if onbranch else "diverged"}
+        return api_fn, calls, timeouts
+
+    def status_of(comments, **kw):
+        clock = kw.pop("clock", None)
+        api_fn, calls, timeouts = fake(**kw)
+        live = G.live_scope(pr, comments, api_fn=api_fn, clock=clock)
+        _, (status, note, latest) = G.evaluate(comments, HEAD, live=live)
+        # Only the ancestry lookups: the two comparisons that read the live scope are always made.
+        lookups = [c for c in calls if c.endswith("..." + BASE) and "/compare/" + BASE not in c]
+        status_of.timeouts = timeouts
+        return status, note, latest, lookups
+
+    approve = comment(10, verdict("APPROVE"))
+    reject_other_base = comment(20, verdict("REJECT", findings="1. reads the wrong line", base=OLD))
+
+    st, note, latest, lookups = status_of([approve, reject_other_base], failing=(OLD,))
+    check("ancestry: older approval then later rejection, rejection's ancestry unreadable: no approval survives",
+          st != "CURRENT APPROVAL", "got %s (%s)" % (st, note))
+    check("ancestry: that state is the rejection, and the rejection's base is never looked up",
+          st == "CURRENT REJECTION" and not lookups, "got %s, lookups %s" % (st, lookups))
+    st, note, latest, _ = status_of([approve, reject_other_base], failing=())
+    check("ancestry: same two verdicts with the lookup readable and the base on the branch: the rejection wins",
+          st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([approve, reject_other_base], failing=(), onbranch=False)
+    check("rejection: a rejection whose base is proven off the branch still wins over the older approval",
+          st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
+    for label, kw in (("another merge base", {"merge_base": OLD}), ("another change set", {"diff": "3" * 64}),
+                      ("another base, merge base and change set", {"base": OLD, "merge_base": OLD, "diff": "3" * 64})):
+        st, note, latest, _ = status_of([approve, comment(20, verdict("REJECT", findings="1. x", **kw))])
+        check("rejection: a rejection naming %s still wins over the older approval" % label,
+              st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([comment(20, verdict("REJECT", findings="1. x", base=OLD)),
+                                     comment(30, verdict("APPROVE"))])
+    check("rejection: a later approval at the live scope still supersedes an earlier rejection",
+          st == "CURRENT APPROVAL", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD))], failing=(OLD,))
+    check("ancestry: a single approval whose ancestry is unreadable is UNVERIFIED, not stale scope",
+          st == "UNVERIFIED", "got %s (%s)" % (st, note))
+    # Posted out of order on purpose: the selection has to follow the posting time, not the input.
+    st, note, latest, _ = status_of([comment(30, verdict("APPROVE")), comment(10, verdict("APPROVE", base=OLD))],
+                                    failing=(OLD,))
+    check("ancestry: a fresh approval at the live scope supersedes an older one whose ancestry was unreadable",
+          st == "CURRENT APPROVAL" and latest is not None and latest["id"] == 30,
+          "got %s (%s), latest %s" % (st, note, latest and latest["id"]))
+    edited_unverified = comment(10, verdict("APPROVE", base=OLD))
+    edited_unverified["updated_at"] = "2026-12-08T18:40:00Z"
+    st, note, latest, _ = status_of([edited_unverified, comment(30, verdict("APPROVE"))], failing=(OLD,))
+    check("ancestry: an unplaceable verdict edited after the latest one is a conflict, not an approval",
+          st == "CONFLICT", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([approve, comment(20, verdict("APPROVE", base=OLD))], failing=(OLD,))
+    check("ancestry: an approval whose ancestry is unreadable is UNVERIFIED when nothing later supersedes it",
+          st == "UNVERIFIED", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD)),
+                                     comment(20, verdict("REJECT", findings="1. x"))], failing=(OLD,))
+    check("ancestry: a later rejection supersedes an older approval whose ancestry was unreadable",
+          st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
+
+    # The budget bounds elapsed work as well as request starts: a lookup that comes back after the
+    # deadline is not established, so an approval it would have placed cannot be shown.
+    def ticking(step):
+        elapsed = [0.0]
+
+        def clock():
+            value = elapsed[0]
+            elapsed[0] += step
+            return value
+        return clock
+
+    st, note, latest, lookups = status_of([comment(10, verdict("APPROVE", base=OLD))], clock=ticking(35.0))
+    given = [t for t in status_of.timeouts if t is not None]
+    check("budget: each request is given only the time the budget has left",
+          bool(given) and given[0] <= 25.0, "timeouts %s" % (status_of.timeouts,))
+    check("budget: a lookup that returns after the deadline is not established",
+          st == "UNVERIFIED" and lookups, "got %s (%s), lookups %s" % (st, note, lookups))
+    st, note, latest, lookups = status_of([comment(10, verdict("APPROVE", base=OLD))], clock=ticking(1.0))
+    check("budget: a lookup inside the deadline still places the verdict",
+          st == "CURRENT APPROVAL", "got %s (%s)" % (st, note))
+
+    # A comment from an author who may not write verdicts costs no ancestry request and cannot
+    # move the status.
+    stranger = comment(30, verdict("APPROVE", base="c" * 40), author="random-contributor")
+    st, note, latest, calls = status_of([approve, stranger], failing=("c" * 40,))
+    check("ancestry: a stranger's verdict makes no ancestry request", not calls, "calls %s" % calls)
+    check("ancestry: a stranger's verdict cannot move a current approval",
+          st == "CURRENT APPROVAL", "got %s (%s)" % (st, note))
+
+    # The work a pull request's comments can cause is bounded, and running out of it fails closed.
+    limit = getattr(G, "MAX_ANCESTRY_LOOKUPS", 6)
+    many = [comment(40 + i, verdict("APPROVE", base="%040x" % (0xa0 + i))) for i in range(limit + 3)]
+    st, note, latest, calls = status_of([approve] + many)
+    check("ancestry: lookups are bounded by the budget", len(calls) <= limit,
+          "%d ancestry requests for %d distinct bases, budget %d" % (len(calls), limit + 3, limit))
+    check("ancestry: an exhausted budget fails closed", st == "UNVERIFIED", "got %s (%s)" % (st, note))
+
+    p = G.parse(verdict())
+    st_rs = G.scope_problem(p, {"base": BASE, "merge_base": MERGE_BASE, "diff_sha": DIFF,
+                                "ancestors": {}})
+    check("ancestry: a base with no recorded lookup is UNVERIFIED",
+          st_rs is not None and st_rs[0] == "UNVERIFIED", "got %s" % (st_rs,))
+
+
 def main():
     parser_tests()
+    ancestry_failclosed_tests()
     diff_identity_tests()
     sticky_tests()
     robustness_tests()

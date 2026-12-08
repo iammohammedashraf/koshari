@@ -57,6 +57,7 @@ import os
 import re
 import socket
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -86,6 +87,12 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # One comparison reports at most 300 files and does not say when it truncated, so a change
 # set at that size has no identity this script can stand behind. It fails closed instead.
 MAX_DIFF_FILES = 300
+# The ancestry of a base a verdict names costs one API request, and a comment can name any base.
+# Only verdicts that could decide the status are looked up, each distinct base once, within this
+# many requests and this many seconds. What is not looked up is not established, and a status
+# that depends on something not established is UNVERIFIED (issue 233).
+MAX_ANCESTRY_LOOKUPS = 6
+ANCESTRY_BUDGET_SECONDS = 60
 
 
 # --------------------------------------------------------------------------- #
@@ -109,7 +116,7 @@ class ApiError(Exception):
 class HistoryIncomplete(ApiError):
     """The comment history could not be read to the end, so no verdict is knowable."""
 
-def api(method, path, payload=None):
+def api(method, path, payload=None, timeout=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(API + path, data=data, method=method, headers={
         "Accept": "application/vnd.github+json",
@@ -119,7 +126,7 @@ def api(method, path, payload=None):
         "Content-Type": "application/json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as r:
+        with urllib.request.urlopen(req, timeout=timeout or REQUEST_TIMEOUT) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
         raise ApiError(e.code, e.read().decode("utf-8", "replace")[:200]) from None
@@ -346,7 +353,7 @@ def diff_identity(comparison):
     return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
 
 
-def base_on_branch(base, live_base, api_fn=None):
+def base_on_branch(base, live_base, api_fn=None, timeout=None):
     """Whether `base` is on the base branch's history as it stands at `live_base`.
 
     An unrelated commit landing on the base branch does not change what a review covered,
@@ -358,7 +365,8 @@ def base_on_branch(base, live_base, api_fn=None):
         return False
     if base.lower() == live_base.lower():
         return True
-    cmp = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, base, live_base))
+    cmp = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, base, live_base),
+                          timeout=timeout)
     return cmp.get("status") in ("ahead", "identical")
 
 
@@ -383,19 +391,53 @@ def read_scope(pr, api_fn=None):
             "diff_sha": diff_identity(scoped), "ancestors": {}}
 
 
-def live_scope(pr, comments, api_fn=None):
-    """read_scope, plus whether each base a verdict names is on the base branch."""
+def live_scope(pr, comments, api_fn=None, clock=None):
+    """read_scope, plus whether each base a verdict names is on the base branch.
+
+    A base is looked up only for a verdict that could be shown as an approval: written by an
+    author who may write verdicts, complete, naming this head, and not a rejection (a rejection
+    is honoured whatever its scope, see evaluate). Each distinct base is looked up
+    once, within MAX_ANCESTRY_LOOKUPS requests and ANCESTRY_BUDGET_SECONDS. A lookup that fails,
+    or that the budget does not allow, records None: not established. None is never read as
+    "not on the branch", because that would let a rejection be dropped as stale on the strength
+    of a failed request and leave an older approval standing (issue 233).
+    """
     live = read_scope(pr, api_fn=api_fn)
+    head_sha = ((pr.get("head") or {}).get("sha") or "").lower()
+    now = clock or time.monotonic
+    deadline = now() + ANCESTRY_BUDGET_SECONDS
+    lookups = 0
     for c in comments or []:
-        p = parse(c.get("body") or "")
-        base = (p or {}).get("base")
-        if not base or base in live["ancestors"]:
+        body = c.get("body") or ""
+        author = ((c.get("user") or {}).get("login") or "").lower()
+        if author not in ALLOWED_AUTHORS or (STICKY_MARKER in body and author == STICKY_AUTHOR):
             continue
-        try:
-            live["ancestors"][base] = base_on_branch(base, live["base"], api_fn=api_fn)
-        except ApiError:
-            # Unreadable is not established, and not established is not current.
+        p = parse(body)
+        if p is None or classify(p, head_sha)[0] != "CURRENT" or p["verdict"] == "REJECT":
+            continue  # a rejection is not placed by its scope, so its base is never looked up
+        base = p["base"]
+        if base in live["ancestors"]:
+            continue
+        if base.lower() == live["base"].lower():
+            live["ancestors"][base] = True
+            continue
+        # Each request is given only the time the budget has left as its socket timeout, and the
+        # answer is kept only when the clock is still inside the deadline. A read that keeps
+        # making progress can still run past the deadline, so the sixty seconds bound what counts
+        # and not how long a request may run; a late answer is discarded, never counted
+        # (CodeRabbit on PR 234, and the audit of 8 December 2026).
+        remaining = deadline - now()
+        if lookups >= MAX_ANCESTRY_LOOKUPS or remaining <= 0:
             live["ancestors"][base] = None
+            continue
+        lookups += 1
+        try:
+            found = base_on_branch(base, live["base"], api_fn=api_fn, timeout=remaining)
+        except ApiError:
+            found = None
+        # An answer that arrives after the deadline is not established either, whichever way it
+        # would have gone (CodeRabbit on PR 234).
+        live["ancestors"][base] = found if now() < deadline else None
     return live
 
 
@@ -408,7 +450,14 @@ def scope_problem(c, live):
     """
     if live is None:
         return None
-    if live["ancestors"].get(c["base"]) is not True:
+    on_branch = live["ancestors"].get(c["base"])
+    if on_branch is None:
+        # Not established is not the same as established to be wrong. A verdict whose base could
+        # not be placed is neither current nor shown stale, and the status that depends on it
+        # cannot be decided: decide() reports UNVERIFIED instead of letting another verdict win.
+        return "UNVERIFIED", ("whether the base it names (%s) is on the base branch could not "
+                              "be established" % short(c["base"]))
+    if on_branch is not True:
         return "STALE SCOPE", ("the base it names (%s) is not on the base branch"
                                % short(c["base"]))
     if c["merge_base"] != live["merge_base"]:
@@ -437,7 +486,10 @@ def evaluate(comments, head_sha, live=None):
         if p is None:
             continue
         state, reason = classify(p, head_sha)
-        if state == "CURRENT":
+        # A rejection is never dropped for its scope. It can only make the status more
+        # restrictive, so honouring one written against another base costs a fresh review, and
+        # dropping one leaves an approval standing that somebody had already withdrawn.
+        if state == "CURRENT" and p["verdict"] != "REJECT":
             problem = scope_problem(p, live)
             if problem is not None:
                 state, reason = problem
@@ -464,10 +516,21 @@ def evaluate(comments, head_sha, live=None):
 
 
 def decide(candidates):
-    current = [c for c in candidates if c["state"] == "CURRENT"]
-    if current:
-        latest = current[-1]
-        edited_after = [c for c in current[:-1]
+    # The verdicts that can decide the status are the ones at this head and the ones whose scope
+    # could not be established. Whichever of those was posted last decides: a later verdict
+    # supersedes an earlier one, so an older verdict whose ancestry could not be read cannot mask a
+    # fresh approval at the live scope, and a fresh verdict whose ancestry could not be read cannot
+    # be hidden behind an older approval (issue 233; CodeRabbit on PR 234).
+    decidable = [c for c in candidates if c["state"] in ("CURRENT", "UNVERIFIED")]
+    if decidable:
+        latest = decidable[-1]
+        if latest["state"] == "UNVERIFIED":
+            return "UNVERIFIED", latest["reason"], None
+        current = [c for c in decidable if c["state"] == "CURRENT"]
+        # Every decidable entry, not only the current ones: an earlier verdict whose ancestry could
+        # not be read and was edited after the latest verdict is the same conflicting history
+        # (D-052), and it must not read as an approval (CodeRabbit on PR 234).
+        edited_after = [c for c in decidable[:-1]
                         if c["updated"] and latest["created"] and c["updated"] > latest["created"]]
         if edited_after:
             return "CONFLICT", "an earlier verdict was edited after the latest one was posted", latest
