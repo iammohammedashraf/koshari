@@ -19,14 +19,18 @@ bad() { printf 'FAIL: %s\n' "$*"; fail=1; }
 
 # The inventory is the enforcement boundary, not just the two files the gate job runs.
 # Every file here can disable or weaken the gate from inside an ordinary pull request:
-# the job that runs the guard, the publisher and its workflow, the checker, the guard
-# itself and the regression evidence for each. The merge-hold files are deliberately
+# the job that runs the guard, the publisher and its workflows, the checker, the guard
+# itself and the regression evidence for each. `verdict-recalc.yml` is the empty workflow
+# the publisher watches so that opening, reopening, synchronizing or closing a pull request
+# recalculates the status (issue 208); deleting it would silence that recalculation. The
+# merge-hold files are deliberately
 # absent: the Director's ruling of 7 December defers them to their own design review,
 # and folding them in here would quietly implement a design nobody has accepted.
 files=(
   ".github/CODEOWNERS"
   ".github/workflows/verdict-gate.yml"
   ".github/workflows/verdict-status.yml"
+  ".github/workflows/verdict-recalc.yml"
   ".github/workflows/ci.yml"
   "ci/gemini-verdict-check.py"
   "ci/gemini-verdict-selftest.py"
@@ -90,3 +94,4 @@ fi
 
 [ "$fail" -eq 0 ] && echo "The gate's definition changed with a recorded exemption."
 exit "$fail"
+
