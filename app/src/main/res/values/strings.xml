@@ -326,6 +326,7 @@
     <string name="detail_linked_debt">Debt with %1$s</string>
     <string name="detail_linked_instalment">Instalment plan</string>
     <string name="detail_linked_loan">Loan</string>
+    <string name="detail_linked_unavailable">Linked records could not be read</string>
     <string name="detail_closing_balance">Balance at the end</string>
     <string name="detail_net_movement_unavailable">Not available for this period</string>
     <string name="detail_net_movement">Moved in this period</string>

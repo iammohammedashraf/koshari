@@ -67,6 +67,10 @@ fun AccountDetailScreen(
     // F-011's fourth item: the records attached to this account, loaded with the same refresh key
     // as the history so a change made elsewhere is not shown stale here.
     var linked by remember { mutableStateOf<List<LinkedItem>>(emptyList()) }
+    // A failed read and an account with nothing attached are different facts and are kept apart:
+    // an empty list here would tell the user there is nothing attached when the read never
+    // answered. The history path already makes this distinction with `failed`.
+    var linkedFailed by remember { mutableStateOf(false) }
 
     // The ledger is read when the account or the refresh key changes; a period, a filter or a
     // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
@@ -81,7 +85,13 @@ fun AccountDetailScreen(
     }
 
     LaunchedEffect(accountId, refreshKey) {
-        linked = withContext(Dispatchers.IO) { ListLinkedItems(repo)(accountId) }
+        // Caught here rather than left to escape: a storage failure on this read must not take the
+        // screen down when the history above it is already reporting the same failure recoverably.
+        val read = withContext(Dispatchers.IO) {
+            runCatching { ListLinkedItems(repo)(accountId) }
+        }
+        linkedFailed = read.isFailure
+        linked = read.getOrDefault(emptyList())
     }
 
     val current = view
@@ -148,7 +158,17 @@ fun AccountDetailScreen(
         // is not a transaction, and an account with none of them must not look like one with a
         // quiet month. Only the three kinds the repository can enumerate are listed; the heading
         // says what is shown rather than implying the list is everything.
-        if (linked.isNotEmpty()) {
+        if (linkedFailed) {
+            item(key = "linked_failed") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.detail_linked_unavailable),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        } else if (linked.isNotEmpty()) {
             item(key = "linked") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)

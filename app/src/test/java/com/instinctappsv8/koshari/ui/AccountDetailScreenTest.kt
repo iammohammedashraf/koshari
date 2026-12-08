@@ -122,4 +122,52 @@ class AccountDetailScreenTest {
             rule.onAllNodesWithText("10.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
         )
     }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a failed linked read is reported, and the screen keeps its history`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        // The history read succeeds and the linked read fails, which is the case the screen has to
+        // survive: before the handler existed the exception left the LaunchedEffect and took the
+        // whole screen with it, so this test fails on that code.
+        val repo = object : LedgerRepository by store {
+            override fun loadDebts(): List<Debt> =
+                throw IllegalStateException("the debt table could not be read")
+        }
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId)
+                }
+            }
+        }
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_unavailable))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.detail_linked_unavailable)).assertIsDisplayed()
+        // And the section does not pretend the account has nothing attached: the failure is what is
+        // drawn, not an empty list.
+        assertTrue(
+            "a failed read was drawn as an empty section",
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title))
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+        // The history is still reachable, so the page is standing rather than crashed.
+        assertTrue(
+            "the history did not draw after the linked read failed",
+            rule.onAllNodesWithText("10.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
 }
