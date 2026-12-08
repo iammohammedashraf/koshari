@@ -47,8 +47,8 @@ reviews:
   # precondition for the verdict, so the verdict is not asked for until the pass is complete and
   # every finding dispositioned. D-035 and D-050 are the procedure's steps, and the rule's source is the Owner's instruction of
   # 7 December 2026 at 22:02 (Telegram message 75326138), narrowed at 22:04 and closed at 22:05,
-  # together with the review procedure; the decision entry that records it will be pointed at
-  # here once it is on main. Where the head's diff contains no file CodeRabbit reviews, the
+  # together with the review procedure; the decision entry that records it is D-058, which is
+  # on main. Where the head's diff contains no file CodeRabbit reviews, the
   # complete pass is the integration's own check completing as `Review completed` with no
   # findings, and a `skipped` check is still a missing pass. A pass nobody asks for does not happen on its own. It was off before, and that is
   # how three pull requests merged on 7 December with no first pass at all and the check reading
