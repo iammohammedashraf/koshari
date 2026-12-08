@@ -164,10 +164,15 @@ class AccountDetailScreenTest {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title))
                 .fetchSemanticsNodes().isNotEmpty(),
         )
-        // The history is still reachable, so the page is standing rather than crashed.
+        // The history is still there, so the page is standing rather than crashed. The assertion is
+        // on the row's own date line: the summary also draws 10.00, so an assertion on the amount
+        // would pass even if every history row had been dropped.
+        val rowDate = today.format(
+            java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
+        )
         assertTrue(
             "the history did not draw after the linked read failed",
-            rule.onAllNodesWithText("10.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty(),
         )
     }
 }
