@@ -134,12 +134,16 @@ class AccountDetailScreenTest {
         scroller.performScrollToNode(hasText("Debt with Person 9"))
         rule.onNodeWithText("Debt with Person 9").assertIsDisplayed()
         // And the history below it is reachable in the same scroller rather than buried under it.
-        scroller.performScrollToNode(hasText("10.00", substring = true))
-        rule.waitForIdle()
-        assertTrue(
-            "the history is not reachable by scrolling the page",
-            rule.onAllNodesWithText("10.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        // The target is the row's own date line, which only a history row draws: the summary above
+        // it draws the closing balance and the net movement, and the linked section draws names and
+        // figures, so a matcher on 10.00 can be satisfied by the summary while every history row is
+        // missing or unreachable. The date line is also the row itself rather than a count of rows,
+        // which says what the screen was given and not what the list composed.
+        val rowDate = today.format(
+            java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
+        scroller.performScrollToNode(hasText(rowDate))
+        rule.onAllNodesWithText(rowDate)[0].assertIsDisplayed()
     }
 
     @Test
