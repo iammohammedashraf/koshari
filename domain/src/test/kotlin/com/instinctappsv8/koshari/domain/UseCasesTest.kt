@@ -12,6 +12,7 @@ import com.instinctappsv8.koshari.ledger.netWorthOn
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.Test
@@ -110,6 +111,27 @@ private class FakeLedgerRepository : LedgerRepository {
         val a = accounts[accountId] ?: error("unknown account $accountId")
         accounts[accountId] = a.copy(archived = archived)
     }
+
+    /** DR-002: the minimum payment the user typed, when a test gives one. */
+    val statementMinimums = mutableMapOf<Pair<String, String>, Money>()
+
+    override fun saveStatementMinimum(accountId: String, closing: java.time.LocalDate, minimum: Money?, enteredAtUtcMs: Long) {
+        if (minimum == null) statementMinimums.remove(accountId to closing.toString())
+        else statementMinimums[accountId to closing.toString()] = minimum
+    }
+
+    override fun loadStatementMinimum(accountId: String, closing: java.time.LocalDate): Money? =
+        statementMinimums[accountId to closing.toString()]
+
+    /** DIR-08: issued statements, keyed the way the database keys them. */
+    val issuedStatements = mutableMapOf<Pair<String, String>, IssuedStatement>()
+
+    override fun saveIssuedStatement(statement: IssuedStatement) {
+        issuedStatements[statement.accountId to statement.closing.toString()] = statement
+    }
+
+    override fun loadIssuedStatement(accountId: String, closing: java.time.LocalDate): IssuedStatement? =
+        issuedStatements[accountId to closing.toString()]
 
     override fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?) {
         val a = accounts[accountId] ?: error("unknown account $accountId")
@@ -836,5 +858,27 @@ class TrashUseCasesTest {
         val older = DeleteTransaction(repo)(first.id, d1, now.minusSeconds(30))
         val newer = DeleteTransaction(repo)(second.id, d1, now)
         assertEquals(listOf(newer.id, older.id), ListTrash(repo)().map { it.id })
+    }
+
+    @Test
+    fun `issuing a statement stores the amount it was issued with, and a later entry cannot move it`() {
+        val repo = FakeLedgerRepository()
+        val card = Account("acc-card", "Visa", AccountKind.CARD, statementDay = 15, dueDay = 5)
+        val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
+        repo.saveAccounts(listOf(card))
+        repo.saveCategories(listOf(food))
+        val closing = LocalDate.of(2027, 1, 15)
+        AddExpense(repo)("acc-card", food.id, egp(200), LocalDate.of(2027, 1, 10), now)
+
+        val issued = IssueStatement(repo)("acc-card", closing, LocalDate.of(2027, 1, 16), 1_700_000_000_000L)
+
+        assertEquals(egp(200), issued.owedAtClosing, "the amount owed at closing is stored at issue")
+
+        // DIR-08: an entry posted later, inside the already-closed period, restates the ledger and
+        // must not restate the statement that was issued from it.
+        AddExpense(repo)("acc-card", food.id, egp(50), LocalDate.of(2027, 1, 12), now)
+        assertEquals(egp(200), repo.loadIssuedStatement("acc-card", closing)?.owedAtClosing)
+        val frozen = GetCardStatement(repo)("acc-card", closing, LocalDate.of(2027, 1, 20))
+        assertEquals(egp(200), frozen.owedAtClosing, "the issued statement keeps the figure it was issued with")
     }
 }

@@ -464,6 +464,15 @@ object KoshariBackup {
             }
 
             // Entered statement minimums need their account (inserted above). ABORT insert.
+            // DIR-08: an issued amount is a stored fact, and the checksum proves the bytes, not the
+            // range. A negative figure cannot come from this app, so the restore is refused before
+            // anything is inserted and the transaction rolls back.
+            payload.issuedStatements.firstOrNull { it.owedAtClosingMinor != null && it.owedAtClosingMinor < 0 }
+                ?.let { bad ->
+                    throw BackupException(
+                        "backup carries a negative issued-statement amount for ${bad.accountId} ${bad.closingDate}",
+                    )
+                }
             try {
                 db.statementMinimumDao().insertAll(payload.statementMinimums)
                 // D-017: issued-statement snapshots restore with the ABORT insert, so a duplicate

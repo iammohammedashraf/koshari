@@ -159,7 +159,7 @@ class MigrationV5Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11) // only the step under test, not the chain; 9 to 10 only so Room can open the current schema
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12) // only the step under test, not the chain; 9 to 10 only so Room can open the current schema
             .allowMainThreadQueries()
             .build()
         try {

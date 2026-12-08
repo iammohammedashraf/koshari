@@ -13,6 +13,8 @@ import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.plans.CardStatements
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
@@ -91,6 +93,32 @@ class CardStatementClosingDayTest {
         val store = store()
         IssueStatement(store)(cardId(store), LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 16), 901L)
         assertTrue(store.loadIssuedStatement(cardId(store), LocalDate.of(2027, 1, 15)) != null)
+    }
+
+    /**
+     * DIR-08: the amount is read from the ledger and stored by a second step, and the store re-reads
+     * the ledger inside the transaction that inserts the snapshot. When the ledger moved in between,
+     * the refusal has to arrive as the error the screen already draws: CardStatementScreen catches
+     * IllegalArgumentException around IssueStatement and shows its message. Nothing may be stored.
+     */
+    @Test
+    fun aStatementTheLedgerMovedUnderIsRefusedWithTheMessageTheScreenDraws() {
+        val store = store()
+        val id = cardId(store)
+        val closing = LocalDate.of(2027, 1, 15)
+        val owed = CardStatements.statementFor(store.load(), id, closing, closing).owedAtClosing
+        assertEquals(egp("2500.00"), owed)
+        // A pre-closing entry lands after the amount was read.
+        AddExpense(store)(id, "f", egp("100"), LocalDate.of(2027, 1, 12), t)
+        try {
+            store.saveIssuedStatement(
+                IssuedStatement(id, closing, 15, 5, LocalDate.of(2027, 2, 5), 902L, owedAtClosing = owed),
+            )
+            fail("a statement the ledger no longer agrees with was stored")
+        } catch (e: IllegalArgumentException) {
+            assertTrue("the refusal carries no message for the screen to show", (e.message ?: "").isNotBlank())
+        }
+        assertNull(store.loadIssuedStatement(id, closing))
     }
 
     @Test

@@ -10,6 +10,8 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.plans.CardStatements
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.createInstalmentPlan
 import com.instinctappsv8.koshari.plans.disburseLoan
 import com.instinctappsv8.koshari.plans.payLoan
@@ -21,6 +23,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -403,6 +406,83 @@ class LedgerStoreTest {
             loaded.payLoan(row, egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), t0.plusSeconds(60))
         }
         db.close()
+    }
+
+    /** DIR-08: a statement is never saved without the amount it was issued with. */
+    @Test
+    fun a_statement_is_never_saved_without_an_amount() {
+        val (db, store) = newStore()
+        try {
+            assertFailsWith<IllegalArgumentException> {
+                store.saveIssuedStatement(
+                    IssuedStatement(
+                        accountId = "acc-cash",
+                        closing = LocalDate.parse("2027-01-15"),
+                        statementDay = 15,
+                        dueDay = 5,
+                        dueDate = LocalDate.parse("2027-02-05"),
+                        issuedAtUtcMs = 1L,
+                        owedAtClosing = null,
+                    ),
+                )
+            }
+            assertNull(db.issuedStatementDao().find("acc-cash", "2027-01-15"), "nothing may be written")
+        } finally {
+            db.close()
+        }
+    }
+
+    /** A negative stored amount cannot come from this app, so reading one is refused, not shown. */
+    @Test
+    fun a_negative_stored_amount_is_refused_when_the_statement_is_read() {
+        val (db, store) = newStore()
+        try {
+            store.saveAccounts(listOf(cash), emptyMap())
+            db.issuedStatementDao().insert(
+                IssuedStatementEntity("acc-cash", "2027-01-15", 15, 5, "2027-02-05", 1L, -1L),
+            )
+            assertFailsWith<IllegalArgumentException> {
+                store.loadIssuedStatement("acc-cash", LocalDate.parse("2027-01-15"))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    /**
+     * DIR-08: the amount is read from the ledger and stored by a second step, so a posting that
+     * commits in between must be refused rather than frozen into the statement. This fails on the
+     * two-step code, which stored whatever it was handed.
+     */
+    @Test
+    fun a_statement_amount_the_ledger_no_longer_agrees_with_is_refused() {
+        val (db, store) = newStore()
+        try {
+            val card = Account("acc-card", "Visa", AccountKind.CARD, statementDay = 15, dueDay = 5)
+            store.saveAccounts(listOf(card), emptyMap())
+            store.saveCategories(listOf(food))
+            val ledger = Ledger(mapOf(card.id to card), categories)
+            val closing = LocalDate.parse("2027-01-15")
+            ledger.postExpense(card.id, food.id, egp("200.00"), LocalDate.parse("2027-01-10"), t0)
+            store.savePosting(ledger, fromSeqExclusive = -1)
+            // The amount is read here, as issuing a statement does.
+            val read = CardStatements.statementFor(store.load(), card.id, closing, closing).owedAtClosing
+            assertEquals(egp("200.00"), read)
+            // A second pre-closing entry commits before the snapshot is written.
+            ledger.postExpense(card.id, food.id, egp("100.00"), LocalDate.parse("2027-01-12"), tick(1))
+            store.savePosting(ledger, fromSeqExclusive = 0)
+            val refused = assertFailsWith<IllegalArgumentException> {
+                store.saveIssuedStatement(
+                    IssuedStatement(card.id, closing, 15, 5, LocalDate.parse("2027-02-05"), 1L, owedAtClosing = read),
+                )
+            }
+            // The screen catches IllegalArgumentException and draws e.message, so the refusal has
+            // to carry a message the user can read rather than an empty one.
+            assertTrue((refused.message ?: "").isNotBlank(), "the refusal carries no message")
+            assertNull(db.issuedStatementDao().find(card.id, closing.toString()), "nothing may be stored")
+        } finally {
+            db.close()
+        }
     }
 
 }

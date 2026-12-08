@@ -400,4 +400,9 @@ data class IssuedStatementEntity(
     @ColumnInfo(name = "due_date") val dueDate: String,
     /** UTC epoch milliseconds when the statement was issued. */
     @ColumnInfo(name = "issued_at") val issuedAt: Long,
+    /**
+     * DIR-08: what was owed at the closing day, in minor units, frozen at issue. Null only on a
+     * row written before this column existed; a statement issued since always carries it.
+     */
+    @ColumnInfo(name = "owed_at_closing_minor") val owedAtClosingMinor: Long? = null,
 )

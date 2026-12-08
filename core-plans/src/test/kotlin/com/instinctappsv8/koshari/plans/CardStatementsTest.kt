@@ -4,7 +4,10 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.LedgerLeg
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postTransfer
@@ -48,6 +51,82 @@ class CardStatementsTest {
         assertEquals(egp("300"), next.purchases)
         // Next statement owes everything outstanding at its closing, including the older 2,500.
         assertEquals(egp("2800"), next.owedAtClosing)
+    }
+
+    @Test fun an_issued_statement_keeps_the_amount_it_was_issued_with() {
+        val l = ledger()
+        l.postExpense("card", "food", egp("2000"), d("2027-01-10"), t0)
+        val closing = d("2027-01-15")
+        val atIssue = CardStatements.statementFor(l, "card", closing, closing)
+        assertEquals(egp("2000"), atIssue.owedAtClosing)
+        val issued = IssuedStatement(
+            accountId = "card",
+            closing = closing,
+            statementDay = 15,
+            dueDay = 5,
+            dueDate = d("2027-02-05"),
+            issuedAtUtcMs = 1L,
+            owedAtClosing = atIssue.owedAtClosing,
+        )
+        // DIR-08: a later entry inside the closed period restates the ledger, not the statement.
+        l.postExpense("card", "food", egp("700"), d("2027-01-12"), t0)
+        val recomputed = CardStatements.statementFor(l, "card", closing, d("2027-02-01"))
+        assertEquals(egp("2700"), recomputed.owedAtClosing, "the ledger figure moves")
+        val frozen = CardStatements.statementFor(l, "card", closing, d("2027-02-01"), issued = issued)
+        assertEquals(egp("2000"), frozen.owedAtClosing, "the issued amount does not")
+        assertEquals(egp("2700"), frozen.remainingDue, "a correction inside the closed period moves what is still due")
+        // A payment after closing reduces what is still due and leaves the issued amount alone.
+        l.postTransfer("cash", "card", egp("500"), d("2027-01-20"), t0)
+        val afterPayment = CardStatements.statementFor(l, "card", closing, d("2027-02-01"), issued = issued)
+        assertEquals(egp("2000"), afterPayment.owedAtClosing)
+        assertEquals(egp("500"), afterPayment.paidSinceClosing)
+        assertEquals(egp("2200"), afterPayment.remainingDue)
+    }
+
+    @Test fun editing_a_pre_closing_purchase_moves_what_is_still_due() {
+        val l = ledger()
+        val original = l.postExpense("card", "food", egp("200"), d("2027-01-10"), t0)
+        val closing = d("2027-01-15")
+        val issued = IssuedStatement("card", closing, 15, 5, d("2027-02-05"), 1L, owedAtClosing = egp("200"))
+        // An edit is a reversal plus a replacement, both dated on or before closing.
+        l.edit(
+            original.id,
+            LedgerEvent(
+                id = "ev-edit",
+                effectiveDate = d("2027-01-10"),
+                createdAt = t0,
+                kind = EventKind.EXPENSE,
+                groupId = "grp-edit",
+                legs = listOf(
+                    LedgerLeg(id = "leg-edit-1", accountId = "card", amount = egp("-100")),
+                    LedgerLeg(id = "leg-edit-2", categoryId = "food", amount = egp("100")),
+                ),
+            ),
+            t0,
+        )
+        val s = CardStatements.statementFor(l, "card", closing, d("2027-01-20"), issued = issued)
+        assertEquals(egp("200"), s.owedAtClosing, "the issued amount stays frozen")
+        assertEquals(egp("100"), s.remainingDue, "the correction moves what is still due")
+    }
+
+    @Test fun deleting_a_pre_closing_purchase_leaves_nothing_due() {
+        val l = ledger()
+        val original = l.postExpense("card", "food", egp("200"), d("2027-01-10"), t0)
+        val closing = d("2027-01-15")
+        val issued = IssuedStatement("card", closing, 15, 5, d("2027-02-05"), 1L, owedAtClosing = egp("200"))
+        l.reverse(original.id, d("2027-01-10"), t0, note = "deleted by the user")
+        val s = CardStatements.statementFor(l, "card", closing, d("2027-01-20"), issued = issued)
+        assertEquals(egp("200"), s.owedAtClosing, "the issued amount stays frozen")
+        assertEquals(egp("0"), s.remainingDue, "nothing is left to pay once the purchase is reversed")
+    }
+
+    @Test fun an_issued_statement_without_a_stored_amount_still_derives_one() {
+        // A row issued before DIR-08 has no stored amount, and its figure stays derived.
+        val l = ledger()
+        l.postExpense("card", "food", egp("2000"), d("2027-01-10"), t0)
+        val issued = IssuedStatement("card", d("2027-01-15"), 15, 5, d("2027-02-05"), 1L, owedAtClosing = null)
+        val s = CardStatements.statementFor(l, "card", d("2027-01-15"), d("2027-01-20"), issued = issued)
+        assertEquals(egp("2000"), s.owedAtClosing)
     }
 
     @Test fun due_date_is_stated_date_with_weekend_note() {
