@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToString
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -65,55 +67,6 @@ private val anyScroller = SemanticsMatcher("the page scroller, whatever it says 
     tag != null && tag.startsWith(AccountDetailTags.historyPrefix)
 }
 
-private fun diag(where: String) {
-    runCatching {
-        val nodes = rule.onAllNodes(anyScroller).fetchSemanticsNodes()
-        println("DIAG[$where] scrollers=${nodes.size}")
-        nodes.forEach { n ->
-            println(
-                "DIAG[$where] tag=" + n.config.getOrNull(SemanticsProperties.TestTag) +
-                    " collection=" + n.config.getOrNull(SemanticsProperties.CollectionInfo) +
-                    " range=" + n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) +
-                    " children=" + n.children.size,
-            )
-        }
-    }.onFailure { println("DIAG[$where] node dump failed: $it") }
-    runCatching { println("DIAG[$where] tree:\n" + rule.onRoot().printToString()) }
-        .onFailure { println("DIAG[$where] tree dump failed: $it") }
-}
-
-private fun awaitUntil(where: String, condition: () -> Boolean) {
-    try {
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, condition = condition)
-    } catch (t: Throwable) {
-        diag("wait[$where]")
-        throw t
-    }
-}
-
-private fun scrollToWithDiag(text: String) {
-    var first: Throwable? = null
-    try {
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(text))
-    } catch (t: Throwable) {
-        first = t
-    }
-    if (first == null) {
-        println("DIAG scroll[$text] ok")
-        return
-    }
-    diag("scroll[$text]/first")
-    repeat(3) {
-        rule.mainClock.advanceTimeByFrame()
-        rule.waitForIdle()
-    }
-    diag("scroll[$text]/after-frames")
-    val second = runCatching { rule.onNode(drewHistoryRows).performScrollToNode(hasText(text)) }
-    println("DIAG scroll[$text]/second=${second.isSuccess}")
-    if (second.isFailure) diag("scroll[$text]/second-failed")
-    throw first
-}
-
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -124,6 +77,70 @@ class AccountDetailScreenTest {
 
     private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private fun diag(where: String) {
+        runCatching {
+            val nodes = rule.onAllNodes(anyScroller).fetchSemanticsNodes()
+            println("DIAG[" + where + "] scrollers=" + nodes.size)
+            nodes.forEach { n ->
+                println(
+                    "DIAG[" + where + "] tag=" + n.config.getOrNull(SemanticsProperties.TestTag) +
+                        " collection=" + n.config.getOrNull(SemanticsProperties.CollectionInfo) +
+                        " range=" + n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) +
+                        " children=" + n.children.size,
+                )
+            }
+        }.onFailure { println("DIAG[" + where + "] node dump failed: " + it) }
+        runCatching { println("DIAG[" + where + "] tree:\n" + rule.onRoot().printToString()) }
+            .onFailure { println("DIAG[" + where + "] tree dump failed: " + it) }
+    }
+
+    private fun awaitUntil(where: String, condition: () -> Boolean) {
+        try {
+            rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, condition = condition)
+        } catch (t: Throwable) {
+            diag("wait[" + where + "]")
+            throw t
+        }
+    }
+
+    private fun tryScrollBy(text: String) {
+        val scroller = rule.onNode(anyScroller)
+        val viewport = runCatching { scroller.fetchSemanticsNode().size.height.toFloat() }.getOrDefault(400f)
+        var found = false
+        for (step in 1..6) {
+            var consumed = false
+            runCatching {
+                scroller.performSemanticsAction(SemanticsActions.ScrollBy) { consumed = it(0f, viewport) }
+            }.onFailure { println("DIAG[scrollBy/" + step + "] action failed: " + it) }
+            rule.waitForIdle()
+            found = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            println("DIAG[scrollBy/" + step + "] consumed=" + consumed + " found=" + found)
+            if (found || !consumed) break
+        }
+        println("DIAG[scrollBy] reached=" + found)
+        diag("scrollBy/end")
+    }
+
+    private fun scrollToWithDiag(text: String) {
+        val failure = runCatching {
+            rule.onNode(drewHistoryRows).performScrollToNode(hasText(text))
+        }.exceptionOrNull()
+        if (failure == null) {
+            println("DIAG scroll[" + text + "] ok")
+            return
+        }
+        diag("scroll[" + text + "]/first")
+        repeat(3) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        diag("scroll[" + text + "]/after-frames")
+        val second = runCatching { rule.onNode(drewHistoryRows).performScrollToNode(hasText(text)) }
+        println("DIAG scroll[" + text + "]/second=" + second.isSuccess)
+        if (second.isFailure) tryScrollBy(text)
+        throw failure
+    }
 
     private fun store(): LedgerStore {
         val db = Room.inMemoryDatabaseBuilder(
