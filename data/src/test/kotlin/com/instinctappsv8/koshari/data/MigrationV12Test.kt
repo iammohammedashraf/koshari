@@ -4,7 +4,11 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import java.io.File
+import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -98,19 +102,24 @@ class MigrationV12Test {
                 while (c.moveToNext()) cols += c.getString(1)
                 assertTrue("owed_at_closing_minor" in cols, "the migration adds the column")
             }
-            // And a statement issued after the migration carries the amount the ledger gave it.
-            db.issuedStatementDao().insert(
-                IssuedStatementEntity(
+            // And a statement issued after the migration goes through the store the app uses, so
+            // the save path is exercised rather than the DAO sitting under it.
+            val store = LedgerStore(db)
+            store.saveIssuedStatement(
+                IssuedStatement(
                     accountId = "acc-card",
-                    closingDate = "2027-02-15",
+                    closing = LocalDate.parse("2027-02-15"),
                     statementDay = 15,
                     dueDay = 5,
-                    dueDate = "2027-03-05",
-                    issuedAt = 1767225600001L,
-                    owedAtClosingMinor = 250000L,
+                    dueDate = LocalDate.parse("2027-03-05"),
+                    issuedAtUtcMs = 1767225600001L,
+                    owedAtClosing = Money(250000L, Currency.EGP),
                 ),
             )
-            assertEquals(250000L, db.issuedStatementDao().find("acc-card", "2027-02-15")?.owedAtClosingMinor)
+            assertEquals(
+                250000L,
+                store.loadIssuedStatement("acc-card", LocalDate.parse("2027-02-15"))?.owedAtClosing?.minor,
+            )
         } finally {
             db.close()
         }
