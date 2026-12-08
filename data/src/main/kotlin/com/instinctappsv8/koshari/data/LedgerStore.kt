@@ -174,7 +174,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 closing = statement.closing,
                 asOf = statement.closing,
             ).owedAtClosing
-            check(committed == owed) {
+            // IllegalArgumentException, not IllegalStateException: the screen that issues a
+            // statement catches IllegalArgumentException and draws its message, so a ledger that
+            // moved under the read is shown as "issue the statement again" instead of crashing.
+            require(committed == owed) {
                 "the ledger moved between reading the statement amount and storing it " +
                     "(${committed.format()} owed at closing, ${owed.format()} read); issue the statement again"
             }
