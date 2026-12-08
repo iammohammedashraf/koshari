@@ -59,11 +59,11 @@ The dated record lives in `docs/audit/2026-12-06-coderabbit-findings-backlog.md`
 
 A review takes about four to six minutes from the request to the published review, and a new push to the same pull request cancels the review in flight. The integration records this itself: a head superseded that way carries the check result "Cancelled - Review superseded by a newer commit", with the analysis step completed and the feedback and publish steps skipped. A pull request whose head moves faster than that window finishes with no published review on its final head, and from the outside that looks like an integration that is not posting at all. That is what happened to three pull requests on 6 December 2026, and the cause was the race rather than the entitlement, the installation, the star threshold or the manual trigger: the same repository had twelve reviews published on one pull request that day.
 
-The practice that follows is a practice, not a gate:
+The practice that follows is required of every pull request, and the last of the three points is a rule rather than a practice:
 
-- After the last push to a pull request, either leave the head alone long enough for the pass to publish, or merge and record the pass as absent on that head. Either is acceptable. Saying which one happened is not optional.
+- After the last push to a pull request, leave the head alone long enough for the pass to publish. Merging with the pass recorded as absent is not the alternative it used to be here: a complete pass with every finding dispositioned on the exact head is required before a merge, and the verdict is not asked for until then. Recording an absence is still required when a pass never published, but it records why the merge waited, not permission to merge without one.
 - A recorded absence names its evidence from the integration's own records: the check result on the exact head ("Cancelled - Review superseded by a newer commit", "Prior review carried forward", "Review completed"), and whether any review object carries that commit id. A pass that was carried forward is recorded as carried forward and never as a fresh review of the final head.
-- A missing pass never blocks a merge, is never repaired by a paid option, and is never reconstructed after the fact. D-015 and the exclusions above are unchanged.
+- A missing pass blocks the merge, because the verdict a merge depends on is not asked for until the pass is complete and every finding dispositioned. That is the Owner's instruction of 7 December 2026 at 22:02, and it is what `review-procedure.md` sets out as the precondition for the verdict. A missing pass is still never repaired by a paid option and never reconstructed after the fact. D-015 and the exclusions above otherwise stand.
 
 ## Evaluation
 

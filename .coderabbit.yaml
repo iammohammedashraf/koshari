@@ -41,20 +41,24 @@ reviews:
   # financial integrity, data protection and security findings are always reported.
   profile: chill
 
-  # Automatic review is on, because the triage D-035 requires and D-050 makes a precondition
-  # for asking for the verdict needs a review to triage, and with the switch off a new pull
-  # request got none: a pass nobody asks for does not happen on its own. It was off before,
-  # and that is how
-  # three pull requests merged on 7 December with no first pass at all and the check
-  # reading `skipped` rather than reporting a review. It was still off on 8 December, when
-  # PR 210's check completed as `Review skipped: automatic reviews are disabled` and the
-  # bot comment said the same: with the switch off there was nothing to triage and no evidence
-  # a reader could check, because a skipped pass is not a pass.
+  # Automatic review is on, because a merge needs a complete CodeRabbit pass with every finding
+  # dispositioned on the exact head being merged. That is the Owner's instruction of 7 December
+  # 2026 at 22:02, and it is this repository's review procedure: the triage below is a
+  # precondition for the verdict, so the verdict is not asked for until the pass is complete and
+  # every finding dispositioned. D-035 and D-050 are the procedure's steps; D-058 records the
+  # Owner's rule and is not on main yet, so until it lands the procedure and the instruction are
+  # the source. A pass nobody asks for does not happen on its own. It was off before, and that is
+  # how three pull requests merged on 7 December with no first pass at all and the check reading
+  # `skipped` rather than reporting a review. It was still off on 8 December, when PR 210's check
+  # completed as `Review skipped: automatic reviews are disabled` and the bot comment said the
+  # same: with the switch off the rule cannot be met on any new pull request, because a skipped
+  # pass is not a pass and a missing pass blocks a merge.
   #
-  # This switch is not a merge gate and does not become one. The gate is the required checks on
-  # the exact head plus the verdict on that head. A pass that never publishes is recorded as an
-  # absence on that head, as `docs/governance/coderabbit-review-partner.md` says, and it does
-  # not block a merge by itself.
+  # The switch is not itself the gate, and this does not make it one. The gate is the required
+  # checks on the exact head plus the verdict on that head. What the switch protects is the pass
+  # the verdict waits for: without it there is nothing to triage, no disposition to record, and no
+  # verdict to ask for. `docs/governance/coderabbit-review-partner.md` used to say a missing pass
+  # never blocks a merge; that line contradicted this rule and is corrected in the same change.
   #
   # The cost that made it off is real and is accepted: a head pushed several times gets more
   # than one pass, on PR 138 an early pass was superseded, and on PR 180 an automatic pass
