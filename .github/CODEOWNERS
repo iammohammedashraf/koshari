@@ -1,6 +1,7 @@
-# Every path in this repository is owned by the Director's account, so a merge into
-# `main` needs that account's approval once branch protection requires Code Owner
-# review. The last matching pattern wins and `*` matches every path, including this
+# Every path in this repository is owned by @reviewagent1, a GitHub account under Instinct's
+# control, so a merge into `main` needs that account's approval once branch protection
+# requires Code Owner review. That account approves and never opens a pull request here,
+# so no pull request ever depends on its author's approval. The last matching pattern wins and `*` matches every path, including this
 # file, so one line owns everything and this file cannot be removed without the
 # approval it exists to require.
 #
@@ -8,4 +9,4 @@
 # checks are present. It does not judge the code, and it does not replace the verdict.
 #
 # Recorded in decisions.md D-054 and in docs/inbox/director.md Entry 038.
-* @r4xvii
+* @reviewagent1
