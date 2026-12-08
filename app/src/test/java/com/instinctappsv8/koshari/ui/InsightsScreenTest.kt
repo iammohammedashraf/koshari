@@ -86,7 +86,7 @@ class InsightsScreenTest {
         rule.setContent { MaterialTheme { Surface { InsightsScreen(store, onClose = {}, today = shownMonth) } } }
         // The ledger read happens off the main thread; every assertion waits for a node that only
         // exists once it has landed, so nothing here depends on a fixed number of frames.
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(homeName).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -100,7 +100,7 @@ class InsightsScreenTest {
         rule.onAllNodesWithText("540.00", substring = true).onFirst().assertIsDisplayed()
         rule.onNodeWithText("Home").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Food").performScrollTo().assertIsDisplayed().performClick()
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Food by month").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Food by month").performScrollTo().assertIsDisplayed()
@@ -126,11 +126,11 @@ class InsightsScreenTest {
         averageLabel: String = "Average month",
     ) {
         rule.setContent { MaterialTheme { Surface { InsightsScreen(store, onClose = {}, today = shownMonth) } } }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(homeName).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(yearChip).performClick()
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(averageLabel).fetchSemanticsNodes().isNotEmpty()
         }
     }

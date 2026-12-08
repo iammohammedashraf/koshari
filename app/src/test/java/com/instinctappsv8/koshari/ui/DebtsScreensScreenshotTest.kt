@@ -75,7 +75,7 @@ class DebtsScreensScreenshotTest {
                 Surface { screen() }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(expect, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
     }

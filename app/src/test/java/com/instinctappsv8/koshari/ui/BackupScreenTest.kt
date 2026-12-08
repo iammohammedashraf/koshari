@@ -65,7 +65,7 @@ class BackupScreenTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.backup_save)).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -110,7 +110,7 @@ class BackupScreenTest {
     fun `the save dialog offers a clear backup and says what leaving the passphrase out means`() {
         show()
         rule.onNodeWithText(ctx.getString(R.string.backup_save)).performClick()
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.backup_save_unencrypted))
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -138,7 +138,7 @@ class BackupScreenTest {
             show()
             // The decision is read from the disk after the first frame, so the undo row is what says
             // the screen has caught up.
-            rule.waitUntil(timeoutMillis = 10_000) {
+            rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
                 rule.onAllNodesWithText(ctx.getString(R.string.backup_undo))
                     .fetchSemanticsNodes().isNotEmpty()
             }

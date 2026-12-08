@@ -139,14 +139,14 @@ class SystemBackTest {
                 }
             }
         }
-        rule.waitUntil(5_000) {
+        rule.waitUntil(UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Visa").fetchSemanticsNodes().isNotEmpty()
         }
         // Renaming to the same name is not a write at all (RenameAccount returns before saving), so
         // the field is changed first: the press has to land while a write is genuinely in flight.
         rule.onNodeWithText("Visa").performTextReplacement("Visa card")
         rule.onNodeWithText(rule.activity.getString(R.string.entry_save)).performClick()
-        rule.waitUntil(5_000) { entered.count == 0L }
+        rule.waitUntil(UI_WAIT_MILLIS) { entered.count == 0L }
 
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
