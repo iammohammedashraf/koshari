@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -103,13 +105,19 @@ class AccountDetailScreenTest {
      */
     private fun scrollHistoryTo(text: String) {
         val scroller = rule.onNode(drewHistoryRows)
-        rule.waitUntil(timeoutMillis = SCROLL_RETRY_MILLIS) {
-            try {
-                scroller.performScrollToNode(hasText(text))
-                rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-            } catch (missing: AssertionError) {
-                false
+        try {
+            rule.waitUntil(timeoutMillis = SCROLL_RETRY_MILLIS) {
+                try {
+                    scroller.performScrollToNode(hasText(text))
+                    rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+                } catch (missing: AssertionError) {
+                    false
+                }
             }
+        } catch (timeout: Throwable) {
+            println("DIAG wanted: [$text]")
+            println("DIAG tree:\n" + rule.onRoot().printToString())
+            throw timeout
         }
     }
 
