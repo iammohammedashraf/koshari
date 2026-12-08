@@ -19,7 +19,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -131,37 +130,25 @@ fun AccountDetailScreen(
 
     val current = view
     val drawnRows = (current?.detailList as? DetailList.Rows)?.rows?.size ?: 0
+    val page = Modifier.fillMaxWidth().padding(16.dp)
     // One scroller for the whole page. The linked records sit above the history, and as fixed
     // content they could grow until the history had no height left; as items they scroll away
     // like everything else and the list keeps whatever room the controls leave it.
-    // The list is created once, after the ledger read answers, with the rows it will show. Issue
-    // 217: a list that changed its items under a measure pass that was already running kept the
-    // page it was first built with, so the row the page held was never in the scroller while the
-    // handle above it named that row. Rebuilding the list at the answer removes that state.
-    key(loaded) {
+    // Until the ledger read answers the page draws its title alone, in a plain column rather than
+    // in the list. Issue 217: a list that had its items changed, or that was replaced, while a
+    // measure pass was running either kept the page it was first built with (so the row the page
+    // held was never in the scroller the test scrolled) or crashed inside Compose's measure with
+    // an index out of bounds. The list is therefore created once, after the answer, and never
+    // changes shape under a measure that is already in flight.
+    if (!loaded) {
+        Column(modifier = page) { PageTitle(current?.accountName, onClose) }
+        return
+    }
     LazyColumn(
-        modifier = if (loaded) {
-            Modifier.fillMaxWidth().padding(16.dp).testTag(AccountDetailTags.historyList(drawnRows))
-        } else {
-            Modifier.fillMaxWidth().padding(16.dp)
-        },
+        modifier = page.testTag(AccountDetailTags.historyList(drawnRows)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "title") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    current?.accountName ?: "",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
-            }
-        }
-
-        if (!loaded) return@LazyColumn
+        item(key = "title") { PageTitle(current?.accountName, onClose) }
 
         if (failed) {
             item(key = "unavailable") {
@@ -317,6 +304,17 @@ fun AccountDetailScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PageTitle(name: String?, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name ?: "", style = MaterialTheme.typography.titleLarge)
+        TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
     }
 }
 
