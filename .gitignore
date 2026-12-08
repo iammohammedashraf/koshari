@@ -10,3 +10,6 @@ out/
 .kotlin/
 *.jks
 *.keystore
+
+# Python bytecode left behind by running the CI scripts locally
+__pycache__/
