@@ -42,8 +42,9 @@ reviews:
   profile: chill
 
   # Automatic review is on, because the merge rule needs a completed CodeRabbit pass on the
-  # exact head being merged (the Owner's rule of 7 December 2026, recorded as D-058 in
-  # #202), and a pass nobody asks for never happens. It was off before, and that is how
+  # exact head being merged: D-035 puts that triage before the verdict, and D-050 makes it a
+  # precondition for asking for the verdict at all. A pass nobody asks for does not happen
+  # on its own. It was off before, and that is how
   # three pull requests merged on 7 December with no first pass at all and the check
   # reading `skipped` rather than reporting a review. It was still off on 8 December, when
   # PR 210's check completed as `Review skipped: automatic reviews are disabled` and the
@@ -61,6 +62,10 @@ reviews:
   auto_review:
     enabled: true
     auto_incremental_review: true
+    # The default is 5, and it is the wrong default here. After five reviewed commits on one
+    # pull request the automatic pass pauses, so a later head gets no review at all: the same
+    # gap as the switch being off, only quieter. 0 means every head that moves is reviewed.
+    auto_pause_after_reviewed_commits: 0
 
   # Advisory only. Never a merge gate.
   fail_commit_status: false
