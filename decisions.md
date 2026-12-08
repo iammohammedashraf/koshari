@@ -2,7 +2,7 @@
 
 An index of finalized rulings. Append only: a correction or replacement is a new entry that names the entry it supersedes and flips the old one's status to superseded. Specs, designs, visual assets and reports stay in their own documents. Only finalized decisions belong here. This log is not an approval gate.
 
-Numbers belong to the Director's written entries: an entry he writes in `docs/inbox/director.md` takes its number when he writes it, and an entry relayed by Main is numbered around his, never over his. A relayed entry that already carries a number his written entry claims is renumbered to the next free one, and his entries are never renumbered or moved to make room.
+Decision numbers are allocated by Instinct, and every allocation is reported to the Director. The numbers the Director allocated before 8 December 2026 stand as he allocated them, and no entry's number is moved to make room for another. A relayed entry that already carries a number a written entry claims is still renumbered to the next free one.
 
 Each entry: Decision ID, date, decision and authorized scope, authorizing role, conditions and explicit exclusions, related PR/issue/phase, reference, status (active, superseded, completed). Entries marked backfill were recorded from the builder's notes; where the original message id or authorizing role is not confirmed it says so.
 
