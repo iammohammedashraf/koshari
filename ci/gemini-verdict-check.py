@@ -425,9 +425,13 @@ def live_scope(pr, comments, api_fn=None, clock=None):
             continue
         lookups += 1
         try:
-            live["ancestors"][base] = base_on_branch(base, live["base"], api_fn=api_fn)
+            found = base_on_branch(base, live["base"], api_fn=api_fn)
         except ApiError:
-            live["ancestors"][base] = None
+            found = None
+        # The budget bounds elapsed work, not only the moment a request starts: an answer that
+        # arrives after the deadline has spent time the procedure says it does not have, so it
+        # is not established either (CodeRabbit on PR 234).
+        live["ancestors"][base] = found if now() < deadline else None
     return live
 
 

@@ -120,7 +120,9 @@ proves nothing about the verdict, and treating it as proof let a later rejection
 an older approval stayed current (issue 233). `UNVERIFIED` takes precedence over every other
 state, so no approval is shown while a verdict at this head cannot be placed. Lookups are made
 only for verdicts written by an author who may write them, once per distinct base, and at most
-six requests or sixty seconds per recalculation; what the budget does not cover is `UNVERIFIED`.
+six requests or sixty seconds of elapsed time per recalculation; a lookup that returns after the
+deadline counts as not established, as does anything the budget does not cover, so the whole of
+it is `UNVERIFIED`.
 A rejection is never looked up at all.
 
 A rejection is not placed by its scope. A `REJECT` naming this head is current whatever base,

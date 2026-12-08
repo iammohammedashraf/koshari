@@ -931,8 +931,9 @@ def ancestry_failclosed_tests():
         return api_fn, calls
 
     def status_of(comments, **kw):
+        clock = kw.pop("clock", None)
         api_fn, calls = fake(**kw)
-        live = G.live_scope(pr, comments, api_fn=api_fn)
+        live = G.live_scope(pr, comments, api_fn=api_fn, clock=clock)
         _, (status, note, latest) = G.evaluate(comments, HEAD, live=live)
         # Only the ancestry lookups: the two comparisons that read the live scope are always made.
         lookups = [c for c in calls if c.endswith("..." + BASE) and "/compare/" + BASE not in c]
@@ -967,6 +968,24 @@ def ancestry_failclosed_tests():
     st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD)), approve], failing=(OLD,))
     check("ancestry: an unreadable approval is not hidden by a later readable one",
           st == "UNVERIFIED", "got %s (%s)" % (st, note))
+
+    # The budget bounds elapsed work as well as request starts: a lookup that comes back after the
+    # deadline is not established, so an approval it would have placed cannot be shown.
+    def ticking(step):
+        elapsed = [0.0]
+
+        def clock():
+            value = elapsed[0]
+            elapsed[0] += step
+            return value
+        return clock
+
+    st, note, latest, lookups = status_of([comment(10, verdict("APPROVE", base=OLD))], clock=ticking(35.0))
+    check("budget: a lookup that returns after the deadline is not established",
+          st == "UNVERIFIED" and lookups, "got %s (%s), lookups %s" % (st, note, lookups))
+    st, note, latest, lookups = status_of([comment(10, verdict("APPROVE", base=OLD))], clock=ticking(1.0))
+    check("budget: a lookup inside the deadline still places the verdict",
+          st == "CURRENT APPROVAL", "got %s (%s)" % (st, note))
 
     # A comment from an author who may not write verdicts costs no ancestry request and cannot
     # move the status.
