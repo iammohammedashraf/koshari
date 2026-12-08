@@ -266,7 +266,8 @@ expect 1 'an edit to an existing operational line fails' docs_check "$push_base"
 # append a copy and replace that, so the duplicate is the case that matters and it has to fail. The
 # near-miss and the deletion are here because both are one edit away from the permitted one.
 git -C "$tree" reset -q --hard "$push_base"
-if python3 - "$tree/decisions.md" "$repo" <<'PREAMBLE'
+# The python block exits non-zero when a case fails, so a non-zero exit is what sets fail.
+if ! python3 - "$tree/decisions.md" "$repo" <<'PREAMBLE'
 import importlib.util, os, subprocess, sys, tempfile
 head_path, repo = sys.argv[1], sys.argv[2]
 spec = importlib.util.spec_from_file_location("cap", os.path.join(repo, "ci/check-append-only.py"))
