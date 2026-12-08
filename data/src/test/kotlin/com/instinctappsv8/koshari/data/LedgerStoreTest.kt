@@ -10,6 +10,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.createInstalmentPlan
 import com.instinctappsv8.koshari.plans.disburseLoan
 import com.instinctappsv8.koshari.plans.payLoan
@@ -21,6 +22,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -403,6 +405,47 @@ class LedgerStoreTest {
             loaded.payLoan(row, egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), t0.plusSeconds(60))
         }
         db.close()
+    }
+
+    /** DIR-08: a statement is never saved without the amount it was issued with. */
+    @Test
+    fun a_statement_is_never_saved_without_an_amount() {
+        val (db, store) = newStore()
+        try {
+            assertFailsWith<IllegalArgumentException> {
+                store.saveIssuedStatement(
+                    IssuedStatement(
+                        accountId = "acc-cash",
+                        closing = LocalDate.parse("2027-01-15"),
+                        statementDay = 15,
+                        dueDay = 5,
+                        dueDate = LocalDate.parse("2027-02-05"),
+                        issuedAtUtcMs = 1L,
+                        owedAtClosing = null,
+                    ),
+                )
+            }
+            assertNull(db.issuedStatementDao().find("acc-cash", "2027-01-15"), "nothing may be written")
+        } finally {
+            db.close()
+        }
+    }
+
+    /** A negative stored amount cannot come from this app, so reading one is refused, not shown. */
+    @Test
+    fun a_negative_stored_amount_is_refused_when_the_statement_is_read() {
+        val (db, store) = newStore()
+        try {
+            store.saveAccounts(listOf(cash), emptyMap())
+            db.issuedStatementDao().insert(
+                IssuedStatementEntity("acc-cash", "2027-01-15", 15, 5, "2027-02-05", 1L, -1L),
+            )
+            assertFailsWith<IllegalArgumentException> {
+                store.loadIssuedStatement("acc-cash", LocalDate.parse("2027-01-15"))
+            }
+        } finally {
+            db.close()
+        }
     }
 
 }
