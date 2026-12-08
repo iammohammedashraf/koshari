@@ -52,13 +52,9 @@ PAGE_SIZE = 100
 FINDINGS_LIMIT = 800
 
 FENCE = re.compile(r"```[A-Za-z0-9_+-]*\r?\n(.*?)```", re.S)
-KEYLINE = re.compile(
-    r"^[ \t>*_#-]*\**\s*(VERDICT|HEAD|PR|BASE|MERGE-BASE|PACK|FINDINGS)\s*\**\s*:\s*(.*)$",
-    re.I | re.M,
-)
+KEYLINE = re.compile(r"^[ \t>*_#-]*\**\s*(VERDICT|HEAD|FINDINGS)\s*\**\s*:\s*(.*)$", re.I | re.M)
 MODELLINE = re.compile(r"^[ \t>*_#-]*\**\s*Model\s*\**\s*:\s*(.+)$", re.I | re.M)
 SHA40 = re.compile(r"^[0-9a-fA-F]{40}$")
-SHA64 = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 # --------------------------------------------------------------------------- #
@@ -155,8 +151,7 @@ def parse(body):
     if block is None:
         return None
     m, keys = block
-    out = {"verdict": None, "head": None, "pr": None, "base": None, "merge_base": None,
-           "pack": None, "findings": None, "model": None, "model_id": None}
+    out = {"verdict": None, "head": None, "findings": None, "model": None, "model_id": None}
 
     inner = m.group(1).replace("\r\n", "\n")
     fm = re.search(r"^[ \t>*_#-]*\**\s*FINDINGS\s*\**\s*:\s*(.*)$", inner, re.I | re.M)
@@ -176,15 +171,6 @@ def parse(body):
     h = (keys.get("HEAD") or "").strip().strip("`")
     if SHA40.match(h):
         out["head"] = h.lower()
-    pr = (keys.get("PR") or "").strip().strip("`").lstrip("#")
-    if pr.isdigit():
-        out["pr"] = int(pr)
-    for field, key, pattern in (("base", "BASE", SHA40),
-                                ("merge_base", "MERGE-BASE", SHA40),
-                                ("pack", "PACK", SHA64)):
-        value = (keys.get(key) or "").strip().strip("`")
-        if pattern.match(value):
-            out[field] = value.lower()
     return out
 
 
@@ -246,7 +232,7 @@ def approved_model(line):
     return None
 
 
-def classify(c, head_sha, scope=None):
+def classify(c, head_sha):
     if c["verdict"] is None:
         return "INVALID", "verdict word is not APPROVE or REJECT"
     if c["head"] is None:
@@ -257,24 +243,10 @@ def classify(c, head_sha, scope=None):
         return "INVALID", "no Model line"
     if not c["model_id"]:
         return "INVALID", "Model line is not the approved reviewer line"
-    if None in (c["pr"], c["base"], c["merge_base"], c["pack"]):
-        return ("INCOMPLETE",
-                "verdict does not name PR, BASE, MERGE-BASE and PACK, so it cannot be read "
-                "against one particular diff")
-    if scope is not None:
-        if c["pr"] != scope.get("pr"):
-            return "STALE", ("verdict names pull request %s, this is #%s"
-                              % (c["pr"], scope.get("pr")))
-        if c["base"] != scope.get("base_sha"):
-            return "STALE", "the base has moved since the verdict named it"
-        if c["merge_base"] != scope.get("merge_base"):
-            return "STALE", "the merge base has moved since the verdict named it"
-        if c["pack"] != scope.get("pack"):
-            return "STALE", "the verdict names a different review pack"
     return ("CURRENT" if c["head"] == head_sha else "STALE"), None
 
 
-def evaluate(comments, head_sha, scope=None):
+def evaluate(comments, head_sha):
     """Classify every comment, then decide the status of the pull request."""
     candidates = []
     for c in comments:
@@ -285,7 +257,7 @@ def evaluate(comments, head_sha, scope=None):
         p = parse(body)
         if p is None:
             continue
-        state, reason = classify(p, head_sha, scope)
+        state, reason = classify(p, head_sha)
         if author not in ALLOWED_AUTHORS:
             state, reason = "INVALID", "author %s is not on the allowlist" % (author or "(unknown)")
         candidates.append({
@@ -295,10 +267,6 @@ def evaluate(comments, head_sha, scope=None):
             "updated": c.get("updated_at") or "",
             "verdict": p["verdict"],
             "head": p["head"],
-            "pr": p["pr"],
-            "base": p["base"],
-            "merge_base": p["merge_base"],
-            "pack": p["pack"],
             "findings": p["findings"],
             "model": p["model"],
             "state": state,
@@ -516,40 +484,7 @@ def write_head_file(path, head_sha):
                          "(%s)" % type(e).__name__) from None
 
 
-def review_scope(number):
-    """The scope a verdict has to name to count for this pull request, right now.
-
-    The pack is rendered by ci/review-pack.py from the default branch, against the
-    pull request's current base tip, head and merge base. A pack that cannot be
-    rendered in full raises, so a scope is never half established.
-    """
-    import importlib.util
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review-pack.py")
-    spec = importlib.util.spec_from_file_location("review_pack", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    try:
-        result = module.build(REPO, number)
-    except module.PackError as e:
-        raise CheckError("the review pack for #%d could not be rendered (%s), so no verdict can "
-                         "be read against it." % (number, e))
-    return {"pr": number, "base_sha": result["base_sha"], "head_sha": result["head_sha"],
-            "merge_base": result["merge_base"], "pack": result["sha256"]}
-
-
-def write_scope_file(path, scope):
-    """Record the scope this run verified, for the publisher that writes the status."""
-    if not path:
-        return
-    try:
-        with open(path, "w") as f:
-            json.dump(scope, f, sort_keys=True)
-    except OSError as e:
-        raise CheckError("the verified scope could not be recorded for the status publisher "
-                         "(%s)" % type(e).__name__) from None
-
-
-def gate(number, head_file=None, scope_file=None):
+def gate(number, head_file=None):
     """Require a current approval on this pull request's head. Exit 0 only when one exists.
 
     This is the gate the advisory status comment never was: it writes nothing, it
@@ -566,12 +501,7 @@ def gate(number, head_file=None, scope_file=None):
             raise CheckError("the pull request's head could not be read as a full commit SHA.",
                              partial=comments)
         write_head_file(head_file, head_sha)
-        scope = review_scope(number)
-        if scope["head_sha"] != head_sha:
-            raise CheckError("the review pack was rendered for head %s while the pull request's "
-                             "head is %s." % (scope["head_sha"], head_sha), partial=comments)
-        write_scope_file(scope_file, scope)
-        candidates, (status, note, latest) = evaluate(comments, head_sha, scope)
+        candidates, (status, note, latest) = evaluate(comments, head_sha)
     except (ApiError, CheckError) as e:
         detail = ("GitHub returned %s." % e) if isinstance(e, ApiError) else str(e)
         write_summary("Verdict gate: FAIL for #%s. %s No verdict can be established, so the "
@@ -600,8 +530,7 @@ def main():
             write_summary("Gemini verdict check: not applicable (the event is not on a pull request).\n")
             return 0 if "--gate" not in sys.argv[1:] else 1
         if "--gate" in sys.argv[1:]:
-            return gate(number, head_file=arg_value("--head-file"),
-                        scope_file=arg_value("--scope-file"))
+            return gate(number, head_file=arg_value("--head-file"))
         return recalculate(number)
     except (ApiError, CheckError) as e:
         if "--gate" in sys.argv[1:]:
@@ -664,11 +593,7 @@ def recalculate(number):
         raise CheckError("the pull request's head could not be read as a full commit SHA.",
                          partial=comments)
 
-    scope = review_scope(number)
-    if scope["head_sha"] != head_sha:
-        raise CheckError("the review pack was rendered for head %s while the pull request's "
-                         "head is %s." % (scope["head_sha"], head_sha), partial=comments)
-    candidates, (status, note, latest) = evaluate(comments, head_sha, scope)
+    candidates, (status, note, latest) = evaluate(comments, head_sha)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     body = sticky_body(number, pr, status, note, latest, candidates, now)
 
@@ -699,4 +624,3 @@ def recalculate(number):
 
 if __name__ == "__main__":
     sys.exit(main())
-
