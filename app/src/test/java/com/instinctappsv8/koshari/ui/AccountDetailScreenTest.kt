@@ -248,7 +248,7 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
         }
-        refreshKey = 1
+        rule.runOnIdle { refreshKey = 1 }
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_unavailable))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -292,7 +292,7 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
         }
-        accountId = walletId
+        rule.runOnIdle { accountId = walletId }
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_empty))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -336,7 +336,7 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        refreshKey = 1
+        rule.runOnIdle { refreshKey = 1 }
         rule.waitForIdle()
         // While the new read is pending the page must not publish a handle over the old rows.
         assertTrue(
