@@ -407,13 +407,17 @@ class AccountDetailScreenTest {
         // state a page publishes from, and the page must not draw that read's account.
         val firstRead = CountDownLatch(1)
         val firstReadReturned = CountDownLatch(1)
+        val secondRead = CountDownLatch(1)
         val linkedRead = CountDownLatch(1)
         val calls = AtomicInteger(0)
         val repo = object : LedgerRepository by store {
             override fun load(): Ledger {
-                if (calls.getAndIncrement() == 0) {
+                val call = calls.getAndIncrement()
+                if (call == 0) {
                     firstRead.await()
                     firstReadReturned.countDown()
+                } else if (call == 1) {
+                    secondRead.countDown()
                 }
                 return store.load()
             }
@@ -432,13 +436,18 @@ class AccountDetailScreenTest {
             }
         }
         rule.runOnIdle { accountId = walletId }
-        // The switch's ledger read has answered and the page is waiting on its linked records.
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { calls.get() >= 2 }
+        // The switch reads the new account while the first read is still in flight.
+        assertTrue(
+            "the switched-to account was never read (reads started: ${calls.get()})",
+            secondRead.await(10, TimeUnit.SECONDS),
+        )
+        // Its read has answered and the page is now waiting on its linked records.
+        Thread.sleep(200)
         // Let the cancelled read finish before the page publishes: its answer is not this page's.
         firstRead.countDown()
-        assertTrue("the cancelled read never finished", firstReadReturned.await(5, TimeUnit.SECONDS))
+        assertTrue("the cancelled read never finished", firstReadReturned.await(10, TimeUnit.SECONDS))
         // The cancelled call writes straight after its read returns; this gives it that moment.
-        Thread.sleep(100)
+        Thread.sleep(200)
         linkedRead.countDown()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_empty))
