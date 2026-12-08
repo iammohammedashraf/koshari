@@ -31,13 +31,15 @@ name: Verdict status
 # This workflow changes no branch protection. The status becomes a required check only
 # after it is complete and independently verified, and that change is the Owner's to make.
 #
-# Why a push trigger as well as the comment events. D-052 requires recalculation when a verdict
-# comment is created, edited or deleted; that list is a floor, not a ceiling. A commit status is
-# attached to a SHA, so a branch force-pushed back onto a head that once carried green restores that
-# green with no comment event to recalculate it, and a rejection posted while the head was elsewhere
-# would not clear it. A push runs the same gate on the head it just pushed and republishes the
-# status, so the reused head is decided again on a fresh read. It only adds recalculation: it cannot
-# produce a success without an APPROVE naming that head.
+# Why a push arrives as `synchronize` rather than as a push event. D-052 requires recalculation
+# when a verdict comment is created, edited or deleted; that list is a floor, not a ceiling. A
+# commit status is attached to a SHA, so a branch force-pushed back onto a head that once carried
+# green restores that green with no comment event to recalculate it, and a rejection posted while
+# the head was elsewhere would not clear it. A push to a pull request's branch has to recalculate
+# too, and it does: `pull_request: synchronize` runs the trivial `Verdict recalc` workflow, which
+# this one watches. Listening for `push` here as well would put a run in the concurrency group of
+# the pushed commit while the comment runs for the same pull request sat in the group of the
+# pull request number, and two groups cannot cancel each other. See the concurrency block below.
 #
 # Why `workflow_run` on `Verdict recalc` (issue 208). A status outlives the pull request that
 # earned it: a pull request that closes leaves its success standing on the head, and a later
@@ -51,7 +53,6 @@ name: Verdict status
 on:
   issue_comment:
     types: [created, edited, deleted]
-  push:
   workflow_run:
     workflows: ["Verdict recalc"]
     types: [completed]
@@ -67,13 +68,24 @@ permissions:
   pull-requests: read
   statuses: write
 
-# One group per head. A push, a comment and a pull request event can all land on the same head,
-# and a run that is superseded by a later run of the same head is safe to cancel because the
-# later run decides that same head again from a fresh read. Keying on the pull request number
-# instead let a push on one pull request cancel a push on another, and a cancelled run publishes
-# nothing, so the status it should have corrected stayed standing.
+# One group per pull request, and the same key for every event that can move it. A comment run, a
+# recalc run for opened, reopened, synchronize, ready_for_review, converted_to_draft or closed, and
+# a manual dispatch for the same pull request all resolve to `verdict-status-<number>`, so a later
+# run cancels the earlier one and the newest read is the one that publishes.
+#
+# This used to key on the head sha, which put a push run in a group of its own: cancel-in-progress
+# could never make a later comment run supersede it, so a push run that decided success could
+# finish after a comment run had published failure and put its success back. Every event that
+# reaches this workflow now carries a pull request number, which is what makes one key per pull
+# request possible. Issue 208.
+#
+# The last term is not the normal path: a `workflow_run` payload carries the pull request it
+# followed, and GitHub omits it only for a pull request opened from a fork, which cannot publish
+# here anyway because the token such a run holds cannot write a status. A per-run key keeps the
+# group non-empty and stops those runs cancelling each other, which is all that case needs; no
+# head sha appears here, because a group keyed on the head is the defect this block replaces.
 concurrency:
-  group: verdict-status-${{ github.event.workflow_run.head_sha || github.event.issue.number || github.event.inputs.pull_request || github.sha }}
+  group: verdict-status-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.inputs.pull_request || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -90,10 +102,9 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: ci
           persist-credentials: false
-      # A comment and a manual run name the pull request. A push does not, so it is resolved from
-      # the commit that was pushed. A `workflow_run` carries the pull request it followed, and its
-      # `github.sha` is the default branch tip, which is why the head comes from the payload and is
-      # then re-read from the API before anything is published.
+      # A comment and a manual run name the pull request. A `workflow_run` carries the pull request
+      # it followed, and its `github.sha` is the default branch tip, which is why the head comes
+      # from the payload and is then re-read from the API before anything is published.
       - name: Resolve the pull requests this run is about
         id: resolve
         env:

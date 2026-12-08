@@ -15,6 +15,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -692,8 +693,13 @@ check("workflow: no event payload value is placed in a shell command",
       "github.event.comment.body" not in wf and "issue.title" not in wf)
 check("workflow: superseded runs are cancelled", "cancel-in-progress: true" in wf)
 # A status lives on a SHA, so a force-push back onto a head that once carried green restores it.
-check("workflow: recalculates on a push, not only on comment events", "\n  push:\n" in wf)
-check("workflow: a push resolves its pull request from the pushed commit",
+# That recalculation comes from `pull_request: synchronize` through the recalc trigger, which is
+# pinned below. A `push` trigger here would run with no pull request number in its payload, which
+# is the concurrency defect the next check is about.
+check("workflow: does not listen for push events itself", "\n  push:\n" not in wf)
+check("workflow: a push still recalculates, through the recalc trigger",
+      'workflows: ["Verdict recalc"]' in wf)
+check("workflow: the resolve step is what turns an event into a pull request",
       "--resolve-event" in wf)
 # Issue 208, barrier 2: pull request lifecycle events are recalculated through workflow_run.
 check("workflow: recalculates when the recalc trigger completes",
@@ -704,9 +710,70 @@ check("workflow: the resolve step reads the event, not github.sha",
       "--resolve-event" in wf and "--resolve-pr" not in wf)
 check("workflow: the resolve step hands the head from the event to the publisher",
       "EVENT_HEAD" in wf and "--head \"$EVENT_HEAD\"" in wf)
-# The group has to be the head, or one pull request's run cancels another's invalidation.
-check("workflow: concurrency is keyed on the head, not on one pull request",
-      "verdict-status-${{ github.event.workflow_run.head_sha" in wf)
+# Issue 208, barrier 1: the group has to be one key per pull request, identical for every event
+# that can move it. Two keys for one pull request means cancel-in-progress can never make a later
+# run supersede an earlier one, and the earlier run's success can land last.
+group_expr = re.search(r"^\s*group:\s*(\S.*)$", wf, re.M)
+check("workflow: the concurrency group is one expression", group_expr is not None)
+group_text = group_expr.group(1).strip() if group_expr else ""
+group_prefix = group_text.split("${{")[0]
+group_terms = re.search(r"\$\{\{\s*(.+?)\s*\}\}", group_text)
+group_terms = [t.strip() for t in group_terms.group(1).split("||")] if group_terms else []
+check("workflow: the concurrency group is keyed on the pull request, not the head",
+      all("head_sha" not in t and "github.sha" not in t for t in group_terms),
+      str(group_terms))
+check("workflow: the concurrency group names a comment event's pull request",
+      "github.event.issue.number" in group_terms)
+check("workflow: the concurrency group names a recalc run's pull request",
+      "github.event.workflow_run.pull_requests[0].number" in group_terms)
+check("workflow: the concurrency group names a dispatch's pull request",
+      "github.event.inputs.pull_request" in group_terms)
+
+
+def _walk_event(event, path):
+    """The value GitHub's expression language would read for one term, or ""."""
+    node = {"github": {"event": event}}
+    for token in re.findall(r"[A-Za-z_]+|\[\d+\]", path):
+        if token.startswith("["):
+            index = int(token[1:-1])
+            if not isinstance(node, list) or index >= len(node):
+                return ""
+            node = node[index]
+        else:
+            if not isinstance(node, dict) or token not in node:
+                return ""
+            node = node[token]
+    if isinstance(node, str):
+        return node
+    return str(node) if isinstance(node, int) else ""
+
+
+def group_for(event):
+    for term in group_terms:
+        value = _walk_event(event, term)
+        if value:
+            return group_prefix + value
+    return group_prefix
+
+
+same_pr = 211
+one_pull_request = {
+    "comment": {"issue": {"number": same_pr, "pull_request": {}}},
+    "recalc after a push": {"workflow_run": {"head_sha": GOOD,
+                                             "pull_requests": [{"number": same_pr}]}},
+    "recalc after a reopen": {"workflow_run": {"head_sha": OTHER,
+                                               "pull_requests": [{"number": same_pr}]}},
+    "dispatch": {"inputs": {"pull_request": str(same_pr)}},
+}
+groups = {name: group_for(event) for name, event in one_pull_request.items()}
+check("concurrency: a push, a comment, a reopen and a dispatch for one pull request share one group",
+      len(set(groups.values())) == 1, str(groups))
+check("concurrency: that group is the pull request",
+      set(groups.values()) == {group_prefix + str(same_pr)}, str(groups))
+check("concurrency: no event resolves to an empty group",
+      all(g != group_prefix for g in groups.values()), str(groups))
+check("concurrency: another pull request is another group",
+      group_for({"issue": {"number": same_pr + 9}}) != groups["comment"])
 check("workflow: the publisher is told every pull request the event named",
       "--prs \"$PRS\"" in wf)
 check("workflow: the gate runs only when the event is about one pull request",
@@ -727,6 +794,71 @@ with open(os.path.join(ROOT, "ci/verdict-gate-guard.sh")) as f:
     guard = f.read()
 check("guard: the recalc trigger is inside the enforcement boundary",
       ".github/workflows/verdict-recalc.yml" in guard, "not listed in ci/verdict-gate-guard.sh")
+
+
+# --------------------------------------------------------------------------- #
+# 9. A head that moves between the decision and the POST
+# --------------------------------------------------------------------------- #
+class RecordingApi:
+    """The three endpoints the publisher uses, with the head it reports changing on cue."""
+
+    def __init__(self, heads, fail_after=None):
+        self.heads = list(heads)
+        self.statuses = []
+        self.reads = 0
+        self.fail_after = fail_after
+
+    def __call__(self, method, path, payload=None):
+        if method == "GET" and "/commits/" in path and path.endswith("/pulls"):
+            sha = path.split("/commits/")[1].split("/")[0]
+            return [{"number": 211, "state": "open", "head": {"sha": sha}}]
+        if method == "GET" and "/pulls/" in path:
+            self.reads += 1
+            if self.fail_after is not None and self.reads > self.fail_after:
+                raise pub.PublishError("GitHub returned 502 for GET %s" % path)
+            head = self.heads.pop(0) if len(self.heads) > 1 else self.heads[0]
+            return {"number": 211, "state": "open", "merged_at": None, "head": {"sha": head}}
+        if method == "POST" and "/statuses/" in path:
+            self.statuses.append((path.rsplit("/", 1)[-1], payload["state"],
+                                  payload["description"]))
+            return {"state": payload["state"]}
+        raise AssertionError("unexpected %s %s" % (method, path))
+
+
+def run_publisher(heads, fail_after=None):
+    """Run the publisher once with the head it reports on each read taken from `heads`."""
+    fake = RecordingApi(heads, fail_after=fail_after)
+    handle, path = tempfile.mkstemp(suffix=".txt")
+    with os.fdopen(handle, "w") as f:
+        f.write(GOOD + "\n")
+    saved = pub.api
+    pub.api = fake
+    try:
+        code = pub.main(["--pr", "211", "--head", GOOD, "--gate-exit", "0",
+                         "--head-file", path])
+    finally:
+        pub.api = saved
+        os.unlink(path)
+    return code, fake.statuses
+
+
+code, statuses = run_publisher([GOOD, GOOD])
+check("head re-read: a success whose head has not moved is published",
+      any(s[1] == "success" for s in statuses), str(statuses))
+
+code, statuses = run_publisher([GOOD, OTHER])
+check("head re-read: a head that moves before the POST is never published as success",
+      not any(s[1] == "success" for s in statuses), str(statuses))
+check("head re-read: the moved head publishes failure on the sha that was decided",
+      any(s[0] == GOOD and s[1] == "failure" for s in statuses), str(statuses))
+check("head re-read: nothing is published on the sha the head moved to",
+      not any(s[0] == OTHER for s in statuses), str(statuses))
+
+code, statuses = run_publisher([GOOD, GOOD], fail_after=1)
+check("head re-read: a head that cannot be read again is never published as success",
+      not any(s[1] == "success" for s in statuses), str(statuses))
+check("head re-read: that case publishes an error on the decided sha",
+      any(s[0] == GOOD and s[1] == "error" for s in statuses), str(statuses))
 
 
 print()

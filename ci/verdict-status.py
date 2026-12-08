@@ -17,9 +17,11 @@ different. Issue 208 is that defect, and three rules close it here:
   * A pull request that closes without merging withdraws the approval on its head at once,
     so green never outlives the pull request that earned it (decide_closed).
   * The workflow recalculates on pull request opened, reopened, synchronize,
-    ready_for_review, converted_to_draft and closed, as well as on comment and push events
+    ready_for_review, converted_to_draft and closed, as well as on comment and dispatch events
     (resolve_event, evaluate), so a head that gains a second claimant is decided again
     while that claimant's own checks are still running.
+  * The head is read again immediately before a success is posted, and a success whose head
+    has moved is published as a failure instead (recheck_head).
 
 Everything else - a moved head, no verdict data, a failed gate, a state this script does not
 recognise - publishes failure or error. If the pull request itself cannot be read, nothing is
@@ -172,6 +174,32 @@ def read_pr(number, api_fn=None):
 def live_head(number, api_fn=None):
     head = (read_pr(number, api_fn=api_fn).get("head") or {}).get("sha")
     return head if isinstance(head, str) else ""
+
+
+def recheck_head(prs, decided_head, api_fn=None):
+    """(state, detail) when a success may not be published as decided, else (None, "").
+
+    Reads the pull request's head again, immediately before the status is posted, and refuses
+    the success if it has moved. What it substitutes is published on the head that was decided,
+    so a sha that has stopped being the head does not keep a green standing on it.
+
+    Check-then-write cannot be made atomic against GitHub's status API: the head can move
+    between this read and the POST that follows it, and no single call does both. This narrows
+    the window; it does not close it. What it removes is the long window this script used to
+    have, where the head was read once, the decision was made from that read, and a success
+    could be posted on a sha that had already stopped being the head (issue 208).
+    """
+    if len(prs) != 1:
+        return None, ""
+    try:
+        now = live_head(prs[0], api_fn=api_fn)
+    except PublishError:
+        return "error", "the head could not be re-read before publishing"
+    if not isinstance(now, str) or not SHA40.match(now.lower()):
+        return "error", "the head could not be re-read before publishing"
+    if now.lower() != (decided_head or "").lower():
+        return "failure", "head moved before the status was posted (%s)" % short(now.lower())
+    return None, ""
 
 
 def resolve_event(event, api_fn=None):
@@ -346,6 +374,14 @@ def main(argv=None):
         # A designed no-op: nothing about this event carries a head that may be decided.
         print("verdict status: NOT PUBLISHED for %s. %s\n" % (named, result["detail"]))
         return 0
+
+    if result["state"] == "success":
+        # The last read before the write. A success decided on a head that has since moved is
+        # downgraded here rather than posted: see recheck_head for why this narrows the window
+        # instead of closing it.
+        state, detail = recheck_head(prs, result["head"])
+        if state is not None:
+            result.update(state=state, detail=detail)
 
     try:
         publish(result["head"], result["state"], result["detail"])
