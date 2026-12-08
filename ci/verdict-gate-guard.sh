@@ -24,6 +24,7 @@ bad() { printf 'FAIL: %s\n' "$*"; fail=1; }
 # absent: the Director's ruling of 7 December defers them to their own design review,
 # and folding them in here would quietly implement a design nobody has accepted.
 files=(
+  ".github/CODEOWNERS"
   ".github/workflows/verdict-gate.yml"
   ".github/workflows/verdict-status.yml"
   ".github/workflows/ci.yml"
