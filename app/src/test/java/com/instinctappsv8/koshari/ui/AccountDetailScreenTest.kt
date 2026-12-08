@@ -69,6 +69,26 @@ class AccountDetailScreenTest {
     private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
+    /**
+     * Waits until the page scroller holds history rows and its layout has caught up with them.
+     *
+     * Two things have to be true before a scroll can find a row, and they become true at different
+     * times. The row count in the scroller's tag is written by composition, as soon as the
+     * background read answers. The item count that `performScrollToNode` walks, and the scroll
+     * range it uses, are written by layout, which comes after. A scroll that starts between the two
+     * walks a list that is shorter than the one on screen and reports that the row is not there on
+     * a screen that is drawing correctly: issue 217, the failure CI recorded on 8 December 2026
+     * with a tag naming one history row and a collection of five items against seven composed
+     * children. Waiting for idle after the tag appears lets layout finish, so the scroll starts
+     * from a list whose count is the one on screen.
+     */
+    private fun awaitHistoryRowsSettled() {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+    }
+
     private fun store(): LedgerStore {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
@@ -124,9 +144,7 @@ class AccountDetailScreenTest {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title)).fetchSemanticsNodes().isNotEmpty()
         }
 
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHistoryRowsSettled()
         val scroller = rule.onNode(drewHistoryRows)
         // The last linked record is below the fold on a 400dp viewport, and scrolling has to reach it.
         // All fixture debts share a date, so the order is by id as a string: d1, d10, d11, d12, d2 ...
@@ -198,9 +216,7 @@ class AccountDetailScreenTest {
         // The history read answers after the linked read, so the rows are not in the list yet when
         // the failure above is on screen: without this wait the scroll runs against a list that has
         // nothing to scroll to, which is the failure this test was filed for.
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitHistoryRowsSettled()
         rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
         rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
