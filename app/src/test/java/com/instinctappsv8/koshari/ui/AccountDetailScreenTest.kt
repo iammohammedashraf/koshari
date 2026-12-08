@@ -164,15 +164,15 @@ class AccountDetailScreenTest {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title))
                 .fetchSemanticsNodes().isNotEmpty(),
         )
-        // The history is still there, so the page is standing rather than crashed. The assertion is
-        // on the row's own date line: the summary also draws 10.00, so an assertion on the amount
-        // would pass even if every history row had been dropped.
+        // The history is still there, so the page is standing rather than crashed. The row sits
+        // below the fold at this viewport, and the summary also draws 10.00, so the assertion
+        // scrolls to the row's own date line: an assertion on the amount would pass even if every
+        // history row had been dropped, and one on the date without scrolling would fail because a
+        // lazy list never composes the items below the fold.
         val rowDate = today.format(
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
-        assertTrue(
-            "the history did not draw after the linked read failed",
-            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty(),
-        )
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(rowDate))
+        rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
 }
