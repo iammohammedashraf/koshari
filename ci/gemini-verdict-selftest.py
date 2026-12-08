@@ -965,9 +965,17 @@ def ancestry_failclosed_tests():
     st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD))], failing=(OLD,))
     check("ancestry: a single approval whose ancestry is unreadable is UNVERIFIED, not stale scope",
           st == "UNVERIFIED", "got %s (%s)" % (st, note))
-    st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD)), approve], failing=(OLD,))
+    # Posted out of order on purpose: the selection has to follow the posting time, not the input.
+    st, note, latest, _ = status_of([comment(30, verdict("APPROVE")), comment(10, verdict("APPROVE", base=OLD))],
+                                    failing=(OLD,))
     check("ancestry: a fresh approval at the live scope supersedes an older one whose ancestry was unreadable",
-          st == "CURRENT APPROVAL", "got %s (%s)" % (st, note))
+          st == "CURRENT APPROVAL" and latest is not None and latest["id"] == 30,
+          "got %s (%s), latest %s" % (st, note, latest and latest["id"]))
+    edited_unverified = comment(10, verdict("APPROVE", base=OLD))
+    edited_unverified["updated_at"] = "2026-12-08T18:40:00Z"
+    st, note, latest, _ = status_of([edited_unverified, comment(30, verdict("APPROVE"))], failing=(OLD,))
+    check("ancestry: an unplaceable verdict edited after the latest one is a conflict, not an approval",
+          st == "CONFLICT", "got %s (%s)" % (st, note))
     st, note, latest, _ = status_of([approve, comment(20, verdict("APPROVE", base=OLD))], failing=(OLD,))
     check("ancestry: an approval whose ancestry is unreadable is UNVERIFIED when nothing later supersedes it",
           st == "UNVERIFIED", "got %s (%s)" % (st, note))

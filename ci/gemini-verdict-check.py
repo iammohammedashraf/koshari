@@ -521,7 +521,10 @@ def decide(candidates):
         if latest["state"] == "UNVERIFIED":
             return "UNVERIFIED", latest["reason"], None
         current = [c for c in decidable if c["state"] == "CURRENT"]
-        edited_after = [c for c in current[:-1]
+        # Every decidable entry, not only the current ones: an earlier verdict whose ancestry could
+        # not be read and was edited after the latest verdict is the same conflicting history
+        # (D-052), and it must not read as an approval (CodeRabbit on PR 234).
+        edited_after = [c for c in decidable[:-1]
                         if c["updated"] and latest["created"] and c["updated"] > latest["created"]]
         if edited_after:
             return "CONFLICT", "an earlier verdict was edited after the latest one was posted", latest
