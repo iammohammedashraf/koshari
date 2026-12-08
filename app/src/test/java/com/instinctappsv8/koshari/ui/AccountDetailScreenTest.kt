@@ -436,6 +436,8 @@ class AccountDetailScreenTest {
             }
         }
         rule.runOnIdle { accountId = walletId }
+        // The switch is applied by a frame, and the first read is still in flight while it happens.
+        rule.waitForIdle()
         // The switch reads the new account while the first read is still in flight.
         assertTrue(
             "the switched-to account was never read (reads started: ${calls.get()})",
