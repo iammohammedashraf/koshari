@@ -36,7 +36,11 @@ data class CardStatement(
     val owedAtClosing: Money,
     /** Repayments posted after the closing day, up to and including the as-of date. */
     val paidSinceClosing: Money,
-    /** What is still due for this statement: owedAtClosing less paidSinceClosing, never below zero. */
+    /**
+     * What is still due for this statement: the amount the ledger says is owed at closing less
+     * paidSinceClosing, never below zero. A correction dated on or before closing moves it; the
+     * issued figure above does not.
+     */
     val remainingDue: Money,
     val dueDate: CardCycle.DueDate,
     /**
@@ -130,7 +134,11 @@ object CardStatements {
         // correction restates the ledger, and it must not restate a statement already issued.
         val owedComputed = if (balanceAtClosing.minor < 0) -balanceAtClosing else zero
         val owed = issued?.owedAtClosing ?: owedComputed
-        val remaining = if (owed > after) owed - after else zero
+        // D-041 (3): the issued figure above is frozen, and a correction still moves what is
+        // outstanding. An edit posts a reversal and a replacement, a delete posts the reversal
+        // alone, and both are dated on or before closing, so the remainder is measured against
+        // the ledger rather than against the frozen figure.
+        val remaining = if (owedComputed > after) owedComputed - after else zero
         return CardStatement(
             accountId = accountId,
             closing = closing,
