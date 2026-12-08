@@ -325,7 +325,9 @@ class AccountDetailScreenTest {
         val blockReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
             override fun load(): Ledger {
-                if (blockReads.get()) pending.await(10, TimeUnit.SECONDS)
+                // Held until the test has looked at the page, and released in a finally so a
+                // failed assertion cannot leave this read blocked.
+                if (blockReads.get()) pending.await()
                 return store.load()
             }
         }
@@ -340,19 +342,37 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.runOnIdle {
-            blockReads.set(true)
-            refreshKey = 1
-        }
-        rule.waitForIdle()
-        // While the new read is pending the page must not publish a handle over the old rows.
+        // The row is on screen before the refresh, so its absence below is a fact about the
+        // refresh rather than about a page that never drew it.
         assertTrue(
-            "the old list kept its handle while the refresh was pending",
-            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
+            "the row was not on screen before the refresh, so the check below proves nothing",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty(),
         )
-        pending.countDown()
+        try {
+            rule.runOnIdle {
+                blockReads.set(true)
+                refreshKey = 1
+            }
+            rule.waitForIdle()
+            // While the new read is pending the page must not publish a handle over the old rows,
+            // and it must not keep drawing them either: a regression that kept the rows and only
+            // dropped the handle would pass a tag check on its own.
+            assertTrue(
+                "the old list kept its handle while the refresh was pending",
+                rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
+            )
+            assertTrue(
+                "the previous account's row stayed on screen while the refresh was pending",
+                rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+            )
+        } finally {
+            pending.countDown()
+        }
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
         }
     }
 }
