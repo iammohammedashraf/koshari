@@ -408,4 +408,34 @@ class BackupTest {
         assertTrue(e.message!!.contains("must be empty"))
         source.close(); target.close()
     }
+
+    /** DIR-08: a negative issued amount cannot come from this app, so the restore refuses it. */
+    @Test
+    fun `a negative issued-statement amount is rejected at restore`() {
+        val source = seeded()
+        source.issuedStatementDao().insert(
+            IssuedStatementEntity(card.id, "2027-01-15", 15, 5, "2027-02-05", 1L, 250000L),
+        )
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val json = Json { explicitNulls = false }
+        val container = json.parseToJsonElement(backup).jsonObject
+        val payload = container.getValue("payload").jsonObject
+        val rows = payload.getValue("issuedStatements").jsonArray
+        val first = rows.first().jsonObject
+        val broken = JsonObject(first + ("owedAtClosingMinor" to JsonPrimitive(-250000L)))
+        val badPayload = JsonObject(payload + ("issuedStatements" to JsonArray(listOf(broken) + rows.drop(1))))
+        val badText = json.encodeToString(JsonObject.serializer(), badPayload)
+        val badSha = MessageDigest.getInstance("SHA-256").digest(badText.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val badContainer = JsonObject(
+            container + ("payload" to badPayload) + ("payloadSha256" to JsonPrimitive(badSha)),
+        )
+        val target = newDb()
+        val e = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(json.encodeToString(JsonObject.serializer(), badContainer), null, target)
+        }
+        assertTrue(e.message!!.contains("negative"))
+        assertEquals(0, target.accountDao().count())
+        source.close(); target.close()
+    }
 }
