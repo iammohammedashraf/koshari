@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -202,6 +204,14 @@ class AccountDetailScreenTest {
         // nothing to scroll to, which is the failure this test was filed for.
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        repeat(6) { frame ->
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            val n = rule.onNode(drewHistoryRows).fetchSemanticsNode()
+            val ci = n.config.getOrNull(SemanticsProperties.CollectionInfo)
+            val vr = n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+            println("PROBE frame=$frame rowCount=${ci?.rowCount} maxValue=${vr?.maxValue} tag=${n.config.getOrNull(SemanticsProperties.TestTag)}")
         }
         println("PROBE TREE-BEFORE-SCROLL\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 14))
         val scroll = runCatching { rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate)) }
