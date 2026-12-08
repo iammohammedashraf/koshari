@@ -421,8 +421,11 @@ def live_scope(pr, comments, api_fn=None, clock=None):
         if base.lower() == live["base"].lower():
             live["ancestors"][base] = True
             continue
-        # Each request gets only the time the budget has left, so a lookup cannot outlive the
-        # deadline it is counted against (CodeRabbit on PR 234).
+        # Each request is given only the time the budget has left as its socket timeout, and the
+        # answer is kept only when the clock is still inside the deadline. A read that keeps
+        # making progress can still run past the deadline, so the sixty seconds bound what counts
+        # and not how long a request may run; a late answer is discarded, never counted
+        # (CodeRabbit on PR 234, and the audit of 8 December 2026).
         remaining = deadline - now()
         if lookups >= MAX_ANCESTRY_LOOKUPS or remaining <= 0:
             live["ancestors"][base] = None
@@ -432,9 +435,8 @@ def live_scope(pr, comments, api_fn=None, clock=None):
             found = base_on_branch(base, live["base"], api_fn=api_fn, timeout=remaining)
         except ApiError:
             found = None
-        # The budget bounds elapsed work, not only the moment a request starts: an answer that
-        # arrives after the deadline has spent time the procedure says it does not have, so it
-        # is not established either (CodeRabbit on PR 234).
+        # An answer that arrives after the deadline is not established either, whichever way it
+        # would have gone (CodeRabbit on PR 234).
         live["ancestors"][base] = found if now() < deadline else None
     return live
 

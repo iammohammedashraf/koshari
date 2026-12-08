@@ -122,9 +122,12 @@ approval is shown while the verdict that decides is one that cannot be placed, a
 after it supersedes it: a fresh `APPROVE` at the live scope clears an older one that could not be
 placed, because the older verdict is no longer the one that decides. Lookups are made
 only for verdicts written by an author who may write them, once per distinct base, and at most
-six requests or sixty seconds of elapsed time per recalculation, and each request is given only
-the time the budget has left; a lookup that returns after the deadline counts as not established,
-as does anything the budget does not cover, so the whole of it is `UNVERIFIED`.
+six requests per recalculation, against a sixty-second budget. The budget bounds what counts, not
+how long a request may run: each request is given only the time the budget has left as its socket
+timeout, and an answer that arrives after the deadline is discarded rather than counted, so a
+recalculation can overrun the deadline by however long the last read keeps making progress.
+Nothing that arrives late is ever counted, and anything the budget does not cover is
+`UNVERIFIED`.
 A rejection is never looked up at all.
 
 A rejection is not placed by its scope. A `REJECT` naming this head is current whatever base,
