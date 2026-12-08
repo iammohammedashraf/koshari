@@ -917,9 +917,11 @@ def ancestry_failclosed_tests():
 
     def fake(failing=(), onbranch=True):
         calls = []
+        timeouts = []
 
-        def api_fn(method, path):
+        def api_fn(method, path, **kw):
             calls.append(path)
+            timeouts.append(kw.get("timeout"))
             m = re.match(r"^/repos/.*/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$", path)
             assert m, path
             a, b = m.group(1), m.group(2)
@@ -928,15 +930,16 @@ def ancestry_failclosed_tests():
             if b == HEAD:
                 return {"merge_base_commit": {"sha": MERGE_BASE}, "files": FILES}
             return {"status": "ahead" if onbranch else "diverged"}
-        return api_fn, calls
+        return api_fn, calls, timeouts
 
     def status_of(comments, **kw):
         clock = kw.pop("clock", None)
-        api_fn, calls = fake(**kw)
+        api_fn, calls, timeouts = fake(**kw)
         live = G.live_scope(pr, comments, api_fn=api_fn, clock=clock)
         _, (status, note, latest) = G.evaluate(comments, HEAD, live=live)
         # Only the ancestry lookups: the two comparisons that read the live scope are always made.
         lookups = [c for c in calls if c.endswith("..." + BASE) and "/compare/" + BASE not in c]
+        status_of.timeouts = timeouts
         return status, note, latest, lookups
 
     approve = comment(10, verdict("APPROVE"))
@@ -996,6 +999,9 @@ def ancestry_failclosed_tests():
         return clock
 
     st, note, latest, lookups = status_of([comment(10, verdict("APPROVE", base=OLD))], clock=ticking(35.0))
+    given = [t for t in status_of.timeouts if t is not None]
+    check("budget: each request is given only the time the budget has left",
+          bool(given) and given[0] <= 25.0, "timeouts %s" % (status_of.timeouts,))
     check("budget: a lookup that returns after the deadline is not established",
           st == "UNVERIFIED" and lookups, "got %s (%s), lookups %s" % (st, note, lookups))
     st, note, latest, lookups = status_of([comment(10, verdict("APPROVE", base=OLD))], clock=ticking(1.0))

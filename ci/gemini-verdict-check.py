@@ -116,7 +116,7 @@ class ApiError(Exception):
 class HistoryIncomplete(ApiError):
     """The comment history could not be read to the end, so no verdict is knowable."""
 
-def api(method, path, payload=None):
+def api(method, path, payload=None, timeout=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(API + path, data=data, method=method, headers={
         "Accept": "application/vnd.github+json",
@@ -126,7 +126,7 @@ def api(method, path, payload=None):
         "Content-Type": "application/json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as r:
+        with urllib.request.urlopen(req, timeout=timeout or REQUEST_TIMEOUT) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
         raise ApiError(e.code, e.read().decode("utf-8", "replace")[:200]) from None
@@ -353,7 +353,7 @@ def diff_identity(comparison):
     return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
 
 
-def base_on_branch(base, live_base, api_fn=None):
+def base_on_branch(base, live_base, api_fn=None, timeout=None):
     """Whether `base` is on the base branch's history as it stands at `live_base`.
 
     An unrelated commit landing on the base branch does not change what a review covered,
@@ -365,7 +365,8 @@ def base_on_branch(base, live_base, api_fn=None):
         return False
     if base.lower() == live_base.lower():
         return True
-    cmp = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, base, live_base))
+    cmp = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, base, live_base),
+                          timeout=timeout)
     return cmp.get("status") in ("ahead", "identical")
 
 
@@ -420,12 +421,15 @@ def live_scope(pr, comments, api_fn=None, clock=None):
         if base.lower() == live["base"].lower():
             live["ancestors"][base] = True
             continue
-        if lookups >= MAX_ANCESTRY_LOOKUPS or now() >= deadline:
+        # Each request gets only the time the budget has left, so a lookup cannot outlive the
+        # deadline it is counted against (CodeRabbit on PR 234).
+        remaining = deadline - now()
+        if lookups >= MAX_ANCESTRY_LOOKUPS or remaining <= 0:
             live["ancestors"][base] = None
             continue
         lookups += 1
         try:
-            found = base_on_branch(base, live["base"], api_fn=api_fn)
+            found = base_on_branch(base, live["base"], api_fn=api_fn, timeout=remaining)
         except ApiError:
             found = None
         # The budget bounds elapsed work, not only the moment a request starts: an answer that
