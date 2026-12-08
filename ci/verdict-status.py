@@ -47,6 +47,12 @@ RUN_ID = os.environ.get("GITHUB_RUN_ID", "")
 REQUEST_TIMEOUT = 20
 CONTEXT = os.environ.get("VERDICT_STATUS_CONTEXT", "verdict/gemini-approval")
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
+# A pull request number in the one form the concurrency group and the claimant set agree on:
+# ASCII digits, no leading zero. `isdigit()` is not enough, because it accepts leading zeroes and
+# non-ASCII digits, and GitHub resolves `/pulls/0210` to pull request 210. Such an input would
+# resolve to a number the claimant set never contains, and the run would publish an error over a
+# status it never read.
+CANONICAL_NUMBER = re.compile(r"[1-9][0-9]*")
 MAX_DESCRIPTION = 140
 
 
@@ -248,7 +254,7 @@ def resolve_event(event, api_fn=None):
         # noncanonical form keeps grouping and resolution the same decision, and the run
         # publishes nothing rather than guessing which pull request was meant.
         raw = str((event.get("inputs") or {}).get("pull_request") or "")
-        return ([raw] if raw.isdigit() else []), ""
+        return ([raw] if CANONICAL_NUMBER.fullmatch(raw) else []), ""
     if name == "push":
         # GitHub's push payload names the new tip `after`. There is no top-level `sha`:
         # reading one would resolve every real push to nothing.

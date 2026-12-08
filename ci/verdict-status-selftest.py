@@ -513,6 +513,12 @@ check("a manual run accepts the canonical number it groups on",
 check("a manual run refuses a padded number, because the concurrency group cannot be trimmed",
       pub.resolve_event(event("workflow_dispatch", inputs={"pull_request": " 186"}),
                         api_fn=gh.api)[0] == [])
+check("a manual run refuses a leading-zero number, which GitHub resolves to the same pull request",
+      pub.resolve_event(event("workflow_dispatch", inputs={"pull_request": "0210"}),
+                        api_fn=gh.api)[0] == [])
+check("a manual run refuses digits that are not ASCII, which int() would still accept",
+      pub.resolve_event(event("workflow_dispatch", inputs={"pull_request": "\u0661\u0668\u0666"}),
+                        api_fn=gh.api)[0] == [])
 check("a push resolves the open pull request whose head it pushed",
       pub.resolve_event(push_event(GOOD), api_fn=gh.api)[0] == ["186", "188"])
 check("a push carries the head it pushed",
