@@ -1,0 +1,11 @@
+# Every path in this repository is owned by the Director's account, so a merge into
+# `main` needs that account's approval once branch protection requires Code Owner
+# review. The last matching pattern wins and `*` matches every path, including this
+# file, so one line owns everything and this file cannot be removed without the
+# approval it exists to require.
+#
+# The approval attests that the Gemini verdict for the exact head and the required
+# checks are present. It does not judge the code, and it does not replace the verdict.
+#
+# Recorded in decisions.md D-054 and in docs/inbox/director.md Entry 038.
+* @r4xvii
