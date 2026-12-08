@@ -34,6 +34,7 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 import java.time.LocalDate
 import org.junit.Assert.assertTrue
@@ -226,11 +227,12 @@ class AccountDetailScreenTest {
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
-        var reads = 0
+        // The read is made to fail by the test, not by counting calls: a count also moves when the
+        // page reads the linked records, which would make the test depend on that ordering.
+        val failReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
             override fun load(): Ledger {
-                reads += 1
-                if (reads > 1) throw IllegalStateException("the ledger could not be read")
+                if (failReads.get()) throw IllegalStateException("the ledger could not be read")
                 return store.load()
             }
         }
@@ -248,7 +250,10 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.runOnIdle { refreshKey = 1 }
+        rule.runOnIdle {
+            failReads.set(true)
+            refreshKey = 1
+        }
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_unavailable))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -317,11 +322,10 @@ class AccountDetailScreenTest {
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
         val pending = CountDownLatch(1)
-        var reads = 0
+        val blockReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
             override fun load(): Ledger {
-                reads += 1
-                if (reads > 1) pending.await(10, TimeUnit.SECONDS)
+                if (blockReads.get()) pending.await(10, TimeUnit.SECONDS)
                 return store.load()
             }
         }
@@ -336,7 +340,10 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.runOnIdle { refreshKey = 1 }
+        rule.runOnIdle {
+            blockReads.set(true)
+            refreshKey = 1
+        }
         rule.waitForIdle()
         // While the new read is pending the page must not publish a handle over the old rows.
         assertTrue(
