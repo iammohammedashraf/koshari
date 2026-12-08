@@ -6,3 +6,5 @@ approval stays attached and whether the merge box still reads Approved with all 
 checks green on the new head.
 
 This branch is not intended to merge.
+
+Second commit (H2) pushed after the approval on H1, to see whether the approval stays attached and the required checks rerun.
