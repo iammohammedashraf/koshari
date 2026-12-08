@@ -10,15 +10,43 @@ The previous enforcement grepped a diff for '^-[^-]'. Git prefixes a removed lin
 bullet in these files already starts with '- ', so a removed bullet rendered as '-- ...' and the
 pattern skipped exactly the lines the files are made of.
 
-decisions.md carries two written exceptions, and only that file does:
+decisions.md carries three written exceptions, and only that file does:
   - a decision's status may flip from active to superseded by a named entry;
-  - a relayed entry may be renumbered to resolve a numbering conflict.
-docs/operational-decisions.md is strictly append-only by ruling (O-006), so it gets neither.
+  - a relayed entry may be renumbered to resolve a numbering conflict;
+  - the one sentence in the log's preamble that stated the numbering rule may be replaced by the
+    sentence that states the rule as it stands from 8 December 2026, when the Owner moved allocation
+    from the Director to Instinct (D-058). That exception is named for that sentence alone, and it
+    will not be reused.
+docs/operational-decisions.md is strictly append-only by ruling (O-006), so it gets none of them.
 """
 import re
 import sys
 
 STATUS_ACTIVE = "- Status: active"
+
+# The log's preamble stated, until 8 December 2026, that decision numbers belong to the Director's
+# written entries. The Owner moved allocation to Instinct that day and D-058 records it, so the
+# sentence had to change while the file around it stayed append-only.
+#
+# This exception is named for exactly that sentence and nothing else: it permits these two strings,
+# character for character, to replace one another, so any other edit to that line, and every edit to
+# any other line of the preamble, still fails. It is not a licence to edit the preamble as a class
+# and not a licence to edit rule statements generally.
+#
+# It will not be reused. A later change to the preamble needs its own named exception, argued for on
+# its own terms, which is the point of naming exceptions one at a time.
+PREAMBLE_NUMBERING_BEFORE = (
+    "Numbers belong to the Director's written entries: an entry he writes in `docs/inbox/director.md` "
+    "takes its number when he writes it, and an entry relayed by Main is numbered around his, never "
+    "over his. A relayed entry that already carries a number his written entry claims is renumbered "
+    "to the next free one, and his entries are never renumbered or moved to make room."
+)
+PREAMBLE_NUMBERING_AFTER = (
+    "Decision numbers are allocated by Instinct, and every allocation is reported to the Director. "
+    "The numbers the Director allocated before 8 December 2026 stand as he allocated them, and no "
+    "entry's number is moved to make room for another. A relayed entry that already carries a number "
+    "a written entry claims is still renumbered to the next free one."
+)
 STATUS_SUPERSEDED = re.compile(r"^- Status: superseded by D-[0-9]+")
 ENTRY_HEADING = re.compile(r"^## D-[0-9]+$")
 
@@ -38,6 +66,8 @@ def permitted(base_line, head_line):
         return "status flip on a superseded decision"
     if ENTRY_HEADING.match(base_line) and ENTRY_HEADING.match(head_line):
         return "renumbering a relayed entry"
+    if base_line == PREAMBLE_NUMBERING_BEFORE and head_line == PREAMBLE_NUMBERING_AFTER:
+        return "the numbering rule in the log's preamble, named once"
     return None
 
 
