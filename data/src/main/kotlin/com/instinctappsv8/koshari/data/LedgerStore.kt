@@ -151,6 +151,11 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     override fun saveIssuedStatement(statement: IssuedStatement) {
         val dao = db.issuedStatementDao()
+        // DIR-08: a statement issued now always stores the amount it was issued with. A row
+        // without one would fall back to a derived figure that a later backdated entry can move.
+        requireNotNull(statement.owedAtClosing) {
+            "statement ${statement.closing} for ${statement.accountId} must store the amount owed at closing"
+        }
         // Refuse to rewrite a frozen statement: the primary key already exists, so this is a
         // programming error, not a user action (D-017).
         check(dao.find(statement.accountId, statement.closing.toString()) == null) {
@@ -178,7 +183,13 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 dueDay = it.dueDay,
                 dueDate = LocalDate.parse(it.dueDate),
                 issuedAtUtcMs = it.issuedAt,
-                owedAtClosing = it.owedAtClosingMinor?.let { minor -> Money(minor, Currency.EGP) },
+                owedAtClosing = it.owedAtClosingMinor?.let { minor ->
+                    // A negative issued amount is not something this app can produce, so a row
+                    // carrying one came from a backup it did not write. Refuse it at the boundary
+                    // rather than showing a negative statement.
+                    require(minor >= 0) { "stored issued-statement amount $minor is negative" }
+                    Money(minor, Currency.EGP)
+                },
             )
         }
 
