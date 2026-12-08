@@ -93,9 +93,10 @@ if [ "$base_usable" -eq 1 ]; then
   # 6. Governance files are append-only ---------------------------------------
   # The comparison lives in ci/check-append-only.py: the head file's first N lines must match the base
   # file, where N is the base file's line count. A deletion, a change and a reorder each break it, and
-  # none of them depends on how git renders a removed line. decisions.md carries two written
-  # exceptions (a status flip on a superseded decision, renumbering a relayed entry); no other file
-  # does, and O-006 makes the operational log strictly append-only.
+  # none of them depends on how git renders a removed line. decisions.md carries three written
+  # exceptions (a status flip on a superseded decision, renumbering a relayed entry, and replacing
+  # the one sentence in its preamble that stated the numbering rule, on that sentence's own line);
+  # no other file does, and O-006 makes the operational log strictly append-only.
   for g in decisions.md docs/inbox/director.md docs/operational-decisions.md; do
     if ! git cat-file -e "$DOCS_BASE:$g" 2>/dev/null; then
       # The file did not exist at the base, so this change creates it and there is nothing to keep.

@@ -15,7 +15,8 @@ decisions.md carries three written exceptions, and only that file does:
   - a relayed entry may be renumbered to resolve a numbering conflict;
   - the one sentence in the log's preamble that stated the numbering rule may be replaced by the
     sentence that states the rule as it stands from 8 December 2026, when the Owner moved allocation
-    from the Director to Instinct. That exception is named for that sentence alone, and it
+    from the Director to Instinct. That exception is named for that sentence alone and is bound to
+    the line it sits on: a copy of the sentence appended anywhere else does not qualify, and it
     will not be reused.
 docs/operational-decisions.md is strictly append-only by ruling (O-006), so it gets none of them.
 """
@@ -28,10 +29,11 @@ STATUS_ACTIVE = "- Status: active"
 # written entries. The Owner moved allocation to Instinct that day, so the sentence had to change
 # while the file around it stayed append-only.
 #
-# This exception is named for exactly that sentence and nothing else: it permits these two strings,
-# character for character, to replace one another, so any other edit to that line, and every edit to
-# any other line of the preamble, still fails. It is not a licence to edit the preamble as a class
-# and not a licence to edit rule statements generally.
+# This exception is named for exactly that sentence, on exactly that line, and nothing else: it
+# permits these two strings, character for character, to replace one another at the position the
+# sentence already occupies in the base file. Any other edit to that line, every edit to any other
+# line of the preamble, and a copy of the sentence appended anywhere else all still fail. It is not
+# a licence to edit the preamble as a class and not a licence to edit rule statements generally.
 #
 # It will not be reused. A later change to the preamble needs its own named exception, argued for on
 # its own terms, which is the point of naming exceptions one at a time.
@@ -61,13 +63,31 @@ def lines_of(path):
     return lines
 
 
-def permitted(base_line, head_line):
+def preamble_numbering_index(base):
+    """The line the named preamble exception is bound to, or None if that is not unambiguous.
+
+    The exception is for one sentence in the log's preamble and nothing else, so it is bound to the
+    position that sentence occupies, not to the sentence wherever it turns up. Otherwise anyone
+    could append a copy of the sentence, replace the copy under the exception, and have changed a
+    line that was never the preamble. If the sentence is not in the preamble exactly once, the
+    exception cannot fire at all and the change fails.
+    """
+    first_entry = len(base)
+    for i, line in enumerate(base):
+        if ENTRY_HEADING.match(line):
+            first_entry = i
+            break
+    hits = [i for i, line in enumerate(base[:first_entry]) if line == PREAMBLE_NUMBERING_BEFORE]
+    return hits[0] if len(hits) == 1 else None
+
+
+def permitted(base_line, head_line, index, numbering_index):
     if base_line == STATUS_ACTIVE and STATUS_SUPERSEDED.match(head_line):
         return "status flip on a superseded decision"
     if ENTRY_HEADING.match(base_line) and ENTRY_HEADING.match(head_line):
         return "renumbering a relayed entry"
-    if base_line == PREAMBLE_NUMBERING_BEFORE and head_line == PREAMBLE_NUMBERING_AFTER:
-        return "the numbering rule in the log's preamble, named once"
+    if index == numbering_index and base_line == PREAMBLE_NUMBERING_BEFORE and head_line == PREAMBLE_NUMBERING_AFTER:
+        return "the numbering rule in the log's preamble, on its own line"
     return None
 
 
@@ -78,6 +98,8 @@ def main():
     head = lines_of(head_path)
     problems = []
 
+    numbering_index = preamble_numbering_index(base) if allow else None
+
     if len(head) < len(base):
         problems.append(
             "%s is append-only: it has %d lines and the base has %d, so lines were removed"
@@ -87,7 +109,7 @@ def main():
     for index in range(min(len(base), len(head))):
         if base[index] == head[index]:
             continue
-        if allow and permitted(base[index], head[index]):
+        if allow and permitted(base[index], head[index], index, numbering_index):
             continue
         problems.append(
             "%s is append-only: line %d no longer matches the base" % (name, index + 1)
