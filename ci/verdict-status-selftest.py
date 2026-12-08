@@ -149,6 +149,7 @@ class FakeGitHub:
         self.prs = {}
         self.comments = {}
         self.statuses = []
+        self.posts_attempted = []
         self.fail_on = None
 
     def add_pr(self, number, head, base="main", state="open", merged=False):
@@ -187,6 +188,7 @@ class FakeGitHub:
                 raise pub.PublishError("GitHub returned 404 for %s %s" % (method, path))
             return self.prs[number]
         if method == "POST" and "/statuses/" in path:
+            self.posts_attempted.append(path)
             sha = path.rsplit("/", 1)[-1]
             self.statuses.append({"sha": sha, "state": payload["state"],
                                   "context": payload["context"],
@@ -257,7 +259,13 @@ def run_main(argv, gh, post_error=None):
     real = pub.api
     if post_error is not None:
         def explode(method, path, payload=None):
-            raise post_error
+            # Reads go to the fake as usual; only the write is rejected. A stub that fails every
+            # request would let an earlier read failure satisfy the test, so the POST error path
+            # would never be exercised at all.
+            if method.upper() == "POST":
+                gh.posts_attempted.append(path)
+                raise post_error
+            return gh.api(method, path, payload)
         pub.api = explode
     else:
         pub.api = gh.api
@@ -363,6 +371,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a rejected status publish exits 1", code == 1, text.strip())
     check("a rejected status publish is reported, not swallowed",
           "NOT PUBLISHED" in text, text.strip())
+    check("a rejected status publish was actually attempted, so this is the POST's error path",
+          any("/statuses/" in p for p in gh.posts_attempted), str(gh.posts_attempted))
 
     gh = FakeGitHub()
     code, text = run_main(["--prs", "", "--head-file", head_file], gh)
@@ -496,6 +506,12 @@ check("a manual run names its pull request",
                         api_fn=gh.api)[0] == ["186"])
 check("a manual run with no number resolves to nothing",
       pub.resolve_event(event("workflow_dispatch", inputs={"pull_request": ""}),
+                        api_fn=gh.api)[0] == [])
+check("a manual run accepts the canonical number it groups on",
+      pub.resolve_event(event("workflow_dispatch", inputs={"pull_request": "186"}),
+                        api_fn=gh.api)[0] == ["186"])
+check("a manual run refuses a padded number, because the concurrency group cannot be trimmed",
+      pub.resolve_event(event("workflow_dispatch", inputs={"pull_request": " 186"}),
                         api_fn=gh.api)[0] == [])
 check("a push resolves the open pull request whose head it pushed",
       pub.resolve_event(push_event(GOOD), api_fn=gh.api)[0] == ["186", "188"])
@@ -669,7 +685,11 @@ run_event(gh, push_event(OTHER))
 check("a push that moves the head publishes failure on the new head",
       gh.status_for(OTHER) == "failure", str(gh.statuses))
 gh.prs["186"]["head"]["sha"] = GOOD
+posted_before = len(gh.statuses)
 run_event(gh, push_event(GOOD))
+check("a force-push back onto the approved head publishes a new success for that head",
+      len(gh.statuses) == posted_before + 1 and gh.statuses[-1]["sha"] == GOOD
+      and gh.statuses[-1]["state"] == "success", str(gh.statuses[-2:]))
 check("a force-push back onto the approved head is green again, from its own approval",
       gh.status_for(GOOD) == "success", str(gh.statuses[-1:]))
 invariant(gh, "force-push back")
@@ -830,10 +850,54 @@ check("workflow: the publisher is told every pull request the event named",
 check("workflow: the gate runs only when the event is about one pull request",
       "steps.resolve.outputs.count == '1'" in wf)
 
+def workflow_activity_types(text, key="pull_request"):
+    """The `types:` entries a workflow lists under one trigger, read from the trigger block.
+
+    Comments are removed first and only the block under the trigger key is read, so a word that
+    appears in a comment cannot satisfy a check about what the workflow runs on. No YAML parser
+    is used because the test suite must run with the standard library alone.
+    """
+    code_lines = ["" if line.lstrip().startswith("#") else line.split("#", 1)[0]
+                  for line in text.splitlines()]
+    start = None
+    indent = 0
+    for i, line in enumerate(code_lines):
+        if line.strip() == key + ":":
+            indent = len(line) - len(line.lstrip())
+            start = i + 1
+            break
+    if start is None:
+        return []
+    block = []
+    for line in code_lines[start:]:
+        if line.strip() and (len(line) - len(line.lstrip())) <= indent:
+            break
+        block.append(line)
+    for line in block:
+        stripped = line.strip()
+        if not stripped.startswith("types:"):
+            continue
+        value = stripped[len("types:"):].strip()
+        if value.startswith("[") and value.endswith("]"):
+            return [v.strip().strip("'\"") for v in value[1:-1].split(",") if v.strip()]
+        return [v.strip().strip("'\"") for v in value.split() if v.strip()]
+    return []
+
+
 check("recalc trigger: exists as its own workflow", "name: Verdict recalc" in recalc)
+activities = workflow_activity_types(recalc)
+check("recalc trigger: reads the activity list out of the trigger block",
+      activities == ["opened", "reopened", "synchronize", "ready_for_review",
+                     "converted_to_draft", "closed"], str(activities))
+check("recalc trigger: a type left only in a comment does not count",
+      "synchronize" not in workflow_activity_types(
+          recalc.replace("types: [opened, reopened, synchronize,",
+                         "types: [opened, reopened,")),
+      str(workflow_activity_types(recalc.replace("types: [opened, reopened, synchronize,",
+                                                 "types: [opened, reopened,"))))
 for activity in ("opened", "reopened", "synchronize", "ready_for_review",
                  "converted_to_draft", "closed"):
-    check("recalc trigger: covers %s" % activity, activity in recalc)
+    check("recalc trigger: covers %s" % activity, activity in activities, str(activities))
 check("recalc trigger: is a pull_request workflow", "pull_request:" in recalc)
 check("recalc trigger: holds no permissions", "permissions: {}" in recalc)
 check("recalc trigger: never checks anything out", "actions/checkout" not in recalc)
@@ -853,16 +917,24 @@ check("guard: the recalc trigger is inside the enforcement boundary",
 class RecordingApi:
     """The three endpoints the publisher uses, with the head it reports changing on cue."""
 
-    def __init__(self, heads, fail_after=None):
+    def __init__(self, heads, fail_after=None, claimants=None):
         self.heads = list(heads)
         self.statuses = []
         self.reads = 0
         self.fail_after = fail_after
+        # The claimant set reported on each /commits/<sha>/pulls read, consumed like `heads`,
+        # so a test can open a second pull request at the same head in the middle of a run.
+        self.claimants = [list(c) for c in claimants] if claimants else None
 
     def __call__(self, method, path, payload=None):
         if method == "GET" and "/commits/" in path and path.endswith("/pulls"):
             sha = path.split("/commits/")[1].split("/")[0]
-            return [{"number": 211, "state": "open", "head": {"sha": sha}}]
+            if self.claimants:
+                numbers = (self.claimants.pop(0) if len(self.claimants) > 1
+                           else self.claimants[0])
+            else:
+                numbers = [211]
+            return [{"number": n, "state": "open", "head": {"sha": sha}} for n in numbers]
         if method == "GET" and "/pulls/" in path:
             self.reads += 1
             if self.fail_after is not None and self.reads > self.fail_after:
@@ -876,9 +948,9 @@ class RecordingApi:
         raise AssertionError("unexpected %s %s" % (method, path))
 
 
-def run_publisher(heads, fail_after=None):
+def run_publisher(heads, fail_after=None, claimants=None):
     """Run the publisher once with the head it reports on each read taken from `heads`."""
-    fake = RecordingApi(heads, fail_after=fail_after)
+    fake = RecordingApi(heads, fail_after=fail_after, claimants=claimants)
     handle, path = tempfile.mkstemp(suffix=".txt")
     with os.fdopen(handle, "w") as f:
         f.write(GOOD + "\n")
@@ -910,6 +982,24 @@ check("head re-read: a head that cannot be read again is never published as succ
       not any(s[1] == "success" for s in statuses), str(statuses))
 check("head re-read: that case publishes an error on the decided sha",
       any(s[0] == GOOD and s[1] == "error" for s in statuses), str(statuses))
+
+# The reuse case in one run: A is the only open claimant when it decides, B opens at the same
+# head and publishes failure there, and A must not be able to post success over it. The two
+# runs hold different concurrency groups, so nothing cancels the other.
+code, statuses = run_publisher([GOOD, GOOD], claimants=[[211], [211, 212]])
+check("claimant re-read: a second pull request opening at the same head before the POST is "
+      "never published as success",
+      not any(s[1] == "success" for s in statuses), str(statuses))
+check("claimant re-read: that case publishes failure on the sha that was decided",
+      any(s[0] == GOOD and s[1] == "failure" for s in statuses), str(statuses))
+
+code, statuses = run_publisher([GOOD, GOOD], claimants=[[211], []])
+check("claimant re-read: a head with no open claimant before the POST is not published as success",
+      not any(s[1] == "success" for s in statuses), str(statuses))
+
+code, statuses = run_publisher([GOOD, GOOD], claimants=[[211], [211]])
+check("claimant re-read: an unchanged sole claimant still publishes success",
+      any(s[1] == "success" for s in statuses), str(statuses))
 
 
 print()

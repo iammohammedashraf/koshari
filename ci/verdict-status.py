@@ -103,7 +103,17 @@ def prs_at_head(sha, api_fn=None):
 
 
 def open_prs_for(sha, api_fn=None):
-    """Every open pull request whose head is exactly this commit, in number order."""
+    """Every open pull request whose head is exactly this commit, in number order.
+
+    This reads the pull requests GitHub associates with the commit, which is not an inventory
+    of open pull requests at it: for a commit that is already on the default branch the same
+    call returns the merged pull request that introduced it, which is then dropped because it
+    is not open. A pull request into another base whose head is already on the default branch
+    therefore reads as having no open claimant and is published as an error. That is the
+    fail-closed direction: it can turn a would-be success into an error and never the reverse,
+    so it is recorded here rather than answered with a paginated walk of every open pull
+    request on every run.
+    """
     numbers = [str(pr.get("number")) for pr in prs_at_head(sha, api_fn=api_fn)
                if pr.get("state") == "open"]
     return sorted(numbers, key=lambda n: (len(n), n))
@@ -183,11 +193,19 @@ def recheck_head(prs, decided_head, api_fn=None):
     the success if it has moved. What it substitutes is published on the head that was decided,
     so a sha that has stopped being the head does not keep a green standing on it.
 
-    Check-then-write cannot be made atomic against GitHub's status API: the head can move
-    between this read and the POST that follows it, and no single call does both. This narrows
-    the window; it does not close it. What it removes is the long window this script used to
-    have, where the head was read once, the decision was made from that read, and a success
-    could be posted on a sha that had already stopped being the head (issue 208).
+    The claimant set is re-read as well, because a head that has not moved can still have
+    gained a second owner. Two open pull requests at one head share one status: a second one
+    opening there publishes failure for the shared head, and the two runs sit in different
+    concurrency groups, so neither cancels the other. Without this read the first pull
+    request's run would post success over that failure, which is the reuse this script exists
+    to narrow (issue 208).
+
+    Check-then-write cannot be made atomic against GitHub's status API: the head can move, or
+    a second claimant can arrive, between this read and the POST that follows it, and no single
+    call does both. This narrows the window; it does not close it. What it removes is the long
+    window this script used to have, where the head was read once, the decision was made from
+    that read, and a success could be posted on a sha that had already stopped being the head
+    (issue 208).
     """
     if len(prs) != 1:
         return None, ""
@@ -199,6 +217,14 @@ def recheck_head(prs, decided_head, api_fn=None):
         return "error", "the head could not be re-read before publishing"
     if now.lower() != (decided_head or "").lower():
         return "failure", "head moved before the status was posted (%s)" % short(now.lower())
+    try:
+        claimants = open_prs_for(now.lower(), api_fn=api_fn)
+    except PublishError:
+        return "error", "the claimants could not be re-read before publishing"
+    if not claimants:
+        return "failure", "no open pull request holds %s" % short(now.lower())
+    if claimants != [str(prs[0])]:
+        return "failure", "head now claimed by #%s" % ", #".join(claimants)
     return None, ""
 
 
@@ -215,8 +241,14 @@ def resolve_event(event, api_fn=None):
         number = (event.get("issue") or {}).get("number")
         return ([str(number)] if number is not None else []), ""
     if name == "workflow_dispatch":
-        text = str((event.get("inputs") or {}).get("pull_request") or "").strip()
-        return ([text] if text.isdigit() else []), ""
+        # Only a canonical number is accepted. The workflow's concurrency group is built from
+        # this input as typed and a GitHub expression cannot trim it, so a padded number would
+        # resolve to a pull request here while grouping somewhere else: two groups for one
+        # pull request, where a later run cannot cancel the earlier one. Refusing the
+        # noncanonical form keeps grouping and resolution the same decision, and the run
+        # publishes nothing rather than guessing which pull request was meant.
+        raw = str((event.get("inputs") or {}).get("pull_request") or "")
+        return ([raw] if raw.isdigit() else []), ""
     if name == "push":
         # GitHub's push payload names the new tip `after`. There is no top-level `sha`:
         # reading one would resolve every real push to nothing.
