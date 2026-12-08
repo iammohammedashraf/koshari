@@ -134,23 +134,27 @@ fun AccountDetailScreen(
         } else {
             null
         }
-        if (read.isSuccess) {
-            view = state.view
-            failed = view == null
-            if (items != null) {
-                linkedFailed = items.isFailure
-                linked = items.getOrDefault(emptyList())
-                linkedSnapshotKey = snapshotKey
+        // The reads above finish on a storage thread; the page's state is read by the composition,
+        // so it is written on the main thread rather than on whichever thread the read ended on.
+        withContext(Dispatchers.Main.immediate) {
+            if (read.isSuccess) {
+                view = state.view
+                failed = view == null
+                if (items != null) {
+                    linkedFailed = items.isFailure
+                    linked = items.getOrDefault(emptyList())
+                    linkedSnapshotKey = snapshotKey
+                }
+                publishedKey = snapshotKey
+            } else {
+                // The read for this key threw. `state.apply` leaves the previous view in place when
+                // it does, so reading `state.view` here would draw the last account's history as
+                // if it were this one. The page says it cannot show the account instead.
+                view = null
+                failed = true
             }
-            publishedKey = snapshotKey
-        } else {
-            // The read for this key threw. `state.apply` leaves the previous view in place when it
-            // does, so reading `state.view` here would draw the last account's history as if it
-            // were this one. The page says it cannot show the account instead.
-            view = null
-            failed = true
+            loaded = true
         }
-        loaded = true
     }
 
     val current = view
