@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,6 +81,9 @@ fun AccountDetailScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var view by remember { mutableStateOf<AccountDetailView?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // A read that has not answered is not an account with no history: until it answers the page
+    // draws its title alone and the handle is not published.
+    var loaded by remember { mutableStateOf(false) }
     // F-011's fourth item: the records attached to this account, loaded with the same refresh key
     // as the history so a change made elsewhere is not shown stale here.
     var linked by remember { mutableStateOf<List<LinkedItem>>(emptyList()) }
@@ -93,11 +97,14 @@ fun AccountDetailScreen(
     val state = remember(repo) { AccountDetailState { repo.load() } }
 
     LaunchedEffect(accountId, choice, filter, query, refreshKey) {
-        withContext(Dispatchers.IO) {
-            state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
+        runCatching {
+            withContext(Dispatchers.IO) {
+                state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
+            }
         }
         view = state.view
         failed = view == null
+        loaded = true
     }
 
     LaunchedEffect(accountId, refreshKey) {
@@ -115,9 +122,17 @@ fun AccountDetailScreen(
     // One scroller for the whole page. The linked records sit above the history, and as fixed
     // content they could grow until the history had no height left; as items they scroll away
     // like everything else and the list keeps whatever room the controls leave it.
+    // The list is created once, after the ledger read answers, with the rows it will show. Issue
+    // 217: a list that changed its items under a measure pass that was already running kept the
+    // page it was first built with, so the row the page held was never in the scroller while the
+    // handle above it named that row. Rebuilding the list at the answer removes that state.
+    key(loaded) {
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().padding(16.dp)
-            .testTag(AccountDetailTags.historyList(drawnRows)),
+        modifier = if (loaded) {
+            Modifier.fillMaxWidth().padding(16.dp).testTag(AccountDetailTags.historyList(drawnRows))
+        } else {
+            Modifier.fillMaxWidth().padding(16.dp)
+        },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "title") {
@@ -133,6 +148,8 @@ fun AccountDetailScreen(
                 TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
             }
         }
+
+        if (!loaded) return@LazyColumn
 
         if (failed) {
             item(key = "unavailable") {
@@ -287,6 +304,7 @@ fun AccountDetailScreen(
                 HorizontalDivider()
             }
         }
+    }
     }
 }
 
