@@ -97,6 +97,7 @@ done
 expected_inventory=$(printf '%s\n' \
   .github/workflows/verdict-gate.yml \
   .github/workflows/verdict-status.yml \
+  .github/workflows/verdict-recalc.yml \
   .github/workflows/ci.yml \
   ci/gemini-verdict-check.py \
   ci/gemini-verdict-selftest.py \
@@ -175,3 +176,4 @@ else
   echo 'verdict-gate-guard selftest: FAILED'
 fi
 exit "$fail"
+

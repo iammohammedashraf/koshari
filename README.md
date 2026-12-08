@@ -151,7 +151,7 @@ exceptions, a status flip to superseded and renumbering a relayed entry; the ope
 neither, by O-006. Run it locally with `bash ci/docs-check.sh`; without a base it skips those two
 checks and says so.
 
-Every action in both workflows is pinned by commit SHA, with the human tag in a trailing comment, so
+Every action in every workflow is pinned by commit SHA, with the human tag in a trailing comment, so
 a tag moving cannot change what runs in the gate. They are on their current majors: `actions/checkout`
 and `actions/cache` v5.1.0, `actions/setup-java` v5.7.0, `gradle/actions/setup-gradle` v5.0.2,
 `actions/upload-artifact` v5.0.0 and `reactivecircus/android-emulator-runner` v2.36.0, which has no
@@ -195,6 +195,8 @@ transport failures that used to escape (`IncompleteRead`, a socket timeout, a re
 body cut short without an exception), and the transition from an existing CURRENT APPROVAL to
 UNVERIFIED in each of those cases. It also asserts the workflow's security boundary from the
 workflow file itself.
+
+`.github/workflows/verdict-status.yml` publishes the exact-head verdict as a commit status, context `verdict/gemini-approval`, and it is the check that becomes required once the Owner decides it should. A commit status belongs to a commit rather than to a pull request, so the workflow carries three rules against a status outliving the pull request that earned it (issue 208). It publishes success only when the pull request the run evaluated is the only open pull request at that head and the gate passed for that same head, and the description names the owner. A pull request that closes without merging withdraws the approval on its head in the same run. And it recalculates on pull request opened, reopened, synchronize, ready_for_review, converted_to_draft and closed as well as on comment and push events. Those pull request events cannot run it directly, because a `pull_request` workflow executes the pull request's own definition and no step holding `statuses: write` may come from a definition a pull request can edit: `.github/workflows/verdict-recalc.yml` runs on them with no permission and no checkout and finishes in seconds, and the publisher watches it with `workflow_run`, which runs the default branch's definition. Editing that trigger cannot buy an inherited green, because an inherited status needs a byte-identical tree and so the same head SHA, and `ci/verdict-gate-guard.sh` lists the file anyway. The window between a pull request opening and the recalculation landing is one publisher run against five required checks that take minutes, which is bounded rather than zero, and the procedure says so. `ci/verdict-status-selftest.py` runs in the `verify` job: it proves the publish decision's failure matrix, the close and merge paths, the event resolution for comments, pushes, manual runs and `workflow_run`, and it replays the sequences that used to leave a stale success standing, asserting after every event that a success on a head has exactly one open owner and that the owner has a current approval naming that head.
 
 ## Offline-first and your data
 
@@ -253,3 +255,4 @@ logo as a mark, or to imply endorsement. No trademark registration is claimed.
 `.github/workflows/verdict-gate.yml` reports whether a pull request's head carries a verdict that names it. It is advisory: it is not in the required-check set, and nothing about it changes branch protection. `ci/gemini-verdict-check.py --gate` is the check itself, and `ci/verdict-gate-guard.sh` fails when a pull request changes the gate's own definition without a record on the base branch. See `docs/governance/verdict-gate-changes.md`.
 
 The guard's protected inventory is the whole enforcement boundary, not only the two files the gate job runs: `.github/workflows/verdict-gate.yml`, `.github/workflows/verdict-status.yml`, `.github/workflows/ci.yml`, `ci/gemini-verdict-check.py`, `ci/gemini-verdict-selftest.py`, `ci/verdict-gate-guard.sh`, `ci/verdict-gate-guard-selftest.sh`, `ci/verdict-status.py` and `ci/verdict-status-selftest.py`. A file outside that list can be removed or weakened by an ordinary pull request without the guard noticing. The merge-hold files are deliberately absent until their own design has been reviewed and accepted. `ci/verdict-gate-guard-selftest.sh` pins the list, so a silent widening or narrowing fails.
+
