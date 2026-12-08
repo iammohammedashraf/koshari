@@ -39,6 +39,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -136,9 +137,14 @@ fun AccountDetailScreen(
         }
         // The reads above finish on a storage thread; the page's state is read by the composition,
         // so it is written on the main thread rather than on whichever thread the read ended on.
+        // A cancelled effect publishes nothing: the account or refresh key moved on, and this
+        // read's answer belongs to a page that is no longer on screen.
+        ensureActive()
         withContext(Dispatchers.Main.immediate) {
             if (read.isSuccess) {
-                view = state.view
+                // What this read produced, not what the shared state holds now: a cancelled read
+                // for the previous key can still finish and overwrite the state's view.
+                view = read.getOrNull()
                 failed = view == null
                 if (items != null) {
                     linkedFailed = items.isFailure

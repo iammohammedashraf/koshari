@@ -37,7 +37,7 @@ class AccountDetailState(private val load: () -> Ledger) {
         filter: RowFilter,
         query: String,
         today: LocalDate,
-    ) {
+    ): AccountDetailView? {
         val stale = snapshot == null || accountId != loadedAccountId || refreshKey != loadedRefreshKey
         if (stale) {
             snapshot = load()
@@ -45,7 +45,13 @@ class AccountDetailState(private val load: () -> Ledger) {
             loadedRefreshKey = refreshKey
             loads += 1
         }
-        view = narrow(accountId, choice, filter, query, today)
+        // Returned as well as kept: the caller publishes the view it asked for, not whatever the
+        // shared state holds by the time it looks. Two reads can overlap when the account or the
+        // refresh key changes, and the older one is cancelled only at its next suspension point,
+        // so it can still finish and overwrite `view` after the newer read has written its own.
+        val narrowed = narrow(accountId, choice, filter, query, today)
+        view = narrowed
+        return narrowed
     }
 
     private fun narrow(

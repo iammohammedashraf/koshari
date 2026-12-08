@@ -35,6 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.TimeUnit
 import java.time.LocalDate
 import org.junit.Assert.assertTrue
@@ -377,5 +378,75 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a read that a key change cancelled cannot publish`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        AddAccount(store)(
+            "Wallet", AccountKind.CASH, egp("100.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T09:00:00Z"),
+        )
+        val walletId = store.load().accounts.values.first { it.name == "Wallet" }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
+        // Two reads overlap: Cash's read is held open across the switch, and the new account's
+        // linked read is held too, so the switch's own ledger read answers while the cancelled
+        // one is still in flight. That is the window in which a cancelled read can overwrite the
+        // state a page publishes from, and the page must not draw that read's account.
+        val firstRead = CountDownLatch(1)
+        val firstReadReturned = CountDownLatch(1)
+        val linkedRead = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        val repo = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                if (calls.getAndIncrement() == 0) {
+                    firstRead.await()
+                    firstReadReturned.countDown()
+                }
+                return store.load()
+            }
+
+            override fun loadDebts(): List<Debt> {
+                linkedRead.await()
+                return store.loadDebts()
+            }
+        }
+        var accountId by mutableStateOf(cashId)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = accountId)
+                }
+            }
+        }
+        rule.runOnIdle { accountId = walletId }
+        // The switch's ledger read has answered and the page is waiting on its linked records.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { calls.get() >= 2 }
+        // Let the cancelled read finish before the page publishes: its answer is not this page's.
+        firstRead.countDown()
+        assertTrue("the cancelled read never finished", firstReadReturned.await(5, TimeUnit.SECONDS))
+        // The cancelled call writes straight after its read returns; this gives it that moment.
+        Thread.sleep(100)
+        linkedRead.countDown()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_empty))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the cancelled read published the previous account's rows",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
     }
 }
