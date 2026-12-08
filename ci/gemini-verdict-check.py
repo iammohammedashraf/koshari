@@ -510,14 +510,17 @@ def evaluate(comments, head_sha, live=None):
 
 
 def decide(candidates):
-    # A verdict at this head whose scope could not be established comes first: whichever way it
-    # would have gone, a status that ignored it could show an older approval as current.
-    unverified = [c for c in candidates if c["state"] == "UNVERIFIED"]
-    if unverified:
-        return "UNVERIFIED", unverified[-1]["reason"], None
-    current = [c for c in candidates if c["state"] == "CURRENT"]
-    if current:
-        latest = current[-1]
+    # The verdicts that can decide the status are the ones at this head and the ones whose scope
+    # could not be established. Whichever of those was posted last decides: a later verdict
+    # supersedes an earlier one, so an older verdict whose ancestry could not be read cannot mask a
+    # fresh approval at the live scope, and a fresh verdict whose ancestry could not be read cannot
+    # be hidden behind an older approval (issue 233; CodeRabbit on PR 234).
+    decidable = [c for c in candidates if c["state"] in ("CURRENT", "UNVERIFIED")]
+    if decidable:
+        latest = decidable[-1]
+        if latest["state"] == "UNVERIFIED":
+            return "UNVERIFIED", latest["reason"], None
+        current = [c for c in decidable if c["state"] == "CURRENT"]
         edited_after = [c for c in current[:-1]
                         if c["updated"] and latest["created"] and c["updated"] > latest["created"]]
         if edited_after:

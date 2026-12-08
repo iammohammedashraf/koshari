@@ -966,8 +966,15 @@ def ancestry_failclosed_tests():
     check("ancestry: a single approval whose ancestry is unreadable is UNVERIFIED, not stale scope",
           st == "UNVERIFIED", "got %s (%s)" % (st, note))
     st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD)), approve], failing=(OLD,))
-    check("ancestry: an unreadable approval is not hidden by a later readable one",
+    check("ancestry: a fresh approval at the live scope supersedes an older one whose ancestry was unreadable",
+          st == "CURRENT APPROVAL", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([approve, comment(20, verdict("APPROVE", base=OLD))], failing=(OLD,))
+    check("ancestry: an approval whose ancestry is unreadable is UNVERIFIED when nothing later supersedes it",
           st == "UNVERIFIED", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD)),
+                                     comment(20, verdict("REJECT", findings="1. x"))], failing=(OLD,))
+    check("ancestry: a later rejection supersedes an older approval whose ancestry was unreadable",
+          st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
 
     # The budget bounds elapsed work as well as request starts: a lookup that comes back after the
     # deadline is not established, so an approval it would have placed cannot be shown.

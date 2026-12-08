@@ -117,8 +117,10 @@ latest verdict names, so a reader about to merge sees both sides without opening
 A verdict whose base cannot be placed on the base branch, because the lookup failed or ran out of
 its budget, is a third thing and reads as `UNVERIFIED`. It is not `STALE SCOPE`: a failed request
 proves nothing about the verdict, and treating it as proof let a later rejection be dropped while
-an older approval stayed current (issue 233). `UNVERIFIED` takes precedence over every other
-state, so no approval is shown while a verdict at this head cannot be placed. Lookups are made
+an older approval stayed current (issue 233). It outranks the verdicts posted before it, so no
+approval is shown while the verdict that decides is one that cannot be placed, and a verdict posted
+after it supersedes it: a fresh `APPROVE` at the live scope clears an older one that could not be
+placed, because the older verdict is no longer the one that decides. Lookups are made
 only for verdicts written by an author who may write them, once per distinct base, and at most
 six requests or sixty seconds of elapsed time per recalculation; a lookup that returns after the
 deadline counts as not established, as does anything the budget does not cover, so the whole of
