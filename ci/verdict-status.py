@@ -190,7 +190,9 @@ def resolve_event(event, api_fn=None):
         text = str((event.get("inputs") or {}).get("pull_request") or "").strip()
         return ([text] if text.isdigit() else []), ""
     if name == "push":
-        sha = event.get("sha") or ""
+        # GitHub's push payload names the new tip `after`. There is no top-level `sha`:
+        # reading one would resolve every real push to nothing.
+        sha = event.get("after") or ""
         return open_prs_for(sha, api_fn=api_fn), sha
     run = event.get("workflow_run") or {}
     sha = run.get("head_sha") or ""

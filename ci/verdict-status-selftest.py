@@ -219,8 +219,14 @@ def comment_event(number):
     return event("issue_comment", issue={"number": int(number), "pull_request": {"url": "x"}})
 
 
-def push_event(sha):
-    return event("push", sha=sha)
+def push_event(sha, ref="refs/heads/issue-208-stale-status-reuse"):
+    """The payload GitHub sends for a push, not the fields this code reads.
+
+    The new tip is `after`. There is no top-level `sha`, and a fixture that invents one
+    can never fail against the resolver it is meant to test.
+    """
+    return event("push", ref=ref, before="0" * 40, after=sha, created=False,
+                 deleted=False, forced=False, head_commit={"id": sha})
 
 
 def run_event_event(number, head):
@@ -494,6 +500,10 @@ check("a push resolves the open pull request whose head it pushed",
       pub.resolve_event(push_event(GOOD), api_fn=gh.api)[0] == ["186", "188"])
 check("a push carries the head it pushed",
       pub.resolve_event(push_event(GOOD), api_fn=gh.api)[1] == GOOD)
+check("a push payload names the new tip as after, and carries no top-level sha",
+      "sha" not in push_event(GOOD) and push_event(GOOD)["after"] == GOOD)
+check("a push payload shaped the way GitHub sends it still resolves its pull request",
+      pub.resolve_event(push_event(GOOD), api_fn=gh.api)[0] == ["186", "188"])
 check("a push on a head with no pull request resolves to nothing",
       pub.resolve_event(push_event(THIRD), api_fn=gh.api)[0] == [])
 
