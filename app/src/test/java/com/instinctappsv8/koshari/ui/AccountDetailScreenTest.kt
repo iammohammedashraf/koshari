@@ -52,6 +52,8 @@ import org.robolectric.annotation.GraphicsMode
  * lets the test tell a right answer from a wrong one, because a screen that dropped the rows
  * leaves the count at zero.
  */
+private const val SCROLL_RETRY_MILLIS: Long = 20_000L
+
 private val drewHistoryRows = SemanticsMatcher("the page scroller was drawn with history rows") { node ->
     val tag = node.config.getOrNull(SemanticsProperties.TestTag)
     tag != null && tag.startsWith(AccountDetailTags.historyPrefix) &&
@@ -87,6 +89,28 @@ class AccountDetailScreenTest {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
         rule.waitForIdle()
+    }
+
+    /**
+     * Scrolls the page scroller to a row, and retries until the row is really there.
+     *
+     * Waiting for idle once is not enough under load: the item count and the scroll range a
+     * `performScrollToNode` walks are written by layout, and a scroll that starts while they still
+     * describe the previous list walks a list shorter than the one on screen and reports the row
+     * missing on a screen that is drawing correctly (issue 217). Each attempt therefore ends by
+     * asking whether the row is now in the tree, and a scroll that came up short is simply made
+     * again from the list as it now stands.
+     */
+    private fun scrollHistoryTo(text: String) {
+        val scroller = rule.onNode(drewHistoryRows)
+        rule.waitUntil(timeoutMillis = SCROLL_RETRY_MILLIS) {
+            try {
+                scroller.performScrollToNode(hasText(text))
+                rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            } catch (missing: AssertionError) {
+                false
+            }
+        }
     }
 
     private fun store(): LedgerStore {
@@ -145,11 +169,10 @@ class AccountDetailScreenTest {
         }
 
         awaitHistoryRowsSettled()
-        val scroller = rule.onNode(drewHistoryRows)
         // The last linked record is below the fold on a 400dp viewport, and scrolling has to reach it.
         // All fixture debts share a date, so the order is by id as a string: d1, d10, d11, d12, d2 ...
         // d9. Person 9 is therefore last, and a screen that drew only the first four would fail here.
-        scroller.performScrollToNode(hasText("Debt with Person 9"))
+        scrollHistoryTo("Debt with Person 9")
         rule.onNodeWithText("Debt with Person 9").assertIsDisplayed()
         // And the history below it is reachable in the same scroller rather than buried under it.
         // The target is the row's own date line, which only a history row draws: the summary above
@@ -160,7 +183,7 @@ class AccountDetailScreenTest {
         val rowDate = today.format(
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
-        scroller.performScrollToNode(hasText(rowDate))
+        scrollHistoryTo(rowDate)
         rule.onAllNodesWithText(rowDate)[0].assertIsDisplayed()
     }
 
@@ -217,7 +240,7 @@ class AccountDetailScreenTest {
         // the failure above is on screen: without this wait the scroll runs against a list that has
         // nothing to scroll to, which is the failure this test was filed for.
         awaitHistoryRowsSettled()
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
+        scrollHistoryTo(rowDate)
         rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
 }
