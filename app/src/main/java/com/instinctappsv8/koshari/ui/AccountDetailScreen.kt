@@ -28,9 +28,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.LinkedItem
+import com.instinctappsv8.koshari.domain.ListLinkedItems
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -61,6 +64,13 @@ fun AccountDetailScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var view by remember { mutableStateOf<AccountDetailView?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // F-011's fourth item: the records attached to this account, loaded with the same refresh key
+    // as the history so a change made elsewhere is not shown stale here.
+    var linked by remember { mutableStateOf<List<LinkedItem>>(emptyList()) }
+    // A failed read and an account with nothing attached are different facts and are kept apart:
+    // an empty list here would tell the user there is nothing attached when the read never
+    // answered. The history path already makes this distinction with `failed`.
+    var linkedFailed by remember { mutableStateOf(false) }
 
     // The ledger is read when the account or the refresh key changes; a period, a filter or a
     // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
@@ -74,113 +84,189 @@ fun AccountDetailScreen(
         failed = view == null
     }
 
+    LaunchedEffect(accountId, refreshKey) {
+        // Caught here rather than left to escape: a storage failure on this read must not take the
+        // screen down when the history above it is already reporting the same failure recoverably.
+        val read = withContext(Dispatchers.IO) {
+            runCatching { ListLinkedItems(repo)(accountId) }
+        }
+        linkedFailed = read.isFailure
+        linked = read.getOrDefault(emptyList())
+    }
+
     val current = view
-    Column(
+    // One scroller for the whole page. The linked records sit above the history, and as fixed
+    // content they could grow until the history had no height left; as items they scroll away
+    // like everything else and the list keeps whatever room the controls leave it.
+    LazyColumn(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                current?.accountName ?: "",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
+        item(key = "title") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    current?.accountName ?: "",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
+            }
         }
 
         if (failed) {
-            Text(stringResource(R.string.detail_unavailable), style = MaterialTheme.typography.bodyMedium)
-            return@Column
+            item(key = "unavailable") {
+                Text(stringResource(R.string.detail_unavailable), style = MaterialTheme.typography.bodyMedium)
+            }
+            return@LazyColumn
         }
 
         if (current != null) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+            item(key = "summary") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(stringResource(R.string.detail_closing_balance), style = MaterialTheme.typography.bodyMedium)
-                        Text(moneyText(current.closingBalance), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(stringResource(R.string.detail_net_movement), style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            current.netMovement?.let { moneyText(it) }
-                                ?: stringResource(R.string.detail_net_movement_unavailable),
-                            style = MaterialTheme.typography.bodyLarge,
-                            textAlign = TextAlign.End,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.detail_closing_balance), style = MaterialTheme.typography.bodyMedium)
+                            Text(moneyText(current.closingBalance), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.detail_net_movement), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                current.netMovement?.let { moneyText(it) }
+                                    ?: stringResource(R.string.detail_net_movement_unavailable),
+                                style = MaterialTheme.typography.bodyLarge,
+                                textAlign = TextAlign.End,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HistoryPeriod.entries.forEach { option ->
-                FilterChip(
-                    selected = option == choice,
-                    onClick = { choice = option },
-                    label = { Text(stringResource(periodLabel(option))) },
-                )
+        // What is attached to this account, above the history: a debt, an instalment plan or a loan
+        // is not a transaction, and an account with none of them must not look like one with a
+        // quiet month. Only the three kinds the repository can enumerate are listed; the heading
+        // says what is shown rather than implying the list is everything.
+        if (linkedFailed) {
+            item(key = "linked_failed") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.detail_linked_unavailable),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        } else if (linked.isNotEmpty()) {
+            item(key = "linked") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)
+                    linked.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            // The label takes what is left after the amount is measured, so a long
+                            // counterparty name shortens the name and never the figure.
+                            Text(
+                                linkedLabel(item),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Text(
+                                moneyText(item.figure),
+                                style = MaterialTheme.typography.bodyLarge,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.detail_search_label)) },
-        )
+        item(key = "periods") {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HistoryPeriod.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == choice,
+                        onClick = { choice = option },
+                        label = { Text(stringResource(periodLabel(option))) },
+                    )
+                }
+            }
+        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            RowFilter.entries.forEach { option ->
-                FilterChip(
-                    selected = option == filter,
-                    onClick = { filter = option },
-                    label = { Text(stringResource(filterLabel(option))) },
-                )
+        item(key = "search") {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.detail_search_label)) },
+            )
+        }
+
+        item(key = "filters") {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RowFilter.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == filter,
+                        onClick = { filter = option },
+                        label = { Text(stringResource(filterLabel(option))) },
+                    )
+                }
             }
         }
 
         current?.showingCount?.let { (shown, total) ->
-            Text(
-                stringResource(R.string.detail_showing_of, shown, total),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            item(key = "showing") {
+                Text(
+                    stringResource(R.string.detail_showing_of, shown, total),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
 
         when (val list = current?.detailList) {
             null -> Unit
-            DetailList.NoMatches -> Text(
-                stringResource(R.string.detail_no_matches),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            DetailList.EmptyPeriod -> Text(
-                stringResource(R.string.detail_empty),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            is DetailList.Rows -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                items(list.rows, key = { it.eventId }) { row ->
-                    HistoryLine(row)
-                    HorizontalDivider()
-                }
+            DetailList.NoMatches -> item(key = "no_matches") {
+                Text(
+                    stringResource(R.string.detail_no_matches),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            DetailList.EmptyPeriod -> item(key = "empty") {
+                Text(
+                    stringResource(R.string.detail_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            // Prefixed, so a stored event id that happens to equal a control key ("title",
+            // "summary", "linked", "periods", "search", "filters", ...) cannot collide with it and
+            // fail the whole list at draw time.
+            is DetailList.Rows -> items(list.rows, key = { "row:" + it.eventId }) { row ->
+                HistoryLine(row)
+                HorizontalDivider()
             }
         }
     }
@@ -237,4 +323,12 @@ internal fun periodLabel(choice: HistoryPeriod): Int = when (choice) {
     HistoryPeriod.LAST_MONTH -> R.string.detail_period_last_month
     HistoryPeriod.THIS_YEAR -> R.string.detail_period_this_year
     HistoryPeriod.ALL -> R.string.detail_period_all
+}
+
+/** What a linked record is called, in the user's language. The figure is drawn beside it. */
+@Composable
+private fun linkedLabel(item: LinkedItem): String = when (item) {
+    is LinkedItem.DebtItem -> stringResource(R.string.detail_linked_debt, item.debt.counterparty)
+    is LinkedItem.InstalmentPlanItem -> stringResource(R.string.detail_linked_instalment)
+    is LinkedItem.LoanItem -> stringResource(R.string.detail_linked_loan)
 }

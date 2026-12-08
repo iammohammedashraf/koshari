@@ -322,6 +322,11 @@
     <string name="detail_period_last_month">الشهر الماضي</string>
     <string name="detail_period_this_year">هذه السنة</string>
     <string name="detail_period_all">الكل</string>
+    <string name="detail_linked_title">مرتبط بهذا الحساب</string>
+    <string name="detail_linked_debt">دين مع %1$s</string>
+    <string name="detail_linked_instalment">خطة تقسيط</string>
+    <string name="detail_linked_loan">قرض</string>
+    <string name="detail_linked_unavailable">تعذّرت قراءة السجلات المرتبطة</string>
     <string name="detail_closing_balance">الرصيد في النهاية</string>
     <string name="detail_net_movement_unavailable">غير متاح لهذه الفترة</string>
     <string name="detail_net_movement">الحركة في هذه الفترة</string>
