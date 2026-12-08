@@ -9,6 +9,7 @@ import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Debt
+import com.instinctappsv8.koshari.plans.CardStatements
 import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.Person
@@ -153,25 +154,42 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         val dao = db.issuedStatementDao()
         // DIR-08: a statement issued now always stores the amount it was issued with. A row
         // without one would fall back to a derived figure that a later backdated entry can move.
-        requireNotNull(statement.owedAtClosing) {
+        val owed = requireNotNull(statement.owedAtClosing) {
             "statement ${statement.closing} for ${statement.accountId} must store the amount owed at closing"
         }
-        // Refuse to rewrite a frozen statement: the primary key already exists, so this is a
-        // programming error, not a user action (D-017).
-        check(dao.find(statement.accountId, statement.closing.toString()) == null) {
-            "statement ${statement.closing} for ${statement.accountId} is already issued and frozen"
-        }
-        dao.insert(
-            IssuedStatementEntity(
+        // The caller reads the amount from the ledger and this stores it, so the two steps have to be
+        // ONE transaction: a posting or an edit that commits between them would be missing from a
+        // figure that is then frozen for good. Inside the transaction the ledger is read again, and an
+        // amount that no longer matches what is committed is refused instead of stored. The closing
+        // date having ended (D-044) stops new entries being dated there, not a backdated one landing.
+        db.runInTransaction {
+            // Refuse to rewrite a frozen statement: the primary key already exists, so this is a
+            // programming error, not a user action (D-017).
+            check(dao.find(statement.accountId, statement.closing.toString()) == null) {
+                "statement ${statement.closing} for ${statement.accountId} is already issued and frozen"
+            }
+            val committed = CardStatements.statementFor(
+                ledger = load(),
                 accountId = statement.accountId,
-                closingDate = statement.closing.toString(),
-                statementDay = statement.statementDay,
-                dueDay = statement.dueDay,
-                dueDate = statement.dueDate.toString(),
-                issuedAt = statement.issuedAtUtcMs,
-                owedAtClosingMinor = statement.owedAtClosing?.minor,
-            ),
-        )
+                closing = statement.closing,
+                asOf = statement.closing,
+            ).owedAtClosing
+            check(committed == owed) {
+                "the ledger moved between reading the statement amount and storing it " +
+                    "(${committed.format()} owed at closing, ${owed.format()} read); issue the statement again"
+            }
+            dao.insert(
+                IssuedStatementEntity(
+                    accountId = statement.accountId,
+                    closingDate = statement.closing.toString(),
+                    statementDay = statement.statementDay,
+                    dueDay = statement.dueDay,
+                    dueDate = statement.dueDate.toString(),
+                    issuedAt = statement.issuedAtUtcMs,
+                    owedAtClosingMinor = owed.minor,
+                ),
+            )
+        }
     }
 
     override fun loadIssuedStatement(accountId: String, closing: LocalDate): IssuedStatement? =
