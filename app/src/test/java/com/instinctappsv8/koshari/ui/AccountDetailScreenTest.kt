@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -56,6 +58,60 @@ private val drewHistoryRows = SemanticsMatcher("the page scroller was drawn with
     val tag = node.config.getOrNull(SemanticsProperties.TestTag)
     tag != null && tag.startsWith(AccountDetailTags.historyPrefix) &&
         (tag.substringAfterLast(':').toIntOrNull() ?: 0) > 0
+}
+
+private val anyScroller = SemanticsMatcher("the page scroller, whatever it says it holds") { node ->
+    val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+    tag != null && tag.startsWith(AccountDetailTags.historyPrefix)
+}
+
+private fun diag(where: String) {
+    runCatching {
+        val nodes = rule.onAllNodes(anyScroller).fetchSemanticsNodes()
+        println("DIAG[$where] scrollers=${nodes.size}")
+        nodes.forEach { n ->
+            println(
+                "DIAG[$where] tag=" + n.config.getOrNull(SemanticsProperties.TestTag) +
+                    " collection=" + n.config.getOrNull(SemanticsProperties.CollectionInfo) +
+                    " range=" + n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) +
+                    " children=" + n.children.size,
+            )
+        }
+    }.onFailure { println("DIAG[$where] node dump failed: $it") }
+    runCatching { println("DIAG[$where] tree:\n" + rule.onRoot().printToString()) }
+        .onFailure { println("DIAG[$where] tree dump failed: $it") }
+}
+
+private fun awaitUntil(where: String, condition: () -> Boolean) {
+    try {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, condition = condition)
+    } catch (t: Throwable) {
+        diag("wait[$where]")
+        throw t
+    }
+}
+
+private fun scrollToWithDiag(text: String) {
+    var first: Throwable? = null
+    try {
+        rule.onNode(drewHistoryRows).performScrollToNode(hasText(text))
+    } catch (t: Throwable) {
+        first = t
+    }
+    if (first == null) {
+        println("DIAG scroll[$text] ok")
+        return
+    }
+    diag("scroll[$text]/first")
+    repeat(3) {
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+    }
+    diag("scroll[$text]/after-frames")
+    val second = runCatching { rule.onNode(drewHistoryRows).performScrollToNode(hasText(text)) }
+    println("DIAG scroll[$text]/second=${second.isSuccess}")
+    if (second.isFailure) diag("scroll[$text]/second-failed")
+    throw first
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -120,18 +176,17 @@ class AccountDetailScreenTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        awaitUntil("test1/linked-title") {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title)).fetchSemanticsNodes().isNotEmpty()
         }
 
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        awaitUntil("test1/history-rows") {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        val scroller = rule.onNode(drewHistoryRows)
         // The last linked record is below the fold on a 400dp viewport, and scrolling has to reach it.
         // All fixture debts share a date, so the order is by id as a string: d1, d10, d11, d12, d2 ...
         // d9. Person 9 is therefore last, and a screen that drew only the first four would fail here.
-        scroller.performScrollToNode(hasText("Debt with Person 9"))
+        scrollToWithDiag("Debt with Person 9")
         rule.onNodeWithText("Debt with Person 9").assertIsDisplayed()
         // And the history below it is reachable in the same scroller rather than buried under it.
         // The target is the row's own date line, which only a history row draws: the summary above
@@ -142,7 +197,7 @@ class AccountDetailScreenTest {
         val rowDate = today.format(
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
-        scroller.performScrollToNode(hasText(rowDate))
+        scrollToWithDiag(rowDate)
         rule.onAllNodesWithText(rowDate)[0].assertIsDisplayed()
     }
 
@@ -175,7 +230,7 @@ class AccountDetailScreenTest {
             }
         }
 
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        awaitUntil("test2/linked-unavailable") {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_unavailable))
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -198,10 +253,10 @@ class AccountDetailScreenTest {
         // The history read answers after the linked read, so the rows are not in the list yet when
         // the failure above is on screen: without this wait the scroll runs against a list that has
         // nothing to scroll to, which is the failure this test was filed for.
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        awaitUntil("test2/history-rows") {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
+        scrollToWithDiag(rowDate)
         rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
 }
