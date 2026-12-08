@@ -471,11 +471,14 @@ class LedgerStoreTest {
             // A second pre-closing entry commits before the snapshot is written.
             ledger.postExpense(card.id, food.id, egp("100.00"), LocalDate.parse("2027-01-12"), tick(1))
             store.savePosting(ledger, fromSeqExclusive = 0)
-            assertFailsWith<IllegalStateException> {
+            val refused = assertFailsWith<IllegalArgumentException> {
                 store.saveIssuedStatement(
                     IssuedStatement(card.id, closing, 15, 5, LocalDate.parse("2027-02-05"), 1L, owedAtClosing = read),
                 )
             }
+            // The screen catches IllegalArgumentException and draws e.message, so the refusal has
+            // to carry a message the user can read rather than an empty one.
+            assertTrue(refused.message ?: "", (refused.message ?: "").isNotBlank())
             assertNull(db.issuedStatementDao().find(card.id, closing.toString()), "nothing may be stored")
         } finally {
             db.close()
