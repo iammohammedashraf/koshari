@@ -116,7 +116,7 @@ class CardStatementClosingDayTest {
             )
             fail("a statement the ledger no longer agrees with was stored")
         } catch (e: IllegalArgumentException) {
-            assertTrue((e.message ?: "").isNotBlank(), "the refusal carries no message for the screen to show")
+            assertTrue("the refusal carries no message for the screen to show", (e.message ?: "").isNotBlank())
         }
         assertNull(store.loadIssuedStatement(id, closing))
     }
