@@ -86,6 +86,9 @@ fun AccountDetailScreen(
     // Which account and refresh key the linked records in hand belong to, so the read is repeated
     // only when it can have changed.
     var linkedSnapshotKey by remember { mutableStateOf<String?>(null) }
+    // The account and refresh key the page on screen belongs to. A key that differs from this one
+    // has nothing on screen yet, so the page cannot keep drawing the previous key's rows.
+    var publishedKey by remember { mutableStateOf<String?>(null) }
     // F-011's fourth item: the records attached to this account, loaded with the same refresh key
     // as the history so a change made elsewhere is not shown stale here.
     var linked by remember { mutableStateOf<List<LinkedItem>>(emptyList()) }
@@ -105,9 +108,22 @@ fun AccountDetailScreen(
     // again.
     LaunchedEffect(accountId, choice, filter, query, refreshKey) {
         val snapshotKey = accountId + "#" + refreshKey
+        val newKey = publishedKey != snapshotKey
+        if (newKey) {
+            // Nothing on screen may claim to be the key that is being read. A previous account's
+            // rows under this account's name is the worst thing this page can say, so the page
+            // goes back to its title until the new read answers, and the list is created fresh
+            // for the new key rather than having its items changed underneath it.
+            loaded = false
+            view = null
+            failed = false
+            linked = emptyList()
+            linkedFailed = false
+            linkedSnapshotKey = null
+        }
         val rereadLinked = linkedSnapshotKey != snapshotKey
-        runCatching {
-            withContext(Dispatchers.IO) {
+        val read = withContext(Dispatchers.IO) {
+            runCatching {
                 state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
             }
         }
@@ -118,12 +134,21 @@ fun AccountDetailScreen(
         } else {
             null
         }
-        view = state.view
-        failed = view == null
-        if (items != null) {
-            linkedFailed = items.isFailure
-            linked = items.getOrDefault(emptyList())
-            linkedSnapshotKey = snapshotKey
+        if (read.isSuccess) {
+            view = state.view
+            failed = view == null
+            if (items != null) {
+                linkedFailed = items.isFailure
+                linked = items.getOrDefault(emptyList())
+                linkedSnapshotKey = snapshotKey
+            }
+            publishedKey = snapshotKey
+        } else {
+            // The read for this key threw. `state.apply` leaves the previous view in place when it
+            // does, so reading `state.view` here would draw the last account's history as if it
+            // were this one. The page says it cannot show the account instead.
+            view = null
+            failed = true
         }
         loaded = true
     }

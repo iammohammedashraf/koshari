@@ -1,6 +1,9 @@
 package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -22,11 +25,16 @@ import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.DebtDirection
 import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.time.LocalDate
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -203,5 +211,141 @@ class AccountDetailScreenTest {
         }
         rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
         rule.onNodeWithText(rowDate).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a ledger read that fails after a success does not keep the previous rows`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        var reads = 0
+        val repo = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                reads += 1
+                if (reads > 1) throw IllegalStateException("the ledger could not be read")
+                return store.load()
+            }
+        }
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
+        var refreshKey by mutableStateOf(0)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId, refreshKey = refreshKey)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
+        }
+        refreshKey = 1
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_unavailable))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The rows of the read that succeeded must not still be on screen under the failed one.
+        assertTrue(
+            "a failed ledger read kept the previous rows on screen",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `switching account does not keep the previous account's rows`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        AddAccount(store)(
+            "Wallet", AccountKind.CASH, egp("100.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T09:00:00Z"),
+        )
+        val walletId = store.load().accounts.values.first { it.name == "Wallet" }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
+        var accountId by mutableStateOf(cashId)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = store, accountId = accountId)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
+        }
+        accountId = walletId
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_empty))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the previous account's rows were drawn under the new account",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a refresh does not leave the previous list under the handle while it is pending`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val pending = CountDownLatch(1)
+        var reads = 0
+        val repo = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                reads += 1
+                if (reads > 1) pending.await(10, TimeUnit.SECONDS)
+                return store.load()
+            }
+        }
+        var refreshKey by mutableStateOf(0)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId, refreshKey = refreshKey)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        refreshKey = 1
+        rule.waitForIdle()
+        // While the new read is pending the page must not publish a handle over the old rows.
+        assertTrue(
+            "the old list kept its handle while the refresh was pending",
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
+        )
+        pending.countDown()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }
