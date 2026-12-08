@@ -36,8 +36,32 @@ WORKFLOW = os.path.join(ROOT, ".github", "workflows", "gemini-verdict-check.yml"
 HEAD = "f41e16054f1ae741413728d20896ec9d9e567470"
 OLD = "f3adc97053d6b0612217975030fc4437539f6e21"
 NEW = "0a16202b1d2f0d4f1a9b6c0d5e7f8a9b0c1d2e3f"
+BASE = "ab86f809fb105beacfa9d2132ee27bb52426f77f"
+MERGE_BASE = "7c73632c2d4a1f3e5b6c7d8e9f0a1b2c3d4e5f60"
+OFF_BRANCH = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 BOT = "github-actions[bot]"
 MARKER = "<!-- gemini-verdict-check:v1 -->"
+
+# The change set the fake comparison reports, and the identity of it. The identity is computed
+# by the script's own function, so the fixture and the code cannot disagree about the format.
+FILES = [
+    {"filename": "ci/gemini-verdict-check.py", "status": "modified",
+     "additions": 120, "deletions": 4, "sha": "1" * 40},
+    {"filename": "docs/governance/review-procedure.md", "status": "modified",
+     "additions": 18, "deletions": 2, "sha": "2" * 40},
+]
+
+
+def _script():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gvc_fixture", SCRIPT)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+G = _script()
+DIFF = G.diff_identity({"files": FILES})
 
 results = []
 
@@ -62,11 +86,14 @@ class Fake:
         self.deletes = 0
         self.truncate_once = set()     # ("comments", page) -> truncated on the next request only
         self.truncate_always = set()   # ("comments", page) -> truncated on every request
+        self.compare = {}              # base sha -> a canned comparison response
 
-    def add_pr(self, number, head, state="open", merged=False, author="iammohammedashraf"):
+    def add_pr(self, number, head, state="open", merged=False, author="iammohammedashraf",
+               base=BASE):
         self.prs[number] = {
             "number": number, "state": state, "merged": merged, "title": "fixture",
             "user": {"login": author}, "head": {"sha": head},
+            "base": {"sha": base, "ref": "main"},
         }
 
     def add_comment(self, body, author="iammohammedashraf", created="2026-12-05T12:00:00Z",
@@ -128,6 +155,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         f = self.fake
         f.calls.append(("GET", self.path))
+        m = re.match(r"^/repos/[^/]+/[^/]+/compare/([0-9a-fA-F]+)\.\.\.([0-9a-fA-F]+)$", self.path)
+        if m:
+            if self._fail("compare"):
+                return
+            a, b = m.group(1).lower(), m.group(2).lower()
+            if a in f.compare:
+                return self._send(200, f.compare[a])
+            if a == OFF_BRANCH.lower():
+                return self._send(200, {"status": "diverged", "files": []})
+            if b in (HEAD.lower(), NEW.lower()):
+                # compare(base...head) and compare(merge base...head): one merge base and one
+                # change set, which is what the scope fields describe.
+                return self._send(200, {"status": "ahead",
+                                        "merge_base_commit": {"sha": MERGE_BASE},
+                                        "files": FILES})
+            # compare(base...live base): an ancestry question about the base branch.
+            return self._send(200, {"status": "ahead" if a != b else "identical",
+                                    "merge_base_commit": {"sha": a}, "files": []})
         m = re.match(r"^/repos/[^/]+/[^/]+/pulls/(\d+)$", self.path)
         if m:
             if self._fail("pulls"):
@@ -244,10 +289,15 @@ def pr_target_event(number, action="synchronize"):
                              "head": {"sha": HEAD, "ref": "feat/x"}}}
 
 
-def verdict(verdict_word="APPROVE", head=HEAD, findings="none",
+def verdict(verdict_word="APPROVE", head=HEAD, findings="none", base=BASE,
+            merge_base=MERGE_BASE, diff=DIFF, omit=(),
             model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio, 5 December 2026"):
-    return ("## Gemini verdict — head `%s`\n\n```\nVERDICT: %s\nHEAD: %s\nFINDINGS: %s\n```\n\n"
-            "- Model: %s\n- Head reviewed: `%s`\n" % (head, verdict_word, head, findings, model, head))
+    lines = ["VERDICT: %s" % verdict_word, "HEAD: %s" % head, "BASE: %s" % base,
+             "MERGE-BASE: %s" % merge_base, "DIFF-SHA256: %s" % diff,
+             "FINDINGS: %s" % findings]
+    lines = [l for l in lines if l.split(":", 1)[0] not in omit]
+    return ("## Gemini verdict \u2014 head `%s`\n\n```\n%s\n```\n\n"
+            "- Model: %s\n- Head reviewed: `%s`\n" % (head, "\n".join(lines), model, head))
 
 
 # --------------------------------------------------------------------------- #
@@ -261,28 +311,51 @@ def parser_tests():
     g.ALLOWED_AUTHORS = ["iammohammedashraf"]
     g.ALLOWED_MODELS = ["Gemini 3.5 Flash Lite|gemini-3.5-flash-lite"]
 
-    def state_for(body, author="iammohammedashraf"):
+    def live(base=BASE, merge_base=MERGE_BASE, diff=DIFF):
+        return {"base": BASE, "merge_base": merge_base, "diff_sha": diff,
+                "ancestors": {BASE: True, OLD: True, OFF_BRANCH: False}}
+
+    def state_for(body, author="iammohammedashraf", scope=None):
         p = g.parse(body)
         if p is None:
             return "NOT_A_VERDICT", "-"
         st, rs = g.classify(p, HEAD)
+        if st == "CURRENT":
+            problem = g.scope_problem(p, live() if scope is None else scope)
+            if problem is not None:
+                st, rs = problem
         if author not in g.ALLOWED_AUTHORS:
             st, rs = "INVALID", "author not on allowlist"
         return st, rs
 
     cases = [
-        ("real PR 90 verdict, head f41e160", REAL_PR90_APPROVE, "iammohammedashraf", "CURRENT"),
-        ("real PR 90 verdict, head f3adc97", REAL_PR90_OLD, "iammohammedashraf", "STALE"),
+        # The two real PR 90 verdicts are fixtures, not reconstructions. They were posted before
+        # the block carried a scope, so under the scope rule they are evidence for the head they
+        # name and for nothing else: INCOMPLETE, not current. The intended break is asserted here
+        # rather than by deleting the fixtures.
+        ("real PR 90 verdict, no scope fields", REAL_PR90_APPROVE, "iammohammedashraf", "INCOMPLETE"),
+        ("real PR 90 verdict at an older head, no scope fields", REAL_PR90_OLD, "iammohammedashraf", "INCOMPLETE"),
+        ("approve with a scope that is the live scope", verdict(), "iammohammedashraf", "CURRENT"),
         ("reject with findings", verdict("REJECT", findings="1. reads the wrong line"), "iammohammedashraf", "CURRENT"),
         ("short SHA", verdict(head=HEAD[:7]), "iammohammedashraf", "INCOMPLETE"),
         ("41-character SHA", verdict(head=HEAD + "a"), "iammohammedashraf", "INCOMPLETE"),
-        ("no FINDINGS line", "```\nVERDICT: APPROVE\nHEAD: %s\n```\n- Model: Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio\n" % HEAD, "iammohammedashraf", "INCOMPLETE"),
+        ("no BASE line", verdict(omit={"BASE"}), "iammohammedashraf", "INCOMPLETE"),
+        ("no MERGE-BASE line", verdict(omit={"MERGE-BASE"}), "iammohammedashraf", "INCOMPLETE"),
+        ("no DIFF-SHA256 line", verdict(omit={"DIFF-SHA256"}), "iammohammedashraf", "INCOMPLETE"),
+        ("a DIFF-SHA256 that is not a digest", verdict(diff="abc123"), "iammohammedashraf", "INCOMPLETE"),
+        ("a BASE that is not a full SHA", verdict(base="abc123"), "iammohammedashraf", "INCOMPLETE"),
+        ("the sha256: prefix is accepted", verdict(diff="sha256:" + DIFF), "iammohammedashraf", "CURRENT"),
+        ("a base the base branch does not contain", verdict(base=OFF_BRANCH), "iammohammedashraf", "STALE SCOPE"),
+        ("a merge base that is not the live merge base", verdict(merge_base=OLD), "iammohammedashraf", "STALE SCOPE"),
+        ("a change set that is not the live change set", verdict(diff="3" * 64), "iammohammedashraf", "STALE SCOPE"),
+        ("a base older than the tip, same merge base and change set", verdict(base=OLD), "iammohammedashraf", "CURRENT"),
+        ("no FINDINGS line", "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\n```\n- Model: Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio\n" % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "INCOMPLETE"),
         ("verdict word LGTM", verdict("LGTM"), "iammohammedashraf", "INVALID"),
         ("unapproved model", verdict(model="Gemini 3 Pro (`gemini-3-pro`) through Google AI Studio"), "iammohammedashraf", "INVALID"),
         ("unapproved route", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through ChatGPT"), "iammohammedashraf", "INVALID"),
         ("route swapped, id smuggled", verdict(model="ChatGPT (`gemini-3.5-flash-lite`) through Google AI Studio"), "iammohammedashraf", "INVALID"),
         ("display name wrong, id right", verdict(model="Gemini 3 Pro (`gemini-3.5-flash-lite`) through Google AI Studio"), "iammohammedashraf", "INVALID"),
-        ("no Model line", "```\nVERDICT: APPROVE\nHEAD: %s\nFINDINGS: none\n```\n" % HEAD, "iammohammedashraf", "INVALID"),
+        ("no Model line", "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\nFINDINGS: none\n```\n" % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "INVALID"),
         ("outsider, perfect format", verdict(), "random-contributor", "INVALID"),
         ("lookalike login", verdict(), "iammohammedashraff", "INVALID"),
         # CodeRabbit on PR 181: GEMINI_NAME required whitespace after "gemini", so a hyphenated
@@ -298,7 +371,43 @@ def parser_tests():
     for name, body, author, want in cases:
         got, reason = state_for(body, author)
         check("parser: %s" % name, got == want, "got %s (%s)" % (got, reason))
-    check("parser: 21 cases executed", len(cases) == 21, "count %d" % len(cases))
+    check("parser: %d cases executed" % len(cases), len(cases) == 32, "count %d" % len(cases))
+
+    # The scope comparison on its own, so a change to it is caught without a comment body.
+    p = g.parse(verdict())
+    check("scope: a verdict against the live scope has no problem",
+          g.scope_problem(p, live()) is None)
+    st, rs = g.scope_problem(p, live(merge_base=OLD))
+    check("scope: a different merge base is STALE SCOPE", st == "STALE SCOPE", "%s %s" % (st, rs))
+    check("scope: the reason names both merge bases", MERGE_BASE[:12] in rs and OLD[:12] in rs, rs)
+    st, rs = g.scope_problem(p, live(diff="0" * 64))
+    check("scope: a different change set is STALE SCOPE", st == "STALE SCOPE", "%s %s" % (st, rs))
+    st, rs = g.scope_problem(g.parse(verdict(base=OFF_BRANCH)), live())
+    check("scope: a base off the branch is STALE SCOPE", st == "STALE SCOPE", "%s %s" % (st, rs))
+    st, rs = g.scope_problem(p, {"base": BASE, "merge_base": MERGE_BASE, "diff_sha": DIFF,
+                                 "ancestors": {BASE: None}})
+    check("scope: an ancestry that could not be read is not current", st == "STALE SCOPE", "%s %s" % (st, rs))
+    check("scope: without live data the head alone is compared",
+          g.scope_problem(p, None) is None)
+
+
+def diff_identity_tests():
+    """The identity has to be stable, sensitive to every field, and refuse a partial list."""
+    a = G.diff_identity({"files": FILES})
+    b = G.diff_identity({"files": list(reversed(FILES))})
+    check("identity: independent of the order GitHub lists the files in", a == b, "%s %s" % (a, b))
+    check("identity: a digest", len(a) == 64 and all(c in "0123456789abcdef" for c in a), a)
+    changed = [dict(FILES[0], additions=121), FILES[1]]
+    check("identity: a changed line count changes it", G.diff_identity({"files": changed}) != a)
+    renamed = [dict(FILES[0], previous_filename="ci/old.py"), FILES[1]]
+    check("identity: a rename changes it", G.diff_identity({"files": renamed}) != a)
+    check("identity: no files is the digest of nothing",
+          G.diff_identity({"files": []}) == G.diff_identity({}), "empty")
+    try:
+        G.diff_identity({"files": [FILES[0]] * G.MAX_DIFF_FILES})
+        check("identity: a list at the comparison's cap is refused", False, "no exception")
+    except G.CheckError:
+        check("identity: a list at the comparison's cap is refused", True)
 
 
 # --------------------------------------------------------------------------- #
@@ -722,11 +831,80 @@ def workflow_tests():
           "head.sha" not in raw and "head_ref" not in raw and "github.sha" not in raw)
 
 
+def gate_tests():
+    """The gate is what the status publisher reports on, so its scope handling is proved here."""
+    def gate_run(number, fake):
+        srv, url = start_fake(fake)
+        try:
+            env = _env(url, "pull_request", pr_target_event(number))
+            head_file = os.path.join(tempfile.mkdtemp(), "head")
+            proc = subprocess.run([sys.executable, SCRIPT, "--gate", "--head-file", head_file],
+                                  env=env, capture_output=True, text=True, timeout=90)
+            summary = open(env["GITHUB_STEP_SUMMARY"]).read() if os.path.exists(env["GITHUB_STEP_SUMMARY"]) else ""
+            written = open(head_file).read() if os.path.exists(head_file) else ""
+            return proc, summary, written
+        finally:
+            srv.shutdown()
+
+    fake = Fake()
+    fake.add_pr(41, HEAD)
+    fake.add_comment(verdict())
+    proc, summary, written = gate_run(41, fake)
+    check("gate: a current approval on the live scope passes", proc.returncode == 0,
+          "%s %s" % (proc.returncode, summary[:200]))
+    check("gate: the summary names the head it passed on", HEAD in summary, summary[:200])
+    check("gate: the head file is what the publisher reports against", written == HEAD, written)
+
+    fake = Fake()
+    fake.add_pr(42, HEAD)
+    fake.add_comment(verdict(base=OFF_BRANCH))
+    proc, summary, written = gate_run(42, fake)
+    check("gate: a verdict naming a base off the branch fails", proc.returncode == 1, summary[:200])
+    check("gate: the failure names the scope", "STALE SCOPE" in summary, summary[:200])
+    check("gate: the head is still recorded for the publisher", written == HEAD, written)
+
+    fake = Fake()
+    fake.add_pr(43, HEAD)
+    fake.add_comment(verdict())
+    fake.compare[BASE] = {"status": "ahead", "merge_base_commit": {"sha": OLD}, "files": FILES}
+    proc, summary, _ = gate_run(43, fake)
+    check("gate: a moved merge base fails", proc.returncode == 1 and "STALE SCOPE" in summary,
+          summary[:200])
+
+    fake = Fake()
+    fake.add_pr(44, HEAD)
+    fake.add_comment(verdict())
+    # The identity is computed from the merge base to the head, so the override goes on that
+    # comparison, not on the base to the head one.
+    fake.compare[MERGE_BASE] = {"status": "ahead", "merge_base_commit": {"sha": MERGE_BASE},
+                                "files": [dict(FILES[0], additions=999), FILES[1]]}
+    proc, summary, _ = gate_run(44, fake)
+    check("gate: a change set the live base no longer produces fails",
+          proc.returncode == 1 and "STALE SCOPE" in summary, summary[:200])
+
+    fake = Fake()
+    fake.add_pr(45, HEAD)
+    fake.add_comment(verdict())
+    fake.fail[("GET", "compare")] = 500
+    proc, summary, _ = gate_run(45, fake)
+    check("gate: a scope that cannot be read fails closed", proc.returncode == 1, summary[:200])
+    check("gate: the failure says no verdict could be established",
+          "No verdict can be established" in summary or "could not be read" in summary,
+          summary[:200])
+
+    fake = Fake()
+    fake.add_pr(46, HEAD)
+    proc, summary, _ = gate_run(46, fake)
+    check("gate: no verdict at all still fails", proc.returncode == 1, summary[:200])
+
+
 def main():
     parser_tests()
+    diff_identity_tests()
     sticky_tests()
     robustness_tests()
     failclosed_tests()
+    gate_tests()
     injection_tests()
     workflow_tests()
     failed = [r for r in results if not r[1]]
