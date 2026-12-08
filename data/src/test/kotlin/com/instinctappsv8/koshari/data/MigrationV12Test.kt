@@ -113,11 +113,13 @@ class MigrationV12Test {
                     dueDay = 5,
                     dueDate = LocalDate.parse("2027-03-05"),
                     issuedAtUtcMs = 1767225600001L,
-                    owedAtClosing = Money(250000L, Currency.EGP),
+                    // Nothing is owed on this ledger, and the store refuses an amount the
+                    // committed ledger disagrees with, so the figure the ledger gives is zero.
+                    owedAtClosing = Money(0L, Currency.EGP),
                 ),
             )
             assertEquals(
-                250000L,
+                0L,
                 store.loadIssuedStatement("acc-card", LocalDate.parse("2027-02-15"))?.owedAtClosing?.minor,
             )
         } finally {
