@@ -128,10 +128,18 @@ except pub.PublishError:
 # --------------------------------------------------------------------------- #
 # 2. A fake GitHub: pull requests, their comments, and the statuses on a head
 # --------------------------------------------------------------------------- #
+BASE_SHA = "d" * 40
+MERGE_BASE_SHA = "e" * 40
+PACK_SHA = "f" * 64
+
+
 def verdict_comment(head, verdict="APPROVE", cid=1, author="iammohammedashraf",
-                    model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio"):
-    body = ("## Gemini verdict - head `%s`\n\n```\nVERDICT: %s\nHEAD: %s\nFINDINGS: none\n```\n\n"
-            "- Model: %s, 8 December 2026, 10:00 local.\n" % (head, verdict, head, model))
+                    model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio",
+                    pr=186):
+    body = ("## Gemini verdict - head `%s`\n\n```\nVERDICT: %s\nPR: %d\nBASE: %s\nHEAD: %s\n"
+            "MERGE-BASE: %s\nPACK: %s\nFINDINGS: none\n```\n\n"
+            "- Model: %s, 8 December 2026, 10:00 local.\n"
+            % (head, verdict, pr, BASE_SHA, head, MERGE_BASE_SHA, PACK_SHA, model))
     return {"id": cid, "body": body, "user": {"login": author},
             "created_at": "2026-12-08T08:00:00Z", "updated_at": "2026-12-08T08:00:00Z",
             "html_url": ""}
@@ -171,7 +179,8 @@ class FakeGitHub:
         return self
 
     def approve(self, number, head):
-        self.comments.setdefault(str(number), []).append(verdict_comment(head, cid=len(self.statuses) + 1))
+        self.comments.setdefault(str(number), []).append(
+            verdict_comment(head, cid=len(self.statuses) + 1, pr=int(number)))
         return self
 
     def api(self, method, path, payload=None):
@@ -203,10 +212,16 @@ class FakeGitHub:
                       if pr["head"]["sha"] == sha and pr["state"] == "open")
 
 
+def scope_for(number, head):
+    """The scope a verdict has to name to count, as the checker would compute it."""
+    return {"pr": int(number), "base_sha": BASE_SHA, "head_sha": head,
+            "merge_base": MERGE_BASE_SHA, "pack": PACK_SHA}
+
+
 def gate_exit_for(gh, number, head):
     """What the gate would exit with: the checker's own classification, over the comments."""
     comments = gh.comments.get(str(number), [])
-    _, (status, _, _) = chk.evaluate(comments, head)
+    _, (status, _, _) = chk.evaluate(comments, head, scope_for(number, head))
     return 0 if status == "CURRENT APPROVAL" else 1
 
 
@@ -372,7 +387,7 @@ def event_file(kind):
     return path
 
 
-def run_gate(gate_mode, api_fn):
+def run_gate(gate_mode, api_fn, scope_fn=None):
     """Run the checker's main() with a fake API. Returns (exit code, calls, comments written)."""
     calls = []
 
@@ -382,6 +397,14 @@ def run_gate(gate_mode, api_fn):
 
     real_api = chk.api
     chk.api = fake_api
+    real_scope = chk.review_scope
+
+    def fake_scope(number):
+        pr = api_fn("GET", "/repos/%s/pulls/%s" % (chk.REPO, number))
+        head = ((pr.get("head") or {}).get("sha") or "").lower()
+        return scope_for(number, head)
+
+    chk.review_scope = scope_fn or fake_scope
     old_env = {k: os.environ.get(k) for k in ("GITHUB_EVENT_PATH", "GITHUB_EVENT_NAME", "PR_NUMBER")}
     old_argv = sys.argv
     os.environ["GITHUB_EVENT_NAME"] = "issue_comment"
@@ -395,6 +418,7 @@ def run_gate(gate_mode, api_fn):
         code = chk.main()
     finally:
         chk.api = real_api
+        chk.review_scope = real_scope
         chk.write_summary = real_summary
         sys.argv = old_argv
         for k, v in old_env.items():
@@ -717,6 +741,54 @@ with open(os.path.join(ROOT, "ci/verdict-gate-guard.sh")) as f:
     guard = f.read()
 check("guard: the recalc trigger is inside the enforcement boundary",
       ".github/workflows/verdict-recalc.yml" in guard, "not listed in ci/verdict-gate-guard.sh")
+
+
+# --------------------------------------------------------------------------- #
+# 8. The verdict schema: PR, BASE, MERGE-BASE and PACK are part of the approval
+# --------------------------------------------------------------------------- #
+def verdict_text(head, **over):
+    """A verdict block, with any of its lines replaced, or dropped when set to None."""
+    fields = {"VERDICT": "APPROVE", "PR": "186", "BASE": BASE_SHA, "HEAD": head,
+              "MERGE-BASE": MERGE_BASE_SHA, "PACK": PACK_SHA, "FINDINGS": "none"}
+    fields.update(over)
+    body = ["```"] + ["%s: %s" % (k, v) for k, v in fields.items() if v is not None] + ["```"]
+    body += ["", "- Model: Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio."]
+    return "\n".join(body)
+
+
+def verdict_state(text, head=GOOD, pr=186):
+    return chk.classify(chk.parse(text), head, scope_for(pr, head))[0]
+
+
+check("schema: a verdict naming this pull request, base, merge base and pack is current",
+      verdict_state(verdict_text(GOOD)) == "CURRENT")
+for label, over in (("PR", {"PR": None}), ("BASE", {"BASE": None}),
+                    ("MERGE-BASE", {"MERGE-BASE": None}), ("PACK", {"PACK": None})):
+    check("schema: a verdict without %s cannot be read against a diff" % label,
+          verdict_state(verdict_text(GOOD, **over)) == "INCOMPLETE")
+check("schema: a verdict naming another pull request is stale",
+      verdict_state(verdict_text(GOOD, PR="208")) == "STALE")
+check("schema: a verdict naming a base that has moved is stale",
+      verdict_state(verdict_text(GOOD, BASE="a" * 40)) == "STALE")
+check("schema: a verdict naming a merge base that has moved is stale",
+      verdict_state(verdict_text(GOOD, **{"MERGE-BASE": "b" * 40})) == "STALE")
+check("schema: a verdict naming a different review pack is stale",
+      verdict_state(verdict_text(GOOD, PACK="c" * 64)) == "STALE")
+check("schema: the head still has to match as well",
+      verdict_state(verdict_text(OTHER)) == "STALE")
+check("schema: a rejection inside the right scope is still read",
+      verdict_state(verdict_text(GOOD, VERDICT="REJECT")) == "CURRENT")
+check("schema: a malformed pack line is not a pack",
+      verdict_state(verdict_text(GOOD, PACK="f" * 63)) == "INCOMPLETE")
+check("schema: a short base is not a base",
+      verdict_state(verdict_text(GOOD, BASE="abc")) == "INCOMPLETE")
+
+gh = FakeGitHub().add_pr(186, GOOD).approve(186, GOOD)
+code, calls, written = run_gate(
+    True, gh.api,
+    scope_fn=lambda n: (_ for _ in ()).throw(chk.CheckError("the review pack could not be rendered")))
+check("gate: a pack that cannot be rendered fails the gate closed", code == 1, "exit %r" % code)
+check("gate: a pack that cannot be rendered publishes no status", gh.statuses == [])
 
 
 print()
