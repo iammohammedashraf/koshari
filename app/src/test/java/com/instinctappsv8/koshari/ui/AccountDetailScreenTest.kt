@@ -2,12 +2,13 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
@@ -42,6 +43,21 @@ import org.robolectric.annotation.GraphicsMode
  * section long enough to fill a short viewport, the records at the end of it and the history below
  * are both reachable by scrolling.
  */
+/**
+ * The page scroller, once the screen has drawn history rows into it.
+ *
+ * The history is read in the background, so the rows do not exist until that read answers, and a
+ * scroll that runs before it has nothing to scroll to: the lazy list has no row to find, and the
+ * scroll fails on a screen that is drawing correctly. Waiting on the drawn row count is also what
+ * lets the test tell a right answer from a wrong one, because a screen that dropped the rows
+ * leaves the count at zero.
+ */
+private val drewHistoryRows = SemanticsMatcher("the page scroller was drawn with history rows") { node ->
+    val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+    tag != null && tag.startsWith(AccountDetailTags.historyPrefix) &&
+        (tag.substringAfterLast(':').toIntOrNull() ?: 0) > 0
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -108,7 +124,10 @@ class AccountDetailScreenTest {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title)).fetchSemanticsNodes().isNotEmpty()
         }
 
-        val scroller = rule.onAllNodes(hasScrollAction()).onFirst()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        val scroller = rule.onNode(drewHistoryRows)
         // The last linked record is below the fold on a 400dp viewport, and scrolling has to reach it.
         // All fixture debts share a date, so the order is by id as a string: d1, d10, d11, d12, d2 ...
         // d9. Person 9 is therefore last, and a screen that drew only the first four would fail here.
@@ -172,7 +191,13 @@ class AccountDetailScreenTest {
         val rowDate = today.format(
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
-        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(rowDate))
+        // The history read answers after the linked read, so the rows are not in the list yet when
+        // the failure above is on screen: without this wait the scroll runs against a list that has
+        // nothing to scroll to, which is the failure this test was filed for.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
         rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
 }
