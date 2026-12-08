@@ -478,7 +478,7 @@ class LedgerStoreTest {
             }
             // The screen catches IllegalArgumentException and draws e.message, so the refusal has
             // to carry a message the user can read rather than an empty one.
-            assertTrue(refused.message ?: "", (refused.message ?: "").isNotBlank())
+            assertTrue((refused.message ?: "").isNotBlank(), "the refusal carries no message")
             assertNull(db.issuedStatementDao().find(card.id, closing.toString()), "nothing may be stored")
         } finally {
             db.close()
