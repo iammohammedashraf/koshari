@@ -393,8 +393,9 @@ def read_scope(pr, api_fn=None):
 def live_scope(pr, comments, api_fn=None, clock=None):
     """read_scope, plus whether each base a verdict names is on the base branch.
 
-    A base is looked up only for a verdict that could decide the status: written by an author
-    who may write verdicts, and complete and naming this head. Each distinct base is looked up
+    A base is looked up only for a verdict that could be shown as an approval: written by an
+    author who may write verdicts, complete, naming this head, and not a rejection (a rejection
+    is honoured whatever its scope, see evaluate). Each distinct base is looked up
     once, within MAX_ANCESTRY_LOOKUPS requests and ANCESTRY_BUDGET_SECONDS. A lookup that fails,
     or that the budget does not allow, records None: not established. None is never read as
     "not on the branch", because that would let a rejection be dropped as stale on the strength
@@ -411,8 +412,8 @@ def live_scope(pr, comments, api_fn=None, clock=None):
         if author not in ALLOWED_AUTHORS or (STICKY_MARKER in body and author == STICKY_AUTHOR):
             continue
         p = parse(body)
-        if p is None or classify(p, head_sha)[0] != "CURRENT":
-            continue
+        if p is None or classify(p, head_sha)[0] != "CURRENT" or p["verdict"] == "REJECT":
+            continue  # a rejection is not placed by its scope, so its base is never looked up
         base = p["base"]
         if base in live["ancestors"]:
             continue
@@ -475,7 +476,10 @@ def evaluate(comments, head_sha, live=None):
         if p is None:
             continue
         state, reason = classify(p, head_sha)
-        if state == "CURRENT":
+        # A rejection is never dropped for its scope. It can only make the status more
+        # restrictive, so honouring one written against another base costs a fresh review, and
+        # dropping one leaves an approval standing that somebody had already withdrawn.
+        if state == "CURRENT" and p["verdict"] != "REJECT":
             problem = scope_problem(p, live)
             if problem is not None:
                 state, reason = problem

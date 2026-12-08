@@ -941,24 +941,36 @@ def ancestry_failclosed_tests():
     approve = comment(10, verdict("APPROVE"))
     reject_other_base = comment(20, verdict("REJECT", findings="1. reads the wrong line", base=OLD))
 
-    st, note, latest, _ = status_of([approve, reject_other_base], failing=(OLD,))
+    st, note, latest, lookups = status_of([approve, reject_other_base], failing=(OLD,))
     check("ancestry: older approval then later rejection, rejection's ancestry unreadable: no approval survives",
           st != "CURRENT APPROVAL", "got %s (%s)" % (st, note))
-    check("ancestry: that state is UNVERIFIED, visible, and names no latest verdict",
-          st == "UNVERIFIED" and latest is None, "got %s" % st)
+    check("ancestry: that state is the rejection, and the rejection's base is never looked up",
+          st == "CURRENT REJECTION" and not lookups, "got %s, lookups %s" % (st, lookups))
     st, note, latest, _ = status_of([approve, reject_other_base], failing=())
     check("ancestry: same two verdicts with the lookup readable and the base on the branch: the rejection wins",
           st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([approve, reject_other_base], failing=(), onbranch=False)
+    check("rejection: a rejection whose base is proven off the branch still wins over the older approval",
+          st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
+    for label, kw in (("another merge base", {"merge_base": OLD}), ("another change set", {"diff": "3" * 64}),
+                      ("another base, merge base and change set", {"base": OLD, "merge_base": OLD, "diff": "3" * 64})):
+        st, note, latest, _ = status_of([approve, comment(20, verdict("REJECT", findings="1. x", **kw))])
+        check("rejection: a rejection naming %s still wins over the older approval" % label,
+              st == "CURRENT REJECTION", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([comment(20, verdict("REJECT", findings="1. x", base=OLD)),
+                                     comment(30, verdict("APPROVE"))])
+    check("rejection: a later approval at the live scope still supersedes an earlier rejection",
+          st == "CURRENT APPROVAL", "got %s (%s)" % (st, note))
     st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD))], failing=(OLD,))
     check("ancestry: a single approval whose ancestry is unreadable is UNVERIFIED, not stale scope",
           st == "UNVERIFIED", "got %s (%s)" % (st, note))
-    st, note, latest, _ = status_of([approve, reject_other_base], failing=(), onbranch=False)
-    check("ancestry: a base proven off the branch is a readable answer, so it is not reported as UNVERIFIED",
-          st != "UNVERIFIED", "got %s (%s)" % (st, note))
+    st, note, latest, _ = status_of([comment(10, verdict("APPROVE", base=OLD)), approve], failing=(OLD,))
+    check("ancestry: an unreadable approval is not hidden by a later readable one",
+          st == "UNVERIFIED", "got %s (%s)" % (st, note))
 
     # A comment from an author who may not write verdicts costs no ancestry request and cannot
     # move the status.
-    stranger = comment(30, verdict("REJECT", base="c" * 40), author="random-contributor")
+    stranger = comment(30, verdict("APPROVE", base="c" * 40), author="random-contributor")
     st, note, latest, calls = status_of([approve, stranger], failing=("c" * 40,))
     check("ancestry: a stranger's verdict makes no ancestry request", not calls, "calls %s" % calls)
     check("ancestry: a stranger's verdict cannot move a current approval",
@@ -966,7 +978,7 @@ def ancestry_failclosed_tests():
 
     # The work a pull request's comments can cause is bounded, and running out of it fails closed.
     limit = getattr(G, "MAX_ANCESTRY_LOOKUPS", 6)
-    many = [comment(40 + i, verdict("REJECT", base="%040x" % (0xa0 + i))) for i in range(limit + 3)]
+    many = [comment(40 + i, verdict("APPROVE", base="%040x" % (0xa0 + i))) for i in range(limit + 3)]
     st, note, latest, calls = status_of([approve] + many)
     check("ancestry: lookups are bounded by the budget", len(calls) <= limit,
           "%d ancestry requests for %d distinct bases, budget %d" % (len(calls), limit + 3, limit))
