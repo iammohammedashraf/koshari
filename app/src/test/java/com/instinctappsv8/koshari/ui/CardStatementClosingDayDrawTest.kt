@@ -88,7 +88,7 @@ class CardStatementClosingDayDrawTest {
     }
 
     private fun waitForText(text: String) {
-        compose.waitUntil(20_000) {
+        compose.waitUntil(UI_WAIT_MILLIS) {
             compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
     }

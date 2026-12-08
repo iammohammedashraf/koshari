@@ -85,7 +85,7 @@ class Slice1ScreensScreenshotTest {
             }
         }
         // Substring, because a chip draws the account name and its balance as one line of text.
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(expect, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
     }

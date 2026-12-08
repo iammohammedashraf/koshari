@@ -112,13 +112,13 @@ class CardStatementRefusalScreenTest {
             }
         }
         val issue = ctx.getString(R.string.statement_issue_action)
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(issue).fetchSemanticsNodes().isNotEmpty()
         }
 
         rule.onNodeWithText(issue).performClick()
 
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(refusal).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(refusal).performScrollTo().assertIsDisplayed()

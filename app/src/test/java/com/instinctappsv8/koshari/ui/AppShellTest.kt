@@ -107,7 +107,7 @@ class AppShellTest {
         )
 
         s.finishOnboarding()
-        rule.waitUntil(timeoutMillis = 20_000) { repo.load().categories.size == 17 }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { repo.load().categories.size == 17 }
         assertEquals(17, repo.load().categories.size)
     }
 }

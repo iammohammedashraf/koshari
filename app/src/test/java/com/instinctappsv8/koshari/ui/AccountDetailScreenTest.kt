@@ -120,11 +120,11 @@ class AccountDetailScreenTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_title)).fetchSemanticsNodes().isNotEmpty()
         }
 
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
         val scroller = rule.onNode(drewHistoryRows)
@@ -175,7 +175,7 @@ class AccountDetailScreenTest {
             }
         }
 
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_linked_unavailable))
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -198,7 +198,7 @@ class AccountDetailScreenTest {
         // The history read answers after the linked read, so the rows are not in the list yet when
         // the failure above is on screen: without this wait the scroll runs against a list that has
         // nothing to scroll to, which is the failure this test was filed for.
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))

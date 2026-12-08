@@ -223,7 +223,7 @@ class AddAccountDraftTest {
 
     /** The screen writes on the IO dispatcher, so the store, not the idle screen, says it landed. */
     private fun waitForVisa(repo: LedgerStore) {
-        rule.waitUntil(5_000) { repo.load().accounts.values.any { it.name == "Visa" } }
+        rule.waitUntil(UI_WAIT_MILLIS) { repo.load().accounts.values.any { it.name == "Visa" } }
     }
 
     /** Gives a write that should not happen as long to appear as the one that should. */

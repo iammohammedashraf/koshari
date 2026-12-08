@@ -117,7 +117,7 @@ class EntryScreenTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -143,7 +143,7 @@ class EntryScreenTest {
         // is below the fold, and the touch goes nowhere.
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
 
-        rule.waitUntil(timeoutMillis = 15_000) { saved.get() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() }
         val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
         assertEquals(egp("120.00"), report.spending)
         assertEquals(today, store.load().events.last().effectiveDate)
@@ -187,7 +187,7 @@ class EntryScreenTest {
         rule.setContent {
             MaterialTheme { Surface { AccountsScreen(repo = store, onAddEntry = {}) } }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Add entry").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Add entry").assertIsDisplayed()
@@ -221,7 +221,7 @@ class EntryScreenTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -233,7 +233,7 @@ class EntryScreenTest {
         rule.onNodeWithText("Save category").performScrollTo().performClick()
         // The inline form closes once the category is written and the ledger re-read, so that is
         // the signal that the new category is on screen.
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Save category").fetchSemanticsNodes().isEmpty()
         }
     }
@@ -252,7 +252,7 @@ class EntryScreenTest {
         createCategoryInline("Food")
 
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 15_000) { saved.get() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() }
         val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
         assertEquals(egp("120.00"), report.spending)
     }
@@ -292,12 +292,12 @@ class EntryScreenTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
         }
         createCategoryInline("Food")
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = 10_000) { cancelled.get() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { cancelled.get() }
         assertEquals(0, store.load().events.size)
         // The category itself stays: creating it was a real save, and only the entry was abandoned.
         assertEquals(listOf("Food"), store.load().categories.values.filter { it.kind == CategoryKind.EXPENSE }.map { it.name })
@@ -315,7 +315,7 @@ class EntryScreenTest {
 
         rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("5000")
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 15_000) { saved.get() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() }
         val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
         assertEquals(egp("5000.00"), report.income)
         assertEquals(egp("0.00"), report.spending)
@@ -373,7 +373,7 @@ class EntryScreenTest {
                     }
                 }
             }
-            rule.waitUntil(timeoutMillis = 10_000) {
+            rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
                 rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -414,7 +414,7 @@ class EntryScreenTest {
                     }
                 }
             }
-            rule.waitUntil(timeoutMillis = 10_000) {
+            rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
                 rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -456,7 +456,7 @@ class EntryScreenTest {
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
 
         val warning = ctx.getString(R.string.entry_duplicate_warning)
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(0, saved.get())
@@ -475,7 +475,7 @@ class EntryScreenTest {
         assertEquals(1, warningRowsFor(yesterdayLabel))
 
         rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() == 1 }
         assertEquals(3, store.load().events.count { it.kind == EventKind.EXPENSE })
     }
 
@@ -499,14 +499,14 @@ class EntryScreenTest {
 
         amountField().performTextInput("120")
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { warningShown() }
         assertEquals(0, saved.get())
 
         // Change the draft and put it back. The warning goes when the draft changes, and it must not
         // come back on its own when the same value is restored.
         amountField().performTextClearance()
         amountField().performTextInput("130")
-        rule.waitUntil(timeoutMillis = 10_000) { !warningShown() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { !warningShown() }
         amountField().performTextClearance()
         amountField().performTextInput("120")
         rule.waitForIdle()
@@ -515,7 +515,7 @@ class EntryScreenTest {
 
         // The next tap asks again rather than posting.
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { warningShown() }
         assertEquals(0, saved.get())
         assertEquals(1, store.load().events.count { it.kind == EventKind.EXPENSE })
     }
@@ -541,7 +541,7 @@ class EntryScreenTest {
 
         amountField().performTextInput("120")
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 10_000) { warningShown() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { warningShown() }
         assertEquals(0, saved.get())
 
         // Confirm, then change the amount before the posting effect can start. The confirmed draft
@@ -552,7 +552,7 @@ class EntryScreenTest {
         amountField().performTextInput("999")
         rule.mainClock.autoAdvance = true
 
-        rule.waitUntil(timeoutMillis = 15_000) { saved.get() == 1 }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() == 1 }
         val expenses = store.load().events.filter { it.kind == EventKind.EXPENSE }
         assertEquals(2, expenses.size)
         assertTrue(

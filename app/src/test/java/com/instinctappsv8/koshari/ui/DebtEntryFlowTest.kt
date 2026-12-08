@@ -140,7 +140,7 @@ class DebtEntryFlowTest {
         val s = seeded()
         (1..10).forEach { AddPerson(s)("Person $it") }
         rule.setContent { MaterialTheme { Surface { DebtEntryScreen(repo = s, onSaved = {}, onCancel = {}) } } }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Person 1").fetchSemanticsNodes().isNotEmpty()
         }
         // Every one of the ten, not just the last: a picker that dropped one in the middle would
@@ -159,14 +159,14 @@ class DebtEntryFlowTest {
         AddAccount(s)("Cash", AccountKind.CASH, egp("0"), "", day, t)
         val restorer = StateRestorationTester(rule)
         restorer.setContent { MaterialTheme { Surface { DebtEntryScreen(repo = s, onSaved = {}, onCancel = {}) } } }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Cash").performClick()
 
         restorer.emulateSavedInstanceStateRestore()
 
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
         }
         // The load defaults the account to the first selectable one; the choice made before the
