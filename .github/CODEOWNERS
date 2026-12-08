@@ -1,18 +1,27 @@
 # Every path in this repository is owned by @reviewagent1, a GitHub account under Instinct's
-# control, so a merge into `main` needs that account's approval once branch protection
-# requires Code Owner review. That account approves and never opens a pull request here,
-# so no pull request ever depends on its author's approval. The last matching pattern wins and `*` matches every path, including this
-# file, so one line owns everything and this file cannot be removed without the
-# approval it exists to require.
+# control, and by the Owner, @iammohammedashraf. A merge into `main` needs a Code Owner's
+# approval once branch protection requires Code Owner review. @reviewagent1 approves and
+# never opens a pull request here, so no pull request ever depends on its author's approval.
+# The last matching pattern wins and `*` matches every path, including this file, so one
+# line owns everything and this file cannot be removed without the approval it exists to
+# require.
 #
-# The approval attests that the Gemini verdict for the exact head and the required
-# checks are present. It does not judge the code, and it does not replace the verdict.
+# The Owner's name is not a second approver. It is there so the requirement stays assigned
+# to the paths: GitHub assigns a Code Owner only to an account with explicit write access,
+# and a path whose owners have none carries no Code Owner requirement at all, so an approval
+# from any writer would satisfy it. With the Owner named, losing @reviewagent1's access
+# leaves every path still owned, and a pull request he authored stays blocked and visibly
+# unapproved instead of becoming approvable by anyone with write access. GitHub does not let
+# an account approve its own pull request, so naming the Owner does not let him approve his
+# own changes; those still need @reviewagent1's approval.
+#
+# The approval attests that the Gemini verdict for the exact head and the required checks
+# are present. It does not judge the code, and it does not replace the verdict.
 #
 # Recorded in decisions.md D-054, which lands in pull request 213 before this file can take
 # effect.
 #
-# GitHub assigns a Code Owner only to an account that holds explicit write access to the
-# repository. The Owner grants @reviewagent1 that access before branch protection requires
-# Code Owner review; until that grant lands, this line assigns no owner and requires no
-# approval.
-* @reviewagent1
+# Before @reviewagent1 holds write access, this line assigns the Owner as the only owner of
+# every path, so under Code Owner review no pull request of his can merge until that access
+# lands. The Owner grants it, and until then this file does not fall open.
+* @reviewagent1 @iammohammedashraf
