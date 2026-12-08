@@ -1022,13 +1022,13 @@ The previously approved strict main-branch protection and no-bypass boundary rem
 
 ### Amendment, 2026-12-08: reviewer and approver are separate roles
 
-Authority: the Director's ruling on issue 208, comment 7509972000, and Mohamed's decision of 8 December 2026, relayed through Main at 09:52, that the matter stays with the Director and that the Director account is the approver.
+Authority: the Director's ruling on issue 208, comment 7509972000; Mohamed's Telegram message 77476897 of 8 December 2026 at 09:52, that the matter stays with the Director; and his Telegram message 77496210 of the same day, which makes the approver a separate GitHub account under Instinct's control that approves and never opens a pull request here.
 
 This amends sections 4 and 5. Both said Gemini is the sole approved reviewer, which did not distinguish reviewing code from approving a merge, so a required Code Owner approval would have contradicted them as written.
 
 Section 4, where it reads "Gemini remains the sole approved reviewer and its exact-final-head verdict remains mandatory", is superseded by:
 
-> Gemini remains the sole reviewer of code, and its verdict on the exact final head remains mandatory. The Director's GitHub account is the sole required approver. It approves a pull request only after verifying that the verdict on that exact head and the required checks are present, and its approval attests to their presence without judging the code. Review and approval are separate roles, and neither substitutes for the other.
+> Gemini remains the sole reviewer of code, and its verdict on the exact final head remains mandatory. A separate GitHub account under Instinct's control is the sole required approver. It approves a pull request only after verifying that the verdict on that exact head and the required checks are present, and its approval attests to their presence without judging the code. It approves and never opens a pull request in this repository, so no pull request ever depends on its author's approval. Review and approval are separate roles, and neither substitutes for the other.
 
 Section 5, where it reads "Gemini remains the only mandatory reviewer", is superseded by:
 
@@ -1040,13 +1040,14 @@ What this amendment does not do: it does not make the Director a reviewer of cod
 
 ## Entry 038 — 2026-12-08 — Code Owner approval as the merge boundary, and what recalculation is
 
-The Director's final ruling on issue 208 (comment 7509972000) names a mechanism available to this public repository on a personal account: an individual Code Owner named in `CODEOWNERS`, with branch protection requiring Code Owner approval. The Owner has decided that the matter stays with the Director and that the Director account is the approver. This entry records the ruling and the shape it takes here.
+The Director's final ruling on issue 208 (comment 7509972000) names a mechanism available to this public repository on a personal account: an individual Code Owner named in `CODEOWNERS`, with branch protection requiring Code Owner approval. The Owner first decided that the matter stays with the Director, then decided on the same day (Telegram 77496210) that the approver is a separate GitHub account under Instinct's control, so that no pull request ever depends on its author's approval. This entry records the ruling and the shape it takes here.
 
 ### What the boundary is
 
-- `.github/CODEOWNERS` on `main` names the Director's account as the owner of every path. The last matching pattern wins and a catch-all pattern covers the file itself, so one line owns everything, and a pull request cannot delete the file without an approval from the very account the file names.
+- `.github/CODEOWNERS` on `main` names @reviewagent1, a GitHub account under Instinct's control, as the owner of every path. The last matching pattern wins and a catch-all pattern covers the file itself, so one line owns everything, and a pull request cannot delete the file without an approval from the very account the file names.
 - Branch protection on `main` then requires a pull request, one approving review, review from Code Owners, dismissal of stale approvals when a commit is pushed, and approval of the most recent push, with the protections applied to administrators and no bypass.
-- The Director approves a pull request only after verifying the Gemini verdict on that exact head and the required checks on that same head. The approval attests to their presence. It does not judge the code, and it does not replace the verdict.
+- That account approves a pull request only after verifying the Gemini verdict on that exact head and the required checks on that same head. The approval attests to their presence. It does not judge the code, and it does not replace the verdict.
+- That account approves and never opens a pull request in this repository. GitHub does not count an approval from a pull request's author, so an account that both authored and approved would leave its own pull requests unmergeable; this rule removes that case rather than working around it.
 
 ### Why this and not the alternatives
 
@@ -1062,6 +1063,6 @@ Issue 208 stays open until the boundary exists on `main` and has been verified o
 
 ### Authority and record boundary
 
-- Authorizing role: the Director (issue 208, comment 7509972000, 8 December 2026) and the Owner's decision of 8 December 2026 relayed through Main.
+- Authorizing role: the Director (issue 208, comment 7509972000, 8 December 2026) for the mechanism, and the Owner's Telegram messages 77476897 and 77496210 of 8 December 2026 for who the approver is.
 - Scope: documentation only. This entry changes no repository setting, no workflow, no permission, no account and no credential.
 - Merge boundary: D-040 applies to documents describing agent permissions and responsibilities, so this stops for Instinct's decision before merge, retains the required CI and the exact-head Gemini verdict, and is not self-merged by its author.
