@@ -6,14 +6,20 @@
 # line owns everything and this file cannot be removed without the approval it exists to
 # require.
 #
-# The Owner's name is not a second approver. It is there so the requirement stays assigned
-# to the paths: GitHub assigns a Code Owner only to an account with explicit write access,
-# and a path whose owners have none carries no Code Owner requirement at all, so an approval
-# from any writer would satisfy it. With the Owner named, losing @reviewagent1's access
-# leaves every path still owned, and a pull request he authored stays blocked and visibly
-# unapproved instead of becoming approvable by anyone with write access. GitHub does not let
-# an account approve its own pull request, so naming the Owner does not let him approve his
-# own changes; those still need @reviewagent1's approval.
+# The Owner's name is not a second approver in the sense this boundary cares about: the
+# approval it requires is @reviewagent1's, on the exact head, checked by whoever merges. The
+# name is there so the requirement stays assigned to the paths: GitHub assigns a Code Owner
+# only to an account with explicit write access, and a path whose owners have none carries no
+# Code Owner requirement at all, so an approval from any writer would satisfy it. With the
+# Owner named, losing @reviewagent1's access leaves every path still owned, and a pull
+# request the Owner authored stays blocked and visibly unapproved instead of becoming
+# approvable by anyone with write access.
+#
+# What the name does not do. It does not let the Owner approve his own pull requests, because
+# GitHub does not allow that, so those still need @reviewagent1's approval. On a pull request
+# he did not author, his approval would satisfy GitHub's Code Owner requirement, so the
+# ownership entry alone is not what enforces this boundary: whoever merges requires
+# @reviewagent1's approving review on the exact head before merging, as D-054 records.
 #
 # The approval attests that the Gemini verdict for the exact head and the required checks
 # are present. It does not judge the code, and it does not replace the verdict.
