@@ -45,9 +45,12 @@ reviews:
   # dispositioned on the exact head being merged. That is the Owner's instruction of 7 December
   # 2026 at 22:02, and it is this repository's review procedure: the triage below is a
   # precondition for the verdict, so the verdict is not asked for until the pass is complete and
-  # every finding dispositioned. D-035 and D-050 are the procedure's steps; D-058 records the
-  # Owner's rule and is not on main yet, so until it lands the procedure and the instruction are
-  # the source. A pass nobody asks for does not happen on its own. It was off before, and that is
+  # every finding dispositioned. D-035 and D-050 are the procedure's steps, and the rule's source is the Owner's instruction of
+  # 7 December 2026 at 22:02 (Telegram message 75326138), narrowed at 22:04 and closed at 22:05,
+  # together with the review procedure; the decision entry that records it will be pointed at
+  # here once it is on main. Where the head's diff contains no file CodeRabbit reviews, the
+  # complete pass is the integration's own check completing as `Review completed` with no
+  # findings, and a `skipped` check is still a missing pass. A pass nobody asks for does not happen on its own. It was off before, and that is
   # how three pull requests merged on 7 December with no first pass at all and the check reading
   # `skipped` rather than reporting a review. It was still off on 8 December, when PR 210's check
   # completed as `Review skipped: automatic reviews are disabled` and the bot comment said the
