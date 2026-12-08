@@ -1059,7 +1059,7 @@ It authorises no organisation transfer, no merge queue, no GitHub App, no new ac
 
 ### Verification before issue 208 closes
 
-Issue 208 stays open until the boundary exists on `main` and has been verified on throwaway pull requests: the same head with the same base, the same head with a different base, a stale approval after the head or base moves, and an unapproved pull request that stays unmergeable.
+Issue 208 stays open until the boundary exists on `main` and has been verified on throwaway pull requests: the same head with the same base, the same head with a different base, a stale approval after the head or base moves, and an unapproved pull request that stays unmergeable. The first of those checks also confirms that GitHub names @reviewagent1 as the owner of the changed paths, which it does only once that account holds explicit write access to the repository; the Owner grants that access, and the check fails the boundary if the account is not named as owner.
 
 ### Authority and record boundary
 
