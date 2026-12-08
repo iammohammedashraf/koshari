@@ -2,8 +2,8 @@ name: Probe 217 diag
 
 # Throwaway probe for issue 217, never to merge. Loops AccountDetailScreenTest under CPU contention
 # and keeps the full failure evidence (test-results XML with the whole assertion message and the
-# semantics tree dump) as an artifact, so the next step is decided from what the scroll actually
-# sees rather than from a summary of it.
+# semantics dumps) as an artifact, so the next step is decided from what the scroll actually sees
+# rather than from a summary of it.
 on:
   pull_request:
 
@@ -24,6 +24,15 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
         with: { gradle-version: '9.9.3' }
+      # Robolectric fetches its android-all jar from Maven Central at test time. Without this the
+      # first run in every job can fail on that fetch and look like a test failure.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.15.1-${{ runner.os }}
+          restore-keys: |
+            robolectric-4.15.1-
       - name: Loop the test under CPU contention
         run: |
           set -u
@@ -31,22 +40,26 @@ jobs:
           for i in 1 2 3; do ( while :; do :; done ) & done
           pass=0; fail=0
           for n in $(seq 1 15); do
-            if gradle :app:cleanTestDebugUnitTest :app:testDebugUnitTest --tests '*AccountDetailScreenTest*' -q > /tmp/run-$n.log 2>&1; then
-              pass=$((pass+1))
-            else
+            attempt=0
+            while :; do
+              attempt=$((attempt+1))
+              if gradle :app:cleanTestDebugUnitTest :app:testDebugUnitTest --tests '*AccountDetailScreenTest*' -q > /tmp/run-$n.log 2>&1; then
+                pass=$((pass+1)); echo "after run $n: pass=$pass fail=$fail"
+                break
+              fi
+              if grep -q 'Failed to fetch maven artifact' /tmp/run-$n.log && [ "$attempt" -le 4 ]; then
+                echo "RUN $n: robolectric artifact fetch failed, retrying (attempt $attempt)"
+                sleep 10
+                continue
+              fi
               fail=$((fail+1)); echo "RUN $n FAILED"
               d=/tmp/diag/run-$n; mkdir -p "$d"
               cp /tmp/run-$n.log "$d/" 2>/dev/null || true
               cp app/build/test-results/testDebugUnitTest/*.xml "$d/" 2>/dev/null || true
               tail -20 /tmp/run-$n.log | sed 's/^/  log| /'
-              for x in app/build/test-results/testDebugUnitTest/*.xml; do
-                if [ -f "$x" ]; then
-                  sed -n 's/.*message="\([^"]*\)".*/\1/p' "$x" | head -2 | sed 's/&#10;/\n      /g; s/^/  xml| /'
-                  grep -o 'DIAG\[[^]]*\][^<]*' "$x" | head -40 | sed 's/^/  diag| /'
-                fi
-              done
-            fi
-            echo "after run $n: pass=$pass fail=$fail"
+              echo "after run $n: pass=$pass fail=$fail"
+              break
+            done
           done
           echo "SHARD RESULT: runs=$((pass+fail)) pass=$pass fail=$fail"
           kill $(jobs -p) 2>/dev/null || true

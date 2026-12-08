@@ -131,11 +131,33 @@ class AccountDetailScreenTest {
             return
         }
         diag("scroll[" + text + "]/first")
-        repeat(3) {
-            rule.mainClock.advanceTimeByFrame()
-            rule.waitForIdle()
+        var recovered = false
+        var frames = 0
+        for (round in 1..10) {
+            repeat(10) {
+                rule.mainClock.advanceTimeByFrame()
+                rule.waitForIdle()
+            }
+            frames += 10
+            val present = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            val nodes = runCatching { rule.onAllNodes(anyScroller).fetchSemanticsNodes() }.getOrNull()
+            val line = if (nodes == null) {
+                "dump-failed"
+            } else {
+                nodes.joinToString(";") { n ->
+                    "tag=" + n.config.getOrNull(SemanticsProperties.TestTag) +
+                        " collection=" + n.config.getOrNull(SemanticsProperties.CollectionInfo) +
+                        " range=" + n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) +
+                        " children=" + n.children.size
+                }
+            }
+            println("DIAG[recover/" + frames + "] present=" + present + " " + line)
+            if (present) {
+                recovered = true
+                break
+            }
         }
-        diag("scroll[" + text + "]/after-frames")
+        println("DIAG[recover] recovered=" + recovered + " frames=" + frames)
         val second = runCatching { rule.onNode(drewHistoryRows).performScrollToNode(hasText(text)) }
         println("DIAG scroll[" + text + "]/second=" + second.isSuccess)
         if (second.isFailure) tryScrollBy(text)
