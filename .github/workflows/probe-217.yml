@@ -31,7 +31,11 @@ jobs:
             if gradle :app:cleanTestDebugUnitTest :app:testDebugUnitTest --tests '*AccountDetailScreenTest*' -q > /tmp/run-$n.log 2>&1; then
               pass=$((pass+1))
             else
-              fail=$((fail+1)); echo "RUN $n FAILED"; grep -h 'AssertionError\|FAILED' /tmp/run-$n.log | head -4
+              fail=$((fail+1)); echo "RUN $n FAILED"
+              tail -20 /tmp/run-$n.log | sed 's/^/  log| /'
+              for x in app/build/test-results/testDebugUnitTest/*.xml; do
+                if [ -f "$x" ]; then grep -o 'message="[^"]\{0,260\}' "$x" | head -3 | sed 's/^/  xml| /'; fi
+              done
             fi
             echo "after run $n: pass=$pass fail=$fail"
           done
