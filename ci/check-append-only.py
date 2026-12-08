@@ -15,7 +15,7 @@ decisions.md carries three written exceptions, and only that file does:
   - a relayed entry may be renumbered to resolve a numbering conflict;
   - the one sentence in the log's preamble that stated the numbering rule may be replaced by the
     sentence that states the rule as it stands from 8 December 2026, when the Owner moved allocation
-    from the Director to Instinct (D-058). That exception is named for that sentence alone, and it
+    from the Director to Instinct. That exception is named for that sentence alone, and it
     will not be reused.
 docs/operational-decisions.md is strictly append-only by ruling (O-006), so it gets none of them.
 """
@@ -25,8 +25,8 @@ import sys
 STATUS_ACTIVE = "- Status: active"
 
 # The log's preamble stated, until 8 December 2026, that decision numbers belong to the Director's
-# written entries. The Owner moved allocation to Instinct that day and D-058 records it, so the
-# sentence had to change while the file around it stayed append-only.
+# written entries. The Owner moved allocation to Instinct that day, so the sentence had to change
+# while the file around it stayed append-only.
 #
 # This exception is named for exactly that sentence and nothing else: it permits these two strings,
 # character for character, to replace one another, so any other edit to that line, and every edit to
