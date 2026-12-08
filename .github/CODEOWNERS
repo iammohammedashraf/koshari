@@ -1,0 +1,33 @@
+# Every path in this repository is owned by @reviewagent1, a GitHub account under Instinct's
+# control, and by the Owner, @iammohammedashraf. A merge into `main` needs a Code Owner's
+# approval once branch protection requires Code Owner review. @reviewagent1 approves and
+# never opens a pull request here, so no pull request ever depends on its author's approval.
+# The last matching pattern wins and `*` matches every path, including this file, so one
+# line owns everything and this file cannot be removed without the approval it exists to
+# require.
+#
+# The Owner's name is not a second approver in the sense this boundary cares about: the
+# approval it requires is @reviewagent1's, on the exact head, checked by whoever merges. The
+# name is there so the requirement stays assigned to the paths: GitHub assigns a Code Owner
+# only to an account with explicit write access, and a path whose owners have none carries no
+# Code Owner requirement at all, so an approval from any writer would satisfy it. With the
+# Owner named, losing @reviewagent1's access leaves every path still owned, and a pull
+# request the Owner authored stays blocked and visibly unapproved instead of becoming
+# approvable by anyone with write access.
+#
+# What the name does not do. It does not let the Owner approve his own pull requests, because
+# GitHub does not allow that, so those still need @reviewagent1's approval. On a pull request
+# he did not author, his approval would satisfy GitHub's Code Owner requirement, so the
+# ownership entry alone is not what enforces this boundary: whoever merges requires
+# @reviewagent1's approving review on the exact head before merging, as D-054 records.
+#
+# The approval attests that the Gemini verdict for the exact head and the required checks
+# are present. It does not judge the code, and it does not replace the verdict.
+#
+# Recorded in decisions.md D-054, which lands in pull request 213 before this file can take
+# effect.
+#
+# Before @reviewagent1 holds write access, this line assigns the Owner as the only owner of
+# every path, so under Code Owner review no pull request of his can merge until that access
+# lands. The Owner grants it, and until then this file does not fall open.
+* @reviewagent1 @iammohammedashraf
