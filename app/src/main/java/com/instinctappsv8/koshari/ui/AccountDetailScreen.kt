@@ -115,11 +115,13 @@ fun AccountDetailScreen(
     // One scroller for the whole page. The linked records sit above the history, and as fixed
     // content they could grow until the history had no height left; as items they scroll away
     // like everything else and the list keeps whatever room the controls leave it.
+    println("PROBE compose drawnRows=$drawnRows viewRows=${(current?.detailList as? DetailList.Rows)?.rows?.size} detailList=${current?.detailList?.javaClass?.simpleName}")
     LazyColumn(
         modifier = Modifier.fillMaxWidth().padding(16.dp)
             .testTag(AccountDetailTags.historyList(drawnRows)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        println("PROBE build drawnRows=$drawnRows viewRows=${(current?.detailList as? DetailList.Rows)?.rows?.size} linked=${linked.size}")
         item(key = "title") {
             Row(
                 modifier = Modifier.fillMaxWidth(),

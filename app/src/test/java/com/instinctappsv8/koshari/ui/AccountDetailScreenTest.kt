@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -201,7 +203,12 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
+        println("PROBE TREE-BEFORE-SCROLL\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 14))
+        val scroll = runCatching { rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate)) }
+        if (scroll.isFailure) {
+            println("PROBE TREE-AFTER-FAILED-SCROLL\n" + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 14))
+            throw scroll.exceptionOrNull()!!
+        }
         rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
 }
