@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -10,7 +11,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -58,6 +59,9 @@ private val drewHistoryRows = SemanticsMatcher("the page scroller was drawn with
         (tag.substringAfterLast(':').toIntOrNull() ?: 0) > 0
 }
 
+/** How many screenfuls the page may be scrolled while looking for a row. */
+private const val SCROLL_STEPS = 20
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -68,6 +72,32 @@ class AccountDetailScreenTest {
 
     private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    /**
+     * Scrolls the page scroller a screen at a time until [text] is in the tree.
+     *
+     * The rows arrive from a background read, and two different things become true when they do:
+     * the scroller's test tag says how many rows the screen decided to draw, written by
+     * composition, and the list's own item count and scroll range, written by layout.
+     * `performScrollToNode` walks the second pair, so a scroll that starts between the two walks
+     * the list as it was before the read answered and reports the row missing on a screen that is
+     * drawing correctly: issue 217, where the scroller's tag named one history row while its
+     * collection reported five items and a scroll range of zero, and the seven-item list with the
+     * row in it was already on screen. Scrolling with the list's own scroll action does not read
+     * that count, so the row is reached either way, and a row that is genuinely absent still
+     * fails the assertion that follows.
+     */
+    private fun scrollPageTo(text: String) {
+        val scroller = rule.onNode(drewHistoryRows)
+        val viewport = scroller.fetchSemanticsNode().size.height.toFloat()
+        repeat(SCROLL_STEPS) {
+            if (rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) return
+            var consumed = false
+            scroller.performSemanticsAction(SemanticsActions.ScrollBy) { consumed = it(0f, viewport) }
+            rule.waitForIdle()
+            if (!consumed && rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()) return
+        }
+    }
 
     private fun store(): LedgerStore {
         val db = Room.inMemoryDatabaseBuilder(
@@ -127,11 +157,10 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        val scroller = rule.onNode(drewHistoryRows)
         // The last linked record is below the fold on a 400dp viewport, and scrolling has to reach it.
         // All fixture debts share a date, so the order is by id as a string: d1, d10, d11, d12, d2 ...
         // d9. Person 9 is therefore last, and a screen that drew only the first four would fail here.
-        scroller.performScrollToNode(hasText("Debt with Person 9"))
+        scrollPageTo("Debt with Person 9")
         rule.onNodeWithText("Debt with Person 9").assertIsDisplayed()
         // And the history below it is reachable in the same scroller rather than buried under it.
         // The target is the row's own date line, which only a history row draws: the summary above
@@ -142,7 +171,7 @@ class AccountDetailScreenTest {
         val rowDate = today.format(
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
-        scroller.performScrollToNode(hasText(rowDate))
+        scrollPageTo(rowDate)
         rule.onAllNodesWithText(rowDate)[0].assertIsDisplayed()
     }
 
@@ -201,7 +230,7 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
+        scrollPageTo(rowDate)
         rule.onNodeWithText(rowDate).assertIsDisplayed()
     }
 }
