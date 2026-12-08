@@ -79,13 +79,14 @@ permissions:
 # reaches this workflow now carries a pull request number, which is what makes one key per pull
 # request possible. Issue 208.
 #
-# The last term is not the normal path: a `workflow_run` payload carries the pull request it
-# followed, and GitHub omits it only for a pull request opened from a fork, which cannot publish
-# here anyway because the token such a run holds cannot write a status. A per-run key keeps the
-# group non-empty and stops those runs cancelling each other, which is all that case needs; no
-# head sha appears here, because a group keyed on the head is the defect this block replaces.
+# The last term covers the one shape that names no pull request: a `workflow_run` whose
+# pull_requests list is empty. Such a run publishes nothing, because the publisher fails closed
+# on it rather than looking a pull request up by head, so the group only has to keep two runs on
+# the same head from running in parallel: keying on the head sha does that, and it keeps the
+# group non-empty. Every shape that does name a pull request is keyed on the number before this
+# term is reached.
 concurrency:
-  group: verdict-status-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.inputs.pull_request || github.run_id }}
+  group: verdict-status-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.inputs.pull_request || github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:

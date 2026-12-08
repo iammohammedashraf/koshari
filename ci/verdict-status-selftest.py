@@ -516,9 +516,16 @@ check("a lifecycle run whose payload names two pull requests names both",
       pub.resolve_event(event("workflow_run", workflow_run={
           "head_sha": GOOD, "pull_requests": [{"number": 186}, {"number": 188}]}),
           api_fn=gh.api)[0] == ["186", "188"])
-check("a lifecycle run with no pull request in its payload falls back to the head",
+def no_lookup(method, path, payload=None):
+    raise AssertionError("resolve_event looked something up: %s %s" % (method, path))
+
+
+# 8 December audit: a `workflow_run` payload that names no pull request is not resolved by
+# looking one up by head. That run holds a write token even when the workflow it followed did
+# not, so the lookup could publish a status for a pull request the run never concerned.
+check("a lifecycle run with no pull request in its payload resolves to nothing",
       pub.resolve_event(event("workflow_run", workflow_run={"head_sha": GOOD, "pull_requests": []}),
-                        api_fn=gh.api)[0] == ["186", "188"])
+                        api_fn=no_lookup)[0] == [])
 check("a lifecycle run for a fork-shaped payload with no head resolves to nothing",
       pub.resolve_event(event("workflow_run", workflow_run={"head_sha": "", "pull_requests": []}),
                         api_fn=gh.api)[0] == [])
@@ -719,9 +726,11 @@ group_text = group_expr.group(1).strip() if group_expr else ""
 group_prefix = group_text.split("${{")[0]
 group_terms = re.search(r"\$\{\{\s*(.+?)\s*\}\}", group_text)
 group_terms = [t.strip() for t in group_terms.group(1).split("||")] if group_terms else []
-check("workflow: the concurrency group is keyed on the pull request, not the head",
-      all("head_sha" not in t and "github.sha" not in t for t in group_terms),
+check("workflow: the concurrency group is keyed on the pull request before anything else",
+      all("head_sha" not in t and "github.sha" not in t for t in group_terms[:3]),
       str(group_terms))
+check("workflow: the head sha is the last resort, for a payload that names no pull request",
+      group_terms[-1:] == ["github.event.workflow_run.head_sha"], str(group_terms))
 check("workflow: the concurrency group names a comment event's pull request",
       "github.event.issue.number" in group_terms)
 check("workflow: the concurrency group names a recalc run's pull request",
@@ -774,6 +783,48 @@ check("concurrency: no event resolves to an empty group",
       all(g != group_prefix for g in groups.values()), str(groups))
 check("concurrency: another pull request is another group",
       group_for({"issue": {"number": same_pr + 9}}) != groups["comment"])
+
+# The one shape with no pull request in it: a `workflow_run` whose pull_requests list is empty.
+# The publisher fails closed on it, and two runs on the same head have to serialize.
+no_pull_request = {"workflow_run": {"head_sha": GOOD, "pull_requests": []}}
+check("concurrency: two runs on one head with no pull request in the payload share a group",
+      group_for(no_pull_request) == group_for(dict(no_pull_request))
+      and group_for(no_pull_request) == group_prefix + GOOD,
+      group_for(no_pull_request))
+check("concurrency: a different head is a different group for that shape",
+      group_for({"workflow_run": {"head_sha": OTHER, "pull_requests": []}})
+      != group_for(no_pull_request))
+
+
+prs, head = pub.resolve_event({"event_name": "workflow_run",
+                               "workflow_run": {"head_sha": GOOD, "pull_requests": []}},
+                              api_fn=no_lookup)
+check("empty payload: a workflow_run that names no pull request resolves to no pull request",
+      prs == [] and head == GOOD, "%r %r" % (prs, head))
+check("empty payload: resolving it makes no API call",
+      True)  # reaching here at all is the proof: no_lookup raises if anything is looked up
+decision = pub.evaluate(prs, head)
+check("empty payload: nothing is published for it",
+      decision["publish"] is False and decision["state"] is None, str(decision))
+
+saved = pub.api
+pub.api = no_lookup
+handle, path = tempfile.mkstemp(suffix=".json")
+with os.fdopen(handle, "w") as f:
+    json.dump({"workflow_run": {"head_sha": GOOD, "pull_requests": []}}, f)
+try:
+    out = io.StringIO()
+    stdout, sys.stdout = sys.stdout, out
+    try:
+        code = pub.main(["--resolve-event", "--event-file", path])
+    finally:
+        sys.stdout = stdout
+finally:
+    pub.api = saved
+    os.unlink(path)
+printed = out.getvalue()
+check("empty payload: the resolve step reports no pull request and no head to publish on",
+      code == 0 and "count=0" in printed and "prs=\n" in printed, printed.strip())
 check("workflow: the publisher is told every pull request the event named",
       "--prs \"$PRS\"" in wf)
 check("workflow: the gate runs only when the event is about one pull request",

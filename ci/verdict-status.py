@@ -206,9 +206,9 @@ def resolve_event(event, api_fn=None):
     """(pull requests, head) this run is about, from the event alone.
 
     `event` is the workflow payload with an "event_name" key added by the caller. Pure
-    apart from the one API fallback a push, or a workflow_run whose payload carries no
-    pull request, needs. It never guesses a closed pull request: a closed one is reached
-    through the number the event names, never through a lookup by head.
+    apart from the one API fallback a push event needs. It never guesses a closed pull
+    request: a closed one is reached through the number the event names, never through a
+    lookup by head.
     """
     name = event.get("event_name") or ""
     if name == "issue_comment":
@@ -229,8 +229,11 @@ def resolve_event(event, api_fn=None):
         number = (pr or {}).get("number")
         if isinstance(number, int):
             numbers.append(str(number))
-    if not numbers and sha:
-        numbers = open_prs_for(sha, api_fn=api_fn)
+    # No lookup by head when the payload names no pull request. A `workflow_run` carries a
+    # token with `statuses: write` even when the workflow it followed did not, so "a run from
+    # a fork cannot write here" is not a claim this code can support. The event is therefore
+    # decided as "no pull request is involved", which publishes nothing and exits 0, and the
+    # workflow's publish step is skipped for the same reason (8 December audit of this change).
     return sorted(set(numbers), key=lambda n: (len(n), n)), sha
 
 
