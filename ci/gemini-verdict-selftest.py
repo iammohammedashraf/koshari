@@ -87,6 +87,8 @@ class Fake:
         self.truncate_once = set()     # ("comments", page) -> truncated on the next request only
         self.truncate_always = set()   # ("comments", page) -> truncated on every request
         self.compare = {}              # base sha -> a canned comparison response
+        self.pull_reads = {}           # pull request number -> how many times it was read
+        self.head_after_first = {}     # pull request number -> the head a later read shows
 
     def add_pr(self, number, head, state="open", merged=False, author="iammohammedashraf",
                base=BASE):
@@ -177,8 +179,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             if self._fail("pulls"):
                 return
-            pr = f.prs.get(int(m.group(1)))
-            return self._send(200, pr) if pr else self._send(404, {"message": "no pr"})
+            n = int(m.group(1))
+            pr = f.prs.get(n)
+            if pr is None:
+                return self._send(404, {"message": "no pr"})
+            f.pull_reads[n] = f.pull_reads.get(n, 0) + 1
+            if f.pull_reads[n] > 1 and n in f.head_after_first:
+                # The pull request moved after the first read, so a later read shows another
+                # head. A command that resolves the head itself sees this one.
+                pr = dict(pr, head={"sha": f.head_after_first[n]})
+            return self._send(200, pr)
         m = re.match(r"^/repos/[^/]+/[^/]+/issues/(\d+)/comments", self.path)
         if m:
             if self._fail("comments"):
@@ -831,21 +841,23 @@ def workflow_tests():
           "head.sha" not in raw and "head_ref" not in raw and "github.sha" not in raw)
 
 
+def gate_run(number, fake):
+    """Run --gate against a fake GitHub and return its process, run summary and head file."""
+    srv, url = start_fake(fake)
+    try:
+        env = _env(url, "pull_request", pr_target_event(number))
+        head_file = os.path.join(tempfile.mkdtemp(), "head")
+        proc = subprocess.run([sys.executable, SCRIPT, "--gate", "--head-file", head_file],
+                              env=env, capture_output=True, text=True, timeout=90)
+        summary = open(env["GITHUB_STEP_SUMMARY"]).read() if os.path.exists(env["GITHUB_STEP_SUMMARY"]) else ""
+        written = open(head_file).read() if os.path.exists(head_file) else ""
+        return proc, summary, written
+    finally:
+        srv.shutdown()
+
+
 def gate_tests():
     """The gate is what the status publisher reports on, so its scope handling is proved here."""
-    def gate_run(number, fake):
-        srv, url = start_fake(fake)
-        try:
-            env = _env(url, "pull_request", pr_target_event(number))
-            head_file = os.path.join(tempfile.mkdtemp(), "head")
-            proc = subprocess.run([sys.executable, SCRIPT, "--gate", "--head-file", head_file],
-                                  env=env, capture_output=True, text=True, timeout=90)
-            summary = open(env["GITHUB_STEP_SUMMARY"]).read() if os.path.exists(env["GITHUB_STEP_SUMMARY"]) else ""
-            written = open(head_file).read() if os.path.exists(head_file) else ""
-            return proc, summary, written
-        finally:
-            srv.shutdown()
-
     fake = Fake()
     fake.add_pr(41, HEAD)
     fake.add_comment(verdict())
@@ -1031,6 +1043,141 @@ def ancestry_failclosed_tests():
           st_rs is not None and st_rs[0] == "UNVERIFIED", "got %s" % (st_rs,))
 
 
+# --------------------------------------------------------------------------- #
+# 7. The pack command: one pinned snapshot, one complete block
+# --------------------------------------------------------------------------- #
+def print_scope_tests():
+    """--print-scope emits the whole verdict block from a single pull request snapshot.
+
+    The defect these cover: the pack carried BASE, MERGE-BASE and DIFF-SHA256 from the pull
+    request, and the head was supplied separately, so the head a verdict names and the change
+    set its digest describes could come from two different states of the same pull request.
+    """
+    def scope_run(number, fake):
+        srv, url = start_fake(fake)
+        try:
+            env = _env(url, "pull_request", pr_target_event(number))
+            proc = subprocess.run([sys.executable, SCRIPT, "--print-scope", "--pr", str(number)],
+                                  env=env, capture_output=True, text=True, timeout=90)
+            return proc, list(fake.calls)
+        finally:
+            srv.shutdown()
+
+    def filled(block, word="APPROVE", findings="none"):
+        """The printed block with the reviewer's own lines filled in and every SHA as printed."""
+        return (block
+                .replace("<APPROVE or REJECT>", word)
+                .replace("<the selector the review ran under>",
+                         "Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio, 9 December 2026")
+                .replace('<one short line per finding, or "none">', findings))
+
+    fake = Fake()
+    fake.add_pr(51, HEAD)
+    proc, calls = scope_run(51, fake)
+    out = proc.stdout
+    check("scope print: the pack command succeeds", proc.returncode == 0,
+          "%s %s" % (proc.returncode, proc.stderr[:200]))
+    check("scope print: the block carries the head the snapshot resolved",
+          "HEAD: %s" % HEAD in out, out[:400])
+    check("scope print: one fenced block carries the base, the merge base and the change set",
+          "```" in out and "BASE: %s" % BASE in out and "MERGE-BASE: %s" % MERGE_BASE in out
+          and "DIFF-SHA256: %s" % DIFF in out, out[:400])
+    check("scope print: the reviewer's own lines are placeholders",
+          "<APPROVE or REJECT>" in out and "Model: <" in out and "FINDINGS: <" in out, out[:500])
+    check("scope print: the block names the target branch it was read for",
+          "Target branch: main" in out, out[:400])
+
+    def state_of(body):
+        """The state the gate's own parser gives a block, without assuming it parses."""
+        parsed = G.parse(body)
+        if parsed is None:
+            return "NOT_A_VERDICT", None
+        st, _ = G.classify(parsed, HEAD)
+        return st, parsed
+
+    raw = G.parse(out)
+    check("scope print: an untouched block carries the head and no verdict word",
+          raw is not None and raw["verdict"] is None and raw["head"] == HEAD, "%s" % (raw,))
+    st, _ = state_of(out)
+    check("scope print: an untouched block is not an approval", st == "INVALID", st)
+
+    st, p = state_of(filled(out))
+    check("scope print: the printed scope is the scope a filled block names",
+          st == "CURRENT" and p is not None and
+          (p["head"], p["base"], p["merge_base"], p["diff_sha"])
+          == (HEAD, BASE, MERGE_BASE, DIFF), "%s %s" % (st, p))
+
+    pulls = [c for c in calls if re.search(r"/pulls/51$", c[1])]
+    check("scope print: the pull request is read exactly once", len(pulls) == 1, str(calls))
+    compares = [c[1] for c in calls if "/compare/" in c[1]]
+    check("scope print: every comparison is anchored on the snapshot's head",
+          len(compares) == 2 and all(path.endswith("..." + HEAD) for path in compares),
+          str(compares))
+
+    # The block the pack printed is the block the gate passes, so the two cannot disagree.
+    fake.add_comment(filled(out))
+    gate_proc, summary, _ = gate_run(51, fake)
+    check("scope print: the gate passes on the block the pack printed",
+          gate_proc.returncode == 0 and HEAD in summary,
+          "%s %s" % (gate_proc.returncode, summary[:200]))
+
+    # The pull request moves after the snapshot: the block stays bound to the head it resolved,
+    # and the live gate rejects it as stale against the new head.
+    fake = Fake()
+    fake.add_pr(52, HEAD)
+    fake.head_after_first[52] = NEW
+    proc, calls = scope_run(52, fake)
+    out = proc.stdout
+    check("scope print: a head that moves after the snapshot does not change the block",
+          "HEAD: %s" % HEAD in out and NEW not in out, out[:400])
+    check("scope print: the comparisons use the snapshot's head, not the moved one",
+          all(path.endswith("..." + HEAD) for path in [c[1] for c in calls if "/compare/" in c[1]]),
+          str(calls))
+    fake.add_comment(filled(out))
+    gate_proc, summary, _ = gate_run(52, fake)
+    check("scope print: the live gate rejects that block as stale at the moved head",
+          gate_proc.returncode == 1 and "STALE" in summary,
+          "%s %s" % (gate_proc.returncode, summary[:200]))
+
+    # Nothing is printed when any part of the snapshot cannot be read, and the same pull request
+    # does print a block when it can: the pair is what separates a silent failure from a command
+    # that never emits anything.
+    fake = Fake()
+    fake.add_pr(53, HEAD)
+    fake.fail[("GET", "compare")] = 500
+    proc, _ = scope_run(53, fake)
+    check("scope print: an unreadable comparison prints no block and fails",
+          proc.returncode == 1 and "HEAD:" not in proc.stdout and "```" not in proc.stdout,
+          "%s %s" % (proc.returncode, proc.stdout[:200]))
+    fake.fail.clear()
+    proc_ok, _ = scope_run(53, fake)
+    check("scope print: the same pull request prints a block once it can be read",
+          proc_ok.returncode == 0 and "HEAD: %s" % HEAD in proc_ok.stdout, proc_ok.stdout[:200])
+
+    fake = Fake()
+    fake.add_pr(54, HEAD)
+    fake.fail[("GET", "pulls")] = 500
+    proc, _ = scope_run(54, fake)
+    check("scope print: an unreadable pull request prints no block and fails",
+          proc.returncode == 1 and "HEAD:" not in proc.stdout and "```" not in proc.stdout,
+          "%s %s" % (proc.returncode, proc.stdout[:200]))
+    fake.fail.clear()
+    proc_ok, _ = scope_run(54, fake)
+    check("scope print: that pull request prints a block once it can be read",
+          proc_ok.returncode == 0 and "DIFF-SHA256: %s" % DIFF in proc_ok.stdout, proc_ok.stdout[:200])
+
+    # A change set too large to identify has no identity this tool can stand behind, so the pack
+    # gets no block rather than a digest over a file list it cannot know is whole.
+    fake = Fake()
+    fake.add_pr(55, HEAD)
+    fake.compare[MERGE_BASE] = {"status": "ahead", "merge_base_commit": {"sha": MERGE_BASE},
+                                "files": [dict(FILES[0], filename="f%03d" % i) for i in range(300)]}
+    proc, _ = scope_run(55, fake)
+    check("scope print: a change set too large to identify prints no block and fails",
+          proc.returncode == 1 and "```" not in proc.stdout,
+          "%s %s" % (proc.returncode, proc.stdout[:200]))
+
+
 def main():
     parser_tests()
     ancestry_failclosed_tests()
@@ -1039,6 +1186,7 @@ def main():
     robustness_tests()
     failclosed_tests()
     gate_tests()
+    print_scope_tests()
     injection_tests()
     workflow_tests()
     failed = [r for r in results if not r[1]]
