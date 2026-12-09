@@ -30,8 +30,8 @@ fun Account.toEntity(openingEventId: String? = null): AccountEntity = AccountEnt
     statementDay = statementDay,
     dueDay = dueDay,
     phoneNumber = phoneNumber,
-    debitCardLabel = debitCard?.label,
-    debitCardLast4 = debitCard?.last4,
+    debitCardLabel = debitCard.storedLabel(),
+    debitCardLast4 = debitCard.storedLast4(),
 )
 
 fun AccountEntity.toModel(): Account {
@@ -56,9 +56,28 @@ fun AccountEntity.toModel(): Account {
  * F-002 (D-046): the stored card columns as the model's card, or null when the account has none.
  * A label is kept exactly as the user typed it, and an absent one stays absent so the app's default
  * label follows the language the app is in.
+ *
+ * The card is marked by a column being set at all, so a card the user never named stores an empty
+ * label rather than null: null in both columns is the account with no card, and the empty string is
+ * the card carrying the app's default label. [storedLabel] writes that, and this reads it back as an
+ * absent label so the default follows the language the app is in.
  */
 private fun debitCardOf(label: String?, last4: String?): DebitCard? =
-    if (label == null && last4 == null) null else DebitCard(label = label, last4 = last4)
+    if (label == null && last4 == null) null else DebitCard(label = label?.ifEmpty { null }, last4 = last4)
+
+/**
+ * F-002 (D-046): a card's label as the columns store it. A card with the app's default label is
+ * stored as the empty string, because null in both card columns is what marks an account with no
+ * card at all; a null card writes null into both columns, which is how unlinking is stored.
+ */
+internal fun DebitCard?.storedLabel(): String? = when {
+    this == null -> null
+    label == null -> ""
+    else -> label
+}
+
+/** F-002 (D-046): a card's last four as the column stores it; an absent one stays null. */
+internal fun DebitCard?.storedLast4(): String? = this?.last4
 
 fun Category.toEntity(): CategoryEntity = CategoryEntity(
     id = id,

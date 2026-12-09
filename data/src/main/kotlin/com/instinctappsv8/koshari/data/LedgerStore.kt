@@ -140,7 +140,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     }
 
     override fun setAccountDebitCard(accountId: String, card: DebitCard?) {
-        check(db.accountDao().setDebitCard(accountId, card?.label, card?.last4) == 1) {
+        check(db.accountDao().setDebitCard(accountId, card.storedLabel(), card.storedLast4()) == 1) {
             "unknown account $accountId"
         }
     }

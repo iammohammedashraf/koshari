@@ -91,4 +91,36 @@ class DebitCardPersistenceTest {
         assertFailsWith<IllegalArgumentException> { SetDebitCard(store)("missing", DebitCard()) }
         assertNull(store.load().accounts.getValue(cash.id).debitCard)
     }
+
+    /**
+     * A card the user never named is still a card. It has to be stored as one, because the two card
+     * columns are also how an account with no card is marked: the unnamed card stores an empty label
+     * and the app's default label is what the screen shows for it, and unlinking clears both columns
+     * so the account reads as having no card rather than an unnamed one.
+     */
+    @Test
+    fun a_card_with_no_name_stores_as_a_card_with_the_default_label() {
+        val db = newDb()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("1000"), "o", LocalDate.of(2026, 12, 1), t)
+
+        SetDebitCard(store)(bank.id, DebitCard())
+
+        val row = db.accountDao().all().first { it.id == bank.id }
+        assertEquals("", row.debitCardLabel)
+        assertNull(row.debitCardLast4)
+        val stored = store.load().accounts.getValue(bank.id)
+        assertTrue(stored.debitCard != null, "an unnamed card is a card")
+        assertNull(stored.debitCard?.label, "the label stays absent so the default follows the language")
+        assertNull(stored.debitCard?.last4)
+
+        // Unlinking writes null in both columns: no card, rather than a card with nothing on it.
+        SetDebitCard(store)(bank.id, null)
+        val cleared = db.accountDao().all().first { it.id == bank.id }
+        assertNull(cleared.debitCardLabel)
+        assertNull(cleared.debitCardLast4)
+        assertNull(store.load().accounts.getValue(bank.id).debitCard)
+    }
 }
