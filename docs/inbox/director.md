@@ -1093,7 +1093,7 @@ An inspected or reproduced defect is not the same as a passing build, regression
 
 **F2 — GitHub application permissions.** Refresh the installed-app and OAuth permission inventory. Assess each existing integration against its actual purpose and least-privilege needs. This is an evidence and assessment task, not permission to change grants, add accounts/providers or alter repository configuration.
 
-**F3 — Append-only governance check.** The report reproduced a defect in the 6 December snapshot it inspected: the deletion check missed certain removed bullet lines, the self-test did not exercise that case, and `docs/operational-decisions.md` was absent from the checked-file list. This is a historical finding, not a description of current `main`. The current `ci/docs-check.sh` passes `decisions.md`, `docs/inbox/director.md` and `docs/operational-decisions.md` through `ci/check-append-only.py`; the current `ci/docs-base-selftest.sh` contains expected-failure cases for deleting a bullet from both `decisions.md` and `docs/operational-decisions.md` (cases 9a and 9c). Preserve append-only semantics; corrections remain explicit new records, not silent edits. The report predates these changes and did not assess the current script or its CI result.
+**F3 — Append-only governance check.** The report reproduced a defect in the 6 December snapshot it inspected: the deletion check missed certain removed bullet lines, the self-test did not exercise that case, and `docs/operational-decisions.md` was absent from the checked-file list. This is a historical finding, not a description of current `main`. The current `ci/docs-check.sh` passes `decisions.md`, `docs/inbox/director.md` and `docs/operational-decisions.md` through `ci/check-append-only.py`; the current `ci/docs-base-selftest.sh` contains expected-failure cases for deleting a bullet from both `decisions.md` and `docs/operational-decisions.md` (cases 9a and 9c). Preserve append-only semantics; corrections remain explicit new records, not silent edits. The report is a historical snapshot and does not assess the current script or its CI result.
 
 **F7 — Backup and restore safety.** The report identified defects on `main`. PR #112 commit 1 appears to address several, but the remaining three commits were not inspected and the complete implementation was not device-verified. Keep acceptance partial until the complete final PR head is inspected, required checks pass and relevant device-level recovery behavior is tested. Do not claim safe restore based solely on the partial inspection.
 
@@ -1172,10 +1172,10 @@ The independent-review findings summarized above derive from the *Koshari Indepe
 
 ### Consolidated report source locator
 
-- **Project Library record:** `libfile_7e0932a111e88191a498114efc8226d3` — `Koshari_Independent_Review_Consolidated.pdf`, a 13-page report dated 6 December 2026.
+- **Owner's personal ChatGPT Library record:** `libfile_7e0932a111e88191a498114efc8226d3` — `Koshari_Independent_Review_Consolidated.pdf`, a 13-page report dated 6 December 2026.
 - **File identity:** SHA-256 `eda62950ff7ccbf27d89e3395671962afa7ca34166b9e8948600d71408841b73`.
 - **Relevant locations:** evidence ledger, §2 (PDF pp. 1–2); F3, §3 (PDF p. 3); F1–F14 findings, §§3–4 (PDF pp. 3–7); roadmap and evidence requests, §8 (PDF pp. 11–12); source list, §10 (PDF p. 13).
-- The Library record identifies the supplied source used for this disposition. It is not a repository path; this entry does not copy the report into the public repository or authorize its publication there.
+- This is an internal Library locator, not a public URL or a repository path; readers without access to the Owner's Library cannot resolve it. The report is not copied into the public repository. Making the PDF publicly accessible would require a separate Owner decision.
 
 ### GitHub elsewhere
 
