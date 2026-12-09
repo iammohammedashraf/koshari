@@ -79,8 +79,8 @@ reviews:
     # gap as the switch being off, only quieter. 0 means every head that moves is reviewed.
     auto_pause_after_reviewed_commits: 0
 
-  # Advisory only. Never a merge gate.
-  fail_commit_status: false
+  # Fail the check on a CodeRabbit error, so a broken pass cannot read as complete. Findings stay advisory; the verdict and the approval are the merge gate.
+  fail_commit_status: true
   request_changes_workflow: false
 
   # A review of a pull request that has closed has nothing left to say. Stop it rather
