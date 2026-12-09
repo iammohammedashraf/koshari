@@ -184,7 +184,9 @@ class AddAccount(private val repo: LedgerRepository) {
             // primary key, and rewriting that row is the whole of idempotency here. Keeping the
             // lookup out of this branch keeps a zero balance the one submission that never reads the
             // ledger, which is what lets it succeed on a store whose read is failing.
-            repo.saveAccounts(listOf(account))
+            // The id is the row's primary key, so a retry of this submission must not rewrite a
+            // row that is already there: it would put back the flags the form was built with.
+            repo.insertAccountIfAbsent(account)
             return account
         }
         // A draft survives recreation, so the same submission can arrive twice: the first write

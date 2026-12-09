@@ -195,12 +195,15 @@ private fun AccountLine(row: AccountRow, onEditAccount: (String) -> Unit) {
             // F-006 (D-047): an excluded account says so on its own row. The tag sits with the kind
             // rather than beside the amount, so it reads as a property of the account and not as a
             // note about the balance.
-            val tags = buildList {
-                if (row.archived) add(stringResource(R.string.accounts_archived_tag))
-                if (row.excluded) add(stringResource(R.string.accounts_excluded_tag))
+            // The whole line is a resource with the kind as its argument, so a translator controls
+            // the separator and the order rather than inheriting a " - " built here.
+            val status = when {
+                row.archived && row.excluded -> R.string.accounts_status_archived_excluded
+                row.archived -> R.string.accounts_status_archived
+                row.excluded -> R.string.accounts_status_excluded
+                else -> R.string.accounts_status
             }
-            val tag = if (tags.isEmpty()) "" else " - " + tags.joinToString(" - ")
-            Text(kind + tag, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(status, kind), style = MaterialTheme.typography.bodySmall)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // moneyText carries the currency word and isolates the digits, so both locales read right.

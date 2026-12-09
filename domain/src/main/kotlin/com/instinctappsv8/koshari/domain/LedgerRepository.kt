@@ -33,6 +33,17 @@ interface LedgerRepository {
     fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap())
 
     /**
+     * F-006 (D-047): writes a newly created account only when the ledger does not already hold its
+     * id, and changes nothing when it does.
+     *
+     * A creation retry carries the same id, and the whole-row save would put back the flag values the
+     * form was built with, clearing an exclusion the user set after the first attempt succeeded. The
+     * default keeps the old behaviour for a repository that cannot express the difference; the
+     * on-device store writes an insert that ignores a row that is already there.
+     */
+    fun insertAccountIfAbsent(account: Account) = saveAccounts(listOf(account))
+
+    /**
      * D-037: inserts [build]'s categories only when the ledger holds none, as one step.
      *
      * The emptiness test and the insert have to be one operation. Two startup workers that both

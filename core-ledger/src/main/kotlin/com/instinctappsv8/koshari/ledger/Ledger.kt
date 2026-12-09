@@ -526,10 +526,16 @@ class Ledger(
      * A credit limit is not a balance and never enters, and an excluded account is out here for the
      * same reason it is out of net worth, so the two totals cannot disagree about which accounts
      * they cover.
+     *
+     * A debt's tracking account is out as well, whether it holds a receivable or a payable: P-08
+     * separates cash from money owed to or by the user, and a lent amount sitting in a receivable
+     * account is not cash the plan can spend. The ledger does not hold debts, so the caller names
+     * those accounts in [notCash] and this total leaves them out.
      */
-    fun liquidCash(): Money =
+    fun liquidCash(notCash: Set<String> = emptySet()): Money =
         accountsCountedInTotals().fold(Money.zero(Currency.EGP)) { acc, id ->
-            if (accounts.getValue(id).isLiability) acc else acc + balanceOf(id)
+            val account = accounts.getValue(id)
+            if (account.isLiability || id in notCash) acc else acc + balanceOf(id)
         }
 
     /** Spending by category: expense-category legs that count as spending (P-15, P-20). */

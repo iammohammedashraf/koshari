@@ -53,6 +53,9 @@ class AccountExclusionPersistenceTest {
         val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("1000"), "o", LocalDate.of(2026, 12, 1), t)
         AddExpense(store)(bank.id, "f", egp("250"), LocalDate.of(2026, 12, 5), t)
         val eventsBefore = db.eventDao().count()
+        // The rows themselves, not only how many there are: the ruling's claim is that the flag
+        // moves no event, and a count cannot tell that from an event whose date or amount changed.
+        val eventRowsBefore = store.load().events.toList()
         val balanceBefore = store.load().balanceOf(bank.id)
         val netWorthBefore = store.load().netWorth()
         val spendingBefore = store.load().spendingByCategory()["f"]
@@ -65,6 +68,7 @@ class AccountExclusionPersistenceTest {
         assertEquals(netWorthBefore, egp("750"))
         // Nothing else moved: the events, the account's own balance and its spending are all there.
         assertEquals(eventsBefore, db.eventDao().count())
+        assertEquals(eventRowsBefore, store.load().events.toList(), "the exclusion moved no event")
         assertEquals(balanceBefore, store.load().balanceOf(bank.id))
         assertEquals(spendingBefore, store.load().spendingByCategory()["f"])
         val row = db.accountDao().all().first { it.id == bank.id }
