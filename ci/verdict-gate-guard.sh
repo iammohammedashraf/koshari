@@ -144,3 +144,4 @@ fi
 
 [ "$fail" -eq 0 ] && echo "The gate's definition changed with a recorded exemption."
 exit "$fail"
+
