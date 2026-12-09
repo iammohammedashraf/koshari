@@ -632,6 +632,21 @@ class SetCardCycle(private val repo: LedgerRepository) {
 }
 
 /**
+ * F-006 (D-047): takes one account's balance out of the totals, or puts it back.
+ *
+ * The flag is a balance-inclusion rule and nothing more: expenses paid from the account still count
+ * in their category and in the reports, income stays in its history, and no posted event is erased,
+ * reversed, hidden or reclassified. Every total reads the one set in [Ledger.accountsCountedInTotals],
+ * so the account cannot be counted in one aggregate and left out of another.
+ */
+class SetAccountExcluded(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, excluded: Boolean) {
+        require(accountId in repo.load().accounts) { "unknown account $accountId" }
+        repo.setAccountExcluded(accountId, excluded)
+    }
+}
+
+/**
  * F-002 (D-046): links a debit card to a bank account, or with a null [card] removes the card and
  * the link. The card is a view of the account: this stores a label and, optionally, its last four
  * digits, and it posts nothing. Removing it never deletes, archives, renames or otherwise alters the

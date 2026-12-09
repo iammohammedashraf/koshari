@@ -144,6 +144,11 @@ private class FakeLedgerRepository : LedgerRepository {
         accounts[accountId] = a.copy(debitCard = card)
     }
 
+    override fun setAccountExcluded(accountId: String, excluded: Boolean) {
+        val a = accounts[accountId] ?: error("unknown account $accountId")
+        accounts[accountId] = a.copy(excluded = excluded)
+    }
+
     override fun saveCategories(categories: Collection<Category>) {
         categories.forEach { this.categories[it.id] = it }
     }
@@ -933,5 +938,40 @@ class DebitCardUseCaseTest {
         assertFailsWith<IllegalArgumentException> { SetDebitCard(repo)(cash.id, DebitCard()) }
         assertNull(repo.load().accounts.getValue(cash.id).debitCard)
         assertFailsWith<IllegalArgumentException> { SetDebitCard(repo)("missing", DebitCard()) }
+    }
+}
+
+/**
+ * F-006 (D-047): the flag moves the balance out of the totals and nothing else. The assertions on
+ * the event count, the account's own balance and its category spending are the point: the ruling
+ * forbids the exclusion from becoming a way to make real spending disappear.
+ */
+class AccountExclusionUseCaseTest {
+    private val date = LocalDate.of(2026, 12, 2)
+    private val now: Instant = Instant.parse("2026-12-02T08:00:00Z")
+
+    @Test
+    fun `excluding an account leaves the totals without it and leaves its events where they are`() {
+        val repo = FakeLedgerRepository()
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
+        repo.saveAccounts(listOf(cash))
+        repo.saveCategories(listOf(food))
+        AddExpense(repo)(cash.id, food.id, egp(25), date, now)
+        val eventsBefore = repo.eventCount()
+        val balanceBefore = repo.load().balanceOf(cash.id)
+
+        SetAccountExcluded(repo)(cash.id, true)
+
+        assertTrue(repo.load().accounts.getValue(cash.id).excluded)
+        assertEquals(egp(0), repo.load().netWorth())
+        assertEquals(eventsBefore, repo.eventCount(), "the flag posts nothing and reverses nothing")
+        assertEquals(balanceBefore, repo.load().balanceOf(cash.id), "the account's own balance is untouched")
+        assertEquals(egp(25), repo.load().spendingByCategory()[food.id], "its spending still counts")
+
+        SetAccountExcluded(repo)(cash.id, false)
+
+        assertEquals(egp(-25), repo.load().netWorth())
+        assertFailsWith<IllegalArgumentException> { SetAccountExcluded(repo)("missing", true) }
     }
 }

@@ -145,6 +145,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    override fun setAccountExcluded(accountId: String, excluded: Boolean) {
+        check(db.accountDao().setExcluded(accountId, excluded) == 1) { "unknown account $accountId" }
+    }
+
     override fun saveStatementMinimum(accountId: String, closing: LocalDate, minimum: Money?, enteredAtUtcMs: Long) {
         val dao = db.statementMinimumDao()
         if (minimum == null) {

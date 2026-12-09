@@ -499,11 +499,38 @@ class Ledger(
             if (cached != rebuilt) IntegrityIssue(id, cached, rebuilt) else null
         }
 
+    /**
+     * F-006 (D-047): the accounts whose balance counts in a total.
+     *
+     * One set, read by every aggregate, so an account can never be counted in one total while being
+     * silently omitted from another. An archived account still counts (P-11); an excluded one does
+     * not, and that is the only thing the flag changes.
+     */
+    fun accountsCountedInTotals(): Set<String> =
+        accounts.values.filter { !it.excluded }.map { it.id }.toSet()
+
     /** Net worth: recognised assets minus recognised liabilities (P-11). At this
      * layer that is the sum of account balances; receivables, Gam3ya, loans and
-     * the breakdown land with their own modules. Future commitments never enter. */
+     * the breakdown land with their own modules. Future commitments never enter.
+     *
+     * F-006 (D-047): an account excluded from totals is out of this sum. The flag moves no event, so
+     * what was spent from that account still counts as spending; only its balance stops counting
+     * here. */
     fun netWorth(): Money =
-        accounts.keys.fold(Money.zero(Currency.EGP)) { acc, id -> acc + balanceOf(id) }
+        accountsCountedInTotals().fold(Money.zero(Currency.EGP)) { acc, id -> acc + balanceOf(id) }
+
+    /**
+     * F-006 (D-047): the cash the payday-to-payday plan and the Safe-to-Spend starting balance begin
+     * from: the balance of every account counted in the totals that is not a liability.
+     *
+     * A credit limit is not a balance and never enters, and an excluded account is out here for the
+     * same reason it is out of net worth, so the two totals cannot disagree about which accounts
+     * they cover.
+     */
+    fun liquidCash(): Money =
+        accountsCountedInTotals().fold(Money.zero(Currency.EGP)) { acc, id ->
+            if (accounts.getValue(id).isLiability) acc else acc + balanceOf(id)
+        }
 
     /** Spending by category: expense-category legs that count as spending (P-15, P-20). */
     fun spendingByCategory(): Map<String, Money> {

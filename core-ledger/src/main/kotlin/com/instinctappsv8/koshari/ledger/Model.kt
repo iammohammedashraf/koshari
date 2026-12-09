@@ -63,6 +63,13 @@ data class Account(
      * counts anything twice. Unlinking clears this field and touches nothing else.
      */
     val debitCard: DebitCard? = null,
+    /**
+     * F-006 (D-047): when true this account's balance is out of every total, and nothing else about
+     * it changes. The flag is a balance-inclusion rule, not a way to make spending disappear: every
+     * event stays where it is, an expense paid from this account still counts in its category and in
+     * the reports, and no posted event, posting rule or rebuildable balance is touched.
+     */
+    val excluded: Boolean = false,
 ) {
     init {
         require(statementDay == null || statementDay in 1..31) { "statement day must be 1..31, got $statementDay" }

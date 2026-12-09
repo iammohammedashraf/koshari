@@ -68,6 +68,14 @@ interface LedgerRepository {
         throw UnsupportedOperationException("setAccountDebitCard is not supported by this repository")
 
     /**
+     * F-006 (D-047): flips only the excluded flag of one account. No event, balance or other column
+     * is touched, because the flag is a rule about which totals the balance enters, not about what
+     * happened.
+     */
+    fun setAccountExcluded(accountId: String, excluded: Boolean): Unit =
+        throw UnsupportedOperationException("setAccountExcluded is not supported by this repository")
+
+    /**
      * DR-002 option 3: stores (or, with a null [minimum], clears) the minimum payment the user
      * typed from the issuer's statement for the statement closing on [closing]. The app never
      * computes this figure; this is its only source.

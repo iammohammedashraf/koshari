@@ -8,6 +8,7 @@ import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddCardPurchase
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.ArchiveAccount
+import com.instinctappsv8.koshari.domain.SetAccountExcluded
 import com.instinctappsv8.koshari.domain.SettleCard
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
@@ -130,5 +131,41 @@ class AccountsViewBuilderTest {
         assertTrue(view.isEmpty)
         assertEquals(emptyList<AccountRow>(), view.assets)
         assertEquals(emptyList<AccountRow>(), view.liabilities)
+    }
+}
+
+/**
+ * F-006 (D-047): an excluded account stays in the list, keeps its balance and says on its own row
+ * that the balance is not in the totals.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class AccountsViewExcludedRowTest {
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+    private val t = Instant.parse("2027-01-01T08:00:00Z")
+
+    private fun store(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val s = LedgerStore(db)
+        s.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        return s
+    }
+
+    @Test
+    fun an_excluded_account_stays_in_the_list_with_its_balance_and_is_marked() {
+        val s = store()
+        val bank = AddAccount(s)("CIB", AccountKind.BANK, egp("1000"), "o", LocalDate.of(2026, 12, 1), t).id
+        SetAccountExcluded(s)(bank, true)
+
+        val view = AccountsViewBuilder.build(s.load())
+        val row = view.assets.single { it.id == bank }
+
+        assertTrue(row.excluded)
+        assertFalse(row.archived)
+        assertEquals("the row still shows the account's own balance", egp("1000"), row.amount)
+        assertFalse(AccountsViewBuilder.build(s.load()).assets.isEmpty())
     }
 }

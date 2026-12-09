@@ -32,6 +32,7 @@ fun Account.toEntity(openingEventId: String? = null): AccountEntity = AccountEnt
     phoneNumber = phoneNumber,
     debitCardLabel = debitCard.storedLabel(),
     debitCardLast4 = debitCard.storedLast4(),
+    excluded = excluded,
 )
 
 fun AccountEntity.toModel(): Account {
@@ -49,6 +50,7 @@ fun AccountEntity.toModel(): Account {
         dueDay = dueDay,
         phoneNumber = phoneNumber,
         debitCard = debitCardOf(debitCardLabel, debitCardLast4),
+        excluded = excluded,
     )
 }
 

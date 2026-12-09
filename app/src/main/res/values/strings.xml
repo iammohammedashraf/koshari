@@ -46,6 +46,7 @@
     <string name="accounts_empty">No accounts yet.</string>
     <string name="accounts_show_archived">Show archived</string>
     <string name="accounts_archived_tag">Archived</string>
+    <string name="accounts_excluded_tag">Not in totals</string>
     <string name="accounts_owed">Owed</string>
     <string name="accounts_credit">Credit</string>
     <string name="kind_cash">Cash</string>

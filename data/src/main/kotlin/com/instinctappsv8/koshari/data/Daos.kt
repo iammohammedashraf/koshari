@@ -48,6 +48,10 @@ interface AccountDao {
             "WHERE id = :id AND kind = 'BANK'",
     )
     fun setDebitCard(id: String, label: String?, last4: String?): Int
+
+    /** F-006 (D-047): touches only the excluded flag. Every other column stays as stored. */
+    @Query("UPDATE account SET excluded = :excluded WHERE id = :id")
+    fun setExcluded(id: String, excluded: Boolean): Int
 }
 
 @Dao

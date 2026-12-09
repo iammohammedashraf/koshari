@@ -192,7 +192,14 @@ private fun AccountLine(row: AccountRow, onEditAccount: (String) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(row.name, style = MaterialTheme.typography.bodyLarge)
             val kind = stringResource(kindLabel(row.kind))
-            val tag = if (row.archived) " - " + stringResource(R.string.accounts_archived_tag) else ""
+            // F-006 (D-047): an excluded account says so on its own row. The tag sits with the kind
+            // rather than beside the amount, so it reads as a property of the account and not as a
+            // note about the balance.
+            val tags = buildList {
+                if (row.archived) add(stringResource(R.string.accounts_archived_tag))
+                if (row.excluded) add(stringResource(R.string.accounts_excluded_tag))
+            }
+            val tag = if (tags.isEmpty()) "" else " - " + tags.joinToString(" - ")
             Text(kind + tag, style = MaterialTheme.typography.bodySmall)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {

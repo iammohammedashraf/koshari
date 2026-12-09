@@ -60,12 +60,19 @@ fun Ledger.postSplitExpense(
  * P-11: net worth as of [date], derived from the events alone (never stored).
  * Counts every event with effectiveDate <= date, so a reversal dated later
  * cancels the original from its own date, not retroactively.
+ *
+ * F-006 (D-047): legs on an account excluded from totals are left out, so the figure on a date and
+ * the figure today are computed over the same set of accounts. The exclusion belongs to the account,
+ * not to an event, so it applies to that account's whole history rather than from some date.
  */
-fun Ledger.netWorthOn(date: LocalDate): Money =
-    events.fold(Money.zero(Currency.EGP)) { acc, e ->
+fun Ledger.netWorthOn(date: LocalDate): Money {
+    val counted = accountsCountedInTotals()
+    return events.fold(Money.zero(Currency.EGP)) { acc, e ->
         if (e.effectiveDate > date) acc
-        else acc + e.legs.filter { it.accountId != null }.fold(Money.zero(Currency.EGP)) { d, l -> d + l.amount }
+        else acc + e.legs.filter { leg -> leg.accountId?.let(counted::contains) == true }
+            .fold(Money.zero(Currency.EGP)) { d, l -> d + l.amount }
     }
+}
 
 /** Longest daily history range one call will compute (about ten years). */
 const val MAX_NET_WORTH_SPAN_DAYS = 3660L
@@ -81,9 +88,13 @@ fun Ledger.netWorthSeries(from: LocalDate, to: LocalDate): List<Pair<LocalDate, 
     require(days < MAX_NET_WORTH_SPAN_DAYS) { "history range is longer than $MAX_NET_WORTH_SPAN_DAYS days" }
     val zero = Money.zero(Currency.EGP)
     val sorted = events.sortedBy { it.effectiveDate }
+    // F-006 (D-047): the same accounts netWorth() counts, so a series cannot draw a line that its
+    // own last point disagrees with.
+    val counted = accountsCountedInTotals()
     var i = 0
     var running = zero
-    fun delta(e: LedgerEvent) = e.legs.filter { it.accountId != null }.fold(zero) { d, l -> d + l.amount }
+    fun delta(e: LedgerEvent) =
+        e.legs.filter { leg -> leg.accountId?.let(counted::contains) == true }.fold(zero) { d, l -> d + l.amount }
     while (i < sorted.size && !sorted[i].effectiveDate.isAfter(from)) { running += delta(sorted[i]); i++ }
     val out = ArrayList<Pair<LocalDate, Money>>(days.toInt() + 1)
     var day = from
