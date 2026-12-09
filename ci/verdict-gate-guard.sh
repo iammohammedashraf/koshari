@@ -99,6 +99,7 @@ else
   trap 'rm -f "$record_copy"' EXIT
   git show "origin/$base:$record" > "$record_copy"
   row=$(python3 - "$number" "$record_copy" <<'PY'
+import re
 import sys
 
 number, path = sys.argv[1], sys.argv[2]
@@ -106,16 +107,27 @@ number, path = sys.argv[1], sys.argv[2]
 # row's: a row is read by position, so renaming a column cannot silently drop a check.
 required = ("pull request", "what changed", "why", "decided by")
 
+def cells_of(line):
+    # Split on the table's own delimiters and on nothing else. A cell can carry an escaped pipe
+    # (`\|`), and a split that ignores the escape shifts every later cell by one: a row with a
+    # blank last cell then reads as four filled cells and passes as an exemption.
+    parts = re.split(r"(?<!\\)\|", line.strip())
+    if parts and not parts[0].strip():
+        parts = parts[1:]
+    if parts and not parts[-1].strip():
+        parts = parts[:-1]
+    return [part.replace("\\|", "|").strip() for part in parts]
+
 with open(path, encoding="utf-8") as handle:
     lines = handle.read().splitlines()
 
 for line in lines:
     if not line.lstrip().startswith("|"):
         continue
-    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    cells = cells_of(line)
     if not cells or cells[0].replace(" ", "").upper() != "PR#" + number:
         continue
-    if len(cells) < len(required):
+    if len(cells) != len(required):
         print("SHAPE: the row has %d cells and the table has %d columns" % (len(cells), len(required)))
         break
     blank = [name for name, cell in zip(required, cells) if not cell]
