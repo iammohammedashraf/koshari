@@ -216,7 +216,9 @@ private fun TrashRow(
  * A reversal never reaches the trash (deleting one is refused), so the reversal kind is not offered
  * a label here; it is mapped to the adjustment wording rather than left to a missing string.
  */
+@Composable
 internal fun kindText(kind: EventKind): String = when (kind) {
+    EventKind.OPENING_BALANCE -> stringResource(R.string.trash_kind_opening)
     EventKind.EXPENSE -> stringResource(R.string.trash_kind_expense)
     EventKind.INCOME -> stringResource(R.string.trash_kind_income)
     EventKind.TRANSFER -> stringResource(R.string.trash_kind_transfer)
