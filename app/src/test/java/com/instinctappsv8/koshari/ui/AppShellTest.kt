@@ -15,6 +15,7 @@ import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.DeleteTransaction
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.ListTrash
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
@@ -97,6 +98,7 @@ class AppShellTest {
         // Deleted 91 days ago: one day past the window.
         DeleteTransaction(repo)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
         assertEquals(1, ListTrash(repo)().size)
+        val eventsBefore = repo.load().events.size
 
         val s = store(onboardingDone = true)
         rule.setContent {
@@ -113,8 +115,53 @@ class AppShellTest {
         }
 
         rule.waitUntil(timeoutMillis = 5_000) { ListTrash(repo)().isEmpty() }
-        // Only the trash entry went: the delete's reversal still stands in the trail.
+        // Only the trash entry went. The delete's reversal still stands, so the account reads what
+        // it read before the expense was ever posted, and the ledger's event count is untouched.
         assertEquals(emptyList<String>(), ListTrash(repo)().map { it.id })
+        assertEquals(Money.ofMajor("1000", Currency.EGP), repo.load().balanceOf(cash.id))
+        assertEquals(eventsBefore, repo.load().events.size)
+    }
+
+    /**
+     * A sweep that cannot finish must not take the app down: the entries stay where they are and the
+     * app still draws. The next start, or the Trash screen, sweeps again.
+     */
+    @Test
+    fun a_launch_sweep_that_fails_leaves_the_app_standing() {
+        val store = repo()
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
+        )
+        val spent = AddExpense(store)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
+        DeleteTransaction(store)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
+        val repo = object : LedgerRepository by store {
+            override fun deleteTrashEntry(trashId: String) = throw IllegalStateException("storage is unavailable")
+        }
+
+        val s = store(onboardingDone = true)
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    KoshariApp(
+                        repo = repo,
+                        defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
+                        settingsStore = s,
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        // The app drew, and the entry it could not purge is still there for the next attempt.
+        rule.onNodeWithText(ctx.getString(R.string.nav_statements)).assertExists()
+        assertEquals(1, ListTrash(store)().size)
     }
 
     @Test
