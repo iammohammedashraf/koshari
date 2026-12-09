@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
@@ -39,6 +40,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -62,8 +64,16 @@ import kotlinx.coroutines.withContext
  */
 internal object AccountDetailTags {
     const val historyPrefix = "account-detail-history-list"
+    const val historyRowPrefix = "account-detail-history-row"
 
     fun historyList(rows: Int): String = "$historyPrefix:$rows"
+
+    /**
+     * One history row, by its position in the list. Only a history row carries this prefix, so a
+     * test that finds a row by it is looking at the row itself and not at a control, the summary
+     * or a linked record that happens to draw the same date or figure.
+     */
+    fun historyRow(index: Int): String = "$historyRowPrefix:$index"
 }
 
 @Composable
@@ -80,6 +90,15 @@ fun AccountDetailScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var view by remember { mutableStateOf<AccountDetailView?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // A read that has not answered is not an account with no history: until it answers the page
+    // draws its title alone and the handle is not published.
+    var loaded by remember { mutableStateOf(false) }
+    // Which account and refresh key the linked records in hand belong to, so the read is repeated
+    // only when it can have changed.
+    var linkedSnapshotKey by remember { mutableStateOf<String?>(null) }
+    // The account and refresh key the page on screen belongs to. A key that differs from this one
+    // has nothing on screen yet, so the page cannot keep drawing the previous key's rows.
+    var publishedKey by remember { mutableStateOf<String?>(null) }
     // F-011's fourth item: the records attached to this account, loaded with the same refresh key
     // as the history so a change made elsewhere is not shown stale here.
     var linked by remember { mutableStateOf<List<LinkedItem>>(emptyList()) }
@@ -92,47 +111,88 @@ fun AccountDetailScreen(
     // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
     val state = remember(repo) { AccountDetailState { repo.load() } }
 
+    // Both reads answer into one snapshot, published together. The list is built once, from what
+    // the page holds, instead of having its items changed under a measure pass that is already
+    // running: that is the state issue 217 failed in. The linked read is only repeated when the
+    // account or the refresh key changes, so a keystroke narrows the snapshot without reading
+    // again.
     LaunchedEffect(accountId, choice, filter, query, refreshKey) {
-        withContext(Dispatchers.IO) {
-            state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
+        val snapshotKey = accountId + "#" + refreshKey
+        val newKey = publishedKey != snapshotKey
+        if (newKey) {
+            // Nothing on screen may claim to be the key that is being read. A previous account's
+            // rows under this account's name is the worst thing this page can say, so the page
+            // goes back to its title until the new read answers, and the list is created fresh
+            // for the new key rather than having its items changed underneath it.
+            loaded = false
+            view = null
+            failed = false
+            linked = emptyList()
+            linkedFailed = false
+            linkedSnapshotKey = null
         }
-        view = state.view
-        failed = view == null
-    }
-
-    LaunchedEffect(accountId, refreshKey) {
+        val rereadLinked = linkedSnapshotKey != snapshotKey
+        val read = withContext(Dispatchers.IO) {
+            runCatching {
+                state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
+            }
+        }
         // Caught here rather than left to escape: a storage failure on this read must not take the
         // screen down when the history above it is already reporting the same failure recoverably.
-        val read = withContext(Dispatchers.IO) {
-            runCatching { ListLinkedItems(repo)(accountId) }
+        val items = if (rereadLinked) {
+            withContext(Dispatchers.IO) { runCatching { ListLinkedItems(repo)(accountId) } }
+        } else {
+            null
         }
-        linkedFailed = read.isFailure
-        linked = read.getOrDefault(emptyList())
+        // The reads above finish on a storage thread; the page's state is read by the composition,
+        // so it is written on the main thread rather than on whichever thread the read ended on.
+        // A cancelled effect publishes nothing: the account or refresh key moved on, and this
+        // read's answer belongs to a page that is no longer on screen.
+        ensureActive()
+        withContext(Dispatchers.Main.immediate) {
+            if (read.isSuccess) {
+                // What this read produced, not what the shared state holds now: a cancelled read
+                // for the previous key can still finish and overwrite the state's view.
+                view = read.getOrNull()
+                failed = view == null
+                if (items != null) {
+                    linkedFailed = items.isFailure
+                    linked = items.getOrDefault(emptyList())
+                    linkedSnapshotKey = snapshotKey
+                }
+                publishedKey = snapshotKey
+            } else {
+                // The read for this key threw. `state.apply` leaves the previous view in place when
+                // it does, so reading `state.view` here would draw the last account's history as
+                // if it were this one. The page says it cannot show the account instead.
+                view = null
+                failed = true
+            }
+            loaded = true
+        }
     }
 
     val current = view
     val drawnRows = (current?.detailList as? DetailList.Rows)?.rows?.size ?: 0
+    val page = Modifier.fillMaxWidth().padding(16.dp)
     // One scroller for the whole page. The linked records sit above the history, and as fixed
     // content they could grow until the history had no height left; as items they scroll away
     // like everything else and the list keeps whatever room the controls leave it.
+    // Until the ledger read answers the page draws its title alone, in a plain column rather than
+    // in the list. Issue 217: a list that had its items changed, or that was replaced, while a
+    // measure pass was running either kept the page it was first built with (so the row the page
+    // held was never in the scroller the test scrolled) or crashed inside Compose's measure with
+    // an index out of bounds. The list is therefore created once, after the answer, and never
+    // changes shape under a measure that is already in flight.
+    if (!loaded) {
+        Column(modifier = page) { PageTitle(current?.accountName, onClose) }
+        return
+    }
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().padding(16.dp)
-            .testTag(AccountDetailTags.historyList(drawnRows)),
+        modifier = page.testTag(AccountDetailTags.historyList(drawnRows)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "title") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    current?.accountName ?: "",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
-            }
-        }
+        item(key = "title") { PageTitle(current?.accountName, onClose) }
 
         if (failed) {
             item(key = "unavailable") {
@@ -282,8 +342,11 @@ fun AccountDetailScreen(
             // Prefixed, so a stored event id that happens to equal a control key ("title",
             // "summary", "linked", "periods", "search", "filters", ...) cannot collide with it and
             // fail the whole list at draw time.
-            is DetailList.Rows -> items(list.rows, key = { "row:" + it.eventId }) { row ->
-                HistoryLine(row)
+            is DetailList.Rows -> itemsIndexed(
+                list.rows,
+                key = { _, row -> "row:" + row.eventId },
+            ) { index, row ->
+                HistoryLine(row, modifier = Modifier.testTag(AccountDetailTags.historyRow(index)))
                 HorizontalDivider()
             }
         }
@@ -291,13 +354,25 @@ fun AccountDetailScreen(
 }
 
 @Composable
-private fun HistoryLine(row: HistoryRow) {
+private fun PageTitle(name: String?, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name ?: "", style = MaterialTheme.typography.titleLarge)
+        TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
+    }
+}
+
+@Composable
+private fun HistoryLine(row: HistoryRow, modifier: Modifier = Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val dateText = remember(locale, row.date) {
         row.date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag(locale.toLanguageTag())))
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
