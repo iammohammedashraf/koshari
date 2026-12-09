@@ -105,6 +105,13 @@ class AccountDetailStateTest {
             }
             // A call that can read the ledger while an older one is inside it can also be given
             // that older call's ledger to narrow.
+            //
+            // This waits for something that must NOT happen, and that is deliberate: it is a
+            // lock assertion, not a sleep that orders two publishes. It is meaningful only
+            // because the code this fix replaced enters the ledger at once and fails it
+            // deterministically (the negative control on 45c12c8 fails right here). If it ever
+            // flakes, replace it with an ordering signal from inside the fixture; do not raise
+            // the timeout.
             assertTrue(
                 "the second call read the ledger while the first was still inside it",
                 !secondEntered.await(300, TimeUnit.MILLISECONDS),
