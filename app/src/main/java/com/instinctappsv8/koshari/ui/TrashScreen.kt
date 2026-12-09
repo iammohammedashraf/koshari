@@ -33,12 +33,14 @@ import com.instinctappsv8.koshari.domain.TrashRetention
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.ledger.TrashEntry
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.settings.LocalSettings
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -113,11 +115,11 @@ fun TrashScreen(
         }
     }
 
-    val locale = LocalConfiguration.current.locales[0]
-    val dateFormat = remember(locale) {
-        DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag(locale.toLanguageTag()))
-    }
-    val zone = remember { ZoneId.systemDefault() }
+    // A date is drawn the way the rest of the app draws one: the user's language and the digits
+    // their setting asks for, not a private pattern that ignores both.
+    val language = LocalConfiguration.current.locales[0].language
+    val locale = Locale(language)
+    val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -154,11 +156,13 @@ fun TrashScreen(
         }
 
         entries.forEach { entry ->
-            val purgeDate = TrashRetention.purgeAt(entry.deletedAt).atZone(zone).toLocalDate()
+            // Both dates are the app's Cairo dates, through the same helper every other screen uses.
+            val deletedOn = localDate(entry.deletedAt)
+            val purgeDate = localDate(TrashRetention.purgeAt(entry.deletedAt))
             TrashRow(
                 entry = entry,
-                deletedOn = entry.deletedAt.atZone(zone).toLocalDate().format(dateFormat),
-                purgeOn = purgeDate.format(dateFormat),
+                deletedOn = EntryFlow.dateLabel(deletedOn, locale, arabicDigits),
+                purgeOn = EntryFlow.dateLabel(purgeDate, locale, arabicDigits),
                 busy = busy,
                 onRestore = {
                     val at = clock()

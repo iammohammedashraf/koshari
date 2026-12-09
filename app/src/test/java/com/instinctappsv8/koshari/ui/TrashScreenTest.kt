@@ -20,12 +20,11 @@ import com.instinctappsv8.koshari.domain.TrashRetention
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -54,7 +53,6 @@ class TrashScreenTest {
     private val ctx = RuntimeEnvironment.getApplication()
     private val now: Instant = Instant.parse("2027-01-15T09:00:00Z")
     private val day = LocalDate.of(2027, 1, 10)
-    private val zone: ZoneId = ZoneId.systemDefault()
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
@@ -73,9 +71,10 @@ class TrashScreenTest {
         return store
     }
 
+    // The screen draws its dates through the app's own helper, so the test asks that helper for the
+    // expected text instead of repeating a pattern that could drift away from it.
     private fun formatted(instant: Instant): String =
-        instant.atZone(zone).toLocalDate()
-            .format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag(Locale.getDefault().language)))
+        EntryFlow.dateLabel(localDate(instant), Locale(Locale.getDefault().language), false)
 
     @Test
     fun a_deleted_expense_is_listed_with_its_purge_date_and_restores() {
