@@ -913,8 +913,9 @@ class TrashUseCasesTest {
             }
         }
 
-        // The work is done, so the sweep reports it and carries on to the next expired entry.
-        assertEquals(listOf(old.id, recent.id), PurgeExpiredTrash(racing)(past))
+        // The work is done, so the sweep reports it and carries on to the next expired entry. The
+        // order is the trash's own, newest delete first, and it is not what this test is about.
+        assertEquals(setOf(old.id, recent.id), PurgeExpiredTrash(racing)(past).toSet())
         assertEquals(emptyList(), racing.loadTrash())
     }
 
