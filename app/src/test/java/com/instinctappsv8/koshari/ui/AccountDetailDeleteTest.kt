@@ -22,7 +22,6 @@ import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,10 +33,10 @@ import org.robolectric.annotation.Config
  * D-048 (F-026): delete from the transaction list, and the snackbar undo that is the shortcut into
  * the same restore the Trash screen offers.
  *
- * The domain tests prove what a delete and a restore do to the ledger. This proves the two things
- * only the screen can show: that deleting a row takes it out of the balance and puts it in the
- * trash, and that Undo in the snackbar puts it back through the same operation rather than through a
- * second write of its own.
+ * The domain tests prove what a delete and a restore do to the ledger. This proves the screen's own
+ * claim: that deleting the seeded expense takes that event out of the balance and puts it in the
+ * trash, that the row stops offering the action, and that Undo puts the same event back and returns
+ * the balance to what it was.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -52,7 +51,9 @@ class AccountDetailDeleteTest {
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
-    private fun seeded(): Pair<LedgerStore, String> {
+    private class Seeded(val store: LedgerStore, val accountId: String, val expenseId: String)
+
+    private fun seeded(): Seeded {
         val store = LedgerStore(
             Room.inMemoryDatabaseBuilder(
                 ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
@@ -64,15 +65,24 @@ class AccountDetailDeleteTest {
                 Category("f", "Food", CategoryKind.EXPENSE),
             ),
         )
-        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", today, t)
-        // Dated today so it falls inside the month the detail page opens on.
-        AddExpense(store)(cash.id, "f", egp("250"), today, t, null)
-        return store to cash.id
+        // The opening balance is dated in a previous month, so the month the page opens on holds
+        // one deletable row and the row this test deletes is that row, named by its own id.
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("1000"), "o", today.minusMonths(1),
+            Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val expense = AddExpense(store)(cash.id, "f", egp("250"), today, t, null)
+        return Seeded(store, cash.id, expense.id)
     }
+
+    private fun balance(store: LedgerStore, accountId: String): Money =
+        AccountDetailViewBuilder.build(store.load(), accountId, HistoryPeriod.THIS_MONTH, today)
+            .closingBalance
 
     @Test
     fun deleting_a_row_trashes_it_and_the_snackbar_undo_restores_it() {
-        val (store, accountId) = seeded()
+        val (store, accountId, expenseId) = seeded().let { Triple(it.store, it.accountId, it.expenseId) }
+        assertEquals(egp("750"), balance(store, accountId))
         rule.setContent {
             MaterialTheme {
                 Surface {
@@ -82,31 +92,32 @@ class AccountDetailDeleteTest {
         }
         val deleteLabel = ctx.getString(R.string.detail_delete)
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
         }
-        val rowsBefore = rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size
-        assertTrue("nothing to delete", rowsBefore > 0)
 
         rule.onAllNodesWithText(deleteLabel)[0].performClick()
 
-        // The delete takes the row off the list and leaves the entry in the trash, which is the
-        // durable route back.
+        // The event itself is what moves: it leaves the balance and lands in the trash.
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_deleted)).fetchSemanticsNodes().isNotEmpty()
         }
-        assertEquals(1, ListTrash(store)().size)
+        val trashed = ListTrash(store)()
+        assertEquals(1, trashed.size)
+        assertEquals(listOf(expenseId), trashed.single().events.map { it.id })
+        assertEquals(egp("1000"), balance(store, accountId))
+        // And the row it came from no longer offers the action that would only be refused.
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == rowsBefore - 1
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isEmpty()
         }
 
         rule.onNodeWithText(ctx.getString(R.string.detail_undo)).performClick()
 
-        // Undo goes through the same restore the trash screen uses: the trash entry is gone and the
-        // row is back on the list.
+        // Undo goes through the same restore the trash screen uses: the entry is gone and the same
+        // expense counts again.
         rule.waitUntil(timeoutMillis = 10_000) { ListTrash(store)().isEmpty() }
+        assertEquals(egp("750"), balance(store, accountId))
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == rowsBefore
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
         }
-        assertTrue("the trash entry was not restored", ListTrash(store)().isEmpty())
     }
 }

@@ -43,6 +43,7 @@ import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.DeleteTransaction
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.RestoreTrashEntry
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.domain.LinkedItem
 import com.instinctappsv8.koshari.domain.ListLinkedItems
 import java.time.Instant
@@ -204,8 +205,11 @@ fun AccountDetailScreen(
     fun deleteRow(eventId: String) {
         scope.launch {
             val entry = try {
+                // One instant, and the app's own Cairo date for it: the reversal has to land on
+                // the day the person sees, not on whatever day the device's zone says it is.
+                val at = Instant.now()
                 withContext(Dispatchers.IO) {
-                    DeleteTransaction(repo)(eventId, LocalDate.now(), Instant.now())
+                    DeleteTransaction(repo)(eventId, localDate(at), at)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -217,7 +221,9 @@ fun AccountDetailScreen(
             val answer = snackbar.showSnackbar(
                 message = deletedMessage,
                 actionLabel = undoLabel,
-                duration = SnackbarDuration.Indefinite,
+                // Long rather than indefinite: an indefinite bar holds the queue, so a second
+                // delete's own Undo and its failure messages would never surface.
+                duration = SnackbarDuration.Long,
             )
             if (answer == SnackbarResult.ActionPerformed) {
                 try {

@@ -82,6 +82,9 @@ fun TrashScreen(
                 ListTrash(repo)()
             }
             loaded = true
+            // A read that answered clears an earlier failure: the entries on screen are real, so
+            // the page must stop reporting a read that is no longer the last word.
+            loadFailed = false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
