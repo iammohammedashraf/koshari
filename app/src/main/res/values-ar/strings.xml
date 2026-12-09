@@ -46,6 +46,11 @@
     <string name="accounts_empty">لا توجد حسابات بعد.</string>
     <string name="accounts_show_archived">إظهار المؤرشفة</string>
     <string name="accounts_archived_tag">مؤرشف</string>
+    <string name="accounts_excluded_tag">خارج الإجماليات</string>
+<string name="accounts_status">%1$s</string>
+<string name="accounts_status_archived">%1$s - مؤرشف</string>
+<string name="accounts_status_excluded">%1$s - خارج الإجماليات</string>
+<string name="accounts_status_archived_excluded">%1$s - مؤرشف - خارج الإجماليات</string>
     <string name="accounts_owed">المستحق</string>
     <string name="accounts_credit">رصيد دائن</string>
     <string name="kind_cash">نقدي</string>

@@ -303,6 +303,32 @@ class AddAccountDraftTest {
         assertEquals(egp("-3000.00"), ledger.balanceOf(id))
     }
 
+    /**
+     * F-006 (D-047): the same refusal on the zero-balance path, where nothing was posted and the
+     * stored row alone decides. A restored draft that was edited and resubmitted must not be
+     * reported as saved: the row still holds the first submission's name, so the flow answers
+     * ALREADY_SAVED and the screen keeps the form open with that message rather than closing on
+     * values the ledger does not hold.
+     */
+    @Test
+    fun a_changed_zero_balance_draft_is_refused_and_leaves_the_first_write_alone() {
+        val repo = seeded()
+        val id = newId()
+        fun submitOnce(name: String) = AddAccountFlow.submit(
+            repo = repo, name = name, kind = AccountKind.SAVINGS, openingBalanceText = "0",
+            creditLimitText = "", statementDayText = "", dueDayText = "",
+            today = LocalDate.of(2027, 1, 1), createdAt = t, accountId = id,
+        )
+        assertTrue(submitOnce("Savings") is AddAccountOutcome.Created)
+        val second = submitOnce("Savings pot")
+        assertTrue(
+            "a changed zero-balance draft must be refused, got $second",
+            second is AddAccountOutcome.Refused,
+        )
+        assertEquals(AddAccountError.ALREADY_SAVED, (second as AddAccountOutcome.Refused).error)
+        assertEquals("Savings", repo.load().accounts.getValue(id).name)
+    }
+
     private fun assertEveryKindChipIsDisplayed(tag: String) {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val repo = seeded()

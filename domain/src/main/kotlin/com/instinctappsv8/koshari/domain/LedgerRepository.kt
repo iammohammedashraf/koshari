@@ -33,6 +33,23 @@ interface LedgerRepository {
     fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String> = emptyMap())
 
     /**
+     * F-006 (D-047): writes a newly created account only when the ledger does not already hold its
+     * id, and changes nothing when it does.
+     *
+     * A creation retry carries the same id, and the whole-row save would put back the flag values the
+     * form was built with, clearing an exclusion the user set after the first attempt succeeded. The
+     * default keeps the old behaviour for a repository that cannot express the difference; the
+     * on-device store writes an insert that ignores a row that is already there.
+     *
+     * Answers whether the row was written. False means the ledger already held this id, and the
+     * caller must not report the submission as a success without looking at what is stored.
+     */
+    fun insertAccountIfAbsent(account: Account): Boolean {
+        saveAccounts(listOf(account))
+        return true
+    }
+
+    /**
      * D-037: inserts [build]'s categories only when the ledger holds none, as one step.
      *
      * The emptiness test and the insert have to be one operation. Two startup workers that both
@@ -66,6 +83,14 @@ interface LedgerRepository {
      */
     fun setAccountDebitCard(accountId: String, card: DebitCard?): Unit =
         throw UnsupportedOperationException("setAccountDebitCard is not supported by this repository")
+
+    /**
+     * F-006 (D-047): flips only the excluded flag of one account. No event, balance or other column
+     * is touched, because the flag is a rule about which totals the balance enters, not about what
+     * happened.
+     */
+    fun setAccountExcluded(accountId: String, excluded: Boolean): Unit =
+        throw UnsupportedOperationException("setAccountExcluded is not supported by this repository")
 
     /**
      * DR-002 option 3: stores (or, with a null [minimum], clears) the minimum payment the user

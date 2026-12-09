@@ -26,6 +26,11 @@ data class AccountRow(
     /** True when a liability holds a credit balance instead of a debt. */
     val inCredit: Boolean,
     val archived: Boolean,
+    /**
+     * F-006 (D-047): this account's balance is out of every total. The row says so, because a
+     * balance that is not in the totals must never look like one that is.
+     */
+    val excluded: Boolean = false,
 )
 
 data class AccountsView(
@@ -61,6 +66,7 @@ object AccountsViewBuilder {
             amount = amount,
             inCredit = inCredit,
             archived = account.archived,
+            excluded = account.excluded,
         )
     }
 }

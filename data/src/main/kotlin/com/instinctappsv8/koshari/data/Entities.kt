@@ -35,6 +35,11 @@ data class AccountEntity(
      */
     @ColumnInfo(name = "debit_card_label") val debitCardLabel: String? = null,
     @ColumnInfo(name = "debit_card_last4") val debitCardLast4: String? = null,
+    /**
+     * F-006 (D-047): out of every total. The default is stated in the column as well as here, so a
+     * row that existed before the column means "counted", which is what it meant then.
+     */
+    @ColumnInfo(name = "excluded", defaultValue = "0") val excluded: Boolean = false,
 )
 
 @Entity(

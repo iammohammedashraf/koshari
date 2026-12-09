@@ -14,6 +14,14 @@ interface AccountDao {
     @Upsert
     fun upsertAll(accounts: List<AccountEntity>)
 
+    /**
+     * F-006 (D-047): a creation retry adds the row only if it is not there, and changes nothing if it
+     * is. Answers the row id Room assigned, or -1 when it ignored the insert, so the caller can tell
+     * a first write from a retry instead of assuming success.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertIfAbsent(account: AccountEntity): Long
+
     @Query("SELECT * FROM account ORDER BY rowid")
     fun all(): List<AccountEntity>
 
@@ -48,6 +56,10 @@ interface AccountDao {
             "WHERE id = :id AND kind = 'BANK'",
     )
     fun setDebitCard(id: String, label: String?, last4: String?): Int
+
+    /** F-006 (D-047): touches only the excluded flag. Every other column stays as stored. */
+    @Query("UPDATE account SET excluded = :excluded WHERE id = :id")
+    fun setExcluded(id: String, excluded: Boolean): Int
 }
 
 @Dao

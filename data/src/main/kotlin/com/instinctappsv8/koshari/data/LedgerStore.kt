@@ -127,6 +127,9 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.accountDao().upsertAll(accounts.map { it.toEntity(openingEventIds[it.id]) })
     }
 
+    override fun insertAccountIfAbsent(account: Account): Boolean =
+        db.accountDao().insertIfAbsent(account.toEntity()) != -1L
+
     override fun setAccountName(accountId: String, name: String) {
         check(db.accountDao().setName(accountId, name) == 1) { "unknown account $accountId" }
     }
@@ -143,6 +146,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         check(db.accountDao().setDebitCard(accountId, card.storedLabel(), card.storedLast4()) == 1) {
             "no bank account $accountId to carry a debit card"
         }
+    }
+
+    override fun setAccountExcluded(accountId: String, excluded: Boolean) {
+        check(db.accountDao().setExcluded(accountId, excluded) == 1) { "unknown account $accountId" }
     }
 
     override fun saveStatementMinimum(accountId: String, closing: LocalDate, minimum: Money?, enteredAtUtcMs: Long) {

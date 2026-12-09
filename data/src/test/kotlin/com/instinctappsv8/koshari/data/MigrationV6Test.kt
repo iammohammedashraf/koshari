@@ -103,7 +103,7 @@ class MigrationV6Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
             .allowMainThreadQueries()
             .build()
         try {
@@ -114,7 +114,7 @@ class MigrationV6Test {
                 before,
                 after.map {
                     // The columns later chained steps append sit at the end, so they come off first.
-                    it.replace(Regex("\\|debit_card_label=NULL\\|debit_card_last4=NULL$"), "")
+                    it.replace(Regex("\\|debit_card_label=NULL\\|debit_card_last4=NULL\\|excluded=0$"), "")
                         .replace(Regex("\\|phone_number=NULL$"), "")
                         .removeSuffix("|statement_day=NULL|due_day=NULL")
                 },
@@ -122,7 +122,8 @@ class MigrationV6Test {
             assertTrue(
                 after.all {
                     it.endsWith(
-                        "|statement_day=NULL|due_day=NULL|phone_number=NULL|debit_card_label=NULL|debit_card_last4=NULL",
+                        "|statement_day=NULL|due_day=NULL|phone_number=NULL|debit_card_label=NULL|debit_card_last4=NULL" +
+                            "|excluded=0",
                     )
                 },
                 "old accounts have no cycle, no phone number and no card",

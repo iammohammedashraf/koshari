@@ -181,11 +181,30 @@ class AddAccount(private val repo: LedgerRepository) {
             // would create it for no reason.
             require(newOpeningCategory == null) { "a zero opening balance needs no category" }
             // Nothing is posted, so there is no second event to guard against: the id is the row's
-            // primary key, and rewriting that row is the whole of idempotency here. Keeping the
-            // lookup out of this branch keeps a zero balance the one submission that never reads the
-            // ledger, which is what lets it succeed on a store whose read is failing.
-            repo.saveAccounts(listOf(account))
-            return account
+            // primary key, and not rewriting that row is the whole of idempotency here. The store
+            // answers whether it wrote the row, so the ordinary submission still never reads the
+            // ledger, which is what lets a zero balance succeed on a store whose read is failing.
+            // The id is the row's primary key, so a retry of this submission must not rewrite a
+            // row that is already there: it would put back the flags the form was built with. A row
+            // that is already there is either this same draft arriving twice, or a form restored
+            // with this id and then edited; only here is the ledger read, to answer which it is.
+            if (repo.insertAccountIfAbsent(account)) return account
+            val loaded = repo.load()
+            val stored = loaded.accounts[accountId]
+                ?: throw IllegalStateException(
+                    "account $accountId was reported present but is not in the ledger",
+                )
+            // Unchanged, it is the same draft arriving twice and is answered with what it wrote.
+            // The comparison is the same one the opening-balance path uses, so the posted opening
+            // balance counts: a first submission that posted 100 and a retry that says zero are not
+            // the same draft, and reporting success would close the form on a balance the ledger
+            // does not hold.
+            if (sameDraft(stored, loaded, account, openingAmount)) return stored
+            // Changed, there is nothing here that can write the edit: the row, its balance and its
+            // flags belong to the first submission. Reporting success would close the form on
+            // values the ledger does not hold, so it is refused and the screen says the account
+            // already exists.
+            throw DraftAlreadySavedException(accountId)
         }
         // A draft survives recreation, so the same submission can arrive twice: the first write
         // commits, the recreated screen loses the result and the user taps Add again. Finding the
@@ -246,13 +265,7 @@ class AddAccount(private val repo: LedgerRepository) {
      * whole record and a zero balance is what matches it.
      */
     private fun sameDraft(stored: Account, ledger: Ledger, account: Account, openingAmount: Money): Boolean {
-        if (stored.name != account.name || stored.kind != account.kind ||
-            stored.creditLimit != account.creditLimit ||
-            stored.statementDay != account.statementDay || stored.dueDay != account.dueDay ||
-            stored.phoneNumber != account.phoneNumber
-        ) {
-            return false
-        }
+        if (!sameAccountFields(stored, account)) return false
         val openingLeg = ledger.events
             .firstOrNull { event ->
                 event.kind == EventKind.OPENING_BALANCE && event.legs.any { it.accountId == account.id }
@@ -261,6 +274,17 @@ class AddAccount(private val repo: LedgerRepository) {
             ?.first { it.accountId == account.id }
         return if (openingLeg == null) openingAmount.isZero() else openingLeg.amount == openingAmount
     }
+
+    /**
+     * The fields a submission sets. The flags are deliberately not among them: the form never sets
+     * `excluded` or `archived`, so a retry carrying them would clear a flag the user set after the
+     * first tap, which is the defect this comparison exists to keep out.
+     */
+    private fun sameAccountFields(stored: Account, account: Account): Boolean =
+        stored.name == account.name && stored.kind == account.kind &&
+            stored.creditLimit == account.creditLimit &&
+            stored.statementDay == account.statementDay && stored.dueDay == account.dueDay &&
+            stored.phoneNumber == account.phoneNumber
 }
 
 class AddCategory(private val repo: LedgerRepository) {
@@ -628,6 +652,21 @@ class SetCardCycle(private val repo: LedgerRepository) {
         require((statementDay == null) == (dueDay == null)) { "statement day and due day are set together or cleared together" }
         account.copy(statementDay = statementDay, dueDay = dueDay) // validates kind and 1..31
         repo.setAccountCycle(accountId, statementDay, dueDay)
+    }
+}
+
+/**
+ * F-006 (D-047): takes one account's balance out of the totals, or puts it back.
+ *
+ * The flag is a balance-inclusion rule and nothing more: expenses paid from the account still count
+ * in their category and in the reports, income stays in its history, and no posted event is erased,
+ * reversed, hidden or reclassified. Every total reads the one set in [Ledger.accountsCountedInTotals],
+ * so the account cannot be counted in one aggregate and left out of another.
+ */
+class SetAccountExcluded(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, excluded: Boolean) {
+        require(accountId in repo.load().accounts) { "unknown account $accountId" }
+        repo.setAccountExcluded(accountId, excluded)
     }
 }
 

@@ -104,7 +104,7 @@ class MigrationV8Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
             .allowMainThreadQueries()
             .build()
         try {
@@ -113,7 +113,7 @@ class MigrationV8Test {
             assertEquals(
                 before,
                 dumpRoom(db, "account").map {
-                    it.replace(Regex("\\|debit_card_label=NULL\\|debit_card_last4=NULL$"), "").replace(Regex("\\|phone_number=NULL$"), "")
+                    it.replace(Regex("\\|debit_card_label=NULL\\|debit_card_last4=NULL\\|excluded=0$"), "").replace(Regex("\\|phone_number=NULL$"), "")
                 },
             )
             assertEquals(0, db.issuedStatementDao().count())
