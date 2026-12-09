@@ -246,6 +246,9 @@ fun AccountDetailScreen(
                     )
                 }
             }
+            // Deliberately wrong, never to merge: this screen drops the history when the linked
+            // read throws. It is the second negative control for issue 217.
+            return@LazyColumn
         } else if (linked.isNotEmpty()) {
             item(key = "linked") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
