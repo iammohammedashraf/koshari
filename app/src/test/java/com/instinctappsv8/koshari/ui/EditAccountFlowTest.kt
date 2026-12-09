@@ -177,13 +177,13 @@ class EditAccountDebitCardFlowTest {
             listOf(EditAccountError.CARD_LAST4_INVALID),
             EditAccountFlow.setDebitCard(s, bank, "Card", "12"),
         )
-        assertTrue(s.load().accounts.getValue(bank).debitCard != null, "the refused save left the card in place")
+        assertTrue("the refused save left the card in place", s.load().accounts.getValue(bank).debitCard != null)
         assertEquals(cardBeforeRefusals, s.load().accounts.getValue(bank).debitCard)
         assertEquals(
             listOf(EditAccountError.CARD_LABEL_TOO_LONG),
             EditAccountFlow.setDebitCard(s, bank, "x".repeat(EditAccountFlow.CARD_LABEL_MAX_LENGTH + 1), ""),
         )
-        assertTrue(s.load().accounts.getValue(bank).debitCard != null, "the refused save left the card in place")
+        assertTrue("the refused save left the card in place", s.load().accounts.getValue(bank).debitCard != null)
         assertEquals(cardBeforeRefusals, s.load().accounts.getValue(bank).debitCard)
         assertNull(s.load().accounts.getValue(bank).debitCard?.last4)
         assertNull(s.load().accounts.getValue(bank).debitCard?.label)
