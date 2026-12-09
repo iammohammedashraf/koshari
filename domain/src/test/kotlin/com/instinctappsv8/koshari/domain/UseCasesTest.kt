@@ -893,6 +893,26 @@ class TrashUseCasesTest {
     }
 
     @Test
+    fun `an entry is restorable on the last day of its window`() {
+        val (repo, posted) = seededRepo()
+        val entry = DeleteTransaction(repo)(posted.first().id, d1, now)
+        val lastDay = entry.deletedAt.plus(89, ChronoUnit.DAYS)
+
+        // Inside the window the purge leaves it alone, and the restore puts the same group back on
+        // the accounts it came from. Listing the entry is not the same as being able to restore it.
+        assertEquals(emptyList(), PurgeExpiredTrash(repo)(lastDay))
+        assertEquals(listOf(entry.id), repo.loadTrash().map { it.id })
+
+        val copies = RestoreTrashEntry(repo)(entry.id, lastDay)
+
+        assertTrue(copies.isNotEmpty())
+        assertEquals(emptyList(), repo.loadTrash())
+        val ledger = repo.load()
+        assertEquals(egp(-5005), ledger.balanceOf(cash.id))
+        assertEquals(egp(5000), ledger.balanceOf(bank.id))
+    }
+
+    @Test
     fun `purging the expired entries leaves the ones still inside the window`() {
         val (repo, _) = seededRepo()
         val first = AddTransfer(repo)(cash.id, bank.id, egp(100), d1, now.minusSeconds(50)).single()
