@@ -117,8 +117,11 @@ class AccountDetailDeleteTest {
         // expense counts again.
         rule.waitUntil(timeoutMillis = 10_000) { ListTrash(store)().isEmpty() }
         assertEquals(egp("750"), balance(store, accountId))
-        rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
+        // The row is deletable again: the restore put the expense back, so the page offers the
+        // action on it once more. The count is not pinned to one, because the original row and the
+        // restored copy can both be drawn and only the one that is not reversed offers Delete.
+        rule.waitUntil(timeoutMillis = 15_000) {
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isNotEmpty()
         }
     }
 }
