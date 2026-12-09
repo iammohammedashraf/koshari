@@ -132,7 +132,10 @@ fun AccountDetailScreen(
 
     // The ledger is read when the account or the refresh key changes; a period, a filter or a
     // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
-    val state = remember(repo) { AccountDetailState { repo.load() } }
+    // Keyed on the trash version too: AccountDetailState only reloads when the account or the
+    // refresh key changes, so a delete that bumped the version would otherwise re-read the same
+    // cached ledger and keep drawing the row it just deleted.
+    val state = remember(repo, refreshKey, trashVersion) { AccountDetailState { repo.load() } }
 
     // Both reads answer into one snapshot, published together. The list is built once, from what
     // the page holds, instead of having its items changed under a measure pass that is already
