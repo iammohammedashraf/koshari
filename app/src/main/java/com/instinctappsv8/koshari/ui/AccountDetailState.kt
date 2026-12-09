@@ -30,6 +30,13 @@ class AccountDetailState(private val load: () -> Ledger) {
      * changes what is asked of it. Neither the period, nor the filter, nor the search does: those
      * narrow a snapshot that is already loaded.
      */
+    // One step for each call: the stale check, the snapshot write and the narrowing happen under
+    // this monitor, and the narrowing uses the ledger this call loaded rather than the field. Two
+    // reads can overlap when the account or the refresh key changes, and the older one is cancelled
+    // only at its next suspension point. Without the monitor the older call can write its ledger
+    // between the newer call's write and its read, and the newer call then narrows the older
+    // ledger and publishes its balances under the newer key.
+    @Synchronized
     fun apply(
         accountId: String,
         refreshKey: Int,
@@ -39,29 +46,32 @@ class AccountDetailState(private val load: () -> Ledger) {
         today: LocalDate,
     ): AccountDetailView? {
         val stale = snapshot == null || accountId != loadedAccountId || refreshKey != loadedRefreshKey
-        if (stale) {
-            snapshot = load()
-            loadedAccountId = accountId
-            loadedRefreshKey = refreshKey
-            loads += 1
+        val ledger = if (stale) {
+            load().also {
+                snapshot = it
+                loadedAccountId = accountId
+                loadedRefreshKey = refreshKey
+                loads += 1
+            }
+        } else {
+            snapshot
         }
         // Returned as well as kept: the caller publishes the view it asked for, not whatever the
-        // shared state holds by the time it looks. Two reads can overlap when the account or the
-        // refresh key changes, and the older one is cancelled only at its next suspension point,
-        // so it can still finish and overwrite `view` after the newer read has written its own.
-        val narrowed = narrow(accountId, choice, filter, query, today)
+        // shared state holds by the time it looks.
+        val narrowed = narrow(ledger, accountId, choice, filter, query, today)
         view = narrowed
         return narrowed
     }
 
     private fun narrow(
+        ledger: Ledger?,
         accountId: String,
         choice: HistoryPeriod,
         filter: RowFilter,
         query: String,
         today: LocalDate,
     ): AccountDetailView? {
-        val ledger = snapshot ?: return null
+        if (ledger == null) return null
         return try {
             AccountDetailViewBuilder.build(ledger, accountId, choice, today, filter = filter, query = query)
         } catch (e: IllegalArgumentException) {

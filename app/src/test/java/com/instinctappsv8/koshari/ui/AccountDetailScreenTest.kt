@@ -9,9 +9,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
@@ -153,7 +156,12 @@ class AccountDetailScreenTest {
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
         scroller.performScrollToNode(hasText(rowDate))
-        rule.onAllNodesWithText(rowDate)[0].assertIsDisplayed()
+        // The row itself, found by the tag only a history row carries, and asserted on its own
+        // content: the date and the amount it draws. The summary above draws 10.00 as well, so an
+        // assertion that is not scoped to the row can pass with every history row missing.
+        rule.onNodeWithTag(AccountDetailTags.historyRow(0))
+            .assert(hasAnyDescendant(hasText(rowDate)))
+            .assert(hasAnyDescendant(hasText("10.00", substring = true)))
     }
 
     @Test
@@ -211,8 +219,11 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
-        rule.onNodeWithText(rowDate).assertIsDisplayed()
+        rule.onNode(drewHistoryRows)
+            .performScrollToNode(hasTestTag(AccountDetailTags.historyRow(0)))
+        rule.onNodeWithTag(AccountDetailTags.historyRow(0))
+            .assert(hasAnyDescendant(hasText(rowDate)))
+            .assert(hasAnyDescendant(hasText("10.00", substring = true)))
     }
 
     @Test
@@ -401,29 +412,35 @@ class AccountDetailScreenTest {
         val rowDate = today.format(
             DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
         )
-        // Two reads overlap: Cash's read is held open across the switch, and the new account's
-        // linked read is held too, so the switch's own ledger read answers while the cancelled
-        // one is still in flight. That is the window in which a cancelled read can overwrite the
-        // state a page publishes from, and the page must not draw that read's account.
-        val firstRead = CountDownLatch(1)
-        val firstReadReturned = CountDownLatch(1)
-        val secondRead = CountDownLatch(1)
-        val linkedRead = CountDownLatch(1)
-        val calls = AtomicInteger(0)
+        // Every step below is ordered by a latch inside the fixture, never by elapsed time: the
+        // test waits for the old page's ledger read to be inside the fixture, switches account
+        // while it is there, and holds the old page's linked read open so that the effect reading
+        // the previous account is still in flight when the new account's read has answered. That
+        // is the window in which a cancelled read can overwrite the state a page publishes from.
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val secondEntered = CountDownLatch(1)
+        val linkedEntered = CountDownLatch(1)
+        val releaseLinked = CountDownLatch(1)
+        val ledgerCalls = AtomicInteger(0)
+        val linkedCalls = AtomicInteger(0)
         val repo = object : LedgerRepository by store {
             override fun load(): Ledger {
-                val call = calls.getAndIncrement()
-                if (call == 0) {
-                    firstRead.await()
-                    firstReadReturned.countDown()
-                } else if (call == 1) {
-                    secondRead.countDown()
+                when (ledgerCalls.getAndIncrement()) {
+                    0 -> {
+                        firstEntered.countDown()
+                        releaseFirst.await()
+                    }
+                    1 -> secondEntered.countDown()
                 }
                 return store.load()
             }
 
             override fun loadDebts(): List<Debt> {
-                linkedRead.await()
+                if (linkedCalls.getAndIncrement() == 0) {
+                    linkedEntered.countDown()
+                    releaseLinked.await()
+                }
                 return store.loadDebts()
             }
         }
@@ -435,22 +452,30 @@ class AccountDetailScreenTest {
                 }
             }
         }
-        rule.runOnIdle { accountId = walletId }
-        // The switch is applied by a frame, and the first read is still in flight while it happens.
-        rule.waitForIdle()
-        // The switch reads the new account while the first read is still in flight.
-        assertTrue(
-            "the switched-to account was never read (reads started: ${calls.get()})",
-            secondRead.await(10, TimeUnit.SECONDS),
-        )
-        // Its read has answered and the page is now waiting on its linked records.
-        Thread.sleep(200)
-        // Let the cancelled read finish before the page publishes: its answer is not this page's.
-        firstRead.countDown()
-        assertTrue("the cancelled read never finished", firstReadReturned.await(10, TimeUnit.SECONDS))
-        // The cancelled call writes straight after its read returns; this gives it that moment.
-        Thread.sleep(200)
-        linkedRead.countDown()
+        try {
+            // The first read is inside the ledger before the switch, so the overlap this test is
+            // about is a fact it established rather than one it hopes for.
+            assertTrue(
+                "the first read never entered the ledger",
+                firstEntered.await(10, TimeUnit.SECONDS),
+            )
+            rule.runOnIdle { accountId = walletId }
+            rule.waitForIdle()
+            // Let the old page's read finish; the new page's read starts behind it, and the old
+            // page's effect goes on to its linked read, which is held.
+            releaseFirst.countDown()
+            assertTrue(
+                "the switched-to account was never read",
+                secondEntered.await(10, TimeUnit.SECONDS),
+            )
+            assertTrue(
+                "the old page's effect never reached its linked read",
+                linkedEntered.await(10, TimeUnit.SECONDS),
+            )
+        } finally {
+            releaseFirst.countDown()
+        }
+        // The new account has no rows of its own: the empty period is what a correct page draws.
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_empty))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -458,6 +483,18 @@ class AccountDetailScreenTest {
         assertTrue(
             "the cancelled read published the previous account's rows",
             rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+        // Released only now, so the assertions above are made while the cancelled effect is still
+        // in flight; the two below are made after it has been let go, and must still hold.
+        releaseLinked.countDown()
+        rule.waitForIdle()
+        assertTrue(
+            "the cancelled read published the previous account's rows",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "the cancelled read published a list of its own",
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
         )
     }
 }
