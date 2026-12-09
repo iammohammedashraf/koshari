@@ -223,4 +223,3 @@ The block records the selector line, and the answer's own `MODEL:` line is recor
 
 What the gate rests on does not need the name to be true. It rests on an independent model having answered, on that answer approving the exact full head, and on the implementer never approving its own work. A serving-model check is not available from inside AI Studio, it is not chased here, and it is recorded as unverified rather than assumed.
 
-
