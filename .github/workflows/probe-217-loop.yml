@@ -44,7 +44,7 @@ jobs:
             attempt=0
             while :; do
               attempt=$((attempt+1))
-              if gradle :app:cleanTestDebugUnitTest :app:testDebugUnitTest --tests '*AccountDetailScreenTest*' -q > /tmp/run-$n.log 2>&1; then
+              if gradle :app:cleanTestDebugUnitTest :app:testDebugUnitTest --tests '*AccountDetailScreenTest*' --tests '*AccountDetailStateTest*' -q > /tmp/run-$n.log 2>&1; then
                 pass=$((pass+1)); echo "after run $n: pass=$pass fail=$fail"
                 break
               fi
@@ -62,7 +62,7 @@ jobs:
               break
             done
           done
-          echo "SHARD RESULT: runs=$((pass+fail)) pass=$pass fail=$fail"
+          echo "SHARD RESULT: classes=AccountDetailScreenTest,AccountDetailStateTest runs=$((pass+fail)) pass=$pass fail=$fail"
           kill $(jobs -p) 2>/dev/null || true
           # The harness has to go red on a failed run and on a loop that did not do its runs.
           test "$((pass+fail))" -eq 15
