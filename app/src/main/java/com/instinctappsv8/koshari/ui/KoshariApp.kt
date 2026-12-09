@@ -27,6 +27,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
+ * D-048 (F-026): sweeps the trash at launch, and again whenever the store it reads is replaced.
+ *
+ * The key is [repo] rather than `Unit` because a restore or an undo installs a different store: the
+ * restored ledger arrives with its own trash rows, and a sweep keyed to the composition would let a
+ * restored entry that is already past its purge date sit in the store, and in the next export,
+ * until the app was started again.
+ *
+ * Nothing on this path may take the app down: a sweep that cannot finish leaves the entries where
+ * they are, and the next start, the next adopted ledger, or the Trash screen sweeps again.
+ */
+@Composable
+fun PurgeExpiredTrashOnLaunch(repo: LedgerRepository) {
+    LaunchedEffect(repo) {
+        runCatching { withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) } }
+    }
+}
+
+/**
  * The Phase 1 shell: two destinations so far, the account list and the card statements. The full
  * customisable navigation of F-127 comes later; this exists so a second real screen can be reached
  * without inventing navigation the pack has not specified yet.
@@ -76,11 +94,7 @@ fun KoshariApp(
     // D-048: the 90-day window is a rule about what the app keeps, not only about what the Trash
     // screen draws. Purged at every start as well, so an entry past its window cannot sit in the
     // store, or in a backup of it, for as long as nobody happens to open the trash.
-    LaunchedEffect(Unit) {
-        // Nothing on this path may take the app down: a sweep that cannot finish leaves the entries
-        // where they are, and the next start, or the Trash screen, sweeps again.
-        runCatching { withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) } }
-    }
+    PurgeExpiredTrashOnLaunch(repo)
 
     // D-037: the default category set, seeded after onboarding finishes so the names are in the
     // language the user chose there. Seeding before it would fix the names in the language the app
