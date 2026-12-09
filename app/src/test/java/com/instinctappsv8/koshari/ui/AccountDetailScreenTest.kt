@@ -413,6 +413,16 @@ class AccountDetailScreenTest {
         val rowDate = today.format(
             DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
         )
+        // What this asserts, and what it does not. It asserts a user-visible property: the page
+        // ends on the new account and never draws the previous account's rows when the switch
+        // happens while a read is in flight. It does NOT catch the state race CodeRabbit found on
+        // the reviewed head - the pre-fix screen passed this very test (run 48201014588). That
+        // race needs the older read to finish after the newer one has published, and with the
+        // monitor in `AccountDetailState.apply` that ordering cannot be constructed at all: a test
+        // that forces it deadlocks instead of failing. The regression proof for the race is
+        // `AccountDetailStateTest.a call cannot narrow a ledger another call replaced under it`,
+        // which proves the two calls cannot overlap at the entry to `load()`.
+        //
         // The ordering comes from latches inside the fixture, never from elapsed time: the test
         // waits for the old page's ledger read to be inside the fixture and switches account while
         // it is there, so the read that the switch cancels is still in flight when the new page's
