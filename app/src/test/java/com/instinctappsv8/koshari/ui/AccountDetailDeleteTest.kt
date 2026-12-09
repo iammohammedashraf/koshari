@@ -75,9 +75,10 @@ class AccountDetailDeleteTest {
         return Seeded(store, cash.id, expense.id)
     }
 
+    // The stored balance, not a period view of it: the assertion is about what the delete did to
+    // the ledger, so it must not depend on which calendar period the test happens to run in.
     private fun balance(store: LedgerStore, accountId: String): Money =
-        AccountDetailViewBuilder.build(store.load(), accountId, HistoryPeriod.THIS_MONTH, today)
-            .closingBalance
+        store.load().balanceOf(accountId)
 
     @Test
     fun deleting_a_row_trashes_it_and_the_snackbar_undo_restores_it() {

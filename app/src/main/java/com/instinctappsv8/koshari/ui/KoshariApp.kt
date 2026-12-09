@@ -18,9 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.PurgeExpiredTrash
 import com.instinctappsv8.koshari.domain.SeedDefaultAccount
 import com.instinctappsv8.koshari.domain.SeedDefaultCategories
 import com.instinctappsv8.koshari.settings.SettingsStore
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,6 +71,13 @@ fun KoshariApp(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { SeedDefaultAccount(repo)(defaultCashAccountName) }
         seeded = true
+    }
+
+    // D-048: the 90-day window is a rule about what the app keeps, not only about what the Trash
+    // screen draws. Purged at every start as well, so an entry past its window cannot sit in the
+    // store, or in a backup of it, for as long as nobody happens to open the trash.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) }
     }
 
     // D-037: the default category set, seeded after onboarding finishes so the names are in the

@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +25,8 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.settings.AppSettings
+import com.instinctappsv8.koshari.settings.Digits
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
@@ -127,7 +130,9 @@ class TrashScreenTest {
         val held = object : LedgerRepository by store {
             override fun deleteTrashEntry(trashId: String) {
                 started.countDown()
-                release.await(5, TimeUnit.SECONDS)
+                // A hold that timed out would let the end-state assertions stand in for the
+                // mid-purge ones, so a timeout fails the test instead of quietly deleting.
+                check(release.await(5, TimeUnit.SECONDS)) { "the purge hold was never released" }
                 store.deleteTrashEntry(trashId)
             }
         }
@@ -137,18 +142,20 @@ class TrashScreenTest {
         }
 
         assertTrue("the purge never started", started.await(5, TimeUnit.SECONDS))
-        // Mid-purge, the expired entry must already be absent: it is past its window, so no row of
-        // it may be drawn and no Restore may be offered for it.
-        assertTrue(
-            "an expired entry was drawn before the purge finished",
-            rule.onAllNodesWithText(ctx.getString(R.string.trash_kind_expense)).fetchSemanticsNodes().isEmpty(),
-        )
-        assertTrue(
-            "an expired entry offered a restore",
-            rule.onAllNodesWithText(ctx.getString(R.string.trash_restore)).fetchSemanticsNodes().isEmpty(),
-        )
-
-        release.countDown()
+        try {
+            // Mid-purge, the expired entry must already be absent: it is past its window, so no row
+            // of it may be drawn and no Restore may be offered for it.
+            assertTrue(
+                "an expired entry was drawn before the purge finished",
+                rule.onAllNodesWithText(ctx.getString(R.string.trash_kind_expense)).fetchSemanticsNodes().isEmpty(),
+            )
+            assertTrue(
+                "an expired entry offered a restore",
+                rule.onAllNodesWithText(ctx.getString(R.string.trash_restore)).fetchSemanticsNodes().isEmpty(),
+            )
+        } finally {
+            release.countDown()
+        }
         rule.waitUntil(timeoutMillis = 5_000) {
             rule.onAllNodesWithText(ctx.getString(R.string.trash_empty)).fetchSemanticsNodes().isNotEmpty()
         }
@@ -156,5 +163,31 @@ class TrashScreenTest {
         // stands, so the account reads what it read before the expense was ever posted.
         assertEquals(emptyList<String>(), ListTrash(store)().map { it.id })
         assertEquals(egp("1000"), store.load().balanceOf(cash.id))
+    }
+
+    @Test
+    fun the_dates_follow_the_digit_setting_the_user_chose() {
+        val store = seeded()
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", day, now.minusSeconds(600))
+        val spent = AddExpense(store)(cash.id, "f", egp("250"), day, now.minusSeconds(500))
+        val entry = DeleteTransaction(store)(spent.id, day.plusDays(1), now.minusSeconds(60))
+
+        rule.setContent {
+            CompositionLocalProvider(LocalSettings provides AppSettings(digits = Digits.ARABIC_INDIC)) {
+                MaterialTheme { Surface { TrashScreen(repo = store, onClose = {}, clock = { now }) } }
+            }
+        }
+
+        // The date is not the amount, but a reader who asked for Arabic-Indic digits must not see
+        // one kind of numeral in the date and another beside the money.
+        val purgeDate = EntryFlow.dateLabel(
+            localDate(TrashRetention.purgeAt(entry.deletedAt)), Locale(Locale.getDefault().language), true,
+        )
+        assertTrue("the purge date kept western digits: $purgeDate", purgeDate.any { it in '\u0660'..'\u0669' })
+        val expected = ctx.getString(R.string.trash_purge_on, purgeDate)
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(expected).assertIsDisplayed()
     }
 }
