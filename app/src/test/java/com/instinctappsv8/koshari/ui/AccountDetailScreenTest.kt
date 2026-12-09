@@ -158,9 +158,12 @@ class AccountDetailScreenTest {
         )
         scroller.performScrollToNode(hasText(rowDate))
         // The row itself, found by the tag only a history row carries, and asserted on its own
-        // content: the date and the amount it draws. The summary above draws 10.00 as well, so an
-        // assertion that is not scoped to the row can pass with every history row missing.
+        // content: the date and the amount it draws, and that the row is actually on screen after
+        // the scroll rather than only present in the semantics tree. The summary above draws 10.00
+        // as well, so an assertion that is not scoped to the row can pass with every history row
+        // missing.
         rule.onNodeWithTag(AccountDetailTags.historyRow(0))
+            .assertIsDisplayed()
             .assert(hasAnyDescendant(hasText(rowDate)))
             .assert(hasAnyDescendant(hasText("10.00", substring = true)))
     }
@@ -223,6 +226,7 @@ class AccountDetailScreenTest {
         rule.onNode(drewHistoryRows)
             .performScrollToNode(hasTestTag(AccountDetailTags.historyRow(0)))
         rule.onNodeWithTag(AccountDetailTags.historyRow(0))
+            .assertIsDisplayed()
             .assert(hasAnyDescendant(hasText(rowDate)))
             .assert(hasAnyDescendant(hasText("10.00", substring = true)))
     }
