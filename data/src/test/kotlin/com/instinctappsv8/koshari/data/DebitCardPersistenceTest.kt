@@ -123,4 +123,28 @@ class DebitCardPersistenceTest {
         assertNull(cleared.debitCardLast4)
         assertNull(store.load().accounts.getValue(bank.id).debitCard)
     }
+
+    /**
+     * The write enforces the bank-only rule itself, not only the use case that reads the row first.
+     * A row that is not a bank account matches nothing, so a card cannot land on it even if the kind
+     * changes between the read and the update, and the store fails loudly instead of leaving a row
+     * the model refuses to load.
+     */
+    @Test
+    fun the_card_write_refuses_a_row_that_is_not_a_bank_account() {
+        val db = newDb()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
+
+        // Straight at the DAO, past the use case's own check, which is the case the finding names.
+        assertEquals(0, db.accountDao().setDebitCard(cash.id, "Salary card", "4242"))
+        assertNull(db.accountDao().all().first { it.id == cash.id }.debitCardLabel)
+
+        // A bank account still takes the card.
+        val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
+        assertEquals(1, db.accountDao().setDebitCard(bank.id, "Salary card", "4242"))
+        assertEquals("4242", store.load().accounts.getValue(bank.id).debitCard?.last4)
+    }
 }
