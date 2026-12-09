@@ -40,8 +40,14 @@ interface LedgerRepository {
      * form was built with, clearing an exclusion the user set after the first attempt succeeded. The
      * default keeps the old behaviour for a repository that cannot express the difference; the
      * on-device store writes an insert that ignores a row that is already there.
+     *
+     * Answers whether the row was written. False means the ledger already held this id, and the
+     * caller must not report the submission as a success without looking at what is stored.
      */
-    fun insertAccountIfAbsent(account: Account) = saveAccounts(listOf(account))
+    fun insertAccountIfAbsent(account: Account): Boolean {
+        saveAccounts(listOf(account))
+        return true
+    }
 
     /**
      * D-037: inserts [build]'s categories only when the ledger holds none, as one step.

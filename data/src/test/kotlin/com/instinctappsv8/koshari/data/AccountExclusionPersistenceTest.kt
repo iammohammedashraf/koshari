@@ -5,8 +5,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.DraftAlreadySavedException
 import com.instinctappsv8.koshari.domain.SetAccountExcluded
 import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.money.Currency
@@ -85,5 +87,59 @@ class AccountExclusionPersistenceTest {
         assertFalse(store.load().accounts.getValue(bank.id).excluded)
         assertEquals(netWorthBefore, store.load().netWorth())
         assertFailsWith<IllegalArgumentException> { SetAccountExcluded(store)("missing", true) }
+    }
+
+    /**
+     * F-006 (D-047): a zero-balance creation retry must not put back the flags the form carried.
+     *
+     * The id is the row's primary key, so a recreated form's second tap carries the same id. A
+     * whole-row save wrote `excluded = false` over the flag the user set in between; the store now
+     * answers that it ignored the insert, and the stored row is left exactly as it was. This test
+     * fails on the `saveAccounts` call and passes on `insertAccountIfAbsent`.
+     */
+    @Test
+    fun a_zero_balance_retry_keeps_the_exclusion_the_user_set() {
+        val db = newDb()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val day = LocalDate.of(2026, 12, 1)
+        val id = newId()
+        AddAccount(store)("Savings", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
+        SetAccountExcluded(store)(id, true)
+        val saved = store.load().accounts.getValue(id)
+
+        // The recreated form submits the same draft again.
+        val again = AddAccount(store)("Savings", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
+
+        assertEquals(id, again.id)
+        assertTrue(store.load().accounts.getValue(id).excluded, "a retry cleared the exclusion")
+        assertEquals(saved, store.load().accounts.getValue(id), "the stored row moved")
+        assertEquals(1, db.accountDao().all().count { it.id == id })
+    }
+
+    /**
+     * The same retry after the user edited the restored draft. Nothing can write the edit: the row,
+     * its balance and its flags belong to the first tap. It is refused rather than reported as
+     * saved, so the screen says the account already exists instead of closing on values the ledger
+     * does not hold.
+     */
+    @Test
+    fun a_zero_balance_retry_with_an_edit_is_refused() {
+        val db = newDb()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val day = LocalDate.of(2026, 12, 1)
+        val id = newId()
+        AddAccount(store)("Savings", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
+        SetAccountExcluded(store)(id, true)
+
+        assertFailsWith<DraftAlreadySavedException> {
+            AddAccount(store)("Savings pot", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
+        }
+
+        assertEquals("Savings", store.load().accounts.getValue(id).name, "the first write stands")
+        assertTrue(store.load().accounts.getValue(id).excluded)
     }
 }

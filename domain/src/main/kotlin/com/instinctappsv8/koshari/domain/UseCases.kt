@@ -181,13 +181,25 @@ class AddAccount(private val repo: LedgerRepository) {
             // would create it for no reason.
             require(newOpeningCategory == null) { "a zero opening balance needs no category" }
             // Nothing is posted, so there is no second event to guard against: the id is the row's
-            // primary key, and rewriting that row is the whole of idempotency here. Keeping the
-            // lookup out of this branch keeps a zero balance the one submission that never reads the
-            // ledger, which is what lets it succeed on a store whose read is failing.
+            // primary key, and not rewriting that row is the whole of idempotency here. The store
+            // answers whether it wrote the row, so the ordinary submission still never reads the
+            // ledger, which is what lets a zero balance succeed on a store whose read is failing.
             // The id is the row's primary key, so a retry of this submission must not rewrite a
-            // row that is already there: it would put back the flags the form was built with.
-            repo.insertAccountIfAbsent(account)
-            return account
+            // row that is already there: it would put back the flags the form was built with. A row
+            // that is already there is either this same draft arriving twice, or a form restored
+            // with this id and then edited; only here is the ledger read, to answer which it is.
+            if (repo.insertAccountIfAbsent(account)) return account
+            val stored = repo.load().accounts[accountId]
+                ?: throw IllegalStateException(
+                    "account $accountId was reported present but is not in the ledger",
+                )
+            // Unchanged, it is the same draft arriving twice and is answered with what it wrote.
+            if (sameAccountFields(stored, account)) return stored
+            // Changed, there is nothing here that can write the edit: the row, its balance and its
+            // flags belong to the first submission. Reporting success would close the form on
+            // values the ledger does not hold, so it is refused and the screen says the account
+            // already exists.
+            throw DraftAlreadySavedException(accountId)
         }
         // A draft survives recreation, so the same submission can arrive twice: the first write
         // commits, the recreated screen loses the result and the user taps Add again. Finding the
@@ -248,13 +260,7 @@ class AddAccount(private val repo: LedgerRepository) {
      * whole record and a zero balance is what matches it.
      */
     private fun sameDraft(stored: Account, ledger: Ledger, account: Account, openingAmount: Money): Boolean {
-        if (stored.name != account.name || stored.kind != account.kind ||
-            stored.creditLimit != account.creditLimit ||
-            stored.statementDay != account.statementDay || stored.dueDay != account.dueDay ||
-            stored.phoneNumber != account.phoneNumber
-        ) {
-            return false
-        }
+        if (!sameAccountFields(stored, account)) return false
         val openingLeg = ledger.events
             .firstOrNull { event ->
                 event.kind == EventKind.OPENING_BALANCE && event.legs.any { it.accountId == account.id }
@@ -263,6 +269,17 @@ class AddAccount(private val repo: LedgerRepository) {
             ?.first { it.accountId == account.id }
         return if (openingLeg == null) openingAmount.isZero() else openingLeg.amount == openingAmount
     }
+
+    /**
+     * The fields a submission sets. The flags are deliberately not among them: the form never sets
+     * `excluded` or `archived`, so a retry carrying them would clear a flag the user set after the
+     * first tap, which is the defect this comparison exists to keep out.
+     */
+    private fun sameAccountFields(stored: Account, account: Account): Boolean =
+        stored.name == account.name && stored.kind == account.kind &&
+            stored.creditLimit == account.creditLimit &&
+            stored.statementDay == account.statementDay && stored.dueDay == account.dueDay &&
+            stored.phoneNumber == account.phoneNumber
 }
 
 class AddCategory(private val repo: LedgerRepository) {

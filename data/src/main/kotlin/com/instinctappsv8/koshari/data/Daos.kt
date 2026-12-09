@@ -14,9 +14,13 @@ interface AccountDao {
     @Upsert
     fun upsertAll(accounts: List<AccountEntity>)
 
-    /** F-006 (D-047): a creation retry adds the row only if it is not there, and changes nothing if it is. */
+    /**
+     * F-006 (D-047): a creation retry adds the row only if it is not there, and changes nothing if it
+     * is. Answers the row id Room assigned, or -1 when it ignored the insert, so the caller can tell
+     * a first write from a retry instead of assuming success.
+     */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    fun insertIfAbsent(account: AccountEntity)
+    fun insertIfAbsent(account: AccountEntity): Long
 
     @Query("SELECT * FROM account ORDER BY rowid")
     fun all(): List<AccountEntity>
