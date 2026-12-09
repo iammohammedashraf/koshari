@@ -77,6 +77,18 @@ class AccountExclusionTest {
     }
 
     @Test
+    fun `cash a debt tracks is not cash a plan can spend`() {
+        // P-08: money owed to the user is not money in hand. The ledger holds no debts, so the caller
+        // names the accounts behind them and the starting cash leaves those out, while net worth still
+        // counts them because they are still assets.
+        val l = ledger(excluded = false)
+
+        assertEquals(egp("7200.00"), l.liquidCash())
+        assertEquals(egp("6500.00"), l.liquidCash(notCash = setOf(bank.id)), "the bank backs a debt")
+        assertEquals(egp("7000.00"), l.netWorth(), "net worth still counts the account")
+    }
+
+    @Test
     fun `a transfer across the boundary moves the counted leg and leaves the excluded one out`() {
         // The flag belongs to an account, not to an event. A transfer with legs on one included and
         // one excluded account must still post, and the total must move by the leg that landed in the
