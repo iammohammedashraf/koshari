@@ -36,7 +36,6 @@ import com.instinctappsv8.koshari.ledger.TrashEntry
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
-import com.instinctappsv8.koshari.settings.LocalSettings
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
