@@ -379,4 +379,9 @@
     <string name="trash_kind_transfer">Transfer</string>
     <string name="trash_kind_transfer_fee">Transfer fee</string>
     <string name="trash_kind_adjustment">Adjustment</string>
+    <string name="detail_delete">Delete</string>
+    <string name="detail_deleted">Deleted. You can undo this.</string>
+    <string name="detail_undo">Undo</string>
+    <string name="detail_delete_failed">That transaction could not be deleted.</string>
+    <string name="detail_restore_failed">That transaction could not be restored. It is still in the trash.</string>
 </resources>

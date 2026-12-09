@@ -379,4 +379,9 @@
     <string name="trash_kind_transfer">تحويل</string>
     <string name="trash_kind_transfer_fee">رسوم تحويل</string>
     <string name="trash_kind_adjustment">تسوية</string>
+    <string name="detail_delete">حذف</string>
+    <string name="detail_deleted">تم الحذف. يمكنك التراجع.</string>
+    <string name="detail_undo">تراجع</string>
+    <string name="detail_delete_failed">تعذّر حذف هذه المعاملة.</string>
+    <string name="detail_restore_failed">تعذّرت استعادة هذه المعاملة. ما زالت في المهملات.</string>
 </resources>
