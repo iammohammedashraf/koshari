@@ -203,8 +203,10 @@ check in `docs/governance/review-procedure.md` auditable rather than asserted: b
 parser read `VERDICT` and `HEAD` and nothing else, so a verdict could be shown to name a commit and
 could not be shown to have been written against a base at all (issue 208, the Director's ruling of
 8 December 2026, comment 7526617734). `python3 ci/gemini-verdict-check.py --print-scope --pr
-<number>` prints the three lines for a pack, from the same code that validates them, so the two
-cannot drift. What the identity does not prove: that the text pasted into the review chat was that
+<number>` prints the whole block for a pack, head included, from one pull request snapshot and from
+the same code that validates it, so the two cannot drift: the head a verdict names and the change
+set its digest describes come from the same response, and a block copied with its placeholders
+still in place is `INVALID` rather than an approval. What the identity does not prove: that the text pasted into the review chat was that
 diff. It binds the change set the verdict names, not the paste. And a change set at the
 comparison's 300-file cap has no identity this can establish, because one comparison reports at
 most 300 files and does not say when it truncated, so the gate fails closed there rather than

@@ -387,7 +387,7 @@ def read_scope(pr, api_fn=None):
     if not SHA40.match(merge_base):
         raise CheckError("the merge base of the base and the head could not be read")
     scoped = (api_fn or api)("GET", "/repos/%s/compare/%s...%s" % (REPO, merge_base, head))
-    return {"base": base, "merge_base": merge_base,
+    return {"head": head, "base": base, "merge_base": merge_base,
             "diff_sha": diff_identity(scoped), "ancestors": {}}
 
 
@@ -786,21 +786,49 @@ def gate(number, head_file=None):
 
 
 def print_scope(number):
-    """The three scope lines a pack carries, for the pull request as it stands now.
+    """The complete verdict block a pack carries, for the pull request as it stands now.
 
-    This is how the pack gets its BASE, MERGE-BASE and DIFF-SHA256: the same functions the
-    gate validates with, so the value written into the pack and the value checked against
+    One snapshot, one block. The pull request is read once, and HEAD, BASE, MERGE-BASE and
+    DIFF-SHA256 all come from that response and from comparisons anchored on its immutable
+    SHAs (read_scope), so the head a verdict names and the change set its digest describes
+    cannot come from two different states of the same pull request. This is the same code the
+    gate validates with, so the values written into the pack and the values checked against
     the live base cannot drift apart.
+
+    The reviewer's own lines are placeholders. A block copied into a verdict without editing
+    them is INVALID rather than an approval: the placeholder verdict word and the placeholder
+    model line are not accepted by classify, and no SHA has to be copied or reconstructed by
+    hand.
+
+    Nothing is printed until every field is established. A snapshot or a comparison that
+    cannot be read completely prints no block at all and exits unsuccessfully, so a pack never
+    carries half a scope.
     """
     try:
         pr = api("GET", "/repos/%s/pulls/%d" % (REPO, number))
         live = read_scope(pr)
+        target = ((pr.get("base") or {}).get("ref") or "").strip()
+        if not target:
+            raise CheckError("the pull request's target branch could not be read")
     except (ApiError, CheckError) as e:
         print("scope: could not be established (%s)" % (e,), file=sys.stderr)
         return 1
-    print("BASE: %s" % live["base"])
-    print("MERGE-BASE: %s" % live["merge_base"])
-    print("DIFF-SHA256: %s" % live["diff_sha"])
+    taken = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    print("\n".join([
+        "# Verdict pack scope for #%d, from one pull request snapshot taken %s" % (number, taken),
+        "# Target branch: %s" % target,
+        "# The block below is the pack's answer form. Fill in VERDICT, Model and FINDINGS; every",
+        "# SHA is the value the gate checks, so none of them is copied or rebuilt by hand.",
+        "```",
+        "VERDICT: <APPROVE or REJECT>",
+        "HEAD: %s" % live["head"],
+        "BASE: %s" % live["base"],
+        "MERGE-BASE: %s" % live["merge_base"],
+        "DIFF-SHA256: %s" % live["diff_sha"],
+        "Model: <the selector the review ran under>",
+        "FINDINGS: <one short line per finding, or \"none\">",
+        "```",
+    ]))
     return 0
 
 
