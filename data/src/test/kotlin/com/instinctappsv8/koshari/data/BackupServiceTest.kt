@@ -156,6 +156,48 @@ class BackupServiceTest {
     }
 
     @Test
+    fun `an undo is refused when the kept ledger cannot be migrated, and nothing is consumed`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        assertTrue(service.canUndo())
+        assertEquals(egp("475.00"), balanceOfLive())
+
+        // The kept ledger says it is a schema-12 file while it already carries the two columns the
+        // 12 to 13 step adds, so that step fails on a duplicate column. A read-only open and a
+        // quick_check both pass on it, because SQLite runs no migration: this is the copy that used
+        // to be consumed by an undo, leaving the user on a ledger the app then could not open.
+        val kept = java.io.File(dbDir(), "restore-previous.db")
+        android.database.sqlite.SQLiteDatabase.openDatabase(
+            kept.path,
+            null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
+        ).use { raw -> raw.execSQL("PRAGMA user_version = 12") }
+        val keptBytes = kept.readBytes()
+
+        val refusal = assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(live()) }
+        assertTrue(
+            refusal.message.orEmpty().contains("cannot be opened"),
+            "the undo says why it refused, got: ${refusal.message}",
+        )
+
+        // Nothing was consumed: the ledger the user is on is untouched, the kept copy is still there
+        // byte for byte, and the undo is still offered.
+        assertEquals(egp("475.00"), balanceOfLive())
+        assertTrue(service.canUndo(), "the record still says a restore is waiting for a decision")
+        assertTrue(kept.isFile, "the kept ledger is still on the device")
+        assertTrue(
+            kept.readBytes().contentEquals(keptBytes),
+            "the refused undo changed nothing in the kept copy",
+        )
+    }
+
+    @Test
     fun `a file that cannot be restored leaves the live ledger untouched and keeps no snapshot`() = io {
         val db = live()
         seed(db, amount = "1000.00")

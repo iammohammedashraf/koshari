@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.ui
 
 import com.instinctappsv8.koshari.ledger.AccountHistory
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.OtherSide
@@ -93,6 +94,12 @@ data class HistoryRow(
 data class AccountDetailView(
     val accountId: String,
     val accountName: String,
+    /**
+     * F-002 (D-046): the debit card linked to this account, or null when it has none. The card is a
+     * view of the account, so the page states it beside the account rather than drawing a second
+     * row with a balance of its own.
+     */
+    val debitCard: DebitCard?,
     val period: ReportPeriod?,
     /** The rows the filter and the search let through, newest first. */
     val rows: List<HistoryRow>,
@@ -145,6 +152,7 @@ object AccountDetailViewBuilder {
         return AccountDetailView(
             accountId = accountId,
             accountName = account.name,
+            debitCard = account.debitCard,
             period = history.period,
             rows = inPeriod.filter { matches(it, filter) && contains(it, query) },
             periodRowCount = inPeriod.size,

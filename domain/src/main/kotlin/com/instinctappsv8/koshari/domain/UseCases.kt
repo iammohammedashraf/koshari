@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.EventSource
 import com.instinctappsv8.koshari.ledger.Ledger
@@ -627,6 +628,23 @@ class SetCardCycle(private val repo: LedgerRepository) {
         require((statementDay == null) == (dueDay == null)) { "statement day and due day are set together or cleared together" }
         account.copy(statementDay = statementDay, dueDay = dueDay) // validates kind and 1..31
         repo.setAccountCycle(accountId, statementDay, dueDay)
+    }
+}
+
+/**
+ * F-002 (D-046): links a debit card to a bank account, or with a null [card] removes the card and
+ * the link. The card is a view of the account: this stores a label and, optionally, its last four
+ * digits, and it posts nothing. Removing it never deletes, archives, renames or otherwise alters the
+ * account, its events or its balance, which is the whole of what the ruling asks for.
+ */
+class SetDebitCard(private val repo: LedgerRepository) {
+    operator fun invoke(accountId: String, card: DebitCard?) {
+        val account = repo.load().accounts[accountId]
+            ?: throw IllegalArgumentException("unknown account $accountId")
+        require(account.kind == AccountKind.BANK) {
+            "a debit card links to a bank account only, and $accountId is a ${account.kind} account"
+        }
+        repo.setAccountDebitCard(accountId, card)
     }
 }
 

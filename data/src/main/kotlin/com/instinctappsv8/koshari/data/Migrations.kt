@@ -248,8 +248,26 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
+/**
+ * 12 to 13 (D-046): F-002's debit card. Two nullable columns on `account` hold the label and the
+ * optional last four digits of the card linked to a bank account. Additive and nullable: no row is
+ * read, altered or backfilled, and an account with no card keeps null in both, which is what an
+ * account that never had one means. A card is not an Account row, so nothing here adds a balance
+ * column or a table that a total would have to learn to skip.
+ *
+ * No schema JSON is exported for this version: none is committed for 12 either, and the v13 test
+ * builds its v12 file from the committed 11.json plus this chain's own 11->12 DDL, which is the
+ * same construction the v12 test uses.
+ */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `account` ADD COLUMN `debit_card_label` TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE `account` ADD COLUMN `debit_card_last4` TEXT DEFAULT NULL")
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 val KOSHARI_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
 )

@@ -4,6 +4,7 @@ package com.instinctappsv8.koshari.data
 
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.plans.ExpectedIncome
@@ -136,6 +137,12 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     override fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?) {
         check(db.accountDao().setCycle(accountId, statementDay, dueDay) == 1) { "unknown account $accountId" }
+    }
+
+    override fun setAccountDebitCard(accountId: String, card: DebitCard?) {
+        check(db.accountDao().setDebitCard(accountId, card.storedLabel(), card.storedLast4()) == 1) {
+            "no bank account $accountId to carry a debit card"
+        }
     }
 
     override fun saveStatementMinimum(accountId: String, closing: LocalDate, minimum: Money?, enteredAtUtcMs: Long) {

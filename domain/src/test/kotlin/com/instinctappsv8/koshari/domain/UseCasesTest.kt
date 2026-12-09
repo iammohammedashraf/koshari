@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
@@ -136,6 +137,11 @@ private class FakeLedgerRepository : LedgerRepository {
     override fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?) {
         val a = accounts[accountId] ?: error("unknown account $accountId")
         accounts[accountId] = a.copy(statementDay = statementDay, dueDay = dueDay)
+    }
+
+    override fun setAccountDebitCard(accountId: String, card: DebitCard?) {
+        val a = accounts[accountId] ?: error("unknown account $accountId")
+        accounts[accountId] = a.copy(debitCard = card)
     }
 
     override fun saveCategories(categories: Collection<Category>) {
@@ -880,5 +886,52 @@ class TrashUseCasesTest {
         assertEquals(egp(200), repo.loadIssuedStatement("acc-card", closing)?.owedAtClosing)
         val frozen = GetCardStatement(repo)("acc-card", closing, LocalDate.of(2027, 1, 20))
         assertEquals(egp(200), frozen.owedAtClosing, "the issued statement keeps the figure it was issued with")
+    }
+}
+
+/**
+ * F-002 (D-046): the card is a view of the account, so linking and unlinking it move no money. The
+ * balance and the event count are asserted on both sides of each call, because "posts nothing" is
+ * the part of the ruling a later change could break without any screen noticing.
+ */
+class DebitCardUseCaseTest {
+    private val date = LocalDate.of(2026, 12, 2)
+    private val now: Instant = Instant.parse("2026-12-02T08:00:00Z")
+
+    @Test
+    fun `linking a card posts nothing and unlinking leaves the account and its events alone`() {
+        val repo = FakeLedgerRepository()
+        val bank = Account("acc-bank", "CIB", AccountKind.BANK)
+        val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
+        repo.saveAccounts(listOf(bank))
+        repo.saveCategories(listOf(food))
+        AddExpense(repo)(bank.id, food.id, egp(25), date, now)
+        val eventsBefore = repo.eventCount()
+        val balanceBefore = repo.load().balanceOf(bank.id)
+
+        SetDebitCard(repo)(bank.id, DebitCard("Salary card", "4242"))
+
+        assertEquals("Salary card", repo.load().accounts.getValue(bank.id).debitCard?.label)
+        assertEquals("4242", repo.load().accounts.getValue(bank.id).debitCard?.last4)
+        assertEquals(eventsBefore, repo.eventCount())
+        assertEquals(balanceBefore, repo.load().balanceOf(bank.id))
+        assertEquals(1, repo.load().accounts.size, "a card is not a second account")
+
+        SetDebitCard(repo)(bank.id, null)
+
+        assertNull(repo.load().accounts.getValue(bank.id).debitCard)
+        assertEquals(eventsBefore, repo.eventCount())
+        assertEquals(balanceBefore, repo.load().balanceOf(bank.id))
+        assertEquals("CIB", repo.load().accounts.getValue(bank.id).name)
+    }
+
+    @Test
+    fun `a card is refused on an account that is not a bank account`() {
+        val (repo, pair) = seededRepo()
+        val (cash, _) = pair
+
+        assertFailsWith<IllegalArgumentException> { SetDebitCard(repo)(cash.id, DebitCard()) }
+        assertNull(repo.load().accounts.getValue(cash.id).debitCard)
+        assertFailsWith<IllegalArgumentException> { SetDebitCard(repo)("missing", DebitCard()) }
     }
 }

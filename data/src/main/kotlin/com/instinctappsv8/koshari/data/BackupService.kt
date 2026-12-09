@@ -919,13 +919,23 @@ class BackupService(private val context: Context) {
      * was staged keeps both: the header is the first page, and the length does not change when a
      * page in the middle is destroyed. That copy passed, replaced a readable live ledger, and the
      * undo consumed it before Room found out it could not be opened, which left the user with no
-     * ledger at all. Opening it here, through the same opener the app uses, is what proves it: the
-     * open recovers the file's log and runs the committed migrations, and a query then reads a real
-     * page rather than the header. The check runs before any file moves, while the live ledger is
-     * still in place, so a refusal costs nothing.
+     * ledger at all. Opening it here reads real pages rather than the header. The check runs before
+     * any file moves, while the live ledger is still in place, so a refusal costs nothing.
+     *
+     * Reading it is not enough on its own, which is why [migratesToThisBuild] runs too: a read-only
+     * SQLite open does not run Room's migrations, so a copy written by an older version reads clean
+     * and this build still refuses to open it.
      */
     private fun canReadKeptLedger(): Boolean {
         if (!isUsableLedger(previousFile)) return false
+        if (!quickChecksClean()) return false
+        return runCatching { migratesToThisBuild() }.getOrDefault(false)
+    }
+
+    /**
+     * Whether the kept copy can be opened read-only and reads clean, with nothing moved or changed.
+     */
+    private fun quickChecksClean(): Boolean {
         return runCatching {
             // Read-only, and not through Room: Room's default corruption handler DELETES a database
             // it finds corrupt and recreates it, so opening the kept copy that way would destroy the
@@ -943,6 +953,47 @@ class BackupService(private val context: Context) {
                 }
             }
         }.getOrDefault(false)
+    }
+
+    /**
+     * Whether the kept copy migrates to the schema this build needs, proved on a copy of it.
+     *
+     * The read-only check cannot answer this: SQLite does not run Room's migrations, so a copy
+     * written by an older version reads clean while this build would refuse to open it. The undo
+     * then consumed that copy and retired the record before a migration was ever attempted, so a
+     * migration that failed, a write I/O error for instance, left the user with no ledger at all
+     * and nothing to go back to. The migration runs here on a scratch copy of the kept file, through
+     * the same opener the app uses, and a row is read afterwards, so a copy that migrates but does
+     * not open is refused as well. The kept copy and the live ledger are both untouched, which is
+     * what keeps a refusal free.
+     */
+    private fun migratesToThisBuild(): Boolean {
+        val scratchName = "restore-check-${System.nanoTime()}.db"
+        val scratch = context.getDatabasePath(scratchName)
+        try {
+            scratch.parentFile?.mkdirs()
+            previousFile.copyTo(scratch, overwrite = true)
+            // The kept copy is one sealed file, so a log beside it is unexpected; it is copied
+            // rather than ignored, because a log that held committed pages would make the probe
+            // read a state the undo would not put back.
+            val keptLog = File(previousFile.path + "-wal")
+            if (keptLog.isFile) keptLog.copyTo(File(scratch.path + "-wal"), overwrite = true)
+            // The database handle is closed explicitly, as every other handle in this file is:
+            // Room's database is not a Closeable receiver for Kotlin's use here, and the cursor's
+            // own use is the one that is.
+            val probe = openKoshariDatabase(context, scratchName)
+            val opened: Boolean
+            try {
+                opened = probe.openHelper.writableDatabase
+                    .query("SELECT count(*) FROM account")
+                    .use { rows -> rows.moveToFirst() }
+            } finally {
+                probe.close()
+            }
+            return opened
+        } finally {
+            for (suffix in listOf("", "-wal", "-shm", "-journal")) File(scratch.path + suffix).delete()
+        }
     }
 
     /**

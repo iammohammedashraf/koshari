@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -23,10 +24,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.DebitCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,6 +59,11 @@ fun EditAccountScreen(
     val scope = rememberCoroutineScope()
     var account by remember { mutableStateOf<Account?>(null) }
     var name by remember { mutableStateOf("") }
+    // F-002 (D-046): the debit card's own two fields. They are kept beside the name so a save of one
+    // never looks like a save of the other.
+    var cardLabel by remember { mutableStateOf("") }
+    var cardLast4 by remember { mutableStateOf("") }
+    var cardSaved by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<List<EditAccountError>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
@@ -69,6 +78,8 @@ fun EditAccountScreen(
             val loaded = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
             account = loaded
             name = loaded?.name ?: ""
+            cardLabel = loaded?.debitCard?.label ?: ""
+            cardLast4 = loaded?.debitCard?.last4 ?: ""
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -136,6 +147,99 @@ fun EditAccountScreen(
             }
         }
 
+        // F-002 (D-046): a debit card belongs to a bank account as a view of it, so the control sits
+        // on the account's own edit screen rather than on a screen of its own. There is nothing else
+        // to manage: no balance, no limit and no separate history.
+        if (account?.kind == AccountKind.BANK) {
+            Text(stringResource(R.string.edit_account_debit_card_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.edit_account_debit_card_note), style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(
+                value = cardLabel,
+                onValueChange = { cardLabel = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.edit_account_debit_card_label)) },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = cardLast4,
+                onValueChange = { typed ->
+                    // Bounded here as well as validated on save, so the field cannot hold five digits
+                    // and then refuse them: a control that accepts a keystroke it will reject is a
+                    // trap.
+                    if (typed.length <= DebitCard.LAST4_DIGITS) cardLast4 = typed
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.edit_account_debit_card_last4)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            storageFailed = false
+                            try {
+                                val errors = withContext(Dispatchers.IO) {
+                                    EditAccountFlow.setDebitCard(repo, accountId, cardLabel, cardLast4)
+                                }
+                                if (errors.isEmpty()) {
+                                    // The card write is committed on its own, so the screen re-reads
+                                    // what was stored rather than assuming the change landed.
+                                    account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    cardSaved = true
+                                } else {
+                                    refused = errors
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                storageFailed = true
+                                account = runCatching {
+                                    withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                }.getOrNull() ?: account
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.edit_account_debit_card_save)) }
+                if (account?.debitCard != null) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                storageFailed = false
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        EditAccountFlow.removeDebitCard(repo, accountId)
+                                    }
+                                    account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    cardLabel = ""
+                                    cardLast4 = ""
+                                    cardSaved = false
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    storageFailed = true
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    ) { Text(stringResource(R.string.edit_account_debit_card_remove)) }
+                }
+            }
+            if (cardSaved) {
+                Text(
+                    stringResource(R.string.edit_account_debit_card_saved),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
         val current = account
         if (current != null) {
             Text(
@@ -190,4 +294,6 @@ internal fun editAccountErrorText(error: EditAccountError): Int = when (error) {
     EditAccountError.NAME_BLANK -> R.string.edit_account_err_blank
     EditAccountError.NAME_TOO_LONG -> R.string.edit_account_err_long
     EditAccountError.BOUND_TO_DEBT -> R.string.edit_account_err_bound
+    EditAccountError.CARD_LABEL_TOO_LONG -> R.string.edit_account_err_card_label
+    EditAccountError.CARD_LAST4_INVALID -> R.string.edit_account_err_card_last4
 }

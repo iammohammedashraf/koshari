@@ -31,6 +31,23 @@ interface AccountDao {
     /** Touches only the two cycle columns (D-015): opening link, limit and archive flag stay as stored. */
     @Query("UPDATE account SET statement_day = :statementDay, due_day = :dueDay WHERE id = :id")
     fun setCycle(id: String, statementDay: Int?, dueDay: Int?): Int
+
+    /**
+     * F-002 (D-046): touches only the two debit-card columns. The name, kind, limit, cycle, archive
+     * flag and opening link stay as stored, which is what makes unlinking the card harmless to the
+     * account it is a view of.
+     *
+     * The bank-only rule is enforced here as well as in the model, because the use case checks the
+     * kind on a row it has already read: a row whose kind changed between that read and this update
+     * would otherwise end up carrying a card, which is a row the model then refuses to load. A row
+     * that is not a bank account matches nothing, so the update reports 0 and the store treats it as
+     * a failed write rather than a silent one.
+     */
+    @Query(
+        "UPDATE account SET debit_card_label = :label, debit_card_last4 = :last4 " +
+            "WHERE id = :id AND kind = 'BANK'",
+    )
+    fun setDebitCard(id: String, label: String?, last4: String?): Int
 }
 
 @Dao

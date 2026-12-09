@@ -32,6 +32,7 @@ class AccountDetailPresentationTest {
     private fun view(rows: List<HistoryRow>, periodRowCount: Int) = AccountDetailView(
         accountId = "acc-cash",
         accountName = "Cash",
+        debitCard = null,
         period = null,
         rows = rows,
         periodRowCount = periodRowCount,
