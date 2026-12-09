@@ -6,7 +6,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -184,7 +187,7 @@ class AppShellTest {
         assertEquals(1, ListTrash(store)().size)
 
         // The next sweep is the one the Trash screen runs on open, against a store that now answers.
-        rule.onNodeWithText(ctx.getString(R.string.nav_accounts)).performClick()
+        rule.onNode(hasText(ctx.getString(R.string.nav_accounts)) and isSelectable()).performClick()
         rule.onNodeWithText(ctx.getString(R.string.settings_open)).performClick()
         rule.onNodeWithText(ctx.getString(R.string.trash_open)).performClick()
         rule.waitUntil(timeoutMillis = 5_000) { ListTrash(store)().isEmpty() }
