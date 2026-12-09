@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -56,6 +57,7 @@ class DebitCardPersistenceTest {
         val eventsBefore = db.eventDao().count()
         val balanceBefore = store.load().balanceOf(bank.id)
         val accountsBefore = db.accountDao().all().size
+        val rowBefore = db.accountDao().all().first { it.id == bank.id }
 
         SetDebitCard(store)(bank.id, DebitCard("Salary card", "4242"))
 
@@ -66,11 +68,19 @@ class DebitCardPersistenceTest {
         assertEquals(accountsBefore, db.accountDao().all().size)
         assertEquals(eventsBefore, db.eventDao().count())
         assertEquals(balanceBefore, store.load().balanceOf(bank.id))
-        // And the rest of the account row is exactly what it was.
+        // And the rest of the account row is exactly what it was, the opening-event link included:
+        // the whole row is compared with only the two card columns taken out, so a setter that
+        // re-saved the account and dropped a column fails here.
         val row = db.accountDao().all().first { it.id == bank.id }
         assertEquals("CIB", row.name)
         assertEquals("BANK", row.kind)
         assertEquals(Currency.EGP.code, row.currency)
+        assertNotNull(row.openingEventId, "the fixture links an opening event")
+        assertEquals(
+            rowBefore.copy(debitCardLabel = row.debitCardLabel, debitCardLast4 = row.debitCardLast4),
+            row,
+            "linking the card changes nothing but the two card columns",
+        )
 
         // The card survives a backup round trip.
         val target = newDb()
@@ -84,6 +94,11 @@ class DebitCardPersistenceTest {
         assertEquals(balanceBefore, store.load().balanceOf(bank.id))
         assertEquals(eventsBefore, db.eventDao().count())
         assertEquals("CIB", store.load().accounts.getValue(bank.id).name)
+        assertEquals(
+            rowBefore,
+            db.accountDao().all().first { it.id == bank.id },
+            "unlinking leaves the account row exactly as it was before the card",
+        )
 
         // A bank account only, and an account that is not in the ledger is refused.
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("0"), "o", LocalDate.of(2026, 12, 1), t)

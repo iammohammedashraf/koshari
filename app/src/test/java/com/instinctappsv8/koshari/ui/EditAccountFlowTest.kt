@@ -169,15 +169,22 @@ class EditAccountDebitCardFlowTest {
         assertNull(s.load().accounts.getValue(bank).debitCard?.last4)
         assertTrue(s.load().accounts.getValue(bank).debitCard != null)
 
-        // A refused save writes nothing, so the card above is still the one stored.
+        // A refused save writes nothing, so the card above is still the one stored. The card itself
+        // is asserted, not only its fields: two absent fields would read the same whether the save
+        // was refused or had quietly deleted the card.
+        val cardBeforeRefusals = s.load().accounts.getValue(bank).debitCard
         assertEquals(
             listOf(EditAccountError.CARD_LAST4_INVALID),
             EditAccountFlow.setDebitCard(s, bank, "Card", "12"),
         )
+        assertTrue(s.load().accounts.getValue(bank).debitCard != null, "the refused save left the card in place")
+        assertEquals(cardBeforeRefusals, s.load().accounts.getValue(bank).debitCard)
         assertEquals(
             listOf(EditAccountError.CARD_LABEL_TOO_LONG),
             EditAccountFlow.setDebitCard(s, bank, "x".repeat(EditAccountFlow.CARD_LABEL_MAX_LENGTH + 1), ""),
         )
+        assertTrue(s.load().accounts.getValue(bank).debitCard != null, "the refused save left the card in place")
+        assertEquals(cardBeforeRefusals, s.load().accounts.getValue(bank).debitCard)
         assertNull(s.load().accounts.getValue(bank).debitCard?.last4)
         assertNull(s.load().accounts.getValue(bank).debitCard?.label)
     }
