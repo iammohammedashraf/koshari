@@ -76,6 +76,7 @@ class AccountDetailStateTest {
     fun `a call cannot narrow a ledger another call replaced under it`() {
         val firstEntered = CountDownLatch(1)
         val releaseFirst = CountDownLatch(1)
+        val secondAboutToCall = CountDownLatch(1)
         val secondEntered = CountDownLatch(1)
         val calls = AtomicInteger(0)
         val state = AccountDetailState {
@@ -99,10 +100,20 @@ class AccountDetailStateTest {
         try {
             assertTrue("the first read never started", firstEntered.await(10, TimeUnit.SECONDS))
             val newer = thread {
+                // Signalled immediately before the call, so the window below is opened when the
+                // second call is about to happen rather than when the test hopes it will.
+                secondAboutToCall.countDown()
                 walletView.set(
                     state.apply("acc-wallet", 0, HistoryPeriod.THIS_MONTH, RowFilter.ALL, "", today),
                 )
             }
+            // The second thread is about to call apply; without this handshake the no-entry
+            // window below could pass because the thread was never scheduled, which would let
+            // this test pass on exactly the code it exists to catch.
+            assertTrue(
+                "the second call never started",
+                secondAboutToCall.await(10, TimeUnit.SECONDS),
+            )
             // A call that can read the ledger while an older one is inside it can also be given
             // that older call's ledger to narrow.
             //
