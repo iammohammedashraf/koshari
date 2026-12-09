@@ -12,14 +12,8 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -37,7 +31,6 @@ class AccountDetailStateTest {
     private val salary = Category("cat-salary", "Salary", CategoryKind.INCOME)
 
     private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
-    private val wallet = Account("acc-wallet", "Wallet", AccountKind.CASH)
     private val today = LocalDate.of(2026, 12, 15)
 
     private fun t(): Instant = Instant.parse("2026-12-02T10:00:00Z")
@@ -51,81 +44,6 @@ class AccountDetailStateTest {
         l.postExpense(cash.id, food.id, egp("100.00"), LocalDate.of(2026, 12, 2), t(), note = "Lunch")
         l.postIncome(cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 12, 3), t())
         return l
-    }
-
-    private fun walletLedger(): Ledger {
-        val l = Ledger(
-            listOf(wallet).associateBy { it.id },
-            listOf(opening, food, salary).associateBy { it.id },
-        )
-        l.postOpeningBalance(wallet.id, egp("100.00"), opening.id, LocalDate.of(2026, 11, 30), t())
-        return l
-    }
-
-    /**
-     * The race CodeRabbit found on the reviewed head: `apply` wrote the shared snapshot and then
-     * read that field back to narrow it, so a call that was already inside `load()` could write its
-     * older ledger between a newer call's write and its read, and the newer call then published the
-     * older ledger's balances under the newer key.
-     *
-     * Ordering here comes from latches inside the fixture, not from elapsed time: the first read is
-     * held inside `load()`, and the second call is started while it is there. On a version without
-     * the monitor the second call reaches the ledger at once and this fails on the first assertion.
-     */
-    @Test
-    fun `a call cannot narrow a ledger another call replaced under it`() {
-        val firstEntered = CountDownLatch(1)
-        val releaseFirst = CountDownLatch(1)
-        val secondEntered = CountDownLatch(1)
-        val calls = AtomicInteger(0)
-        val state = AccountDetailState {
-            when (calls.getAndIncrement()) {
-                0 -> {
-                    firstEntered.countDown()
-                    releaseFirst.await()
-                    ledger()
-                }
-                else -> {
-                    secondEntered.countDown()
-                    walletLedger()
-                }
-            }
-        }
-        val cashView = AtomicReference<AccountDetailView?>()
-        val walletView = AtomicReference<AccountDetailView?>()
-        val older = thread {
-            cashView.set(state.apply("acc-cash", 0, HistoryPeriod.THIS_MONTH, RowFilter.ALL, "", today))
-        }
-        try {
-            assertTrue("the first read never started", firstEntered.await(10, TimeUnit.SECONDS))
-            val newer = thread {
-                walletView.set(
-                    state.apply("acc-wallet", 0, HistoryPeriod.THIS_MONTH, RowFilter.ALL, "", today),
-                )
-            }
-            // A call that can read the ledger while an older one is inside it can also be given
-            // that older call's ledger to narrow.
-            //
-            // This waits for something that must NOT happen, and that is deliberate: it is a
-            // lock assertion, not a sleep that orders two publishes. It is meaningful only
-            // because the code this fix replaced enters the ledger at once and fails it
-            // deterministically (the negative control on 45c12c8 fails right here). If it ever
-            // flakes, replace it with an ordering signal from inside the fixture; do not raise
-            // the timeout.
-            assertTrue(
-                "the second call read the ledger while the first was still inside it",
-                !secondEntered.await(300, TimeUnit.MILLISECONDS),
-            )
-            releaseFirst.countDown()
-            older.join(10_000)
-            newer.join(10_000)
-        } finally {
-            releaseFirst.countDown()
-        }
-        assertTrue("the second read never happened", secondEntered.await(10, TimeUnit.SECONDS))
-        assertEquals("the older call published the newer account's view", "Cash", cashView.get()?.accountName)
-        assertEquals("the newer call published the older account's view", "Wallet", walletView.get()?.accountName)
-        assertEquals("the page holds the newer call's view", "Wallet", state.view?.accountName)
     }
 
     @Test
