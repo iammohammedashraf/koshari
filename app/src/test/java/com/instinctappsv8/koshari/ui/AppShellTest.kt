@@ -4,16 +4,35 @@ import android.content.Context
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.DeleteTransaction
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.ListTrash
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.TrashEntry
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.settings.PrefsSettingsStore
+import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,6 +81,153 @@ class AppShellTest {
             }
         }
         rule.waitForIdle()
+    }
+
+    /**
+     * D-048: the 90-day window is a rule about what the app keeps. A launch sweeps the expired trash
+     * whether or not anyone opens the Trash screen, so an entry past its window cannot sit in the
+     * store, and in a backup, for as long as the app is never taken to that screen.
+     */
+    @Test
+    fun an_expired_trash_entry_is_purged_at_launch() {
+        val repo = repo()
+        repo.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(repo)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
+        )
+        val spent = AddExpense(repo)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
+        // Deleted 91 days ago: one day past the window.
+        DeleteTransaction(repo)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
+        assertEquals(1, ListTrash(repo)().size)
+        // The ids, not only the count: two different events with the same net effect would satisfy a
+        // count, and the claim is that the purge leaves the original and its reversal exactly where
+        // they are.
+        val eventsBefore = repo.load().events.map { it.id }
+
+        val s = store(onboardingDone = true)
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    KoshariApp(
+                        repo = repo,
+                        defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
+                        settingsStore = s,
+                    )
+                }
+            }
+        }
+
+        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(repo)().isEmpty() }
+        // Only the trash entry went. The delete's reversal still stands, so the account reads what
+        // it read before the expense was ever posted, and the ledger still holds the same events.
+        assertEquals(emptyList<String>(), ListTrash(repo)().map { it.id })
+        assertEquals(Money.ofMajor("1000", Currency.EGP), repo.load().balanceOf(cash.id))
+        assertEquals(eventsBefore, repo.load().events.map { it.id })
+    }
+
+    /**
+     * A sweep that cannot finish must not take the app down: the entries stay where they are and the
+     * app still draws. The next start, or the Trash screen, sweeps again.
+     */
+    @Test
+    fun a_launch_sweep_that_fails_leaves_the_app_standing() {
+        val store = repo()
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
+        )
+        val spent = AddExpense(store)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
+        DeleteTransaction(store)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
+
+        // The failure is raised by the sweep's own first read. A throw from deleteTrashEntry would be
+        // swallowed inside PurgeExpiredTrash, which tolerates losing that race by design, so it would
+        // prove nothing about the launch wrapper. Only the first read fails, so the retry at the end
+        // runs against a store that answers.
+        val reads = AtomicInteger(0)
+        val repo = object : LedgerRepository by store {
+            override fun loadTrash(): List<TrashEntry> {
+                if (reads.getAndIncrement() == 0) throw IllegalStateException("storage is unavailable")
+                return store.loadTrash()
+            }
+        }
+
+        val s = store(onboardingDone = true)
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    KoshariApp(
+                        repo = repo,
+                        defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
+                        settingsStore = s,
+                    )
+                }
+            }
+        }
+
+        // The failing read was reached and awaited before the app was judged to be standing: remove
+        // the launch containment and this exception takes the composition down instead.
+        rule.waitUntil(timeoutMillis = 5_000) { reads.get() >= 1 }
+        rule.waitForIdle()
+
+        // The app drew, and the entry it could not purge is still there for the next attempt.
+        rule.onNodeWithText(ctx.getString(R.string.nav_statements)).assertExists()
+        assertEquals(1, ListTrash(store)().size)
+
+        // The next sweep is the one the Trash screen runs on open, against a store that now answers.
+        rule.onNode(hasText(ctx.getString(R.string.nav_accounts)) and isSelectable()).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.settings_open)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.trash_open)).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(store)().isEmpty() }
+        rule.onNodeWithText(ctx.getString(R.string.trash_empty)).assertExists()
+    }
+
+    /**
+     * D-048: a restored ledger is a different store and arrives with its own trash rows. Adopting it
+     * must sweep it, or an entry already past its window comes back with the backup and can be
+     * copied into the next export before anything else runs.
+     */
+    @Test
+    fun a_replacement_ledger_is_swept_when_it_is_adopted() {
+        val restored = repo()
+        restored.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(restored)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
+        )
+        val spent = AddExpense(restored)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
+        DeleteTransaction(restored)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
+        assertEquals(1, ListTrash(restored)().size)
+
+        // The app starts on one ledger, then a restore replaces the store under it, which is what
+        // MainActivity does when the database file is swapped.
+        val adopted = mutableStateOf<LedgerRepository>(repo())
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    PurgeExpiredTrashOnLaunch(adopted.value)
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        adopted.value = restored
+        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(restored)().isEmpty() }
     }
 
     @Test

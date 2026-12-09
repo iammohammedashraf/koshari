@@ -50,6 +50,7 @@ fun SettingsScreen(
     onClose: () -> Unit,
     onLanguageChanged: () -> Unit = {},
     onOpenBackup: (() -> Unit)? = null,
+    onOpenTrash: (() -> Unit)? = null,
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -73,6 +74,14 @@ fun SettingsScreen(
         if (onOpenBackup != null) {
             Button(onClick = onOpenBackup, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.backup_open))
+            }
+        }
+
+        // D-048 (F-026): the persistent trash, the route that survives after the snackbar undo has
+        // gone. Reached from settings so no new tab is added.
+        if (onOpenTrash != null) {
+            Button(onClick = onOpenTrash, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.trash_open))
             }
         }
 

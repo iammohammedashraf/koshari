@@ -363,4 +363,26 @@
     <string name="detail_filter_adjustments">Adjustments</string>
     <string name="detail_no_matches">Nothing matches</string>
     <string name="detail_showing_of">Showing %1$d of %2$d</string>
+    <string name="trash_open">Trash</string>
+    <string name="trash_title">Trash</string>
+    <string name="trash_close">Close</string>
+    <string name="trash_explainer">A deleted transaction stays here for 90 days and can be restored until its purge date. The original ledger entries are never removed.</string>
+    <string name="trash_empty">The trash is empty.</string>
+    <string name="trash_deleted_on">Deleted %1$s</string>
+    <string name="trash_purge_on">Purge date %1$s</string>
+    <string name="trash_restore">Restore</string>
+    <string name="trash_purge">Delete forever</string>
+    <string name="trash_load_failed">The trash could not be read.</string>
+    <string name="trash_action_failed">That could not be done. The entry is still in the trash.</string>
+    <string name="trash_kind_opening">Opening balance</string>
+    <string name="trash_kind_expense">Expense</string>
+    <string name="trash_kind_income">Income</string>
+    <string name="trash_kind_transfer">Transfer</string>
+    <string name="trash_kind_transfer_fee">Transfer fee</string>
+    <string name="trash_kind_adjustment">Adjustment</string>
+    <string name="detail_delete">Delete</string>
+    <string name="detail_deleted">Deleted. You can undo this.</string>
+    <string name="detail_undo">Undo</string>
+    <string name="detail_delete_failed">That transaction could not be deleted.</string>
+    <string name="detail_restore_failed">That transaction could not be restored. It is still in the trash.</string>
 </resources>

@@ -1,7 +1,9 @@
 package com.instinctappsv8.koshari.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,6 +13,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,13 +40,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.DeleteTransaction
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.RestoreTrashEntry
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.domain.LinkedItem
 import com.instinctappsv8.koshari.domain.ListLinkedItems
+import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -106,17 +119,31 @@ fun AccountDetailScreen(
     // an empty list here would tell the user there is nothing attached when the read never
     // answered. The history path already makes this distinction with `failed`.
     var linkedFailed by remember { mutableStateOf(false) }
+    // D-048 (F-026): the snackbar undo is a shortcut into the same restore the Trash screen calls.
+    // The entry lives in the trash either way, so losing the snackbar loses the shortcut, not the
+    // way back.
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val deletedMessage = stringResource(R.string.detail_deleted)
+    val undoLabel = stringResource(R.string.detail_undo)
+    val deleteFailedMessage = stringResource(R.string.detail_delete_failed)
+    val restoreFailedMessage = stringResource(R.string.detail_restore_failed)
+    // Bumped after a delete or a restore so the page re-reads what it is showing.
+    var trashVersion by remember { mutableStateOf(0) }
 
     // The ledger is read when the account or the refresh key changes; a period, a filter or a
     // keystroke narrows the snapshot already in hand instead of restoring the whole ledger again.
-    val state = remember(repo) { AccountDetailState { repo.load() } }
+    // Keyed on the trash version too: AccountDetailState only reloads when the account or the
+    // refresh key changes, so a delete that bumped the version would otherwise re-read the same
+    // cached ledger and keep drawing the row it just deleted.
+    val state = remember(repo, refreshKey, trashVersion) { AccountDetailState { repo.load() } }
 
     // Both reads answer into one snapshot, published together. The list is built once, from what
     // the page holds, instead of having its items changed under a measure pass that is already
     // running: that is the state issue 217 failed in. The linked read is only repeated when the
     // account or the refresh key changes, so a keystroke narrows the snapshot without reading
     // again.
-    LaunchedEffect(accountId, choice, filter, query, refreshKey) {
+    LaunchedEffect(accountId, choice, filter, query, refreshKey, trashVersion) {
         val snapshotKey = accountId + "#" + refreshKey
         val newKey = publishedKey != snapshotKey
         if (newKey) {
@@ -172,6 +199,45 @@ fun AccountDetailScreen(
         }
     }
 
+    // D-048 (F-026): delete is a compensating reversal; the undo is the same restore the Trash
+    // screen offers. A refused delete or restore is reported in the snackbar rather than swallowed,
+    // and the page re-reads either way so it cannot show a row that is no longer there.
+    fun deleteRow(eventId: String) {
+        scope.launch {
+            val entry = try {
+                // One instant, and the app's own Cairo date for it: the reversal has to land on
+                // the day the person sees, not on whatever day the device's zone says it is.
+                val at = Instant.now()
+                withContext(Dispatchers.IO) {
+                    DeleteTransaction(repo)(eventId, localDate(at), at)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snackbar.showSnackbar(deleteFailedMessage)
+                return@launch
+            }
+            trashVersion++
+            val answer = snackbar.showSnackbar(
+                message = deletedMessage,
+                actionLabel = undoLabel,
+                // Long rather than indefinite: an indefinite bar holds the queue, so a second
+                // delete's own Undo and its failure messages would never surface.
+                duration = SnackbarDuration.Long,
+            )
+            if (answer == SnackbarResult.ActionPerformed) {
+                try {
+                    withContext(Dispatchers.IO) { RestoreTrashEntry(repo)(entry.id, Instant.now()) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    snackbar.showSnackbar(restoreFailedMessage)
+                }
+                trashVersion++
+            }
+        }
+    }
+
     val current = view
     val drawnRows = (current?.detailList as? DetailList.Rows)?.rows?.size ?: 0
     val page = Modifier.fillMaxWidth().padding(16.dp)
@@ -188,6 +254,7 @@ fun AccountDetailScreen(
         Column(modifier = page) { PageTitle(current?.accountName, onClose) }
         return
     }
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = page.testTag(AccountDetailTags.historyList(drawnRows)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -373,10 +440,18 @@ fun AccountDetailScreen(
                 list.rows,
                 key = { _, row -> "row:" + row.eventId },
             ) { index, row ->
-                HistoryLine(row, modifier = Modifier.testTag(AccountDetailTags.historyRow(index)))
+                HistoryLine(
+                    row,
+                    modifier = Modifier.testTag(AccountDetailTags.historyRow(index)),
+                    // A reversal is not deletable and a row that is already reversed has been
+                    // deleted, so neither offers the action that would only be refused.
+                    onDelete = if (row.isReversal || row.reversed) null else ({ deleteRow(row.eventId) }),
+                )
                 HorizontalDivider()
             }
         }
+    }
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -393,7 +468,7 @@ private fun PageTitle(name: String?, onClose: () -> Unit) {
 }
 
 @Composable
-private fun HistoryLine(row: HistoryRow, modifier: Modifier = Modifier) {
+private fun HistoryLine(row: HistoryRow, modifier: Modifier = Modifier, onDelete: (() -> Unit)? = null) {
     val locale = LocalConfiguration.current.locales[0]
     val dateText = remember(locale, row.date) {
         row.date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag(locale.toLanguageTag())))
@@ -419,6 +494,9 @@ private fun HistoryLine(row: HistoryRow, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.End,
         )
+        if (onDelete != null) {
+            TextButton(onClick = onDelete) { Text(stringResource(R.string.detail_delete)) }
+        }
     }
 }
 

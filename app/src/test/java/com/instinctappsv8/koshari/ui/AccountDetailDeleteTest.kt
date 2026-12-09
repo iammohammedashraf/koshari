@@ -1,0 +1,141 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.ListTrash
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * D-048 (F-026): delete from the transaction list, and the snackbar undo that is the shortcut into
+ * the same restore the Trash screen offers.
+ *
+ * The domain tests prove what a delete and a restore do to the ledger. This proves the screen's own
+ * claim: that deleting the seeded expense takes that event out of the balance and puts it in the
+ * trash, that the row stops offering the action, and that Undo puts the same event back and returns
+ * the balance to what it was.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class AccountDetailDeleteTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val ctx = RuntimeEnvironment.getApplication()
+    private val today: LocalDate = LocalDate.now()
+    private val t: Instant = Instant.parse("2027-01-15T09:00:00Z")
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private class Seeded(val store: LedgerStore, val accountId: String, val expenseId: String)
+
+    private fun seeded(): Seeded {
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        // The opening balance is dated in a previous month, so the month the page opens on holds
+        // one deletable row and the row this test deletes is that row, named by its own id.
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("1000"), "o", today.minusMonths(1),
+            Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val expense = AddExpense(store)(cash.id, "f", egp("250"), today, t, null)
+        return Seeded(store, cash.id, expense.id)
+    }
+
+    // The stored balance, not a period view of it: the assertion is about what the delete did to
+    // the ledger, so it must not depend on which calendar period the test happens to run in.
+    private fun balance(store: LedgerStore, accountId: String): Money =
+        store.load().balanceOf(accountId)
+
+    /** How many history rows the page says it drew, read from the tag the scroller carries. */
+    private fun drawnRows(): Int =
+        rule.onAllNodes(
+            SemanticsMatcher("a history scroller") { node ->
+                node.config.getOrNull(SemanticsProperties.TestTag)
+                    ?.startsWith(AccountDetailTags.historyPrefix) == true
+            },
+        ).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag)?.substringAfterLast(':')?.toIntOrNull() }
+            .maxOrNull() ?: 0
+
+    @Test
+    fun deleting_a_row_trashes_it_and_the_snackbar_undo_restores_it() {
+        val (store, accountId, expenseId) = seeded().let { Triple(it.store, it.accountId, it.expenseId) }
+        assertEquals(egp("750"), balance(store, accountId))
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = store, accountId = accountId)
+                }
+            }
+        }
+        val deleteLabel = ctx.getString(R.string.detail_delete)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
+        }
+
+        rule.onAllNodesWithText(deleteLabel)[0].performClick()
+
+        // The event itself is what moves: it leaves the balance and lands in the trash.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_deleted)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val trashed = ListTrash(store)()
+        assertEquals(1, trashed.size)
+        assertEquals(listOf(expenseId), trashed.single().events.map { it.id })
+        assertEquals(egp("1000"), balance(store, accountId))
+        // And the row it came from no longer offers the action that would only be refused.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isEmpty()
+        }
+        val rowsAfterDelete = drawnRows()
+        assertTrue("the page drew no history after the delete", rowsAfterDelete > 0)
+
+        rule.onNodeWithText(ctx.getString(R.string.detail_undo)).performClick()
+
+        // Undo goes through the same restore the trash screen uses: the entry is gone and the same
+        // expense counts again.
+        rule.waitUntil(timeoutMillis = 10_000) { ListTrash(store)().isEmpty() }
+        assertEquals(egp("750"), balance(store, accountId))
+        // The page re-read the ledger and the history grew by the restored copy: the undo is not
+        // only a change in storage, it is a row on the screen again.
+        rule.waitUntil(timeoutMillis = 15_000) { drawnRows() > rowsAfterDelete }
+    }
+}
