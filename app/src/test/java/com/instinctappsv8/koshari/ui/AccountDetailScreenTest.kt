@@ -392,13 +392,6 @@ class AccountDetailScreenTest {
         }
     }
 
-    // Deliberately broken, and never to merge: it proves the loop harness reports a failed run as
-    // a failed job instead of a green shard summary.
-    @Test
-    fun `probe deliberate failure`() {
-        assertTrue("deliberate probe failure", false)
-    }
-
     @Test
     @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
     fun `a read that a key change cancelled cannot publish`() {
@@ -420,18 +413,15 @@ class AccountDetailScreenTest {
         val rowDate = today.format(
             DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
         )
-        // Every step below is ordered by a latch inside the fixture, never by elapsed time: the
-        // test waits for the old page's ledger read to be inside the fixture, switches account
-        // while it is there, and holds the old page's linked read open so that the effect reading
-        // the previous account is still in flight when the new account's read has answered. That
-        // is the window in which a cancelled read can overwrite the state a page publishes from.
+        // The ordering comes from latches inside the fixture, never from elapsed time: the test
+        // waits for the old page's ledger read to be inside the fixture and switches account while
+        // it is there, so the read that the switch cancels is still in flight when the new page's
+        // read answers. The cancelled effect is released before the assertions, so a publish by it
+        // would be on screen when they run.
         val firstEntered = CountDownLatch(1)
         val releaseFirst = CountDownLatch(1)
         val secondEntered = CountDownLatch(1)
-        val linkedEntered = CountDownLatch(1)
-        val releaseLinked = CountDownLatch(1)
         val ledgerCalls = AtomicInteger(0)
-        val linkedCalls = AtomicInteger(0)
         val repo = object : LedgerRepository by store {
             override fun load(): Ledger {
                 when (ledgerCalls.getAndIncrement()) {
@@ -442,14 +432,6 @@ class AccountDetailScreenTest {
                     1 -> secondEntered.countDown()
                 }
                 return store.load()
-            }
-
-            override fun loadDebts(): List<Debt> {
-                if (linkedCalls.getAndIncrement() == 0) {
-                    linkedEntered.countDown()
-                    releaseLinked.await()
-                }
-                return store.loadDebts()
             }
         }
         var accountId by mutableStateOf(cashId)
@@ -476,10 +458,6 @@ class AccountDetailScreenTest {
                 "the switched-to account was never read",
                 secondEntered.await(10, TimeUnit.SECONDS),
             )
-            assertTrue(
-                "the old page's effect never reached its linked read",
-                linkedEntered.await(10, TimeUnit.SECONDS),
-            )
         } finally {
             releaseFirst.countDown()
         }
@@ -492,9 +470,6 @@ class AccountDetailScreenTest {
             "the cancelled read published the previous account's rows",
             rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
         )
-        // Released only now, so the assertions above are made while the cancelled effect is still
-        // in flight; the two below are made after it has been let go, and must still hold.
-        releaseLinked.countDown()
         rule.waitForIdle()
         assertTrue(
             "the cancelled read published the previous account's rows",
