@@ -12,7 +12,19 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.DeleteTransaction
+import com.instinctappsv8.koshari.domain.ListTrash
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.settings.PrefsSettingsStore
+import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,6 +74,47 @@ class AppShellTest {
             }
         }
         rule.waitForIdle()
+    }
+
+    /**
+     * D-048: the 90-day window is a rule about what the app keeps. A launch sweeps the expired trash
+     * whether or not anyone opens the Trash screen, so an entry past its window cannot sit in the
+     * store, and in a backup, for as long as the app is never taken to that screen.
+     */
+    @Test
+    fun an_expired_trash_entry_is_purged_at_launch() {
+        val repo = repo()
+        repo.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(repo)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
+        )
+        val spent = AddExpense(repo)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now())
+        // Deleted 91 days ago: one day past the window.
+        DeleteTransaction(repo)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
+        assertEquals(1, ListTrash(repo)().size)
+
+        val s = store(onboardingDone = true)
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    KoshariApp(
+                        repo = repo,
+                        defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
+                        settingsStore = s,
+                    )
+                }
+            }
+        }
+
+        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(repo)().isEmpty() }
+        // Only the trash entry went: the delete's reversal still stands in the trail.
+        assertEquals(emptyList<String>(), ListTrash(repo)().map { it.id })
     }
 
     @Test

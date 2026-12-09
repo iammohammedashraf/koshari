@@ -664,8 +664,15 @@ object TrashRetention {
 class PurgeExpiredTrash(private val repo: LedgerRepository) {
     operator fun invoke(now: Instant): List<String> {
         val expired = ListTrash(repo)().filter { !TrashRetention.purgeAt(it.deletedAt).isAfter(now) }
-        expired.forEach { PurgeTrashEntry(repo)(it.id) }
-        return expired.map { it.id }
+        val purged = mutableListOf<String>()
+        expired.forEach { entry ->
+            // Two sweeps can run at once, at launch and from the Trash screen. Whichever gets there
+            // second finds the row already gone; that is the work being done, not a failure, and it
+            // must not abort the rest of the sweep.
+            val gone = runCatching { PurgeTrashEntry(repo)(entry.id) }
+            if (gone.isSuccess || repo.loadTrash().none { it.id == entry.id }) purged += entry.id
+        }
+        return purged
     }
 }
 

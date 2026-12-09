@@ -893,6 +893,32 @@ class TrashUseCasesTest {
     }
 
     @Test
+    fun `a sweep tolerates an entry another sweep already removed`() {
+        val (repo, _) = seededRepo()
+        val first = AddTransfer(repo)(cash.id, bank.id, egp(100), d1, now.minusSeconds(50)).single()
+        val second = AddTransfer(repo)(cash.id, bank.id, egp(200), d1, now.minusSeconds(40)).single()
+        val old = DeleteTransaction(repo)(first.id, d1, now.minusSeconds(30))
+        val recent = DeleteTransaction(repo)(second.id, d1, now.minusSeconds(20))
+        val past = now.plus(91, ChronoUnit.DAYS)
+
+        // The launch sweep and the Trash screen can run at the same time. This double is the loser
+        // of that race: the row it was about to remove is already gone, and its own removal throws.
+        val racing = object : LedgerRepository by repo {
+            override fun deleteTrashEntry(trashId: String) {
+                if (trashId == old.id) {
+                    repo.deleteTrashEntry(trashId)
+                    throw IllegalStateException("already removed by the other sweep")
+                }
+                repo.deleteTrashEntry(trashId)
+            }
+        }
+
+        // The work is done, so the sweep reports it and carries on to the next expired entry.
+        assertEquals(listOf(old.id, recent.id), PurgeExpiredTrash(racing)(past))
+        assertEquals(emptyList(), racing.loadTrash())
+    }
+
+    @Test
     fun `an entry is restorable on the last day of its window`() {
         val (repo, posted) = seededRepo()
         val entry = DeleteTransaction(repo)(posted.first().id, d1, now)

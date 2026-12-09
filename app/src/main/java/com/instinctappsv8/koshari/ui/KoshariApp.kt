@@ -77,7 +77,9 @@ fun KoshariApp(
     // screen draws. Purged at every start as well, so an entry past its window cannot sit in the
     // store, or in a backup of it, for as long as nobody happens to open the trash.
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) }
+        // Nothing on this path may take the app down: a sweep that cannot finish leaves the entries
+        // where they are, and the next start, or the Trash screen, sweeps again.
+        runCatching { withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) } }
     }
 
     // D-037: the default category set, seeded after onboarding finishes so the names are in the
