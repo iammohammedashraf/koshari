@@ -978,12 +978,19 @@ class BackupService(private val context: Context) {
             // read a state the undo would not put back.
             val keptLog = File(previousFile.path + "-wal")
             if (keptLog.isFile) keptLog.copyTo(File(scratch.path + "-wal"), overwrite = true)
-            openKoshariDatabase(context, scratchName).use { probe ->
-                probe.openHelper.writableDatabase.query("SELECT count(*) FROM account").use { rows ->
-                    if (!rows.moveToFirst()) return false
-                }
+            // The database handle is closed explicitly, as every other handle in this file is:
+            // Room's database is not a Closeable receiver for Kotlin's use here, and the cursor's
+            // own use is the one that is.
+            val probe = openKoshariDatabase(context, scratchName)
+            val opened: Boolean
+            try {
+                opened = probe.openHelper.writableDatabase
+                    .query("SELECT count(*) FROM account")
+                    .use { rows -> rows.moveToFirst() }
+            } finally {
+                probe.close()
             }
-            return true
+            return opened
         } finally {
             for (suffix in listOf("", "-wal", "-shm", "-journal")) File(scratch.path + suffix).delete()
         }
