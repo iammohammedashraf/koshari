@@ -142,4 +142,28 @@ class AccountExclusionPersistenceTest {
         assertEquals("Savings", store.load().accounts.getValue(id).name, "the first write stands")
         assertTrue(store.load().accounts.getValue(id).excluded)
     }
+
+    /**
+     * A retry that changes the opening balance. The first submission posted 100; the retry says
+     * zero and every account field matches, so comparing fields alone would report success on a
+     * balance the ledger does not hold. The opening posting is compared too, and the retry is
+     * refused with the posting left in place.
+     */
+    @Test
+    fun a_retry_that_changes_the_opening_balance_is_refused() {
+        val db = newDb()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val day = LocalDate.of(2026, 12, 1)
+        val id = newId()
+        AddAccount(store)("Savings", AccountKind.SAVINGS, egp("100"), "o", day, t, accountId = id)
+
+        assertFailsWith<DraftAlreadySavedException> {
+            AddAccount(store)("Savings", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
+        }
+
+        assertEquals(egp("100"), store.load().balanceOf(id), "the opening posting must stand")
+        assertEquals(1, db.eventDao().count())
+    }
 }

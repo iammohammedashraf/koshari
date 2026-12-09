@@ -189,12 +189,17 @@ class AddAccount(private val repo: LedgerRepository) {
             // that is already there is either this same draft arriving twice, or a form restored
             // with this id and then edited; only here is the ledger read, to answer which it is.
             if (repo.insertAccountIfAbsent(account)) return account
-            val stored = repo.load().accounts[accountId]
+            val loaded = repo.load()
+            val stored = loaded.accounts[accountId]
                 ?: throw IllegalStateException(
                     "account $accountId was reported present but is not in the ledger",
                 )
             // Unchanged, it is the same draft arriving twice and is answered with what it wrote.
-            if (sameAccountFields(stored, account)) return stored
+            // The comparison is the same one the opening-balance path uses, so the posted opening
+            // balance counts: a first submission that posted 100 and a retry that says zero are not
+            // the same draft, and reporting success would close the form on a balance the ledger
+            // does not hold.
+            if (sameDraft(stored, loaded, account, openingAmount)) return stored
             // Changed, there is nothing here that can write the edit: the row, its balance and its
             // flags belong to the first submission. Reporting success would close the form on
             // values the ledger does not hold, so it is refused and the screen says the account
