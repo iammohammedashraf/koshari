@@ -363,4 +363,20 @@
     <string name="detail_filter_adjustments">التسويات</string>
     <string name="detail_no_matches">لا يوجد ما يطابق البحث</string>
     <string name="detail_showing_of">عرض %1$d من %2$d</string>
+    <string name="trash_open">المهملات</string>
+    <string name="trash_title">المهملات</string>
+    <string name="trash_close">إغلاق</string>
+    <string name="trash_explainer">المعاملة المحذوفة تبقى هنا ٩٠ يومًا، ويمكن استعادتها حتى تاريخ الحذف النهائي. القيود الأصلية في السجل لا تُحذف أبدًا.</string>
+    <string name="trash_empty">المهملات فارغة.</string>
+    <string name="trash_deleted_on">حُذفت في %1$s</string>
+    <string name="trash_purge_on">تاريخ الحذف النهائي %1$s</string>
+    <string name="trash_restore">استعادة</string>
+    <string name="trash_purge">حذف نهائي</string>
+    <string name="trash_load_failed">تعذّرت قراءة المهملات.</string>
+    <string name="trash_action_failed">لم يتم تنفيذ الإجراء. العنصر ما زال في المهملات.</string>
+    <string name="trash_kind_expense">مصروف</string>
+    <string name="trash_kind_income">دخل</string>
+    <string name="trash_kind_transfer">تحويل</string>
+    <string name="trash_kind_transfer_fee">رسوم تحويل</string>
+    <string name="trash_kind_adjustment">تسوية</string>
 </resources>

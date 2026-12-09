@@ -16,6 +16,7 @@ import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.IssuedStatement
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -869,6 +870,41 @@ class TrashUseCasesTest {
         val older = DeleteTransaction(repo)(first.id, d1, now.minusSeconds(30))
         val newer = DeleteTransaction(repo)(second.id, d1, now)
         assertEquals(listOf(newer.id, older.id), ListTrash(repo)().map { it.id })
+    }
+
+    @Test
+    fun `the trash keeps an entry for 90 days and purges it on the purge date`() {
+        val (repo, posted) = seededRepo()
+        val entry = DeleteTransaction(repo)(posted.first().id, d1, now)
+        val deletedAt = entry.deletedAt
+
+        assertEquals(deletedAt.plus(90, ChronoUnit.DAYS), TrashRetention.purgeAt(deletedAt))
+
+        // A day short of the window nothing is purged, and the entry is still restorable.
+        assertEquals(emptyList(), PurgeExpiredTrash(repo)(deletedAt.plus(89, ChronoUnit.DAYS)))
+        assertEquals(listOf(entry), repo.loadTrash())
+
+        // On the purge date the entry goes, and the trail is exactly as long as it was.
+        val events = repo.eventCount()
+        assertEquals(listOf(entry.id), PurgeExpiredTrash(repo)(deletedAt.plus(90, ChronoUnit.DAYS)))
+        assertEquals(emptyList(), repo.loadTrash())
+        assertEquals(events, repo.eventCount())
+        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+    }
+
+    @Test
+    fun `purging the expired entries leaves the ones still inside the window`() {
+        val (repo, _) = seededRepo()
+        val first = AddTransfer(repo)(cash.id, bank.id, egp(100), d1, now.minusSeconds(50)).single()
+        val second = AddTransfer(repo)(cash.id, bank.id, egp(200), d1, now.minusSeconds(40)).single()
+        val old = DeleteTransaction(repo)(first.id, d1, now.minusSeconds(30))
+        val recent = DeleteTransaction(repo)(second.id, d1, now)
+
+        assertEquals(
+            listOf(old.id),
+            PurgeExpiredTrash(repo)(old.deletedAt.plus(90, ChronoUnit.DAYS)),
+        )
+        assertEquals(listOf(recent.id), ListTrash(repo)().map { it.id })
     }
 
     @Test

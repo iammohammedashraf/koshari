@@ -26,6 +26,7 @@ import com.instinctappsv8.koshari.plans.CardCycle
 import com.instinctappsv8.koshari.plans.CardStatement
 import com.instinctappsv8.koshari.plans.CardStatements
 import com.instinctappsv8.koshari.plans.IssuedStatement
+import java.time.temporal.ChronoUnit
 import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -638,6 +639,34 @@ class PurgeTrashEntry(private val repo: LedgerRepository) {
 /** The trash, newest delete first, for the trash screen. */
 class ListTrash(private val repo: LedgerRepository) {
     operator fun invoke(): List<TrashEntry> = repo.loadTrash().sortedByDescending { it.deletedAt }
+}
+
+/**
+ * D-048 (F-026): the v1.0 trash window. An entry deleted at T can be restored until T plus 90 days
+ * and is purged once that moment has passed; the window is fixed and has no setting.
+ *
+ * The window covers recoverability metadata only. What the purge removes is the trash entry and its
+ * event references; the reversed originals stay in the append-only trail for good (P-02, P-18).
+ */
+object TrashRetention {
+    const val DAYS: Long = 90
+
+    /** The moment from which [deletedAt]'s entry may be purged: the purge date the trash screen shows. */
+    fun purgeAt(deletedAt: Instant): Instant = deletedAt.plus(DAYS, ChronoUnit.DAYS)
+}
+
+/**
+ * D-048 (F-026): purges every trash entry whose purge date has been reached, and nothing else.
+ *
+ * An entry is purged at exactly its purge date rather than a moment after it, so the date the screen
+ * shows is the date it stops being restorable. Returns the ids it purged, in trash order.
+ */
+class PurgeExpiredTrash(private val repo: LedgerRepository) {
+    operator fun invoke(now: Instant): List<String> {
+        val expired = ListTrash(repo)().filter { !TrashRetention.purgeAt(it.deletedAt).isAfter(now) }
+        expired.forEach { PurgeTrashEntry(repo)(it.id) }
+        return expired.map { it.id }
+    }
 }
 
 /**

@@ -51,6 +51,7 @@ fun KoshariApp(
     var showInsights by remember { mutableStateOf(false) }
     var showEntry by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
+    var showTrash by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var showReconcile by remember { mutableStateOf(false) }
     var showPeople by remember { mutableStateOf(false) }
@@ -173,6 +174,14 @@ fun KoshariApp(
         return
     }
 
+    if (showTrash) {
+        TrashScreen(
+            repo = repo,
+            onClose = { showTrash = false },
+        )
+        return
+    }
+
     if (showSettings) {
         SettingsScreen(
             settingsStore = settingsStore,
@@ -183,6 +192,7 @@ fun KoshariApp(
             } else {
                 null
             },
+            onOpenTrash = { showTrash = true },
         )
         return
     }
