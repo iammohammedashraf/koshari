@@ -1093,7 +1093,7 @@ An inspected or reproduced defect is not the same as a passing build, regression
 
 **F2 — GitHub application permissions.** Refresh the installed-app and OAuth permission inventory. Assess each existing integration against its actual purpose and least-privilege needs. This is an evidence and assessment task, not permission to change grants, add accounts/providers or alter repository configuration.
 
-**F3 — Append-only governance check.** The report reproduced a weakness in the documentation integrity check: deleting certain bullet lines can escape detection. The self-test does not cover that case, and the operational decision log is missing from the checked-file list. Prioritize this finding. Add regression coverage for deletion cases and include the operational decision log in the appropriate integrity checks. Preserve append-only semantics; corrections must be explicit new records, not silent edits.
+**F3 — Append-only governance check.** The report reproduced a defect in the 6 December snapshot it inspected: the deletion check missed certain removed bullet lines, the self-test did not exercise that case, and `docs/operational-decisions.md` was absent from the checked-file list. This is a historical finding, not a description of current `main`. The current `ci/docs-check.sh` passes `decisions.md`, `docs/inbox/director.md` and `docs/operational-decisions.md` through `ci/check-append-only.py`; the current `ci/docs-base-selftest.sh` contains expected-failure cases for deleting a bullet from both `decisions.md` and `docs/operational-decisions.md` (cases 9a and 9c). Preserve append-only semantics; corrections remain explicit new records, not silent edits. The report predates these changes and did not assess the current script or its CI result.
 
 **F7 — Backup and restore safety.** The report identified defects on `main`. PR #112 commit 1 appears to address several, but the remaining three commits were not inspected and the complete implementation was not device-verified. Keep acceptance partial until the complete final PR head is inspected, required checks pass and relevant device-level recovery behavior is tested. Do not claim safe restore based solely on the partial inspection.
 
@@ -1105,7 +1105,7 @@ An inspected or reproduced defect is not the same as a passing build, regression
 
 **F8 — Documentation integrity.** Restore missing Phase 0 documentation to `main` where appropriate, extend path/content checks, and reconcile README and feature-map claims with approved documents and actual implementation. Do not rewrite historical decisions.
 
-**F9 — Build and CI hygiene.** Address evidence-backed workflow hygiene, including wrapper handling, action SHA pinning, concurrency and workflow permissions. Do not introduce paid tools or dependencies. Workflow-file or repository-setting changes remain subject to the established Owner approval boundary.
+**F9 — Build and CI hygiene.** Address evidence-backed workflow hygiene, including wrapper handling, action SHA pinning, concurrency and workflow permissions; do not introduce paid tools or dependencies. Workflow-file and governance-file changes that satisfy all six D-042 conditions may proceed autonomously without a separate Owner click. Do not remove, weaken, bypass or skip a required check or governance verification; required checks and the exact-head verdict remain mandatory, and governance changes still require Instinct's explicit pre-merge decision recorded in the append-only log. Any proposed change to the required-check set, branch protection or ruleset remains an Owner decision and must return to the Owner before any repository action.
 
 **F10 — Ledger performance.** Run the prescribed synthetic benchmark before considering architectural changes. A performance concern without measurement is not grounds for redesign. Record the actual environment, dataset, method and results.
 
@@ -1146,11 +1146,11 @@ Instinct should proceed autonomously with routine evidence collection, documenta
 
 ### Current status and next actions
 
-1. **PR #153:** Apply only the two Entry 037 wording corrections on its existing branch. Recheck the current head, required checks and exact-head verdict before merge consideration.
+1. **PR #153 / Entry 037:** Complete. Both approved wording replacements were applied, and PR #153 merged on 7 December 2026 at merge commit `5ff700d829a1a95ed4f3dc382944abd6cd76ff67`. The corrected Entry 037 is on `main`; D-043 records the merge. No further PR #153 action is pending.
 2. **D-041:** Retain the existing agent-facing transcription and provenance note. No decision-log amendment is made by this entry.
 3. **Gemini credential:** Proceed only within the narrowly relayed free-tier, API-restricted, no-billing authorization. Do not expose the secret.
 4. **CodeRabbit:** Treat the Owner's trial/free-tier equivalence observation as a planning input. Verify continued free PR-review access, limits, no paid conversion and current permissions. Keep it advisory and bounded; no autofix if existing permissions cannot enforce the approved boundary.
-5. **F3:** Prioritize the append-only governance-check regression gap.
+5. **F3:** The original report finding is historical. The current main-branch check and deleted-bullet self-test coverage are described above; no further F3 implementation action from this report is pending. This entry does not claim that the standalone self-test was run during this review.
 6. **F7 / PR #112:** Complete full-head review and device-level recovery acceptance before describing the work as complete.
 7. **F1, F5, F6 and F11:** Keep enforcement, financial-policy and security questions visible and within their established approval gates.
 8. **F10:** Measure before considering architecture changes.
@@ -1162,13 +1162,20 @@ This entry discusses agent permissions, reviewer roles and governance controls. 
 
 ### References opened
 
-- [Entry 037 PR #153](https://github.com/iammohammedashraf/koshari/pull/153) — open PR; its branch and comments were opened. The head SHA cited in D-041 is historical and must be refreshed before action.
+- [Entry 037 PR #153](https://github.com/iammohammedashraf/koshari/pull/153) — merged on 7 December 2026 at merge commit `5ff700d829a1a95ed4f3dc382944abd6cd76ff67`; the corrected Entry 037 is present on `main` at `docs/inbox/director.md:989` and `:997`. D-043 in `decisions.md` records the merge.
 - [D-041 PR #154](https://github.com/iammohammedashraf/koshari/pull/154) — merged transcription of the six workstreams.
 - [Project Control Room issue #3](https://github.com/iammohammedashraf/koshari/issues/3) — project hierarchy and review-process record.
 - [`decisions.md`](https://github.com/iammohammedashraf/koshari/blob/main/decisions.md) — append-only decision log; D-040 and D-041 were inspected on `main`.
-- [Entry 037 branch](https://github.com/iammohammedashraf/koshari/tree/director/entry-037-owner-approved-directions) — originating entry branch.
+- [Entry 037 branch](https://github.com/iammohammedashraf/koshari/tree/director/entry-037-owner-approved-directions) — originating branch for PR #153, now merged to `main`.
 
 The independent-review findings summarized above derive from the *Koshari Independent Review Consolidated Report* dated 6 December 2026. Its stated inspection limitations are retained in this disposition.
+
+### Consolidated report source locator
+
+- **Project Library record:** `libfile_7e0932a111e88191a498114efc8226d3` — `Koshari_Independent_Review_Consolidated.pdf`, a 13-page report dated 6 December 2026.
+- **File identity:** SHA-256 `eda62950ff7ccbf27d89e3395671962afa7ca34166b9e8948600d71408841b73`.
+- **Relevant locations:** evidence ledger, §2 (PDF pp. 1–2); F3, §3 (PDF p. 3); F1–F14 findings, §§3–4 (PDF pp. 3–7); roadmap and evidence requests, §8 (PDF pp. 11–12); source list, §10 (PDF p. 13).
+- The Library record identifies the supplied source used for this disposition. It is not a repository path; this entry does not copy the report into the public repository or authorize its publication there.
 
 ### GitHub elsewhere
 
