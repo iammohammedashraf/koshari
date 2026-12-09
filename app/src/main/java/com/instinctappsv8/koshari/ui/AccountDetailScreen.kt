@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
@@ -62,8 +63,11 @@ import kotlinx.coroutines.withContext
  */
 internal object AccountDetailTags {
     const val historyPrefix = "account-detail-history-list"
+    const val historyRowPrefix = "account-detail-history-row"
 
     fun historyList(rows: Int): String = "$historyPrefix:$rows"
+
+    fun historyRow(index: Int): String = "$historyRowPrefix:$index"
 }
 
 @Composable
@@ -282,8 +286,11 @@ fun AccountDetailScreen(
             // Prefixed, so a stored event id that happens to equal a control key ("title",
             // "summary", "linked", "periods", "search", "filters", ...) cannot collide with it and
             // fail the whole list at draw time.
-            is DetailList.Rows -> items(list.rows, key = { "row:" + it.eventId }) { row ->
-                HistoryLine(row)
+            is DetailList.Rows -> itemsIndexed(
+                list.rows,
+                key = { _, row -> "row:" + row.eventId },
+            ) { index, row ->
+                HistoryLine(row, modifier = Modifier.testTag(AccountDetailTags.historyRow(index)))
                 HorizontalDivider()
             }
         }
@@ -291,13 +298,13 @@ fun AccountDetailScreen(
 }
 
 @Composable
-private fun HistoryLine(row: HistoryRow) {
+private fun HistoryLine(row: HistoryRow, modifier: Modifier = Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val dateText = remember(locale, row.date) {
         row.date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag(locale.toLanguageTag())))
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

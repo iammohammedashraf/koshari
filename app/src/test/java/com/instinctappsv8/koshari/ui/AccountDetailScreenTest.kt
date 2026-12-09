@@ -1,14 +1,21 @@
 package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
@@ -22,11 +29,18 @@ import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.DebtDirection
 import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.TimeUnit
 import java.time.LocalDate
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -143,7 +157,12 @@ class AccountDetailScreenTest {
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-GB")),
         )
         scroller.performScrollToNode(hasText(rowDate))
-        rule.onAllNodesWithText(rowDate)[0].assertIsDisplayed()
+        // The row itself, found by the tag only a history row carries, and asserted on its own
+        // content: the date and the amount it draws. The summary above draws 10.00 as well, so an
+        // assertion that is not scoped to the row can pass with every history row missing.
+        rule.onNodeWithTag(AccountDetailTags.historyRow(0))
+            .assert(hasAnyDescendant(hasText(rowDate)))
+            .assert(hasAnyDescendant(hasText("10.00", substring = true)))
     }
 
     @Test
@@ -201,7 +220,264 @@ class AccountDetailScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(drewHistoryRows).performScrollToNode(hasText(rowDate))
-        rule.onNodeWithText(rowDate).assertIsDisplayed()
+        rule.onNode(drewHistoryRows)
+            .performScrollToNode(hasTestTag(AccountDetailTags.historyRow(0)))
+        rule.onNodeWithTag(AccountDetailTags.historyRow(0))
+            .assert(hasAnyDescendant(hasText(rowDate)))
+            .assert(hasAnyDescendant(hasText("10.00", substring = true)))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a ledger read that fails after a success does not keep the previous rows`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        // The read is made to fail by the test, not by counting calls: a count also moves when the
+        // page reads the linked records, which would make the test depend on that ordering.
+        val failReads = AtomicBoolean(false)
+        val repo = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                if (failReads.get()) throw IllegalStateException("the ledger could not be read")
+                return store.load()
+            }
+        }
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
+        var refreshKey by mutableStateOf(0)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId, refreshKey = refreshKey)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.runOnIdle {
+            failReads.set(true)
+            refreshKey = 1
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_unavailable))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The rows of the read that succeeded must not still be on screen under the failed one.
+        assertTrue(
+            "a failed ledger read kept the previous rows on screen",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `switching account does not keep the previous account's rows`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        AddAccount(store)(
+            "Wallet", AccountKind.CASH, egp("100.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T09:00:00Z"),
+        )
+        val walletId = store.load().accounts.values.first { it.name == "Wallet" }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
+        var accountId by mutableStateOf(cashId)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = store, accountId = accountId)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.runOnIdle { accountId = walletId }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_empty))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the previous account's rows were drawn under the new account",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a refresh does not leave the previous list under the handle while it is pending`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
+        val pending = CountDownLatch(1)
+        val blockReads = AtomicBoolean(false)
+        val repo = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                // Held until the test has looked at the page, and released in a finally so a
+                // failed assertion cannot leave this read blocked.
+                if (blockReads.get()) pending.await()
+                return store.load()
+            }
+        }
+        var refreshKey by mutableStateOf(0)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId, refreshKey = refreshKey)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The row is on screen before the refresh, so its absence below is a fact about the
+        // refresh rather than about a page that never drew it.
+        assertTrue(
+            "the row was not on screen before the refresh, so the check below proves nothing",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty(),
+        )
+        try {
+            rule.runOnIdle {
+                blockReads.set(true)
+                refreshKey = 1
+            }
+            rule.waitForIdle()
+            // While the new read is pending the page must not publish a handle over the old rows,
+            // and it must not keep drawing them either: a regression that kept the rows and only
+            // dropped the handle would pass a tag check on its own.
+            assertTrue(
+                "the old list kept its handle while the refresh was pending",
+                rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
+            )
+            assertTrue(
+                "the previous account's row stayed on screen while the refresh was pending",
+                rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+            )
+        } finally {
+            pending.countDown()
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a read that a key change cancelled cannot publish`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        AddAccount(store)(
+            "Wallet", AccountKind.CASH, egp("100.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T09:00:00Z"),
+        )
+        val walletId = store.load().accounts.values.first { it.name == "Wallet" }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val rowDate = today.format(
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("en-GB")),
+        )
+        // The ordering comes from latches inside the fixture, never from elapsed time: the test
+        // waits for the old page's ledger read to be inside the fixture and switches account while
+        // it is there, so the read that the switch cancels is still in flight when the new page's
+        // read answers. The cancelled effect is released before the assertions, so a publish by it
+        // would be on screen when they run.
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val secondEntered = CountDownLatch(1)
+        val ledgerCalls = AtomicInteger(0)
+        val repo = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                when (ledgerCalls.getAndIncrement()) {
+                    0 -> {
+                        firstEntered.countDown()
+                        releaseFirst.await()
+                    }
+                    1 -> secondEntered.countDown()
+                }
+                return store.load()
+            }
+        }
+        var accountId by mutableStateOf(cashId)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = accountId)
+                }
+            }
+        }
+        try {
+            // The first read is inside the ledger before the switch, so the overlap this test is
+            // about is a fact it established rather than one it hopes for.
+            assertTrue(
+                "the first read never entered the ledger",
+                firstEntered.await(10, TimeUnit.SECONDS),
+            )
+            rule.runOnIdle { accountId = walletId }
+            rule.waitForIdle()
+            // Let the old page's read finish; the new page's read starts behind it, and the old
+            // page's effect goes on to its linked read, which is held.
+            releaseFirst.countDown()
+            assertTrue(
+                "the switched-to account was never read",
+                secondEntered.await(10, TimeUnit.SECONDS),
+            )
+        } finally {
+            releaseFirst.countDown()
+        }
+        // The new account has no rows of its own: the empty period is what a correct page draws.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_empty))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the cancelled read published the previous account's rows",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+        rule.waitForIdle()
+        assertTrue(
+            "the cancelled read published the previous account's rows",
+            rule.onAllNodesWithText(rowDate).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "the cancelled read published a list of its own",
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
+        )
     }
 }
