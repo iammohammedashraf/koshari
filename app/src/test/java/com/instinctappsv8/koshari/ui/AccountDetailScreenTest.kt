@@ -391,6 +391,13 @@ class AccountDetailScreenTest {
         }
     }
 
+    // Deliberately broken, and never to merge: it proves the loop harness reports a failed run as
+    // a failed job instead of a green shard summary.
+    @Test
+    fun `probe deliberate failure`() {
+        assertTrue("deliberate probe failure", false)
+    }
+
     @Test
     @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
     fun `a read that a key change cancelled cannot publish`() {
