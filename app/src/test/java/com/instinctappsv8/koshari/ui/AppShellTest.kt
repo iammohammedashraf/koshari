@@ -93,7 +93,7 @@ class AppShellTest {
         val cash = AddAccount(repo)(
             "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
         )
-        val spent = AddExpense(repo)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now())
+        val spent = AddExpense(repo)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
         // Deleted 91 days ago: one day past the window.
         DeleteTransaction(repo)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
         assertEquals(1, ListTrash(repo)().size)
