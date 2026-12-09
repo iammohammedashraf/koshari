@@ -100,32 +100,38 @@ class AccountDetailStateTest {
         try {
             assertTrue("the first read never started", firstEntered.await(10, TimeUnit.SECONDS))
             val newer = thread {
-                // Signalled immediately before the call, so the window below is opened when the
-                // second call is about to happen rather than when the test hopes it will.
                 secondAboutToCall.countDown()
                 walletView.set(
                     state.apply("acc-wallet", 0, HistoryPeriod.THIS_MONTH, RowFilter.ALL, "", today),
                 )
             }
-            // The second thread is about to call apply; without this handshake the no-entry
-            // window below could pass because the thread was never scheduled, which would let
-            // this test pass on exactly the code it exists to catch.
             assertTrue(
                 "the second call never started",
                 secondAboutToCall.await(10, TimeUnit.SECONDS),
             )
-            // A call that can read the ledger while an older one is inside it can also be given
-            // that older call's ledger to narrow.
-            //
-            // This waits for something that must NOT happen, and that is deliberate: it is a
-            // lock assertion, not a sleep that orders two publishes. It is meaningful only
-            // because the code this fix replaced enters the ledger at once and fails it
-            // deterministically (the negative control on 45c12c8 fails right here). If it ever
-            // flakes, replace it with an ordering signal from inside the fixture; do not raise
-            // the timeout.
+            // Ask the JVM rather than the clock. The first call is inside `load()` holding the
+            // monitor, so the second thread cannot be anything but BLOCKED if the monitor is
+            // doing its job: that is a deterministic signal that it is attempting entry and
+            // waiting, not a guess about how the scheduler placed it. On a version without the
+            // monitor the thread enters `load()` instead of blocking, `secondEntered` fires at
+            // once, and this fails here saying so.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            var blocked = false
+            while (System.nanoTime() < deadline) {
+                if (newer.state == Thread.State.BLOCKED) {
+                    blocked = true
+                    break
+                }
+                Thread.sleep(5)
+            }
             assertTrue(
+                "the second call was never blocked on the monitor (state: ${newer.state})",
+                blocked,
+            )
+            assertEquals(
                 "the second call read the ledger while the first was still inside it",
-                !secondEntered.await(300, TimeUnit.MILLISECONDS),
+                0L,
+                secondEntered.count,
             )
             releaseFirst.countDown()
             older.join(10_000)
