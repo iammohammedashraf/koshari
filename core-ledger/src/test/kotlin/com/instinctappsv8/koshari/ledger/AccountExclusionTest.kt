@@ -77,6 +77,36 @@ class AccountExclusionTest {
     }
 
     @Test
+    fun `a transfer across the boundary moves the counted leg and leaves the excluded one out`() {
+        // The flag belongs to an account, not to an event. A transfer with legs on one included and
+        // one excluded account must still post, and the total must move by the leg that landed in the
+        // counted account. An implementation that suppresses whole events touching an excluded
+        // account loses that leg: the total would stay at 6,300 and the money in cash would vanish
+        // from every figure while still sitting in the account.
+        val l = ledger(excluded = true)
+        val before = LocalDate.of(2026, 12, 9)
+        val transferDate = LocalDate.of(2026, 12, 10)
+        val last = LocalDate.of(2026, 12, 31)
+
+        assertEquals(egp("6300.00"), l.netWorthOn(before), "the total before the transfer")
+
+        l.postTransfer(bank.id, cash.id, egp("100.00"), transferDate, t())
+
+        // The money did move: both balances are what the transfer left them at.
+        assertEquals(egp("600.00"), l.balanceOf(bank.id), "the excluded account paid 100 out")
+        assertEquals(egp("6600.00"), l.balanceOf(cash.id), "the counted account received it")
+
+        // Only the counted leg enters the total, so it rises by the 100 that landed in cash.
+        assertEquals(egp("6400.00"), l.netWorthOn(transferDate), "the dated figure on the transfer day")
+        assertEquals(egp("6400.00"), l.netWorthOn(last), "and the dated figure after it")
+        assertEquals(egp("6400.00"), l.netWorth(), "the total today")
+
+        val series = l.netWorthSeries(before, last)
+        assertEquals(egp("6300.00"), series.first { it.first == before }.second, "the series before the transfer")
+        assertEquals(egp("6400.00"), series.last().second, "and the series after it")
+    }
+
+    @Test
     fun `an archived account still counts and only the excluded one leaves the set`() {
         val accounts = listOf(cash, bank.copy(archived = true), visa.copy(excluded = true))
         val l = Ledger(accounts.associateBy { it.id }, listOf(opening, food).associateBy { it.id })
