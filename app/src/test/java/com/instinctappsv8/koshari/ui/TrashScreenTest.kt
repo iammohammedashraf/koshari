@@ -15,6 +15,7 @@ import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.DeleteTransaction
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.ListTrash
 import com.instinctappsv8.koshari.domain.TrashRetention
 import com.instinctappsv8.koshari.ledger.AccountKind
@@ -26,7 +27,10 @@ import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -114,10 +118,37 @@ class TrashScreenTest {
         // Deleted 91 days before "now": one day past the window.
         val deletedAt = now.minusSeconds(91L * 24 * 60 * 60)
         DeleteTransaction(store)(spent.id, day, deletedAt)
-        rule.setContent {
-            MaterialTheme { Surface { TrashScreen(repo = store, onClose = {}, clock = { now }) } }
+
+        // The purge is held after it starts, so the screen can be asked what it draws while the
+        // expired entry is still in storage. Waiting only for the end state would pass a screen
+        // that listed the entry first and purged it afterwards.
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val held = object : LedgerRepository by store {
+            override fun deleteTrashEntry(trashId: String) {
+                started.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                store.deleteTrashEntry(trashId)
+            }
         }
 
+        rule.setContent {
+            MaterialTheme { Surface { TrashScreen(repo = held, onClose = {}, clock = { now }) } }
+        }
+
+        assertTrue("the purge never started", started.await(5, TimeUnit.SECONDS))
+        // Mid-purge, the expired entry must already be absent: it is past its window, so no row of
+        // it may be drawn and no Restore may be offered for it.
+        assertTrue(
+            "an expired entry was drawn before the purge finished",
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_kind_expense)).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "an expired entry offered a restore",
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_restore)).fetchSemanticsNodes().isEmpty(),
+        )
+
+        release.countDown()
         rule.waitUntil(timeoutMillis = 5_000) {
             rule.onAllNodesWithText(ctx.getString(R.string.trash_empty)).fetchSemanticsNodes().isNotEmpty()
         }
