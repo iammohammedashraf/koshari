@@ -27,6 +27,12 @@ data class AccountEntity(
     @ColumnInfo(name = "due_day") val dueDay: Int? = null,
     /** F-005: a mobile wallet's phone number, as typed; null when the account has none. */
     @ColumnInfo(name = "phone_number") val phoneNumber: String? = null,
+    /**
+     * F-002 (D-046): the debit card linked to this bank account. Null in both columns is an account
+     * with no card, which is every account that had none before the columns existed.
+     */
+    @ColumnInfo(name = "debit_card_label") val debitCardLabel: String? = null,
+    @ColumnInfo(name = "debit_card_last4") val debitCardLast4: String? = null,
 )
 
 @Entity(

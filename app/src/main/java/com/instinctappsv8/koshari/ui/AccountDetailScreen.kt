@@ -232,6 +232,33 @@ fun AccountDetailScreen(
             }
         }
 
+        // F-002 (D-046): the debit card is a view of this account, so it is stated on the account it
+        // belongs to and never as a second account with a balance of its own.
+        current?.debitCard?.let { card ->
+            item(key = "debit_card") {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        stringResource(R.string.detail_debit_card_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        card.label ?: stringResource(R.string.debit_card_default_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    card.last4?.let {
+                        Text(
+                            stringResource(R.string.detail_debit_card_ending, it),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.detail_debit_card_shares),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+
         // What is attached to this account, above the history: a debt, an instalment plan or a loan
         // is not a transaction, and an account with none of them must not look like one with a
         // quiet month. Only the three kinds the repository can enumerate are listed; the heading

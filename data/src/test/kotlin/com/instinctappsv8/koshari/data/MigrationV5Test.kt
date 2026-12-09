@@ -159,7 +159,7 @@ class MigrationV5Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12) // only the step under test, not the chain; 9 to 10 only so Room can open the current schema
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13) // only the step under test, not the chain; 9 to 10 only so Room can open the current schema
             .allowMainThreadQueries()
             .build()
         try {
@@ -167,7 +167,7 @@ class MigrationV5Test {
             db.openHelper.writableDatabase
             for (table in v4Tables) {
                 // 5 to 6 (chained so Room can open the current schema) appends two NULL columns to account.
-                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").replace(Regex("\\|phone_number=NULL$"), "").removeSuffix("|statement_day=NULL|due_day=NULL") }
+                val after = dumpRoom(db, table).map { it.replace(Regex("\\|system_key=.*$"), "").replace(Regex("\\|debit_card_label=NULL\\|debit_card_last4=NULL$"), "").replace(Regex("\\|phone_number=NULL$"), "").removeSuffix("|statement_day=NULL|due_day=NULL") }
                 assertEquals(before.getValue(table), after, "table $table must be unchanged")
             }
             // Existing table and index definitions are untouched (sqlite_master text identical).

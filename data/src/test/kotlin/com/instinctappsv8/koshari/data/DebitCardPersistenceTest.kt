@@ -1,0 +1,94 @@
+package com.instinctappsv8.koshari.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.SetDebitCard
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.DebitCard
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * F-002 (D-046): the card is stored on its bank account and unlinking it moves no money.
+ *
+ * The claim the ruling makes is that a card is a view of one account with one balance and one
+ * ledger, so the test is what does NOT change when a card is linked or removed: the account count,
+ * the events, the balance, and every other column of the account row.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class DebitCardPersistenceTest {
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private fun newDb() = Room.inMemoryDatabaseBuilder(
+        ApplicationProvider.getApplicationContext<Context>(), KoshariDatabase::class.java,
+    ).allowMainThreadQueries().build()
+
+    @Test
+    fun card_persists_round_trips_through_backup_and_unlinking_moves_no_money() {
+        val db = newDb()
+        val store = LedgerStore(db)
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val t = Instant.parse("2027-01-01T08:00:00Z")
+        val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
+        AddExpense(store)(bank.id, "f", egp("250"), LocalDate.of(2026, 12, 5), t)
+        val eventsBefore = db.eventDao().count()
+        val balanceBefore = store.load().balanceOf(bank.id)
+        val accountsBefore = db.accountDao().all().size
+
+        SetDebitCard(store)(bank.id, DebitCard("Salary card", "4242"))
+
+        val stored = store.load().accounts.getValue(bank.id)
+        assertEquals("Salary card", stored.debitCard?.label)
+        assertEquals("4242", stored.debitCard?.last4)
+        // The card is not an account and posts nothing: no second account, no new event, no balance.
+        assertEquals(accountsBefore, db.accountDao().all().size)
+        assertEquals(eventsBefore, db.eventDao().count())
+        assertEquals(balanceBefore, store.load().balanceOf(bank.id))
+        // And the rest of the account row is exactly what it was.
+        val row = db.accountDao().all().first { it.id == bank.id }
+        assertEquals("CIB", row.name)
+        assertEquals("BANK", row.kind)
+        assertEquals(Currency.EGP.code, row.currency)
+
+        // The card survives a backup round trip.
+        val target = newDb()
+        KoshariBackup.restore(KoshariBackup.export(db, "0.1.0", 1L), null, target)
+        assertEquals("4242", LedgerStore(target).load().accounts.getValue(bank.id).debitCard?.last4)
+
+        // Unlinking removes the card and the link only.
+        SetDebitCard(store)(bank.id, null)
+        assertNull(store.load().accounts.getValue(bank.id).debitCard)
+        assertTrue(bank.id in store.load().accounts)
+        assertEquals(balanceBefore, store.load().balanceOf(bank.id))
+        assertEquals(eventsBefore, db.eventDao().count())
+        assertEquals("CIB", store.load().accounts.getValue(bank.id).name)
+
+        // A bank account only, and an account that is not in the ledger is refused.
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
+        assertFailsWith<IllegalArgumentException> { SetDebitCard(store)(cash.id, DebitCard()) }
+        assertFailsWith<IllegalArgumentException> { SetDebitCard(store)("missing", DebitCard()) }
+        assertNull(store.load().accounts.getValue(cash.id).debitCard)
+    }
+}

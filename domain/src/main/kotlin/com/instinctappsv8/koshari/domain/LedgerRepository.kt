@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
@@ -58,6 +59,13 @@ interface LedgerRepository {
     /** D-015: flips only the statement and due day of one account. Forward-only; no event is touched. */
     fun setAccountCycle(accountId: String, statementDay: Int?, dueDay: Int?): Unit =
         throw UnsupportedOperationException("setAccountCycle is not supported by this repository")
+
+    /**
+     * F-002 (D-046): stores, or with a null [card] removes, the debit card linked to one bank
+     * account. It touches the card and the link only: no balance, no event and no posting moves.
+     */
+    fun setAccountDebitCard(accountId: String, card: DebitCard?): Unit =
+        throw UnsupportedOperationException("setAccountDebitCard is not supported by this repository")
 
     /**
      * DR-002 option 3: stores (or, with a null [minimum], clears) the minimum payment the user

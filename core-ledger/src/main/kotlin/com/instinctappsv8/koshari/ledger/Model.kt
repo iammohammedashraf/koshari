@@ -11,6 +11,32 @@ fun newId(): String = UUID.randomUUID().toString()
 
 enum class AccountKind { CASH, BANK, WALLET, SAVINGS, CARD, PAYLATER, DEPOSIT }
 
+/**
+ * F-002 (D-046): a debit card is a view and a payment instrument of the bank account it is linked
+ * to. One underlying account, one balance, one ledger: the card holds no balance, no limit and no
+ * events of its own, and it is not an Account row, so every total already counts that account once.
+ *
+ * What it carries is what a person reads off the card itself: the label they know it by and, when
+ * they typed them, its last four digits. An absent label is the app's own default rather than a
+ * missing value, so the card keeps a name that follows the language the app is in until the user
+ * names it themselves.
+ */
+data class DebitCard(
+    val label: String? = null,
+    val last4: String? = null,
+) {
+    init {
+        require(label == null || label.isNotBlank()) { "a debit card label is either absent or named, not blank" }
+        require(last4 == null || (last4.length == LAST4_DIGITS && last4.all { it in '0'..'9' })) {
+            "a debit card's last four digits are exactly four digits, got \"$last4\""
+        }
+    }
+
+    companion object {
+        const val LAST4_DIGITS = 4
+    }
+}
+
 data class Account(
     val id: String,
     val name: String,
@@ -31,6 +57,12 @@ data class Account(
      * not a posting: no balance, total or report reads it, and a blank one is simply absent.
      */
     val phoneNumber: String? = null,
+    /**
+     * F-002 (D-046): the debit card linked to this account, or null when there is none. A card is a
+     * view of the account, never a second Account: it adds no balance and posts nothing, so no total
+     * counts anything twice. Unlinking clears this field and touches nothing else.
+     */
+    val debitCard: DebitCard? = null,
 ) {
     init {
         require(statementDay == null || statementDay in 1..31) { "statement day must be 1..31, got $statementDay" }
@@ -40,6 +72,11 @@ data class Account(
         }
         require((statementDay == null && dueDay == null) || isLiability) {
             "statement and due day apply to card and pay-later accounts only"
+        }
+        // F-002 (D-046): the card is a view of one bank account. Any other kind carrying one would
+        // be a second representation of the same money, which the ruling forbids.
+        require(debitCard == null || kind == AccountKind.BANK) {
+            "a debit card links to a bank account only, not to a $kind account"
         }
         // A bad limit must fail at creation, not at statement-display time.
         creditLimit?.let {

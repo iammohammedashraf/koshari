@@ -3,12 +3,16 @@ package com.instinctappsv8.koshari.ui
 import com.instinctappsv8.koshari.domain.ArchiveAccount
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.RenameAccount
+import com.instinctappsv8.koshari.domain.SetDebitCard
+import com.instinctappsv8.koshari.ledger.DebitCard
 
 /** Why an account change was not saved, as something the screen can say in either language. */
 enum class EditAccountError {
     NAME_BLANK,
     NAME_TOO_LONG,
     BOUND_TO_DEBT,
+    CARD_LABEL_TOO_LONG,
+    CARD_LAST4_INVALID,
 }
 
 /**
@@ -57,4 +61,45 @@ object EditAccountFlow {
         } catch (e: IllegalArgumentException) {
             listOf(EditAccountError.BOUND_TO_DEBT)
         }
+
+    /** A card label is read on one line beside the account, so it is bounded like the name. */
+    const val CARD_LABEL_MAX_LENGTH = 40
+
+    /** The last four digits are optional; when given they are exactly four digits and nothing else. */
+    fun validateCardLast4(last4: String): List<EditAccountError> {
+        val trimmed = last4.trim()
+        val digits = trimmed.length == DebitCard.LAST4_DIGITS && trimmed.all { it in '0'..'9' }
+        return if (trimmed.isEmpty() || digits) emptyList() else listOf(EditAccountError.CARD_LAST4_INVALID)
+    }
+
+    /**
+     * F-002 (D-046): links a debit card to this bank account, or names an existing one again. The
+     * card is a view of the account, so nothing about the account, its events or its balance
+     * changes: an empty label means the app's own default label, and an empty last four means the
+     * user did not give one.
+     */
+    fun setDebitCard(
+        repo: LedgerRepository,
+        accountId: String,
+        label: String,
+        last4: String,
+    ): List<EditAccountError> {
+        val trimmedLabel = label.trim()
+        val errors = validateCardLast4(last4).toMutableList()
+        if (trimmedLabel.length > CARD_LABEL_MAX_LENGTH) errors += EditAccountError.CARD_LABEL_TOO_LONG
+        if (errors.isNotEmpty()) return errors
+        SetDebitCard(repo)(
+            accountId,
+            DebitCard(
+                label = trimmedLabel.ifBlank { null },
+                last4 = last4.trim().ifBlank { null },
+            ),
+        )
+        return emptyList()
+    }
+
+    /** Removes the card and the link only (D-046): the account, its events and its balance stay. */
+    fun removeDebitCard(repo: LedgerRepository, accountId: String) {
+        SetDebitCard(repo)(accountId, null)
+    }
 }

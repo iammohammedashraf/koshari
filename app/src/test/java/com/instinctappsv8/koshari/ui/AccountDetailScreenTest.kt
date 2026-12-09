@@ -26,7 +26,9 @@ import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.SetDebitCard
 import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
@@ -493,5 +495,54 @@ class AccountDetailScreenTest {
             "the cancelled read published a list of its own",
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
         )
+    }
+}
+
+/**
+ * F-002 (D-046): a bank account with a debit card draws the card on the account's own page, as a
+ * view of that account. A builder test cannot see this: the card item is composed inside the
+ * scroller, so the assertion is made on what the screen actually drew.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AccountDetailDebitCardDrawTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun `a bank account with a debit card draws the card and says it shares the balance`() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val today = LocalDate.now()
+        val bankId = AddAccount(store)(
+            "CIB", AccountKind.BANK, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        ).id
+        SetDebitCard(store)(bankId, DebitCard("Salary card", "4242"))
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = store, accountId = bankId)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_debit_card_title))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onNodeWithText("Salary card").assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.detail_debit_card_ending, "4242")).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.detail_debit_card_shares)).assertIsDisplayed()
     }
 }

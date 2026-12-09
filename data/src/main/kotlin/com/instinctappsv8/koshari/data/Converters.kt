@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.EventSource
 import com.instinctappsv8.koshari.ledger.LedgerEvent
@@ -29,6 +30,8 @@ fun Account.toEntity(openingEventId: String? = null): AccountEntity = AccountEnt
     statementDay = statementDay,
     dueDay = dueDay,
     phoneNumber = phoneNumber,
+    debitCardLabel = debitCard?.label,
+    debitCardLast4 = debitCard?.last4,
 )
 
 fun AccountEntity.toModel(): Account {
@@ -45,8 +48,17 @@ fun AccountEntity.toModel(): Account {
         statementDay = statementDay,
         dueDay = dueDay,
         phoneNumber = phoneNumber,
+        debitCard = debitCardOf(debitCardLabel, debitCardLast4),
     )
 }
+
+/**
+ * F-002 (D-046): the stored card columns as the model's card, or null when the account has none.
+ * A label is kept exactly as the user typed it, and an absent one stays absent so the app's default
+ * label follows the language the app is in.
+ */
+private fun debitCardOf(label: String?, last4: String?): DebitCard? =
+    if (label == null && last4 == null) null else DebitCard(label = label, last4 = last4)
 
 fun Category.toEntity(): CategoryEntity = CategoryEntity(
     id = id,

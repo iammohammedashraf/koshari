@@ -239,6 +239,16 @@
     <string name="edit_account_err_long">That name is too long.</string>
     <string name="edit_account_err_bound">A debt uses this account to track what is owed, so it cannot be archived until the debt is closed.</string>
     <string name="edit_account_err_storage">That could not be saved. Nothing was changed; try again.</string>
+    <string name="edit_account_debit_card_title">Debit card</string>
+    <string name="edit_account_debit_card_note">A debit card is a view of this account: one balance and one set of transactions. Removing it leaves the account and everything recorded on it untouched.</string>
+    <string name="edit_account_debit_card_label">Card name (optional)</string>
+    <string name="edit_account_debit_card_last4">Last four digits (optional)</string>
+    <string name="edit_account_debit_card_save">Save card</string>
+    <string name="edit_account_debit_card_remove">Remove card</string>
+    <string name="edit_account_debit_card_saved">Card saved</string>
+    <string name="edit_account_err_card_label">That card name is too long.</string>
+    <string name="edit_account_err_card_last4">The last four digits are four digits, or left empty.</string>
+    <string name="debit_card_default_label">Debit card</string>
     <string name="backup_open">Back up and restore</string>
     <string name="people_title">People</string>
     <string name="people_explain">The people you lent to or borrowed from. A folder is a label on a person: it appears with its first person and goes when the last one leaves it.</string>
@@ -337,6 +347,9 @@
     <string name="detail_reversal">Reversal</string>
     <string name="detail_unavailable">This account is not in the ledger</string>
     <string name="detail_view_transactions">Transactions</string>
+    <string name="detail_debit_card_title">Debit card</string>
+    <string name="detail_debit_card_ending">Card ending %1$s</string>
+    <string name="detail_debit_card_shares">Shares the balance of this account. Nothing is counted twice.</string>
     <string name="detail_search_label">Search notes and names</string>
     <string name="detail_filter_all">All</string>
     <string name="detail_filter_spending">Spending</string>
