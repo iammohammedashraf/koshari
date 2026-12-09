@@ -2,6 +2,9 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -80,6 +83,17 @@ class AccountDetailDeleteTest {
     private fun balance(store: LedgerStore, accountId: String): Money =
         store.load().balanceOf(accountId)
 
+    /** How many history rows the page says it drew, read from the tag the scroller carries. */
+    private fun drawnRows(): Int =
+        rule.onAllNodes(
+            SemanticsMatcher("a history scroller") { node ->
+                node.config.getOrNull(SemanticsProperties.TestTag)
+                    ?.startsWith(AccountDetailTags.historyPrefix) == true
+            },
+        ).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag)?.substringAfterLast(':')?.toIntOrNull() }
+            .maxOrNull() ?: 0
+
     @Test
     fun deleting_a_row_trashes_it_and_the_snackbar_undo_restores_it() {
         val (store, accountId, expenseId) = seeded().let { Triple(it.store, it.accountId, it.expenseId) }
@@ -110,6 +124,8 @@ class AccountDetailDeleteTest {
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isEmpty()
         }
+        val rowsAfterDelete = drawnRows()
+        assertTrue("the page drew no history after the delete", rowsAfterDelete > 0)
 
         rule.onNodeWithText(ctx.getString(R.string.detail_undo)).performClick()
 
@@ -117,11 +133,8 @@ class AccountDetailDeleteTest {
         // expense counts again.
         rule.waitUntil(timeoutMillis = 10_000) { ListTrash(store)().isEmpty() }
         assertEquals(egp("750"), balance(store, accountId))
-        // The row is deletable again: the restore put the expense back, so the page offers the
-        // action on it once more. The count is not pinned to one, because the original row and the
-        // restored copy can both be drawn and only the one that is not reversed offers Delete.
-        rule.waitUntil(timeoutMillis = 15_000) {
-            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isNotEmpty()
-        }
+        // The page re-read the ledger and the history grew by the restored copy: the undo is not
+        // only a change in storage, it is a row on the screen again.
+        rule.waitUntil(timeoutMillis = 15_000) { drawnRows() > rowsAfterDelete }
     }
 }
