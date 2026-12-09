@@ -23,9 +23,13 @@ bad() { printf 'FAIL: %s\n' "$*"; fail=1; }
 # itself and the regression evidence for each. `verdict-recalc.yml` is the empty workflow
 # the publisher watches so that opening, reopening, synchronizing or closing a pull request
 # recalculates the status (issue 208); deleting it would silence that recalculation. The
-# merge-hold files are deliberately
-# absent: the Director's ruling of 7 December defers them to their own design review,
-# and folding them in here would quietly implement a design nobody has accepted.
+# merge-hold files are deliberately absent until their own design has been reviewed and
+# accepted, which is what the record says in its row for PR #192 in
+# docs/governance/verdict-gate-changes.md: "The merge-hold files stay out until their own
+# design is accepted." Folding them in here would quietly implement a design nobody has
+# accepted. This comment cites that row and no ruling: an earlier version attributed the
+# exclusion to a Director's ruling of 7 December that no file on the base carries, and a
+# citation that does not resolve is not a record.
 files=(
   ".github/CODEOWNERS"
   ".github/workflows/verdict-gate.yml"
@@ -85,11 +89,69 @@ record=docs/governance/verdict-gate-changes.md
 if ! git cat-file -e "origin/$base:$record" 2>/dev/null; then
   bad "the base branch has no $record, so no change to the gate's definition can be exempt"
 else
-  if git show "origin/$base:$record" | grep -qE "^\| *PR #$number *\|"; then
-    echo "The base branch already records PR #$number as an approved change to the gate's definition."
-  else
-    bad "PR #$number is not recorded in $record on $base, so this change to the gate's own definition is not authorised by the record"
-  fi
+  # The record states its own rule: a row has to say the pull request number, what changed in
+  # the gate's definition and why, and who decided it, and "a row without that is not an
+  # exemption". This check used to read only the first cell, so a row that named the pull
+  # request and left the other cells blank was reported as an approved change: the guard
+  # claimed an exemption the record does not grant. Every required cell is checked now, and a
+  # row that cannot be read as four cells is not an exemption either.
+  record_copy=$(mktemp)
+  trap 'rm -f "$record_copy"' EXIT
+  git show "origin/$base:$record" > "$record_copy"
+  row=$(python3 - "$number" "$record_copy" <<'PY'
+import re
+import sys
+
+number, path = sys.argv[1], sys.argv[2]
+# The record's table has these four columns, in this order. The names are the check's, not the
+# row's: a row is read by position, so renaming a column cannot silently drop a check.
+required = ("pull request", "what changed", "why", "decided by")
+
+def cells_of(line):
+    # Split on the table's own delimiters and on nothing else. A cell can carry an escaped pipe
+    # (`\|`), and a split that ignores the escape shifts every later cell by one: a row with a
+    # blank last cell then reads as four filled cells and passes as an exemption.
+    parts = re.split(r"(?<!\\)\|", line.strip())
+    if parts and not parts[0].strip():
+        parts = parts[1:]
+    if parts and not parts[-1].strip():
+        parts = parts[:-1]
+    return [part.replace("\\|", "|").strip() for part in parts]
+
+with open(path, encoding="utf-8") as handle:
+    lines = handle.read().splitlines()
+
+for line in lines:
+    if not line.lstrip().startswith("|"):
+        continue
+    cells = cells_of(line)
+    if not cells or cells[0].replace(" ", "").upper() != "PR#" + number:
+        continue
+    if len(cells) != len(required):
+        print("SHAPE: the row has %d cells and the table has %d columns" % (len(cells), len(required)))
+        break
+    blank = [name for name, cell in zip(required, cells) if not cell]
+    if blank:
+        print("BLANK: " + ", ".join(blank))
+    else:
+        print("OK")
+    break
+else:
+    print("ABSENT")
+PY
+)
+  case "$row" in
+    OK)
+      echo "The base branch already records PR #$number as an approved change to the gate's definition." ;;
+    ABSENT)
+      bad "PR #$number is not recorded in $record on $base, so this change to the gate's own definition is not authorised by the record" ;;
+    BLANK:*)
+      bad "PR #$number is recorded in $record on $base, but the row leaves required cells blank: ${row#BLANK: }. The record says a row that leaves a required field blank is not an exemption." ;;
+    SHAPE:*)
+      bad "PR #$number is recorded in $record on $base, but ${row#SHAPE: }, so it is not an exemption" ;;
+    *)
+      bad "the row for PR #$number in $record on $base could not be read, so no exemption is established" ;;
+  esac
 fi
 
 [ "$fail" -eq 0 ] && echo "The gate's definition changed with a recorded exemption."
