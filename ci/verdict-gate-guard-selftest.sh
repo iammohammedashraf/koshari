@@ -290,6 +290,57 @@ else
 fi
 G update-ref "$base_ref" "$base_sha" || exit 1
 
+# 3c. A cell can carry an escaped pipe. A parser that splits on every pipe shifts the cells after
+# it, so `| PR #997 | handle a \| b | reason | |` reads as four filled cells and passes with the
+# `Decided by` cell blank. The fixture is that row; the control is the same row with the last cell
+# filled in, so the failing case fails for the blank cell and not for the escape.
+G reset -q --hard "$base_sha" || exit 1
+cat > "$worktree/docs/governance/verdict-gate-changes.md" <<'REC'
+# Changes to the verdict gate's own definition
+
+| Pull request | What changed | Why | Decided by |
+| --- | --- | --- | --- |
+| PR #999 | the selftest fixture change | the exemption case reads this row | the selftest fixture decided it |
+| PR #997 | handle a \| b | the escaped-pipe case reads this row | |
+REC
+G add -- docs/governance/verdict-gate-changes.md || exit 1
+G $ident commit -q -m 'selftest: base record with an escaped-pipe row and a blank cell' || exit 1
+escaped_base=$(G rev-parse HEAD)
+G update-ref "$base_ref" "$escaped_base" || exit 1
+printf '\n# selftest touch\n' >> "$worktree/ci/gemini-verdict-check.py"
+G add -- ci/gemini-verdict-check.py || exit 1
+G $ident commit -q -m 'selftest: change under an escaped-pipe row with a blank cell' || exit 1
+escaped_head=$(G rev-parse HEAD)
+run 997 "$escaped_head"
+if [ "$got" -eq 1 ] && grep -q 'blank' "$log"; then
+  ok 'an escaped pipe does not hide a blank required cell'
+else
+  bad 'an escaped pipe must not hide a blank required cell'
+fi
+
+G reset -q --hard "$escaped_base" || exit 1
+cat > "$worktree/docs/governance/verdict-gate-changes.md" <<'REC'
+# Changes to the verdict gate's own definition
+
+| Pull request | What changed | Why | Decided by |
+| --- | --- | --- | --- |
+| PR #999 | the selftest fixture change | the exemption case reads this row | the selftest fixture decided it |
+| PR #997 | handle a \| b | the escaped-pipe case reads this row | the selftest fixture decided it |
+REC
+G add -- docs/governance/verdict-gate-changes.md || exit 1
+G $ident commit -q -m 'selftest: the escaped-pipe row with every cell filled in' || exit 1
+G update-ref "$base_ref" "$(G rev-parse HEAD)" || exit 1
+printf '\n# selftest touch\n' >> "$worktree/ci/gemini-verdict-check.py"
+G add -- ci/gemini-verdict-check.py || exit 1
+G $ident commit -q -m 'selftest: change under a filled escaped-pipe row' || exit 1
+run 997 "$(G rev-parse HEAD)"
+if [ "$got" -eq 0 ] && grep -q 'already records PR #997' "$log"; then
+  ok 'the escaped-pipe row with every cell filled in passes'
+else
+  bad 'the escaped-pipe row with every cell filled in should pass, so the case above fails for the blank'
+fi
+G update-ref "$base_ref" "$base_sha" || exit 1
+
 # 4. The comparison itself fails. This is the defect the test exists for.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/git" <<SH
