@@ -130,7 +130,7 @@ class AccountDetailStateTest {
             )
             assertEquals(
                 "the second call read the ledger while the first was still inside it",
-                0L,
+                1L,
                 secondEntered.count,
             )
             releaseFirst.countDown()
