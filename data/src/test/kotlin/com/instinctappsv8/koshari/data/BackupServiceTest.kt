@@ -1445,6 +1445,16 @@ class BackupServiceTest {
         )
         assertTrue(stubborn.exists(), "the copy the sweep could not delete is still there")
 
+        // The start refuses while the copy is still there. Without this, deleting the KEEPING branch's
+        // check would leave this case passing while a start cleared the record over a copy that is
+        // still on the device.
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+        assertEquals(
+            RestorePhase.KEEPING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays while the copy is still on the device",
+        )
+
         // The copy can be removed now, and the next start completes what the Keep could not.
         java.io.File(stubborn, "pages").delete()
         stubborn.delete()

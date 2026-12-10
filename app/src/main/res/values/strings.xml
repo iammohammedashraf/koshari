@@ -395,7 +395,7 @@
     <string name="trash_purge">Delete forever</string>
     <string name="trash_load_failed">The trash could not be read.</string>
     <string name="trash_action_failed">That could not be done. The entry is still in the trash.</string>
-    <string name="trash_purge_failed">An expired entry could not be removed. It is still in the trash, listed below.</string>
+    <string name="trash_purge_failed">The cleanup of expired entries did not finish. The trash may not be fully up to date.</string>
     <string name="trash_kind_opening">Opening balance</string>
     <string name="trash_kind_expense">Expense</string>
     <string name="trash_kind_income">Income</string>

@@ -4,6 +4,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -173,7 +176,7 @@ class TrashScreenTest {
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", day, now.minusSeconds(600))
         val spent = AddExpense(store)(cash.id, "f", egp("250"), day, now.minusSeconds(500))
         // Deleted moments ago: still inside the window, so it is the row that must stay reachable.
-        DeleteTransaction(store)(spent.id, day, now.minusSeconds(400))
+        val recent = DeleteTransaction(store)(spent.id, day, now.minusSeconds(400))
         val old = AddExpense(store)(cash.id, "f", egp("100"), day, now.minusSeconds(300))
         // Deleted 91 days before "now": one day past the window, and its purge is refused below.
         DeleteTransaction(store)(old.id, day, now.minusSeconds(91L * 24 * 60 * 60))
@@ -188,13 +191,23 @@ class TrashScreenTest {
             MaterialTheme { Surface { TrashScreen(repo = refusing, onClose = {}, clock = { now }) } }
         }
 
+        // Both in one condition: the failure line is set before the list is read, so waiting on it
+        // alone could finish while the list is still empty and assert about a screen that has not
+        // finished loading.
+        val restoreLabel = ctx.getString(R.string.trash_restore)
+        val recentRow = hasAnyAncestor(hasTestTag(TrashTags.row(recent.id)))
         rule.waitUntil(timeoutMillis = 5_000) {
             rule.onAllNodesWithText(ctx.getString(R.string.trash_purge_failed))
-                .fetchSemanticsNodes().isNotEmpty()
+                .fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasText(restoreLabel) and recentRow, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
+        // The recent entry itself, by its own row, with its own Restore: not merely some row with a
+        // button, which the expired entry alone would satisfy.
         assertTrue(
-            "the refused purge took the list with it",
-            rule.onAllNodesWithText(ctx.getString(R.string.trash_restore)).fetchSemanticsNodes().isNotEmpty(),
+            "the refused purge took the recent entry with it",
+            rule.onAllNodes(hasText(restoreLabel) and recentRow, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
         )
         assertTrue(
             "a read failure was reported for a sweep that failed",

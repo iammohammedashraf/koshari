@@ -395,7 +395,7 @@
     <string name="trash_purge">حذف نهائي</string>
     <string name="trash_load_failed">تعذّرت قراءة المهملات.</string>
     <string name="trash_action_failed">لم يتم تنفيذ الإجراء. العنصر ما زال في المهملات.</string>
-    <string name="trash_purge_failed">تعذّرت إزالة عنصر انتهت مدته. ما زال في المهملات، وهو مدرج أدناه.</string>
+    <string name="trash_purge_failed">لم تكتمل إزالة العناصر المنتهية. قد لا تكون المهملات محدّثة بالكامل.</string>
     <string name="trash_kind_opening">رصيد افتتاحي</string>
     <string name="trash_kind_expense">مصروف</string>
     <string name="trash_kind_income">دخل</string>

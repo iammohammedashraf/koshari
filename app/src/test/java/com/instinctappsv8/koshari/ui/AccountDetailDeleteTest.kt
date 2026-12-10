@@ -203,10 +203,14 @@ class AccountDetailDeleteTest {
 
         // The undo leaves two rows: the restored copy, which is a live transaction, and the reversal
         // that deleted the original. Only the restored one may offer Delete; a screen that offered it
-        // on the reversal too would be offering an action the ledger refuses.
+        // on the reversal too would be offering an action the ledger refuses. Both rows are checked,
+        // not only the reversed original: a single Delete on the reversal would satisfy a check that
+        // only looked at the reversed row and counted one control.
         val reversedLabel = ctx.getString(R.string.detail_reversed)
+        val reversalLabel = ctx.getString(R.string.detail_reversal)
         val rows = drawnRows()
         var reversedRows = 0
+        var reversalRows = 0
         var deletingRows = 0
         // The list is a LazyColumn: a row below the fold is not composed, so each row is scrolled
         // to before it is asked about. Without that the walk would report on whichever rows happen
@@ -225,13 +229,24 @@ class AccountDetailDeleteTest {
                 hasText(reversedLabel) and hasAnyAncestor(hasTestTag(tag)),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
+            val isReversal = rule.onAllNodes(
+                hasText(reversalLabel) and hasAnyAncestor(hasTestTag(tag)),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
             if (isReversed) {
                 reversedRows++
                 assertTrue("the reversed row $i offered Delete", !offersDelete)
             }
+            if (isReversal) {
+                reversalRows++
+                assertTrue("the reversal row $i offered Delete", !offersDelete)
+            }
             if (offersDelete) deletingRows++
         }
-        assertEquals("the reversal was not drawn", 1, reversedRows)
+        assertEquals("the reversed original was not drawn", 1, reversedRows)
+        assertEquals("the reversal was not drawn", 1, reversalRows)
+        // With both of those drawn and neither offering Delete, the one row that does offer it is the
+        // restored copy: the live row the action belongs on.
         assertEquals("rows offering Delete", 1, deletingRows)
     }
 
