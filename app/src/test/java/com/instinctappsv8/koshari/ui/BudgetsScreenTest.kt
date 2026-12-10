@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -268,9 +269,45 @@ class BudgetsScreenTest {
         rule.onAllNodesWithText(limit).assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).assertCountEquals(0)
 
+        // Released, January's read lands: the budget started in December, so January has it too and
+        // its figures appear. What was pending was the figures, not the absence of them.
         release.countDown()
         rule.waitUntil(timeoutMillis = 5_000) {
-            rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(limit).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a month with no budgets whose read is still running does not say there are none`() {
+        // No budget is set: December's view is the empty one, and January's must not inherit it.
+        val (store, _) = spent()
+        val release = CountDownLatch(1)
+        val hold = AtomicBoolean(false)
+        val slow = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                if (hold.get()) release.await()
+                return store.load()
+            }
+        }
+        show(slow)
+
+        val empty = ctx.getString(R.string.budgets_empty)
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(empty).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        hold.set(true)
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
+        rule.waitForIdle()
+
+        // January has not been read, so the screen says nothing about it rather than carrying
+        // December's "no budgets" over to it.
+        rule.onAllNodesWithText(empty).assertCountEquals(0)
+
+        release.countDown()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(empty).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -305,6 +342,7 @@ class BudgetsScreenTest {
         rule.onAllNodes(hasSetTextAction()).onFirst().assertIsNotEnabled()
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).assertIsNotEnabled()
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).assertIsNotEnabled()
+        rule.onNode(isToggleable()).assertIsNotEnabled()
 
         release.countDown()
     }

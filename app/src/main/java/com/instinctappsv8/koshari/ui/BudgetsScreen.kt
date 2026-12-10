@@ -209,7 +209,7 @@ fun BudgetsScreen(
                     status = entry.status,
                     categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
                     busy = busy,
-                    onRemove = { id -> act { RemoveBudget(repo)(id) } },
+                    onRemove = { id -> act(write = { RemoveBudget(repo)(id) }) },
                     id = entry.categoryId,
                 )
             }
