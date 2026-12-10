@@ -5,12 +5,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -171,8 +174,19 @@ class AccountDetailDeleteTest {
         // that deleted the original. Only the restored one may offer Delete; a screen that offered it
         // on the reversal too would be offering an action the ledger refuses.
         val reversedLabel = ctx.getString(R.string.detail_reversed)
-        rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isNotEmpty()
+        // The finding asks for a Delete on the restored row and none on the reversal. If the screen
+        // does not draw one at all, the tree it drew is the evidence: without it the failure says
+        // only that a wait timed out.
+        try {
+            rule.waitUntil(timeoutMillis = 10_000) {
+                rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError(
+                "no row offered Delete after the undo; the page drew:\n" +
+                    rule.onRoot(useUnmergedTree = true).printToString(),
+                e,
+            )
         }
         val rows = drawnRows()
         var reversedRows = 0
