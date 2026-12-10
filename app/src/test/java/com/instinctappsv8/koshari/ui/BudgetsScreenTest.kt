@@ -1,0 +1,190 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.SetBudget
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.settings.AppSettings
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * D-049 (F-042): what the budgets screen actually draws.
+ *
+ * The domain tests prove the figures; this checks the part a person reads: that each budget's month
+ * is on screen with the limit, the spend and the remainder, that a carried amount is drawn only when
+ * there is one, that Remove takes the row away, that a budget set through the form is stored and
+ * drawn, and that the month at the top moves by calendar months because that is the whole period.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class BudgetsScreenTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val ctx = RuntimeEnvironment.getApplication()
+    private val now: Instant = Instant.parse("2026-12-15T09:00:00Z")
+    private val dec = YearMonth.of(2026, 12)
+    private val language = Locale.getDefault().language
+    private val arabicDigits = usesArabicIndicDigits(AppSettings().digits, language)
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    /** An amount as the screen draws it: the app's own pattern, with the setting's digits. */
+    private fun shown(money: Money): String =
+        amountText(money.format(), arabicDigits, ctx.getString(R.string.amount_with_currency))
+
+    private fun seeded(): LedgerStore {
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+                Category("t", "Transport", CategoryKind.EXPENSE),
+            ),
+        )
+        return store
+    }
+
+    /** A ledger with 20,000 in cash and a 1,200 December expense on Food. */
+    private fun spent(): Pair<LedgerStore, String> {
+        val store = seeded()
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("20000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900))
+        AddExpense(store)(cash.id, "f", egp("1200"), LocalDate.of(2026, 12, 5), now.minusSeconds(600))
+        return store to cash.id
+    }
+
+    private fun show(store: LedgerStore) {
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    BudgetsScreen(repo = store, onClose = {}, today = { LocalDate.of(2026, 12, 15) })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a budget is drawn with the month's limit, spend and remainder, and removes from the screen`() {
+        val (store, _) = spent()
+        SetBudget(store)("f", egp("3000"), rollover = false, startMonth = dec)
+        show(store)
+
+        val limit = ctx.getString(R.string.budgets_limit, shown(egp("3000")))
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(limit).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.budgets_spent, shown(egp("1200")))).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.budgets_remaining, shown(egp("1800")))).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.budgets_allowance, shown(egp("3000")))).assertIsDisplayed()
+        // Roll-over is off, so there is no carried amount and no line claiming one.
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_carried, shown(egp("0")))).assertCountEquals(0)
+
+        rule.onNodeWithText(ctx.getString(R.string.budgets_remove)).performScrollTo().performClick()
+
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText(limit).assertCountEquals(0)
+    }
+
+    @Test
+    fun `an overspent month is drawn as an overrun, not as a negative remainder`() {
+        val (store, _) = spent()
+        SetBudget(store)("f", egp("1000"), rollover = false, startMonth = dec)
+        show(store)
+
+        val over = ctx.getString(R.string.budgets_over, shown(egp("200")))
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(over).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(over).assertIsDisplayed()
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_remaining, shown(egp("-200")))).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a budget set through the form is stored and drawn`() {
+        val (store, _) = spent()
+        show(store)
+
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_add_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The form offers only categories without a budget: both expense categories are there.
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("2500")
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
+
+        val limit = ctx.getString(R.string.budgets_limit, shown(egp("2500")))
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(limit).assertIsDisplayed()
+        // And it is in the store, on the month the screen was showing.
+        val saved = store.loadBudgets().single()
+        org.junit.Assert.assertEquals("f", saved.categoryId)
+        org.junit.Assert.assertEquals(egp("2500"), saved.limit)
+        org.junit.Assert.assertEquals(dec, saved.startMonth)
+    }
+
+    @Test
+    fun `the month at the top moves by calendar months`() {
+        val (store, _) = spent()
+        show(store)
+
+        val december = monthLabel(dec, Locale(language), arabicDigits)
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(december).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(december).assertIsDisplayed()
+
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
+        val january = monthLabel(YearMonth.of(2027, 1), Locale(language), arabicDigits)
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(january).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(january).assertIsDisplayed()
+
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(december).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+}
