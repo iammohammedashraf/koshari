@@ -177,6 +177,9 @@ class AllTransactionsScreenTest {
         // clicked by its tag, because "Food" is also drawn on the row it narrows.
         rule.onNodeWithTag(AllTransactionsTags.option("category", "f")).performScrollTo().performClick()
         waitForRows(1)
+        // The panel takes the list's room while it is open, so the row is drawn but has no space to
+        // be seen in until the panel is closed. Closing it is what a person does next anyway.
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
         rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
     }
 
