@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
@@ -58,6 +59,19 @@ import kotlinx.coroutines.withContext
  * automatic rather than a chore: an entry that is listed here can still be restored, and the date
  * under it is the last day it can be.
  */
+/**
+ * The tags a test reads a row by.
+ *
+ * A row is a column of texts and two buttons, and Compose does not merge it: without a tag the only
+ * thing a test can say about a button is that some button exists somewhere on the page, which is not
+ * the same claim as the entry it belongs to still being restorable.
+ */
+internal object TrashTags {
+    const val rowPrefix = "trash-row"
+
+    fun row(id: String): String = "$rowPrefix:$id"
+}
+
 @Composable
 fun TrashScreen(
     repo: LedgerRepository,
@@ -70,18 +84,29 @@ fun TrashScreen(
     // A read that failed and a write that failed are different things to tell the user.
     var loadFailed by remember { mutableStateOf(false) }
     var actionFailed by remember { mutableStateOf(false) }
+    // The sweep and the read are two answers, so a purge that stops is reported on its own line
+    // rather than replacing the list with a read failure it is not.
+    var purgeFailed by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(version) {
+        // The window is the app's, not the user's: an entry past its purge date is gone before it is
+        // shown, so the screen never offers a restore that cannot be honoured. The sweep is run on
+        // its own because it can stop on one refused row while the rest of the trash is still there
+        // to list: the page's own job is the list, and a sweep that stopped says nothing about
+        // whether the list can be read.
         try {
-            entries = withContext(Dispatchers.IO) {
-                // The window is the app's, not the user's: an entry past its purge date is gone
-                // before it is shown, so the screen never offers a restore that cannot be honoured.
-                PurgeExpiredTrash(repo)(clock())
-                ListTrash(repo)()
-            }
+            withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(clock()) }
+            purgeFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            purgeFailed = true
+        }
+        try {
+            entries = withContext(Dispatchers.IO) { ListTrash(repo)() }
             loaded = true
             // A read that answered clears an earlier failure: the entries on screen are real, so
             // the page must stop reporting a read that is no longer the last word.
@@ -149,6 +174,13 @@ fun TrashScreen(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        if (purgeFailed) {
+            Text(
+                stringResource(R.string.trash_purge_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
 
         if (loaded && entries.isEmpty() && !loadFailed) {
             Text(stringResource(R.string.trash_empty), style = MaterialTheme.typography.bodyMedium)
@@ -183,7 +215,10 @@ private fun TrashRow(
     onRestore: () -> Unit,
     onPurge: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        modifier = Modifier.testTag(TrashTags.row(entry.id)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         entry.events.forEach { event ->
             Row(
                 modifier = Modifier.fillMaxWidth(),

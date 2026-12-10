@@ -673,8 +673,22 @@ class PurgeExpiredTrash(private val repo: LedgerRepository) {
             // Two sweeps can run at once, at launch and from the Trash screen. Whichever gets there
             // second finds the row already gone; that is the work being done, not a failure, and it
             // must not abort the rest of the sweep.
-            val gone = runCatching { PurgeTrashEntry(repo)(entry.id) }
-            if (gone.isSuccess || repo.loadTrash().none { it.id == entry.id }) purged += entry.id
+            val removed = runCatching { PurgeTrashEntry(repo)(entry.id) }
+            if (removed.isSuccess) {
+                purged += entry.id
+                return@forEach
+            }
+            // A failure is tolerated only when the read that follows shows the entry gone: that is
+            // the race the comment above describes, and the work is done either way. An entry still
+            // in the trash is a different thing. It is past its window, so the screen would list it,
+            // offer Restore on it, and clear the error it never saw; the failure is rethrown so the
+            // caller reports it instead of the sweep pretending the purge happened.
+            if (repo.loadTrash().none { it.id == entry.id }) {
+                purged += entry.id
+            } else {
+                throw removed.exceptionOrNull()
+                    ?: IllegalStateException("trash entry ${entry.id} could not be purged and is still there")
+            }
         }
         return purged
     }

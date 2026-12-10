@@ -4,6 +4,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -165,7 +168,58 @@ class TrashScreenTest {
         assertEquals(egp("1000"), store.load().balanceOf(cash.id))
     }
 
+    // The sweep and the read answer different questions. A purge that stops on one refused row is
+    // not a trash that cannot be read, and the entries still in it stay reachable.
     @Test
+    fun a_refused_purge_still_lists_the_trash_and_reports_itself() {
+        val store = seeded()
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", day, now.minusSeconds(600))
+        val spent = AddExpense(store)(cash.id, "f", egp("250"), day, now.minusSeconds(500))
+        // Deleted moments ago: still inside the window, so it is the row that must stay reachable.
+        val recent = DeleteTransaction(store)(spent.id, day, now.minusSeconds(400))
+        val old = AddExpense(store)(cash.id, "f", egp("100"), day, now.minusSeconds(300))
+        // Deleted 91 days before "now": one day past the window, and its purge is refused below.
+        DeleteTransaction(store)(old.id, day, now.minusSeconds(91L * 24 * 60 * 60))
+
+        val refusing = object : LedgerRepository by store {
+            override fun deleteTrashEntry(trashId: String) {
+                throw IllegalStateException("the trash entry could not be removed")
+            }
+        }
+
+        rule.setContent {
+            MaterialTheme { Surface { TrashScreen(repo = refusing, onClose = {}, clock = { now }) } }
+        }
+
+        // Both in one condition: the failure line is set before the list is read, so waiting on it
+        // alone could finish while the list is still empty and assert about a screen that has not
+        // finished loading.
+        val restoreLabel = ctx.getString(R.string.trash_restore)
+        val recentRow = hasAnyAncestor(hasTestTag(TrashTags.row(recent.id)))
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_purge_failed))
+                .fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasText(restoreLabel) and recentRow, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The recent entry itself, by its own row, with its own Restore: not merely some row with a
+        // button, which the expired entry alone would satisfy.
+        assertTrue(
+            "the refused purge took the recent entry with it",
+            rule.onAllNodes(hasText(restoreLabel) and recentRow, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "a read failure was reported for a sweep that failed",
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_load_failed)).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    // The language is pinned to English for this test: with an Arabic configuration the digits
+    // setting would not be what put Arabic-Indic numerals on the screen, so the test would pass
+    // even if the screen ignored the setting entirely.
+    @Test
+    @Config(sdk = [29], qualifiers = "en-rUS")
     fun the_dates_follow_the_digit_setting_the_user_chose() {
         val store = seeded()
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", day, now.minusSeconds(600))
@@ -179,15 +233,20 @@ class TrashScreenTest {
         }
 
         // The date is not the amount, but a reader who asked for Arabic-Indic digits must not see
-        // one kind of numeral in the date and another beside the money.
-        val purgeDate = EntryFlow.dateLabel(
-            localDate(TrashRetention.purgeAt(entry.deletedAt)), Locale(Locale.getDefault().language), true,
-        )
+        // one kind of numeral in the date and another beside the money. Both dates the row draws are
+        // checked, in the English configuration the screen is running in.
+        val english = Locale("en")
+        val purgeDate = EntryFlow.dateLabel(localDate(TrashRetention.purgeAt(entry.deletedAt)), english, true)
+        val deletedOn = EntryFlow.dateLabel(localDate(entry.deletedAt), english, true)
         assertTrue("the purge date kept western digits: $purgeDate", purgeDate.any { it in '\u0660'..'\u0669' })
-        val expected = ctx.getString(R.string.trash_purge_on, purgeDate)
+        assertTrue("the delete date kept western digits: $deletedOn", deletedOn.any { it in '\u0660'..'\u0669' })
+        val expectedPurge = ctx.getString(R.string.trash_purge_on, purgeDate)
+        val expectedDeleted = ctx.getString(R.string.trash_deleted_on, deletedOn)
         rule.waitUntil(timeoutMillis = 5_000) {
-            rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(expectedPurge).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodesWithText(expectedDeleted).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText(expected).assertIsDisplayed()
+        rule.onNodeWithText(expectedPurge).assertIsDisplayed()
+        rule.onNodeWithText(expectedDeleted).assertIsDisplayed()
     }
 }
