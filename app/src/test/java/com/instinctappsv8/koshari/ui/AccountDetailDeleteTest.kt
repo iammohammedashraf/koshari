@@ -172,7 +172,7 @@ class AccountDetailDeleteTest {
         // on the reversal too would be offering an action the ledger refuses.
         val reversedLabel = ctx.getString(R.string.detail_reversed)
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isNotEmpty()
         }
         val rows = drawnRows()
         var reversedRows = 0
@@ -190,7 +190,11 @@ class AccountDetailDeleteTest {
             if (offersDelete) deletingRows++
         }
         assertEquals("the reversal was not drawn", 1, reversedRows)
-        assertEquals("more than one row offered Delete", 1, deletingRows)
+        assertEquals(
+            "rows offering Delete: " + rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size,
+            1,
+            deletingRows,
+        )
     }
 
     /**

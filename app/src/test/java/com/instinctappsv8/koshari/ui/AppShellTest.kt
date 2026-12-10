@@ -135,8 +135,9 @@ class AppShellTest {
         assertEquals(listOf(kept.id), ListTrash(repo)().map { it.id })
         // Only the trash entry went. The delete's reversal still stands, so the account reads what
         // it read before the expense was ever posted, and the ledger still holds the same events.
-        // The unexpired expense is still deleted, so its 100 is out of the balance as well.
-        assertEquals(Money.ofMajor("650", Currency.EGP), repo.load().balanceOf(cash.id))
+        // Both expenses are deleted, so both reversals stand and the account reads what it read
+        // before either was posted. The purge removes recoverability metadata and moves no money.
+        assertEquals(Money.ofMajor("1000", Currency.EGP), repo.load().balanceOf(cash.id))
         assertEquals(eventsBefore, repo.load().events.map { it.id })
     }
 
