@@ -128,7 +128,7 @@ object AllTransactionsViewBuilder {
         limit: Int = DEFAULT_LIMIT,
     ): AllTransactionsView {
         require(limit > 0) { "a row limit has to be a positive number of rows" }
-        val wanted = filter.categoryIds
+        val wanted = categoryIdsWithDescendants(ledger.categories, filter.categoryIds)
         // Newest first on the effective date, which is the day the money moved as the user recorded
         // it; then newest first on when it was written, so an edit and its reversal keep their order.
         val ordered = ledger.events.sortedWith(
@@ -177,6 +177,33 @@ object AllTransactionsViewBuilder {
         TransactionTypeFilter.INCOME -> kind == EventKind.INCOME
         TransactionTypeFilter.TRANSFERS -> kind == EventKind.TRANSFER
         TransactionTypeFilter.ADJUSTMENTS -> kind == EventKind.ADJUSTMENT
+    }
+
+    /**
+     * The categories asked for, with everything filed underneath them.
+     *
+     * Picking "Food" means the sub-categories under it too: a person who narrows to a parent and
+     * still has to add each child is being made to repeat themselves. The walk is over the tree the
+     * ledger already holds, so a category with no children simply adds nothing.
+     */
+    private fun categoryIdsWithDescendants(
+        categories: Map<String, Category>,
+        selected: Set<String>,
+    ): Set<String> {
+        if (selected.isEmpty()) return emptySet()
+        val children: Map<String?, List<Category>> = categories.values.groupBy { it.parentId }
+        val out = linkedSetOf<String>()
+        val pending = ArrayDeque<String>()
+        selected.forEach { id ->
+            if (out.add(id)) pending.addLast(id)
+        }
+        while (pending.isNotEmpty()) {
+            val parent = pending.removeFirst()
+            children[parent].orEmpty().forEach { child ->
+                if (out.add(child.id)) pending.addLast(child.id)
+            }
+        }
+        return out
     }
 
     private fun row(ledger: Ledger, event: LedgerEvent, reversed: Set<String>): TransactionRow =
