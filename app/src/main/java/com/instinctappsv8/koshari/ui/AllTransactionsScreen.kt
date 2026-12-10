@@ -64,8 +64,18 @@ import kotlinx.coroutines.withContext
 internal object AllTransactionsTags {
     private const val listPrefix = "all-transactions-list"
     private const val rowPrefix = "all-transactions-row"
+    private const val optionPrefix = "all-transactions-option"
 
     fun list(rows: Int): String = "$listPrefix:$rows"
+
+    /**
+     * One filter option, by the dimension it narrows and the id it stands for.
+     *
+     * The panel draws its options by name, and a name is not an identity: "Food" is on the panel and
+     * on the rows it narrows, so a test that clicks the first node carrying the text can click a row
+     * instead of the option and prove nothing.
+     */
+    fun option(dimension: String, id: String): String = "$optionPrefix:$dimension:$id"
 
     /** One row, by its position in the list. Only a row carries this prefix. */
     fun row(index: Int): String = "$rowPrefix:$index"
@@ -296,6 +306,7 @@ private fun FilterPanel(
         }
         view.accounts.forEach { option ->
             CheckRow(
+                tag = AllTransactionsTags.option("account", option.id),
                 label = option.name,
                 checked = option.id in filter.accountIds,
                 onToggle = { onFilter(filter.copy(accountIds = toggle(filter.accountIds, option.id))) },
@@ -308,6 +319,7 @@ private fun FilterPanel(
         }
         view.categories.forEach { option ->
             CheckRow(
+                tag = AllTransactionsTags.option("category", option.id),
                 label = option.name,
                 checked = option.id in filter.categoryIds,
                 // A child is drawn under the parent it hangs from, so the tree the ledger holds is
@@ -340,9 +352,16 @@ private fun FilterPanel(
 }
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, indented: Boolean = false, onToggle: () -> Unit) {
+private fun CheckRow(
+    tag: String,
+    label: String,
+    checked: Boolean,
+    indented: Boolean = false,
+    onToggle: () -> Unit,
+) {
     Row(
         modifier = Modifier
+            .testTag(tag)
             .fillMaxWidth()
             .clickable { onToggle() }
             .padding(start = if (indented) 24.dp else 0.dp, top = 2.dp, bottom = 2.dp),

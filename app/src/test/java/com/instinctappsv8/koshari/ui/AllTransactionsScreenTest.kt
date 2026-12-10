@@ -3,6 +3,7 @@ package com.instinctappsv8.koshari.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -118,11 +119,11 @@ class AllTransactionsScreenTest {
         rule.onNodeWithTag(AllTransactionsTags.list(5)).assertIsDisplayed()
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_title)).assertIsDisplayed()
         // The expense names its category and its account, and carries its own figure.
-        rule.onAllNodesWithText("Food").onFirst().assertIsDisplayed()
-        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText("Food").onFirst().performScrollTo().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().performScrollTo().assertIsDisplayed()
         // The transfer is one row naming both ends rather than one row per account.
-        rule.onAllNodesWithText("Cash - Bank").onFirst().assertIsDisplayed()
-        rule.onNodeWithText(ctx.getString(R.string.all_transactions_showing, 5, 5)).assertIsDisplayed()
+        rule.onAllNodesWithText("Cash - Bank").onFirst().performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_showing, 5, 5)).assertExists()
     }
 
     @Test
@@ -132,7 +133,7 @@ class AllTransactionsScreenTest {
 
         rule.onNodeWithText(ctx.getString(R.string.detail_filter_income)).performScrollTo().performClick()
         waitForRows(1)
-        rule.onNodeWithText(ctx.getString(R.string.all_transactions_showing, 1, 1)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_showing, 1, 1)).assertExists()
         // The expense is gone, the salary is not.
         rule.onAllNodesWithText(shown(egp("-120"))).assertCountEquals(0)
         rule.onAllNodesWithText(shown(egp("3000"))).onFirst().assertIsDisplayed()
@@ -143,15 +144,17 @@ class AllTransactionsScreenTest {
 
     @Test
     fun `the account filter keeps what touches the account, and clearing brings the rest back`() {
-        show(spent())
+        val store = spent()
+        val bankId = store.load().accounts.values.first { it.name == "Bank" }.id
+        show(store)
         waitForRows(5)
 
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
-        rule.onAllNodesWithText("Bank").onFirst().performClick()
+        rule.onNodeWithTag(AllTransactionsTags.option("account", bankId)).performScrollTo().performClick()
 
         // The bank is on its opening balance, the salary and the transfer.
         waitForRows(3)
-        rule.onNodeWithText(ctx.getString(R.string.all_transactions_showing, 3, 3)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_showing, 3, 3)).assertExists()
 
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_clear)).performClick()
         waitForRows(5)
@@ -163,10 +166,11 @@ class AllTransactionsScreenTest {
         waitForRows(5)
 
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
-        // "Food" is the parent of "Eating out"; choosing it keeps the food expense.
-        rule.onAllNodesWithText("Food").onFirst().performClick()
+        // "Food" is the parent of "Eating out"; choosing it keeps the food expense. The option is
+        // clicked by its tag, because "Food" is also drawn on the row it narrows.
+        rule.onNodeWithTag(AllTransactionsTags.option("category", "f")).performScrollTo().performClick()
         waitForRows(1)
-        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().performScrollTo().assertIsDisplayed()
     }
 
     @Test

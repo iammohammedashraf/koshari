@@ -188,7 +188,9 @@ class AllTransactionsViewBuilderTest {
         // The panel is drawn from the same read, so it cannot offer an account the ledger lacks.
         assertEquals(listOf("Bank", "Cash"), view.accounts.map { it.name })
         assertEquals(
-            listOf("cat-adjust", "cat-food", "cat-food-out", "cat-salary"),
+            // Every category the ledger holds is offered, the opening one included: the panel draws
+            // from the same read, so it cannot invent an option or hide one the trail can carry.
+            listOf("cat-adjust", "cat-food", "cat-food-out", "cat-open", "cat-salary"),
             view.categories.map { it.id }.sorted(),
         )
         assertEquals("cat-food", view.categories.single { it.id == "cat-food-out" }.parentId)
@@ -197,7 +199,9 @@ class AllTransactionsViewBuilderTest {
     @Test
     fun `a reversal and its original are both drawn, and the original says it was reversed`() {
         val l = ledger()
-        val expense = l.events.single { it.kind == EventKind.EXPENSE }
+        // The fixture holds two EXPENSE events, the plain one and the split, so the original is
+        // named by its day rather than by its kind alone.
+        val expense = l.events.first { it.kind == EventKind.EXPENSE && it.effectiveDate == expenseDay }
         l.reverse(expense.id, LocalDate.of(2026, 12, 7), t())
 
         val view = AllTransactionsViewBuilder.build(l)
@@ -221,8 +225,10 @@ class AllTransactionsViewBuilderTest {
 
     @Test
     fun `the cap draws a prefix and says it stopped`() {
-        val all = view()
-        val view = view(limit = 3)
+        // One ledger for both reads: the ids are per-ledger, so two fixtures cannot be compared.
+        val l = ledger()
+        val all = AllTransactionsViewBuilder.build(l)
+        val view = AllTransactionsViewBuilder.build(l, limit = 3)
         assertEquals(3, view.rows.size)
         assertEquals(7, view.matchingCount)
         assertEquals(7, view.totalCount)
