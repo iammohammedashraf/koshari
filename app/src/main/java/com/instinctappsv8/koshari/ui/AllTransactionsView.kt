@@ -162,10 +162,54 @@ object AllTransactionsViewBuilder {
             accounts = ledger.accounts.values
                 .map { FilterOption(it.id, it.name) }
                 .sortedBy { it.name.lowercase() },
-            categories = ledger.categories.values
-                .map { FilterOption(it.id, it.name, it.parentId) }
-                .sortedBy { it.name.lowercase() },
+            categories = categoryOptions(ledger.categories.values),
         )
+    }
+
+    /**
+     * The categories to offer, each parent followed by its own children.
+     *
+     * Sorted by name alone, a child can sit above its parent and read as another parent's child:
+     * "Bills" then "Eating out" then "Food" puts a child of Food under Bills. The order here is the
+     * tree's, so the indentation the panel draws means what it says. A category whose parent is not
+     * in the ledger is drawn as a parent, because there is nothing to hang it from.
+     */
+    private fun categoryOptions(categories: Collection<Category>): List<FilterOption> {
+        val known = categories.mapTo(mutableSetOf()) { it.id }
+        val byParent = categories.groupBy { it.parentId }
+        val out = mutableListOf<FilterOption>()
+        val drawn = mutableSetOf<String>()
+        // An explicit stack rather than a recursive walk: the ledger bounds a category's depth at
+        // nothing, and a tree deep enough to exhaust the call stack would fail the whole list, not
+        // just the panel, because the options are built before any row is returned.
+        fun add(category: Category, drawnAs: String?) {
+            val pending = ArrayDeque<Pair<Category, String?>>()
+            pending.addLast(category to drawnAs)
+            while (pending.isNotEmpty()) {
+                val (current, parent) = pending.removeLast()
+                // A parent chain that leads back to where it started is walked once and not again.
+                if (!drawn.add(current.id)) continue
+                out += FilterOption(current.id, current.name, parent)
+                byParent[current.id].orEmpty()
+                    .sortedByDescending { it.name.lowercase() }
+                    .forEach { pending.addLast(it to it.parentId) }
+            }
+        }
+        byParent[null].orEmpty()
+            .sortedBy { it.name.lowercase() }
+            .forEach { add(it, null) }
+        // A category whose parent is not in the ledger hangs from nothing, so it is drawn as a
+        // parent. The group keyed by its missing parent id is not empty: it holds the category
+        // itself. The test is therefore against the ids the ledger has, not against an empty group.
+        categories.filter { it.parentId != null && it.parentId !in known }
+            .sortedBy { it.name.lowercase() }
+            .forEach { add(it, null) }
+        // What neither pass reached hangs from a parent that exists but leads in a circle, so no
+        // root reaches it: it is drawn as a parent too, once, rather than vanishing from the panel.
+        categories.filter { it.id !in drawn }
+            .sortedBy { it.name.lowercase() }
+            .forEach { add(it, null) }
+        return out
     }
 
     /**

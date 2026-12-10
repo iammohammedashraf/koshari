@@ -19,6 +19,7 @@ import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -246,6 +247,126 @@ class AllTransactionsViewBuilderTest {
             view.categories.map { it.id }.sorted(),
         )
         assertEquals("cat-food", view.categories.single { it.id == "cat-food-out" }.parentId)
+    }
+
+    @Test
+    fun `the panel offers each parent before its own children`() {
+        assertEquals(
+            "a child is drawn under the parent it hangs from, not under the alphabet",
+            listOf("cat-adjust", "cat-food", "cat-food-out", "cat-open", "cat-salary"),
+            view().categories.map { it.id },
+        )
+    }
+
+    @Test
+    fun `two accounts with one name are two accounts, and two categories with one name are two`() {
+        val visaA = Account("acc-visa-a", "Visa", AccountKind.CARD)
+        val visaB = Account("acc-visa-b", "Visa", AccountKind.CARD)
+        val foodA = Category("cat-food-a", "Food", CategoryKind.EXPENSE)
+        val foodB = Category("cat-food-b", "Food", CategoryKind.EXPENSE)
+        val l = Ledger(
+            listOf(visaA, visaB).associateBy { it.id },
+            listOf(foodA, foodB).associateBy { it.id },
+        )
+        l.postTransfer(visaA.id, visaB.id, egp("50.00"), transferDay, t())
+        l.postSplitExpense(
+            accountParts = listOf(SplitPart(visaA.id, egp("80.00"))),
+            categoryParts = listOf(SplitPart(foodA.id, egp("40.00")), SplitPart(foodB.id, egp("40.00"))),
+            date = splitDay,
+            createdAt = t(),
+        )
+
+        val built = AllTransactionsViewBuilder.build(l)
+        val transfer = built.rows.single { it.kind == EventKind.TRANSFER }
+        assertEquals("both accounts are named, even though they share a name", 2, transfer.accountIds.size)
+        assertEquals(listOf("Visa", "Visa"), transfer.accounts)
+        val split = built.rows.single { it.date == splitDay }
+        assertEquals("two categories that share a name are still two", CategorySummary.Many(2), split.category)
+    }
+
+    @Test
+    fun `a category whose parent is missing is offered as a parent, with its own children under it`() {
+        val orphan = Category("cat-orphan", "Orphaned", CategoryKind.EXPENSE, parentId = "cat-gone")
+        val orphanChild = Category(
+            "cat-orphan-child", "Orphaned child", CategoryKind.EXPENSE, parentId = orphan.id,
+        )
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            listOf(opening, food, orphan, orphanChild).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, openingDay, t())
+        l.postExpense(cash.id, orphanChild.id, egp("10.00"), expenseDay, t())
+
+        val options = AllTransactionsViewBuilder.build(l).categories
+        assertEquals(
+            "an option that cannot hang from its parent is still offered, and its children with it",
+            listOf("cat-food", "cat-open", "cat-orphan", "cat-orphan-child"),
+            options.map { it.id },
+        )
+        assertNull(
+            "drawn as a parent, because there is nothing to hang it from",
+            options.single { it.id == "cat-orphan" }.parentId,
+        )
+    }
+
+    @Test
+    fun `a category whose parents lead in a circle is offered once, as a parent`() {
+        val selfParent = Category("cat-loop", "Loop", CategoryKind.EXPENSE, parentId = "cat-loop")
+        val a = Category("cat-a", "Ring a", CategoryKind.EXPENSE, parentId = "cat-b")
+        val b = Category("cat-b", "Ring b", CategoryKind.EXPENSE, parentId = "cat-a")
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            listOf(opening, food, selfParent, a, b).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, openingDay, t())
+        l.postExpense(cash.id, selfParent.id, egp("10.00"), expenseDay, t())
+
+        val options = AllTransactionsViewBuilder.build(l).categories
+        assertEquals(
+            "every category is offered exactly once, even the ones no root reaches",
+            listOf("cat-food", "cat-open", "cat-loop", "cat-a", "cat-b"),
+            options.map { it.id },
+        )
+        assertNull(
+            "a category that is its own parent is drawn as a parent",
+            options.single { it.id == "cat-loop" }.parentId,
+        )
+        assertNull(
+            "the ring is drawn from its first name, because there is nothing to hang it from",
+            options.single { it.id == "cat-a" }.parentId,
+        )
+        assertEquals(
+            "and its partner hangs from it rather than vanishing",
+            "cat-a",
+            options.single { it.id == "cat-b" }.parentId,
+        )
+    }
+
+    @Test
+    fun `a category tree deeper than the call stack is still offered in full`() {
+        val depth = 20_000
+        val chain = (0 until depth).map { i ->
+            Category(
+                "cat-$i",
+                "Category $i",
+                CategoryKind.EXPENSE,
+                parentId = if (i == 0) null else "cat-${i - 1}",
+            )
+        }
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            (chain + opening).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, openingDay, t())
+
+        val options = AllTransactionsViewBuilder.build(l).categories
+        assertEquals("every category in the chain is offered", depth + 1, options.size)
+        assertEquals(
+            "and in the tree's own order",
+            listOf("cat-0", "cat-1", "cat-2"),
+            options.take(3).map { it.id },
+        )
+        assertEquals("cat-open", options.last().id)
     }
 
     @Test

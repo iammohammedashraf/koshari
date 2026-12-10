@@ -1,7 +1,12 @@
 package com.instinctappsv8.koshari.ui
 
+import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -35,8 +40,10 @@ import com.instinctappsv8.koshari.settings.AppSettings
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +102,16 @@ class AllTransactionsScreenTest {
         AddExpense(store)(cash.id, "f", egp("120"), LocalDate.of(2026, 12, 5), now.minusSeconds(600))
         AddIncome(store)(bank.id, "s", egp("3000"), LocalDate.of(2026, 12, 6), now.minusSeconds(500))
         AddTransfer(store)(cash.id, bank.id, egp("250"), LocalDate.of(2026, 12, 7), now.minusSeconds(400))
+        return store
+    }
+
+    /** Two events in a ledger of its own, so a replacement has rows the first one never had. */
+    private fun small(): LedgerStore {
+        val store = seeded()
+        val wallet = AddAccount(store)(
+            "Wallet", AccountKind.CASH, egp("1000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900),
+        )
+        AddExpense(store)(wallet.id, "f", egp("45"), LocalDate.of(2026, 12, 5), now.minusSeconds(600))
         return store
     }
 
@@ -200,6 +217,24 @@ class AllTransactionsScreenTest {
     }
 
     @Test
+    fun `a parent category keeps an expense filed only under its child`() {
+        val store = spent()
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        // Filed under "fout" and nowhere else: only the tree walk reaches it from "f".
+        AddExpense(store)(cashId, "fout", egp("45"), LocalDate.of(2026, 12, 8), now.minusSeconds(300))
+        show(store)
+        waitForRows(6)
+
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
+        rule.onNodeWithTag(AllTransactionsTags.option("category", "f")).performScrollTo().performClick()
+        // The parent's own expense and the child-only one, and nothing else.
+        waitForRows(2)
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
+        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+    }
+
+    @Test
     fun `a filter that matches nothing says so, and is not read as an empty ledger`() {
         show(spent())
         waitForRows(5)
@@ -218,6 +253,71 @@ class AllTransactionsScreenTest {
             rule.onAllNodesWithText(ctx.getString(R.string.all_transactions_empty)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodesWithText(ctx.getString(R.string.detail_no_matches)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a replaced repository is read again without a filter change`() {
+        val repo = mutableStateOf<LedgerRepository>(spent())
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AllTransactionsScreen(repo = repo.value, onClose = {})
+                }
+            }
+        }
+        waitForRows(5)
+
+        rule.runOnUiThread { repo.value = small() }
+
+        // The ledger in hand belongs to a repository that is no longer the one the screen was given:
+        // it has to be read again, or the rows of a replaced ledger stay on screen until a filter
+        // change hides them. The rows are checked by what they say, not only by how many there are,
+        // so a count that happens to match cannot stand in for the ledger that was asked for.
+        waitForRows(2)
+        rule.onAllNodesWithTag(AllTransactionsTags.list(5)).assertCountEquals(0)
+        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).assertCountEquals(0)
+    }
+
+    @Test
+    fun `the date bounds are written in the app's language, not the device's`() {
+        val device = Locale.getDefault()
+        Locale.setDefault(Locale.ENGLISH)
+        try {
+            // Two different months, so each bound has its own text to be found by: a December date
+            // on both sides would let one correct label satisfy the assertion for the other.
+            val from = LocalDate.of(2026, 12, 5)
+            val to = LocalDate.of(2027, 1, 7)
+            val arabic = Locale("ar")
+            rule.setContent {
+                val base = LocalConfiguration.current
+                val appLanguage = remember(base) { Configuration(base).apply { setLocale(arabic) } }
+                CompositionLocalProvider(LocalConfiguration provides appLanguage) {
+                    MaterialTheme {
+                        Surface {
+                            DateBoundsRow(from = from, to = to, onPickFrom = {}, onPickTo = {})
+                        }
+                    }
+                }
+            }
+
+            fun label(date: LocalDate, locale: Locale): String =
+                date.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+
+            assertNotEquals(
+                "the fixture is only meaningful if the two languages write the day differently",
+                label(from, Locale.ENGLISH),
+                label(from, arabic),
+            )
+            // Each bound reads in the app's language, and each is checked on its own text: the
+            // device default is English, so a bound that fell back to it would not be found here.
+            rule.onAllNodesWithText(label(from, arabic), substring = true).assertCountEquals(1)
+            rule.onAllNodesWithText(label(to, arabic), substring = true).assertCountEquals(1)
+            rule.onAllNodesWithText(label(from, Locale.ENGLISH), substring = true).assertCountEquals(0)
+            rule.onAllNodesWithText(label(to, Locale.ENGLISH), substring = true).assertCountEquals(0)
+        } finally {
+            Locale.setDefault(device)
+        }
     }
 
     @Test
