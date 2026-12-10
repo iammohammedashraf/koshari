@@ -89,6 +89,9 @@ fun BudgetsScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(version, month) {
+        // One month for the whole pass: the read and the month it is filed under must be the same
+        // value, or a click on Next between them would publish one month's figures under another.
+        val reading = month
         try {
             val read = withContext(Dispatchers.IO) {
                 val ledger = repo.load()
@@ -98,9 +101,9 @@ fun BudgetsScreen(
                     .filter { it.kind == CategoryKind.EXPENSE && it.countsAsSpending }
                     .map { it.id to it.name }
                     .sortedBy { it.second }
-                Triple(ListBudgetStatuses(repo)(month), expenses, repo.loadBudgets())
+                Triple(ListBudgetStatuses(repo)(reading), expenses, repo.loadBudgets())
             }
-            loadedMonth = month
+            loadedMonth = reading
             statuses = read.first
             expenseCategories = read.second.filter { (id, _) -> read.third.none { it.categoryId == id } }
             categoryNames = read.second.toMap()

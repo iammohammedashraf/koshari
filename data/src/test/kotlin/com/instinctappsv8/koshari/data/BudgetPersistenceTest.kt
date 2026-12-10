@@ -242,7 +242,7 @@ class BudgetPersistenceTest {
             KoshariBackup.restore(tampered, null, target)
         }
         assertTrue(failure.message!!.contains("cannot be budgeted"), failure.message!!)
-        assertEquals(0, target.budgetDao().count(), "a refused restore writes nothing")
+        assertNothingWritten(target)
         target.close()
     }
 
@@ -271,7 +271,34 @@ class BudgetPersistenceTest {
             KoshariBackup.restore(tampered, null, target)
         }
         assertTrue(failure.message!!.contains("rollover 2"), failure.message!!)
-        assertEquals(0, target.budgetDao().count())
+        assertNothingWritten(target)
         target.close()
+    }
+
+    /** A refused restore must leave the ledger tables empty too, not only the budgets table. */
+    private fun assertNothingWritten(db: KoshariDatabase) {
+        assertEquals(0, db.budgetDao().count())
+        assertEquals(0, db.accountDao().count())
+        assertEquals(0, db.categoryDao().count())
+        assertEquals(0, db.eventDao().count())
+    }
+
+    @Test
+    fun `a rollover flag that is not a flag fails the read instead of reading as on`() {
+        val (database, store) = open()
+        seed(store)
+        // Written straight through the DAO, which is the route the converter has to defend: restore
+        // refuses this value, but a row that reached the table another way must not read as "on".
+        database.budgetDao().upsert(
+            BudgetEntity(
+                categoryId = food.id,
+                limitMinor = 300_000,
+                currency = "EGP",
+                rollover = 2,
+                startMonth = "2026-12",
+            ),
+        )
+        val failure = assertFailsWith<IllegalArgumentException> { store.loadBudgets() }
+        assertTrue(failure.message!!.contains("rollover must be 0 or 1"), failure.message!!)
     }
 }
