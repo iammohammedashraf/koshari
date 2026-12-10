@@ -149,7 +149,7 @@ class FormReachabilityTest {
 
         val save = rule.onNodeWithText(ctx.getString(R.string.budgets_save))
         val visiblePx = with(rule.density) { visibleHeight.toPx() }
-        val scroll = rule.onNode(hasScrollAction()).fetchSemanticsNode()
+        val scroll = rule.onAllNodes(hasScrollAction()).onFirst().fetchSemanticsNode()
         assertTrue(
             "$tag: the budgets scroll container is ${scroll.boundsInRoot.height}px tall, not the $visiblePx px " +
                 "the test asked for, so the squeeze did not apply",
@@ -157,7 +157,7 @@ class FormReachabilityTest {
         )
         save.performScrollTo()
         rule.waitForIdle()
-        val container = rule.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
+        val container = rule.onAllNodes(hasScrollAction()).onFirst().fetchSemanticsNode().boundsInRoot
         val bounds = save.fetchSemanticsNode().boundsInRoot
         assertTrue(
             "$tag: the save button is not fully inside the scroll container: " +
