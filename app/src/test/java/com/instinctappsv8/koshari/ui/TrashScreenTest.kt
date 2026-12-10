@@ -165,7 +165,11 @@ class TrashScreenTest {
         assertEquals(egp("1000"), store.load().balanceOf(cash.id))
     }
 
+    // The language is pinned to English for this test: with an Arabic configuration the digits
+    // setting would not be what put Arabic-Indic numerals on the screen, so the test would pass
+    // even if the screen ignored the setting entirely.
     @Test
+    @Config(sdk = [29], qualifiers = "en-rUS")
     fun the_dates_follow_the_digit_setting_the_user_chose() {
         val store = seeded()
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", day, now.minusSeconds(600))
@@ -179,15 +183,20 @@ class TrashScreenTest {
         }
 
         // The date is not the amount, but a reader who asked for Arabic-Indic digits must not see
-        // one kind of numeral in the date and another beside the money.
-        val purgeDate = EntryFlow.dateLabel(
-            localDate(TrashRetention.purgeAt(entry.deletedAt)), Locale(Locale.getDefault().language), true,
-        )
+        // one kind of numeral in the date and another beside the money. Both dates the row draws are
+        // checked, in the English configuration the screen is running in.
+        val english = Locale("en")
+        val purgeDate = EntryFlow.dateLabel(localDate(TrashRetention.purgeAt(entry.deletedAt)), english, true)
+        val deletedOn = EntryFlow.dateLabel(localDate(entry.deletedAt), english, true)
         assertTrue("the purge date kept western digits: $purgeDate", purgeDate.any { it in '\u0660'..'\u0669' })
-        val expected = ctx.getString(R.string.trash_purge_on, purgeDate)
+        assertTrue("the delete date kept western digits: $deletedOn", deletedOn.any { it in '\u0660'..'\u0669' })
+        val expectedPurge = ctx.getString(R.string.trash_purge_on, purgeDate)
+        val expectedDeleted = ctx.getString(R.string.trash_deleted_on, deletedOn)
         rule.waitUntil(timeoutMillis = 5_000) {
-            rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(expectedPurge).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodesWithText(expectedDeleted).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText(expected).assertIsDisplayed()
+        rule.onNodeWithText(expectedPurge).assertIsDisplayed()
+        rule.onNodeWithText(expectedDeleted).assertIsDisplayed()
     }
 }

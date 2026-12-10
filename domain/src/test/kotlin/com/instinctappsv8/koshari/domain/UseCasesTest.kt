@@ -903,9 +903,11 @@ class TrashUseCasesTest {
 
         // The launch sweep and the Trash screen can run at the same time. This double is the loser
         // of that race: the row it was about to remove is already gone, and its own removal throws.
+        // It is the first entry the sweep reaches (newest delete first), so the test also shows the
+        // sweep carries on to the one after it.
         val racing = object : LedgerRepository by repo {
             override fun deleteTrashEntry(trashId: String) {
-                if (trashId == old.id) {
+                if (trashId == recent.id) {
                     repo.deleteTrashEntry(trashId)
                     throw IllegalStateException("already removed by the other sweep")
                 }
@@ -913,10 +915,33 @@ class TrashUseCasesTest {
             }
         }
 
-        // The work is done, so the sweep reports it and carries on to the next expired entry. The
-        // order is the trash's own, newest delete first, and it is not what this test is about.
-        assertEquals(setOf(old.id, recent.id), PurgeExpiredTrash(racing)(past).toSet())
+        // The work is done, so the sweep reports it and carries on to the next expired entry, in the
+        // trash's own order: newest delete first.
+        assertEquals(listOf(recent.id, old.id), PurgeExpiredTrash(racing)(past))
         assertEquals(emptyList(), racing.loadTrash())
+    }
+
+    @Test
+    fun `a purge failure that leaves the entry in the trash is rethrown`() {
+        val (repo, _) = seededRepo()
+        val posted = AddTransfer(repo)(cash.id, bank.id, egp(100), d1, now.minusSeconds(50)).single()
+        val entry = DeleteTransaction(repo)(posted.id, d1, now.minusSeconds(30))
+        val past = now.plus(91, ChronoUnit.DAYS)
+
+        // The row is still there when the removal fails, so the purge did not happen. Swallowing
+        // this would leave an entry past its window listed and restorable, with no error anywhere.
+        val failing = object : LedgerRepository by repo {
+            override fun deleteTrashEntry(trashId: String) {
+                throw IllegalStateException("the row could not be removed")
+            }
+        }
+
+        val balanceBefore = failing.load().balanceOf(cash.id)
+        val thrown = runCatching { PurgeExpiredTrash(failing)(past) }
+        assertEquals("the row could not be removed", thrown.exceptionOrNull()?.message)
+        assertEquals(listOf(entry.id), failing.loadTrash().map { it.id })
+        // Nothing was reported as purged and nothing was deleted: the ledger is untouched.
+        assertEquals(balanceBefore, failing.load().balanceOf(cash.id))
     }
 
     @Test
