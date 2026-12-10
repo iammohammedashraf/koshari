@@ -171,20 +171,24 @@ object AllTransactionsViewBuilder {
      * in the ledger is drawn as a parent, because there is nothing to hang it from.
      */
     private fun categoryOptions(categories: Collection<Category>): List<FilterOption> {
+        val known = categories.mapTo(mutableSetOf()) { it.id }
         val byParent = categories.groupBy { it.parentId }
         val out = mutableListOf<FilterOption>()
-        fun add(category: Category) {
-            out += FilterOption(category.id, category.name, category.parentId)
+        fun add(category: Category, drawnAs: String?) {
+            out += FilterOption(category.id, category.name, drawnAs)
             byParent[category.id].orEmpty()
                 .sortedBy { it.name.lowercase() }
-                .forEach { add(it) }
+                .forEach { add(it, it.parentId) }
         }
         byParent[null].orEmpty()
             .sortedBy { it.name.lowercase() }
-            .forEach { add(it) }
-        categories.filter { it.parentId != null && byParent[it.parentId] == null }
+            .forEach { add(it, null) }
+        // A category whose parent is not in the ledger hangs from nothing, so it is drawn as a
+        // parent. The group keyed by its missing parent id is not empty: it holds the category
+        // itself. The test is therefore against the ids the ledger has, not against an empty group.
+        categories.filter { it.parentId != null && it.parentId !in known }
             .sortedBy { it.name.lowercase() }
-            .forEach { out += FilterOption(it.id, it.name, it.parentId) }
+            .forEach { add(it, null) }
         return out
     }
 

@@ -300,7 +300,6 @@ private fun FilterPanel(
     onPickFrom: () -> Unit,
     onPickTo: () -> Unit,
 ) {
-    val locale = LocalConfiguration.current.locales[0]
     // A ledger with many accounts or categories makes a panel taller than the screen, and an option
     // a person cannot reach is an option that does not exist. The panel scrolls on its own.
     Column(
@@ -336,25 +335,49 @@ private fun FilterPanel(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onPickFrom) {
-                Text(
-                    stringResource(
-                        R.string.all_transactions_date_from,
-                        filter.from?.let { dateLabel(it, locale) } ?: stringResource(R.string.all_transactions_any_day),
-                    ),
-                )
-            }
-            TextButton(onClick = onPickTo) {
-                Text(
-                    stringResource(
-                        R.string.all_transactions_date_to,
-                        filter.to?.let { dateLabel(it, locale) } ?: stringResource(R.string.all_transactions_any_day),
-                    ),
-                )
-            }
-        }
+        DateBoundsRow(
+            from = filter.from,
+            to = filter.to,
+            onPickFrom = onPickFrom,
+            onPickTo = onPickTo,
+        )
         Text(stringResource(R.string.all_transactions_any), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/**
+ * The two date bounds, each written in the app's own language.
+ *
+ * The locale comes from the activity configuration rather than the device default: on API 29 to 32
+ * the saved app language is applied to the configuration only, so a device set to English with
+ * Arabic chosen in the app would otherwise label a filter bound in English beside rows in Arabic.
+ * Outside the panel so the labels can be read without opening a date picker.
+ */
+@Composable
+internal fun DateBoundsRow(
+    from: LocalDate?,
+    to: LocalDate?,
+    onPickFrom: () -> Unit,
+    onPickTo: () -> Unit,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onPickFrom) {
+            Text(
+                stringResource(
+                    R.string.all_transactions_date_from,
+                    from?.let { dateLabel(it, locale) } ?: stringResource(R.string.all_transactions_any_day),
+                ),
+            )
+        }
+        TextButton(onClick = onPickTo) {
+            Text(
+                stringResource(
+                    R.string.all_transactions_date_to,
+                    to?.let { dateLabel(it, locale) } ?: stringResource(R.string.all_transactions_any_day),
+                ),
+            )
+        }
     }
 }
 
@@ -434,14 +457,7 @@ private fun TransactionLine(row: TransactionRow, modifier: Modifier = Modifier, 
 private fun toggle(ids: Set<String>, id: String): Set<String> =
     if (id in ids) ids - id else ids + id
 
-/** A date as the app writes one: the locale's own month name, no zone claimed. */
-/**
- * A date as the app's own language writes it.
- *
- * The locale comes from the activity configuration rather than the device default: on API 29 to 32
- * the saved app language is applied to the configuration only, so a device set to English with
- * Arabic chosen in the app would otherwise label a filter bound in English beside rows in Arabic.
- */
+/** A date as the app's own language writes it: that locale's month name, no zone claimed. */
 private fun dateLabel(date: LocalDate, locale: Locale): String =
     date.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
 

@@ -19,6 +19,7 @@ import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -229,6 +230,31 @@ class AllTransactionsViewBuilderTest {
         assertEquals(listOf("Visa", "Visa"), transfer.accounts)
         val split = built.rows.single { it.date == splitDay }
         assertEquals("two categories that share a name are still two", CategorySummary.Many(2), split.category)
+    }
+
+    @Test
+    fun `a category whose parent is missing is offered as a parent, with its own children under it`() {
+        val orphan = Category("cat-orphan", "Orphaned", CategoryKind.EXPENSE, parentId = "cat-gone")
+        val orphanChild = Category(
+            "cat-orphan-child", "Orphaned child", CategoryKind.EXPENSE, parentId = orphan.id,
+        )
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            listOf(opening, food, orphan, orphanChild).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, openingDay, t())
+        l.postExpense(cash.id, orphanChild.id, egp("10.00"), expenseDay, t())
+
+        val options = AllTransactionsViewBuilder.build(l).categories
+        assertEquals(
+            "an option that cannot hang from its parent is still offered, and its children with it",
+            listOf("cat-food", "cat-open", "cat-orphan", "cat-orphan-child"),
+            options.map { it.id },
+        )
+        assertNull(
+            "drawn as a parent, because there is nothing to hang it from",
+            options.single { it.id == "cat-orphan" }.parentId,
+        )
     }
 
     @Test
