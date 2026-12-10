@@ -351,4 +351,44 @@ class BudgetsScreenTest {
 
         release.countDown()
     }
+
+    @Test
+    fun `a refused save says so, keeps the form usable, and the retry lands`() {
+        val (store, _) = spent()
+        val refuse = AtomicBoolean(true)
+        val refusing = object : LedgerRepository by store {
+            override fun saveBudget(budget: Budget) {
+                if (refuse.get()) throw IllegalStateException("the write was refused")
+                store.saveBudget(budget)
+            }
+        }
+        show(refusing)
+
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("2500")
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
+
+        // The write was refused. The screen says the action failed rather than pretending, nothing
+        // was stored, and the form is left usable with what the user typed so the same save can be
+        // tried again. Revert the refusal handling and the failure message never appears; leave the
+        // form disabled after a rejection and the retry below cannot be clicked.
+        val failed = ctx.getString(R.string.budgets_action_failed)
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty()
+        }
+        org.junit.Assert.assertEquals(0, store.loadBudgets().count { it.categoryId == "f" })
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save)).assertIsEnabled()
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_amount_label)).onFirst().assertExists()
+
+        // The retry goes through and the budget is stored.
+        refuse.set(false)
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            store.loadBudgets().any { it.categoryId == "f" }
+        }
+        org.junit.Assert.assertEquals(1, store.loadBudgets().count { it.categoryId == "f" })
+    }
 }

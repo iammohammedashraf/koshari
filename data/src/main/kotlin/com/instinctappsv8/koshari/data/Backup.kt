@@ -502,7 +502,17 @@ object KoshariBackup {
             // would accept an opening-balance category, and the budgets screen would then fail on
             // every read, so the restore refuses the file instead of installing it.
             val categoriesById = db.categoryDao().all().associateBy { it.id }
+            // One budget row per category is the model: the app cannot write two, so a file that
+            // carries two is not a file this app produced. The insert below is an upsert, which
+            // would silently keep the last one, and the read-back would then see a single row and
+            // report success, so the duplicate is refused here instead.
+            val budgetedCategories = mutableSetOf<String>()
             payload.budgets.forEach { budget ->
+                if (!budgetedCategories.add(budget.categoryId)) {
+                    throw BackupException(
+                        "backup carries two budgets on the same category: ${budget.categoryId}",
+                    )
+                }
                 val category = categoriesById[budget.categoryId]
                     ?: throw BackupException(
                         "backup carries a budget on a category the ledger does not have: ${budget.categoryId}",

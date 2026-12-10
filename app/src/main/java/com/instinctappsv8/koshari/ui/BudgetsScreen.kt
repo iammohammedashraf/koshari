@@ -130,6 +130,13 @@ fun BudgetsScreen(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { write() }
+                // The stored budgets have changed, so what is on screen is not a read of them any
+                // more: drop the snapshot before asking for a new one. If that read then fails, the
+                // screen shows the failure instead of the row the write just removed, and a second
+                // Remove cannot be aimed at a budget that is already gone.
+                loadedMonth = null
+                loaded = false
+                statuses = emptyList()
                 // Back on the main thread, and only once the write went through: the form's own
                 // state is not written from the thread that does the writing.
                 onDone()
