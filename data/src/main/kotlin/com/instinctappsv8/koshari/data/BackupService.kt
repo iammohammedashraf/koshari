@@ -778,6 +778,8 @@ class BackupService(private val context: Context) {
                         File(dbFile.path + suffix).delete()
                     }
                     deleteDatabaseFiles(tempFile)
+                    // The proof was about the copy this restart has just installed and retired.
+                    clearKeptProof()
                     journal.clear()
                     // The live file is the ledger the undo put back, and the handle the undo closed is
                     // still closed, so the shell reopens only after this point.
