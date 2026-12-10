@@ -109,7 +109,7 @@ class AllTransactionsViewBuilderTest {
     fun `the type filter narrows to spending, income, transfers or adjustments`() {
         assertEquals(7, view(TransactionFilter(type = TransactionTypeFilter.ALL)).rows.size)
         assertEquals(
-            listOf(expenseDay, splitDay),
+            listOf(splitDay, expenseDay),
             view(TransactionFilter(type = TransactionTypeFilter.SPENDING)).rows.map { it.date },
         )
         assertEquals(
@@ -144,11 +144,27 @@ class AllTransactionsViewBuilderTest {
     fun `a parent category keeps everything filed underneath it`() {
         val parent = view(TransactionFilter(categoryIds = setOf(food.id)))
         assertEquals("picking Food has to bring the sub-categories with it", 2, parent.matchingCount)
-        assertEquals(listOf(expenseDay, splitDay), parent.rows.map { it.date })
+        assertEquals(listOf(splitDay, expenseDay), parent.rows.map { it.date })
 
         val child = view(TransactionFilter(categoryIds = setOf(foodOut.id)))
         assertEquals("picking a child does not pull in its parent", 1, child.matchingCount)
         assertEquals(splitDay, child.rows.single().date)
+
+        // Both events above carry a food.id leg already, so exact-id matching finds them without
+        // reading the tree. This event is filed only under the child: only the walk reaches it from
+        // the parent, and only the child selection reaches it at all.
+        val l = ledger()
+        val childOnlyDay = LocalDate.of(2026, 12, 7)
+        l.postExpense(cash.id, foodOut.id, egp("40.00"), childOnlyDay, t())
+        val walk = AllTransactionsViewBuilder.build(l, TransactionFilter(categoryIds = setOf(food.id)))
+        assertEquals("a parent has to reach an event filed only under its child", 3, walk.matchingCount)
+        assertTrue(walk.rows.any { it.date == childOnlyDay })
+        val childSelection = AllTransactionsViewBuilder.build(l, TransactionFilter(categoryIds = setOf(foodOut.id)))
+        assertEquals(2, childSelection.matchingCount)
+        assertFalse(
+            "picking the child still does not pull in the parent's own expense",
+            childSelection.rows.any { it.date == expenseDay },
+        )
     }
 
     @Test
@@ -205,11 +221,19 @@ class AllTransactionsViewBuilderTest {
 
     @Test
     fun `the cap draws a prefix and says it stopped`() {
+        val all = view()
         val view = view(limit = 3)
         assertEquals(3, view.rows.size)
         assertEquals(7, view.matchingCount)
         assertEquals(7, view.totalCount)
         assertTrue(view.truncated)
+        // The newest three, not the oldest three: take(limit) and takeLast(limit) agree on every
+        // count above, and only the identities tell them apart.
+        assertEquals(
+            "the cap keeps the newest rows and drops the rest",
+            all.rows.take(3).map { it.eventId },
+            view.rows.map { it.eventId },
+        )
     }
 
     @Test

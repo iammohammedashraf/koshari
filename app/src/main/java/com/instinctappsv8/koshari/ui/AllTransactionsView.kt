@@ -234,9 +234,11 @@ object AllTransactionsViewBuilder {
             kind = event.kind,
             amount = amountOf(event),
             accountIds = event.legs.mapNotNull { it.accountId }.distinct(),
-            accounts = event.legs
-                .mapNotNull { leg -> leg.accountId?.let { ledger.accounts[it]?.name ?: it } }
-                .distinct(),
+            // Two accounts can carry the same name, so the identity is the id: deduplicate on the id
+            // and only then resolve the label, or a transfer between two accounts called "Visa"
+            // would name one of them.
+            accounts = event.legs.mapNotNull { it.accountId }.distinct()
+                .map { ledger.accounts[it]?.name ?: it },
             category = categorySummary(ledger, event),
             note = event.note,
             reversed = event.id in reversed,
@@ -258,23 +260,21 @@ object AllTransactionsViewBuilder {
         val debits = accountLegs.filter { it.amount.minor < 0 }
         val credits = accountLegs.filter { it.amount.minor > 0 }
         val side = if (debits.isNotEmpty()) debits else credits
-        // A leg count that overflows the amount type is not a figure worth drawing as a total, so
-        // the largest single leg stands in rather than the screen showing a number that wrapped.
-        return runCatching { side.fold(Money.zero(currency)) { total, leg -> total + leg.amount } }
-            .getOrElse {
-                side.maxByOrNull { if (it.amount.minor < 0) -it.amount.minor else it.amount.minor }
-                    ?.amount ?: Money.zero(currency)
-            }
+        // A total that cannot be represented is not a figure worth drawing. Adding it up throws, and
+        // the screen turns a failed read into its own state rather than showing a number that is not
+        // the event's: one leg standing in for a total would be a wrong figure, not a smaller one.
+        return side.fold(Money.zero(currency)) { total, leg -> total + leg.amount }
     }
 
     private fun categorySummary(ledger: Ledger, event: LedgerEvent): CategorySummary {
-        val names = event.legs
-            .mapNotNull { leg -> leg.categoryId?.let { ledger.categories[it]?.name ?: it } }
-            .distinct()
-        return when (names.size) {
+        // Counted on ids for the same reason the accounts are: two categories may share a name, and
+        // a split across both is two categories, not one.
+        val ids = event.legs.mapNotNull { it.categoryId }.distinct()
+        val names = ids.map { ledger.categories[it]?.name ?: it }
+        return when (ids.size) {
             0 -> CategorySummary.None
             1 -> CategorySummary.One(names.single())
-            else -> CategorySummary.Many(names.size)
+            else -> CategorySummary.Many(ids.size)
         }
     }
 }
