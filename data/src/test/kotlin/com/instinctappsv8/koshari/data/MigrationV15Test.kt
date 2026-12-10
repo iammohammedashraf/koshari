@@ -79,8 +79,23 @@ class MigrationV15Test {
             .build()
         try {
             db.openHelper.writableDatabase // validates the compiled schema against the migrated file
-            assertEquals("CIB", db.accountDao().all().single { it.id == "acc-bank" }.name)
-            assertEquals("Food", db.categoryDao().all().single { it.id == "cat-food" }.name)
+            // Every seeded value, not only the name: a migration that cleared the card fields or the
+            // phone number would leave the name alone and still lose what the user had.
+            val account = db.accountDao().all().single { it.id == "acc-bank" }
+            assertEquals("CIB", account.name)
+            assertEquals("BANK", account.kind)
+            assertEquals("EGP", account.currency)
+            assertEquals("ev-1", account.openingEventId)
+            assertEquals("01000000000", account.phoneNumber)
+            assertEquals("Salary card", account.debitCardLabel)
+            assertEquals("4242", account.debitCardLast4)
+            assertEquals(false, account.excluded)
+            val category = db.categoryDao().all().single { it.id == "cat-food" }
+            assertEquals("Food", category.name)
+            assertEquals("EXPENSE", category.kind)
+            assertEquals(null, category.parentId)
+            assertEquals(true, category.countsAsSpending)
+            assertEquals(null, category.systemKey)
             assertEquals(0, db.budgetDao().count(), "an install that never set a budget has an empty table")
 
             // And the migrated file takes a budget, which is the only thing the migration adds.

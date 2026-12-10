@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +73,10 @@ fun BudgetsScreen(
     var categoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var expenseCategories by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    // The month the figures on screen were read for. It is not the selected month until that read
+    // lands: showing December's spend under January, even for a moment or after a failed read, would
+    // put another month's money under the month being looked at.
+    var loadedMonth by remember { mutableStateOf<YearMonth?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
     var actionFailed by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
@@ -95,6 +100,7 @@ fun BudgetsScreen(
                     .sortedBy { it.second }
                 Triple(ListBudgetStatuses(repo)(month), expenses, repo.loadBudgets())
             }
+            loadedMonth = month
             statuses = read.first
             expenseCategories = read.second.filter { (id, _) -> read.third.none { it.categoryId == id } }
             categoryNames = read.second.toMap()
@@ -133,7 +139,7 @@ fun BudgetsScreen(
     val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -174,19 +180,22 @@ fun BudgetsScreen(
             )
         }
 
-        if (loaded && statuses.isEmpty()) {
+        val shown = loadedMonth == month
+        if (shown && loaded && statuses.isEmpty()) {
             Text(text = stringResource(R.string.budgets_empty))
         }
 
-        statuses.forEach { entry ->
-            HorizontalDivider()
-            BudgetRow(
-                status = entry.status,
-                categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
-                busy = busy,
-                onRemove = { id -> act { RemoveBudget(repo)(id) } },
-                id = entry.categoryId,
-            )
+        if (shown) {
+            statuses.forEach { entry ->
+                HorizontalDivider()
+                BudgetRow(
+                    status = entry.status,
+                    categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
+                    busy = busy,
+                    onRemove = { id -> act { RemoveBudget(repo)(id) } },
+                    id = entry.categoryId,
+                )
+            }
         }
 
         HorizontalDivider()
@@ -206,6 +215,7 @@ fun BudgetsScreen(
                 expenseCategories.forEach { (id, name) ->
                     FilterChip(
                         selected = picked == id,
+                        enabled = !busy,
                         onClick = { picked = id },
                         label = { Text(name) },
                     )
@@ -214,6 +224,7 @@ fun BudgetsScreen(
 
             OutlinedTextField(
                 value = amountText,
+                enabled = !busy,
                 onValueChange = { amountText = it },
                 label = { Text(stringResource(R.string.budgets_amount_label)) },
                 singleLine = true,
@@ -225,7 +236,7 @@ fun BudgetsScreen(
                     text = stringResource(R.string.budgets_rollover),
                     modifier = Modifier.weight(1f),
                 )
-                Switch(checked = rollover, onCheckedChange = { rollover = it })
+                Switch(checked = rollover, enabled = !busy, onCheckedChange = { rollover = it })
             }
 
             Button(

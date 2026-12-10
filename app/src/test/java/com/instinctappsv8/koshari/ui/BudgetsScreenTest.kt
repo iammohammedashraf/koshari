@@ -19,10 +19,12 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.SetBudget
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.settings.AppSettings
@@ -89,7 +91,7 @@ class BudgetsScreenTest {
         return store to cash.id
     }
 
-    private fun show(store: LedgerStore) {
+    private fun show(store: LedgerRepository) {
         rule.setContent {
             MaterialTheme {
                 Surface {
@@ -187,5 +189,48 @@ class BudgetsScreenTest {
         rule.waitUntil(timeoutMillis = 5_000) {
             rule.onAllNodesWithText(december).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun `a rollover budget draws the amount it carried in`() {
+        val (store, _) = spent()
+        // Started in November with no November spending, so December carries a whole limit.
+        SetBudget(store)("f", egp("3000"), rollover = true, startMonth = YearMonth.of(2026, 11))
+        show(store)
+
+        val carried = ctx.getString(R.string.budgets_carried, shown(egp("3000")))
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(carried).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(carried).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.budgets_allowance, shown(egp("6000")))).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.budgets_remaining, shown(egp("4800")))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a month whose read failed does not keep the previous month's figures on screen`() {
+        val (store, _) = spent()
+        SetBudget(store)("f", egp("3000"), rollover = false, startMonth = dec)
+        val flaky = object : LedgerRepository by store {
+            var fail = false
+            override fun load(): Ledger {
+                if (fail) throw IllegalStateException("the ledger could not be read")
+                return store.load()
+            }
+        }
+        show(flaky)
+
+        val limit = ctx.getString(R.string.budgets_limit, shown(egp("3000")))
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        flaky.fail = true
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
+
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_load_failed)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText(limit).assertCountEquals(0)
     }
 }

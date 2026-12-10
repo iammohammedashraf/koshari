@@ -496,6 +496,40 @@ object KoshariBackup {
             }
 
             // D-049: budgets restore last of the optional groups, after the categories they point at.
+            // The checksum proves the bytes, not that the rows are ones this app could have written:
+            // a budget is only meaningful on an expense category that counts as spending, with a
+            // positive limit, an EGP currency, a 0/1 flag and an ISO year-month. The foreign key
+            // would accept an opening-balance category, and the budgets screen would then fail on
+            // every read, so the restore refuses the file instead of installing it.
+            val categoriesById = db.categoryDao().all().associateBy { it.id }
+            payload.budgets.forEach { budget ->
+                val category = categoriesById[budget.categoryId]
+                    ?: throw BackupException(
+                        "backup carries a budget on a category the ledger does not have: ${budget.categoryId}",
+                    )
+                if (category.kind != "EXPENSE" || !category.countsAsSpending) {
+                    throw BackupException(
+                        "backup carries a budget on a category that cannot be budgeted: " +
+                            "${budget.categoryId} is ${category.kind}",
+                    )
+                }
+                if (budget.limitMinor <= 0L) {
+                    throw BackupException(
+                        "backup carries a budget with a limit of ${budget.limitMinor} on ${budget.categoryId}",
+                    )
+                }
+                if (budget.rollover != 0 && budget.rollover != 1) {
+                    throw BackupException(
+                        "backup carries a budget with rollover ${budget.rollover} on ${budget.categoryId}",
+                    )
+                }
+                if (runCatching { java.time.YearMonth.parse(budget.startMonth) }.isFailure) {
+                    throw BackupException(
+                        "backup carries a budget with a start month that is not a year-month: " +
+                            "${budget.startMonth} on ${budget.categoryId}",
+                    )
+                }
+            }
             try {
                 db.budgetDao().upsertAll(payload.budgets)
             } catch (e: android.database.sqlite.SQLiteConstraintException) {

@@ -17,6 +17,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.junit.After
@@ -190,6 +195,83 @@ class BudgetPersistenceTest {
         }
         assertTrue(failure.message!!.contains("budget data"), failure.message!!)
         assertEquals(0, target.budgetDao().count(), "a refused restore writes nothing")
+        target.close()
+    }
+
+    private fun sha(text: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    /**
+     * Re-signs an edited payload with an honest hash, so only the content checks can reject it: the
+     * point of the two refusals below is that a file which passes the checksum still cannot install a
+     * budget the app could not have written.
+     */
+    private fun rewrap(backup: String, edit: (JsonObject) -> JsonObject): String {
+        val json = Json { }
+        val container = json.parseToJsonElement(backup).jsonObject
+        val payload = edit(container.getValue("payload").jsonObject)
+        val text = json.encodeToString(JsonObject.serializer(), payload)
+        val rewritten = container + ("payload" to payload) + ("payloadSha256" to JsonPrimitive(sha(text)))
+        return json.encodeToString(JsonObject.serializer(), JsonObject(rewritten))
+    }
+
+    @Test
+    fun `a restore refuses a budget on a category that cannot be budgeted`() {
+        val (source, store) = open()
+        seed(store)
+        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        val text = KoshariBackup.export(source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L)
+        source.close()
+
+        // A checksum-valid file whose budget points at the opening-balance category: the foreign key
+        // accepts it, and every read of the budgets screen would then fail.
+        val tampered = rewrap(text) { payload ->
+            JsonObject(
+                payload.toMutableMap().also { p ->
+                    p["budgets"] = kotlinx.serialization.json.JsonArray(
+                        p.getValue("budgets").jsonArray.map { row ->
+                            JsonObject(row.jsonObject.toMutableMap().also { it["categoryId"] = JsonPrimitive(opening.id) })
+                        },
+                    )
+                },
+            )
+        }
+        val target = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val failure = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(tampered, null, target)
+        }
+        assertTrue(failure.message!!.contains("cannot be budgeted"), failure.message!!)
+        assertEquals(0, target.budgetDao().count(), "a refused restore writes nothing")
+        target.close()
+    }
+
+    @Test
+    fun `a restore refuses a budget whose rollover flag is not a flag`() {
+        val (source, store) = open()
+        seed(store)
+        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        val text = KoshariBackup.export(source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L)
+        source.close()
+
+        val tampered = rewrap(text) { payload ->
+            JsonObject(
+                payload.toMutableMap().also { p ->
+                    p["budgets"] = kotlinx.serialization.json.JsonArray(
+                        p.getValue("budgets").jsonArray.map { row ->
+                            JsonObject(row.jsonObject.toMutableMap().also { it["rollover"] = JsonPrimitive(2) })
+                        },
+                    )
+                },
+            )
+        }
+        val target = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val failure = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.restore(tampered, null, target)
+        }
+        assertTrue(failure.message!!.contains("rollover 2"), failure.message!!)
+        assertEquals(0, target.budgetDao().count())
         target.close()
     }
 }

@@ -26,6 +26,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -119,5 +121,60 @@ class FormReachabilityTest {
     fun arabic() {
         RuntimeEnvironment.setQualifiers("ar-rEG-w360dp-h640dp-xhdpi")
         check("ar")
+    }
+
+    /**
+     * The budgets form is a form: its save button has to be reachable while the keyboard is up, which
+     * on targetSdk 36 means the screen has to shrink for the keyboard itself.
+     */
+    private fun checkBudgets(tag: String) {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val db = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val repo = LedgerStore(db)
+        repo.saveCategories(listOf(Category("f", "Food", CategoryKind.EXPENSE)))
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.requiredHeight(visibleHeight).fillMaxWidth()) {
+                        BudgetsScreen(repo = repo, onClose = {}, today = { java.time.LocalDate.of(2026, 12, 15) })
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("2500")
+
+        val save = rule.onNodeWithText(ctx.getString(R.string.budgets_save))
+        val visiblePx = with(rule.density) { visibleHeight.toPx() }
+        val scroll = rule.onNode(hasScrollAction()).fetchSemanticsNode()
+        assertTrue(
+            "$tag: the budgets scroll container is ${scroll.boundsInRoot.height}px tall, not the $visiblePx px " +
+                "the test asked for, so the squeeze did not apply",
+            kotlin.math.abs(scroll.boundsInRoot.height - visiblePx) <= 1f,
+        )
+        save.performScrollTo()
+        rule.waitForIdle()
+        val container = rule.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
+        val bounds = save.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "$tag: the save button is not fully inside the scroll container: " +
+                "button=${bounds.top}..${bounds.bottom} container=${container.top}..${container.bottom}",
+            bounds.top >= container.top && bounds.bottom <= container.bottom,
+        )
+        db.close()
+    }
+
+    @Test
+    fun budgets_english() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h640dp-xhdpi")
+        checkBudgets("budgets-en")
+    }
+
+    @Test
+    fun budgets_arabic() {
+        RuntimeEnvironment.setQualifiers("ar-rEG-w360dp-h640dp-xhdpi")
+        checkBudgets("budgets-ar")
     }
 }
