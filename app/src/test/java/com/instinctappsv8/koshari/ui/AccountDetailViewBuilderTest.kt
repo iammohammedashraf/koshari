@@ -209,12 +209,12 @@ class AccountDetailViewBuilderTest {
         assertEquals("Lunch with Dad", both.rows.single().note)
 
         val acrossTexts = AccountDetailViewBuilder.build(
-            l, cash.id, HistoryPeriod.THIS_MONTH, query = "lunch food",
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, query = "lunch food",
         )
         assertEquals("one word from the note, one from the category", 1, acrossTexts.rows.size)
 
         val oneMissing = AccountDetailViewBuilder.build(
-            l, cash.id, HistoryPeriod.THIS_MONTH, query = "lunch petrol",
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, query = "lunch petrol",
         )
         assertEquals("a word that is not there leaves nothing", 0, oneMissing.rows.size)
     }
