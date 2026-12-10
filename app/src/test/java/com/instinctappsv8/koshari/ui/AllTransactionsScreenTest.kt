@@ -9,7 +9,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
@@ -118,10 +120,16 @@ class AllTransactionsScreenTest {
         rule.onNodeWithTag(AllTransactionsTags.list(5)).assertIsDisplayed()
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_title)).assertIsDisplayed()
         // The expense names its category and its account, and carries its own figure.
-        rule.onAllNodesWithText("Food").onFirst().performScrollTo().assertIsDisplayed()
-        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().performScrollTo().assertIsDisplayed()
+        // The rows live in a lazy list, so a row below the fold is not in the composition until the
+        // list is scrolled to it: the row is scrolled to by its tag, and the text is read after.
+        val list = rule.onNodeWithTag(AllTransactionsTags.list(5))
+        // Newest first: the transfer, then the salary, then the food expense.
+        list.performScrollToNode(hasTestTag(AllTransactionsTags.row(2)))
+        rule.onAllNodesWithText("Food").onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
         // The transfer is one row naming both ends rather than one row per account.
-        rule.onAllNodesWithText("Cash - Bank").onFirst().performScrollTo().assertIsDisplayed()
+        list.performScrollToNode(hasTestTag(AllTransactionsTags.row(0)))
+        rule.onAllNodesWithText("Cash - Bank").onFirst().assertIsDisplayed()
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_showing, 5, 5)).assertExists()
     }
 
@@ -169,7 +177,7 @@ class AllTransactionsScreenTest {
         // clicked by its tag, because "Food" is also drawn on the row it narrows.
         rule.onNodeWithTag(AllTransactionsTags.option("category", "f")).performScrollTo().performClick()
         waitForRows(1)
-        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().performScrollTo().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
     }
 
     @Test

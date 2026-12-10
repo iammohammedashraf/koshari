@@ -299,7 +299,12 @@ private fun FilterPanel(
     onPickFrom: () -> Unit,
     onPickTo: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // A ledger with many accounts or categories makes a panel taller than the screen, and an option
+    // a person cannot reach is an option that does not exist. The panel scrolls on its own.
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+    ) {
         Text(stringResource(R.string.all_transactions_accounts), style = MaterialTheme.typography.titleSmall)
         if (view.accounts.isEmpty()) {
             Text(stringResource(R.string.all_transactions_no_options), style = MaterialTheme.typography.bodySmall)
