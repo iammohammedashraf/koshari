@@ -5,6 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -16,8 +19,11 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.ListTrash
 import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.TrashEntry
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.money.Currency
@@ -110,6 +116,13 @@ class AccountDetailDeleteTest {
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
         }
+        // The balance the page draws, before anything is deleted: the 1,000 opening minus the 250
+        // seeded expense. Asserted on screen, not only in storage, because the screen is what the
+        // delete is supposed to change.
+        assertTrue(
+            "the page did not draw the 750 balance before the delete",
+            rule.onAllNodesWithText("750", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
 
         rule.onAllNodesWithText(deleteLabel)[0].performClick()
 
@@ -119,8 +132,17 @@ class AccountDetailDeleteTest {
         }
         val trashed = ListTrash(store)()
         assertEquals(1, trashed.size)
+        // The seeded 250 EGP expense itself, by id, not merely something of the right size: the row
+        // the test clicked is the row that moved.
         assertEquals(listOf(expenseId), trashed.single().events.map { it.id })
         assertEquals(egp("1000"), balance(store, accountId))
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("1,000", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the page still drew the deleted balance",
+            rule.onAllNodesWithText("750", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
         // And the row it came from no longer offers the action that would only be refused.
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isEmpty()
@@ -137,5 +159,115 @@ class AccountDetailDeleteTest {
         // The page re-read the ledger and the history grew by the restored copy: the undo is not
         // only a change in storage, it is a row on the screen again.
         rule.waitUntil(timeoutMillis = 15_000) { drawnRows() > rowsAfterDelete }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("750", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the page still drew the deleted balance after the undo",
+            rule.onAllNodesWithText("1,000", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+
+        // The undo leaves two rows: the restored copy, which is a live transaction, and the reversal
+        // that deleted the original. Only the restored one may offer Delete; a screen that offered it
+        // on the reversal too would be offering an action the ledger refuses.
+        val reversedLabel = ctx.getString(R.string.detail_reversed)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
+        }
+        val rows = drawnRows()
+        var reversedRows = 0
+        var deletingRows = 0
+        for (i in 0 until rows) {
+            val tag = AccountDetailTags.historyRow(i)
+            val offersDelete = rule.onAllNodes(hasText(deleteLabel) and hasAnyAncestor(hasTestTag(tag)))
+                .fetchSemanticsNodes().isNotEmpty()
+            val isReversed = rule.onAllNodes(hasText(reversedLabel) and hasAnyAncestor(hasTestTag(tag)))
+                .fetchSemanticsNodes().isNotEmpty()
+            if (isReversed) {
+                reversedRows++
+                assertTrue("the reversed row $i offered Delete", !offersDelete)
+            }
+            if (offersDelete) deletingRows++
+        }
+        assertEquals("the reversal was not drawn", 1, reversedRows)
+        assertEquals("more than one row offered Delete", 1, deletingRows)
+    }
+
+    /**
+     * A delete that fails says so, changes nothing, and leaves the row offering the action it just
+     * refused. The happy path proves the event moves; this proves the failure is not silent.
+     */
+    @Test
+    fun a_refused_delete_is_reported_and_changes_nothing() {
+        val seeded = seeded()
+        val store = seeded.store
+        val failing = object : LedgerRepository by store {
+            override fun savePostingWithTrashEntry(ledger: Ledger, fromSeqExclusive: Int, entry: TrashEntry) {
+                throw IllegalStateException("the row could not be written")
+            }
+        }
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = failing, accountId = seeded.accountId)
+                }
+            }
+        }
+        val deleteLabel = ctx.getString(R.string.detail_delete)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
+        }
+        rule.onAllNodesWithText(deleteLabel)[0].performClick()
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_delete_failed)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Nothing moved: the balance is what it was, the trash is empty, and the row still offers the
+        // action, because refusing it again is the honest answer rather than removing the control.
+        assertEquals(egp("750"), balance(store, seeded.accountId))
+        assertEquals(emptyList<String>(), ListTrash(store)().map { it.id })
+        assertEquals(1, rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * A restore that fails says so and leaves the entry in the trash. The undo is the same restore
+     * the trash screen offers, so losing it must not look like the delete never happened.
+     */
+    @Test
+    fun a_refused_undo_is_reported_and_leaves_the_entry_in_the_trash() {
+        val seeded = seeded()
+        val store = seeded.store
+        // The delete itself succeeds; only the way back is refused.
+        val failing = object : LedgerRepository by store {
+            override fun savePostingWithTrashRemoval(ledger: Ledger, fromSeqExclusive: Int, trashId: String) {
+                throw IllegalStateException("the row could not be written")
+            }
+        }
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = failing, accountId = seeded.accountId)
+                }
+            }
+        }
+        val deleteLabel = ctx.getString(R.string.detail_delete)
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
+        }
+        rule.onAllNodesWithText(deleteLabel)[0].performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_deleted)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, ListTrash(store)().size)
+
+        rule.onNodeWithText(ctx.getString(R.string.detail_undo)).performClick()
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.detail_restore_failed)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The entry is still restorable from the trash screen, and the money is still out of the
+        // balance: a refused undo is a refusal, not a partial restore.
+        assertEquals(1, ListTrash(store)().size)
+        assertEquals(egp("1000"), balance(store, seeded.accountId))
     }
 }
