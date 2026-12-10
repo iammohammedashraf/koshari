@@ -16,9 +16,11 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -201,6 +203,20 @@ class AllTransactionsScreenTest {
     }
 
     @Test
+    fun `typing in the search narrows the list, and clearing it brings the trail back`() {
+        show(spent())
+        waitForRows(5)
+
+        rule.onNodeWithTag(AllTransactionsTags.SEARCH).performTextInput("salary")
+        waitForRows(1)
+        rule.onAllNodesWithText(shown(egp("3000"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).assertCountEquals(0)
+
+        rule.onNodeWithTag(AllTransactionsTags.SEARCH).performTextClearance()
+        waitForRows(5)
+    }
+
+    @Test
     fun `a parent category keeps an expense filed only under its child`() {
         val store = spent()
         val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
@@ -214,8 +230,18 @@ class AllTransactionsScreenTest {
         // The parent's own expense and the child-only one, and nothing else.
         waitForRows(2)
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
-        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
-        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+        // The search field sits above the list, so the two rows are not both in view at once:
+        // each figure is read with its own row scrolled to, rather than assuming both fit.
+        // The row tag is what the scroll acts on, so the display assertion is made on the row: a
+        // figure inside a row that is half under the fold is present and readable to the test, but
+        // not "displayed", and that is a property of the viewport rather than of the filter.
+        val two = rule.onNodeWithTag(AllTransactionsTags.list(2))
+        two.performScrollToNode(hasTestTag(AllTransactionsTags.row(0)))
+        rule.onNodeWithTag(AllTransactionsTags.row(0)).assertIsDisplayed()
+        two.performScrollToNode(hasTestTag(AllTransactionsTags.row(1)))
+        rule.onNodeWithTag(AllTransactionsTags.row(1)).assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertExists()
+        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertExists()
     }
 
     @Test

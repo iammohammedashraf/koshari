@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.domain.TransactionSearch
 import com.instinctappsv8.koshari.ledger.AccountHistory
 import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.EventKind
@@ -174,16 +175,14 @@ object AccountDetailViewBuilder {
      * Whether a row answers the search.
      *
      * Searched: the name on the other side and the note, because those are the two things a person
-     * typed and can remember. The search is case-insensitive and ignores surrounding space; it does
-     * not transliterate between Arabic and Latin, because guessing what someone meant by a spelling
-     * is worse than finding nothing.
+     * typed and can remember. What a query means is [TransactionSearch]'s, not this screen's: the
+     * all-transactions list asks the same question, and two copies of the answer would drift.
      */
-    private fun contains(row: HistoryRow, query: String): Boolean {
-        val needle = query.trim()
-        if (needle.isEmpty()) return true
-        val haystacks = listOfNotNull(counterpartName(row.counterpart), row.note)
-        return haystacks.any { it.contains(needle, ignoreCase = true) }
-    }
+    private fun contains(row: HistoryRow, query: String): Boolean =
+        TransactionSearch.matches(
+            query,
+            listOfNotNull(counterpartName(row.counterpart), row.note),
+        )
 
     private fun counterpartName(counterpart: Counterpart): String? = when (counterpart) {
         is Counterpart.Category -> counterpart.name

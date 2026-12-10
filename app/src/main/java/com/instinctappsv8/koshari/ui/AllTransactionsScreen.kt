@@ -18,6 +18,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -66,6 +67,9 @@ internal object AllTransactionsTags {
     private const val listPrefix = "all-transactions-list"
     private const val rowPrefix = "all-transactions-row"
     private const val optionPrefix = "all-transactions-option"
+
+    /** The search field, which a test types into. */
+    const val SEARCH = "all-transactions-search"
 
     fun list(rows: Int): String = "$listPrefix:$rows"
 
@@ -193,6 +197,17 @@ fun AllTransactionsScreen(
             Text(stringResource(R.string.all_transactions_title), style = MaterialTheme.typography.headlineSmall)
             TextButton(onClick = onClose) { Text(stringResource(R.string.detail_close)) }
         }
+
+        // The search sits above the chips rather than inside the panel: finding one transaction is
+        // the thing a person opens this screen to do, and a field behind a toggle is a field they
+        // have to go looking for.
+        OutlinedTextField(
+            value = filter.query,
+            onValueChange = { filter = filter.copy(query = it) },
+            modifier = Modifier.fillMaxWidth().testTag(AllTransactionsTags.SEARCH),
+            singleLine = true,
+            label = { Text(stringResource(R.string.all_transactions_search)) },
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
