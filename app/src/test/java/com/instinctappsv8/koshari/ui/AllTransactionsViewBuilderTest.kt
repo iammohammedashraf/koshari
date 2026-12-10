@@ -87,6 +87,7 @@ class AllTransactionsViewBuilderTest {
         val transferRows = view.rows.filter { it.kind == EventKind.TRANSFER }
         assertEquals("a transfer is one action, not one row per account", 1, transferRows.size)
         val transfer = transferRows.single()
+        assertEquals(listOf(cash.id, bank.id), transfer.accountIds)
         assertEquals(listOf("Cash", "Bank"), transfer.accounts)
         assertEquals(egp("-250.00"), transfer.amount)
         assertEquals(CategorySummary.None, transfer.category)
@@ -168,6 +169,13 @@ class AllTransactionsViewBuilderTest {
         assertFalse(view.isNarrowedToNothing)
         assertFalse(view.isEmptyLedger)
         assertTrue(view.rows.none { it.reversed })
+        // The panel is drawn from the same read, so it cannot offer an account the ledger lacks.
+        assertEquals(listOf("Bank", "Cash"), view.accounts.map { it.name })
+        assertEquals(
+            listOf("cat-adjust", "cat-food", "cat-food-out", "cat-salary"),
+            view.categories.map { it.id }.sorted(),
+        )
+        assertEquals("cat-food", view.categories.single { it.id == "cat-food-out" }.parentId)
     }
 
     @Test

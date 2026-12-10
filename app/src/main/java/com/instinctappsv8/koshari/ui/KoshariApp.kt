@@ -77,6 +77,8 @@ fun KoshariApp(
     var showReconcile by remember { mutableStateOf(false) }
     var showPeople by remember { mutableStateOf(false) }
     var showDebts by remember { mutableStateOf(false) }
+    // F-029: every transaction across every account, opened over the shell like the other forms.
+    var showAllTransactions by remember { mutableStateOf(false) }
     var editAccountId by remember { mutableStateOf<String?>(null) }
     // F-011: which account's transactions are open. A separate route from editing, because the
     // account list's tap already means edit and redefining it would change what F-001 taught.
@@ -163,6 +165,20 @@ fun KoshariApp(
             repo = repo,
             onSaved = { showReconcile = false; dataVersion++ },
             onCancel = { showReconcile = false },
+        )
+        return
+    }
+
+    if (showAllTransactions) {
+        AllTransactionsScreen(
+            repo = repo,
+            onClose = { showAllTransactions = false },
+            // A row opens the account it moved, which is where a transaction is edited (F-026).
+            onOpenAccount = {
+                showAllTransactions = false
+                detailAccountId = it
+            },
+            refreshKey = dataVersion,
         )
         return
     }
@@ -267,6 +283,7 @@ fun KoshariApp(
                         onReconcile = { showReconcile = true },
                         onOpenPeople = { showPeople = true },
                         onOpenDebts = { showDebts = true },
+                        onOpenTransactions = { showAllTransactions = true },
                         onEditAccount = { editAccountId = it },
                         refreshKey = dataVersion,
                     )
