@@ -5,15 +5,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -92,6 +90,14 @@ class AccountDetailDeleteTest {
     // the ledger, so it must not depend on which calendar period the test happens to run in.
     private fun balance(store: LedgerStore, accountId: String): Money =
         store.load().balanceOf(accountId)
+
+    /** The page's history scroller: the list the rows live in. */
+    private fun historyList() = rule.onNode(
+        SemanticsMatcher("a history scroller") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)
+                ?.startsWith(AccountDetailTags.historyPrefix) == true
+        },
+    )
 
     /** How many history rows the page says it drew, read from the tag the scroller carries. */
     private fun drawnRows(): Int =
@@ -174,29 +180,26 @@ class AccountDetailDeleteTest {
         // that deleted the original. Only the restored one may offer Delete; a screen that offered it
         // on the reversal too would be offering an action the ledger refuses.
         val reversedLabel = ctx.getString(R.string.detail_reversed)
-        // The finding asks for a Delete on the restored row and none on the reversal. If the screen
-        // does not draw one at all, the tree it drew is the evidence: without it the failure says
-        // only that a wait timed out.
-        try {
-            rule.waitUntil(timeoutMillis = 10_000) {
-                rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isNotEmpty()
-            }
-        } catch (e: ComposeTimeoutException) {
-            throw AssertionError(
-                "no row offered Delete after the undo; the page drew:\n" +
-                    rule.onRoot(useUnmergedTree = true).printToString(),
-                e,
-            )
-        }
         val rows = drawnRows()
         var reversedRows = 0
         var deletingRows = 0
+        // The list is a LazyColumn: a row below the fold is not composed, so each row is scrolled
+        // to before it is asked about. Without that the walk would report on whichever rows happen
+        // to fit on screen rather than on the rows the page drew.
         for (i in 0 until rows) {
             val tag = AccountDetailTags.historyRow(i)
-            val offersDelete = rule.onAllNodes(hasText(deleteLabel) and hasAnyAncestor(hasTestTag(tag)))
-                .fetchSemanticsNodes().isNotEmpty()
-            val isReversed = rule.onAllNodes(hasText(reversedLabel) and hasAnyAncestor(hasTestTag(tag)))
-                .fetchSemanticsNodes().isNotEmpty()
+            historyList().performScrollToNode(hasTestTag(tag))
+            // Unmerged: the row merges its children, so in the merged tree the row itself carries
+            // the Delete text and no ancestor of it does. The unmerged tree is where the control and
+            // the row it belongs to are separate nodes.
+            val offersDelete = rule.onAllNodes(
+                hasText(deleteLabel) and hasAnyAncestor(hasTestTag(tag)),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
+            val isReversed = rule.onAllNodes(
+                hasText(reversedLabel) and hasAnyAncestor(hasTestTag(tag)),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
             if (isReversed) {
                 reversedRows++
                 assertTrue("the reversed row $i offered Delete", !offersDelete)
@@ -204,11 +207,7 @@ class AccountDetailDeleteTest {
             if (offersDelete) deletingRows++
         }
         assertEquals("the reversal was not drawn", 1, reversedRows)
-        assertEquals(
-            "rows offering Delete: " + rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size,
-            1,
-            deletingRows,
-        )
+        assertEquals("rows offering Delete", 1, deletingRows)
     }
 
     /**
