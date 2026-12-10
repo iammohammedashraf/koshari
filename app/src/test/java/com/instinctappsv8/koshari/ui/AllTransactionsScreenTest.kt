@@ -230,6 +230,10 @@ class AllTransactionsScreenTest {
         // The parent's own expense and the child-only one, and nothing else.
         waitForRows(2)
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
+        // The search field sits above the list, so the two rows are not both in view at once:
+        // the list is scrolled to its last row before the figures are read.
+        rule.onNodeWithTag(AllTransactionsTags.list(2))
+            .performScrollToNode(hasTestTag(AllTransactionsTags.row(1)))
         rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
         rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
     }
