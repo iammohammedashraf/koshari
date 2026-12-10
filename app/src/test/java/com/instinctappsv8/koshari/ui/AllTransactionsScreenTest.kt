@@ -231,11 +231,12 @@ class AllTransactionsScreenTest {
         waitForRows(2)
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
         // The search field sits above the list, so the two rows are not both in view at once:
-        // the list is scrolled to its last row before the figures are read.
-        rule.onNodeWithTag(AllTransactionsTags.list(2))
-            .performScrollToNode(hasTestTag(AllTransactionsTags.row(1)))
-        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
+        // each figure is read with its own row scrolled to, rather than assuming both fit.
+        val two = rule.onNodeWithTag(AllTransactionsTags.list(2))
+        two.performScrollToNode(hasTestTag(AllTransactionsTags.row(0)))
         rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+        two.performScrollToNode(hasTestTag(AllTransactionsTags.row(1)))
+        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
     }
 
     @Test
