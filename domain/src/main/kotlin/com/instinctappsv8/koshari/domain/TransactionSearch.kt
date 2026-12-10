@@ -35,8 +35,8 @@ object TransactionSearch {
      * A row is a list of the texts it offers, and an empty query matches every row.
      */
     fun matches(query: String, haystacks: List<String>): Boolean {
-        val needle = query.trim()
-        if (needle.isEmpty()) return true
-        return haystacks.any { it.contains(needle, ignoreCase = true) }
+        val wanted = terms(query)
+        if (wanted.isEmpty()) return true
+        return wanted.all { term -> haystacks.any { it.contains(term, ignoreCase = true) } }
     }
 }
