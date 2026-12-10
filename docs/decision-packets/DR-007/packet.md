@@ -53,12 +53,13 @@ The statement is the file most users want; CSV and XLSX wait.
 - Cost: the PDF still needs a row model and a month layout, so it is not free, and the contract question returns with CSV.
 
 **The contract, if any export ships or is specified (Options A, C or D).** One row per leg, not per event, because legs are what carry an account, a category and an amount. Columns, fixed order, English headers:
-`event_id`, `leg_id`, `group_id`, `date`, `time`, `kind`, `source`, `account`, `category`, `amount_minor`, `currency`, `note`, `reverses_event_id`.
-- `event_id` is the row's own event, so `reverses_event_id` can be matched to the row it refers to.
-- `group_id` ties the legs and events of one user action together, which is how a reader finds the two halves of a transfer or the parts of a split.
+`event_id`, `leg_id`, `group_id`, `effective_date`, `created_at`, `kind`, `source`, `account_id`, `account`, `category_id`, `category`, `amount_minor`, `currency`, `note`, `reverses_event_id`.
+- `event_id` is the row's own event, so `reverses_event_id` can be matched to the row it refers to. `leg_id` identifies the row within its event.
+- `group_id` ties the legs and events of one user action together, which is how a reader finds the two halves of a transfer or the parts of a split. It is a join key, not the unit of a line: a reversal copies its original's `group_id` (`Ledger.kt`), so collapsing rows by `group_id` alone would merge an entry with the reversal that undid it, netting the amounts to zero and losing the reversal's own date. A collapsed line is formed per `event_id`, and a row that carries a `reverses_event_id` is kept as its own line, or paired with the row it names, so each action keeps its own date.
+- `effective_date` is the stored effective date, a calendar date with no zone: the day the money moved as the user recorded it. `created_at` is the stored instant, written in ISO-8601 UTC with a `Z`. The ledger stores no event-time zone, so no local time of day is claimed for an event and the export does not invent one; a reader who wants a local time can render the instant in their own zone.
+- `account_id` and `category_id` are the stable identifiers, written beside the names because names are not unique: two accounts can both be called `Visa`, and their rows would be indistinguishable by name alone. `account` and `category` are the names as the app draws them, which is what a person reads; `category_id` and `category` are empty on a leg that carries no category, as a transfer's account legs do.
 - `amount_minor` is the signed amount in whole piastres, with `currency` separate. Whether it should instead be a decimal major-unit string is part of this decision; the ledger stores piastres, and an integer column is the only representation that cannot lose a piastre in a spreadsheet.
-- `account` and `category` are names as the app draws them, with the ids available from the `group_id` and `leg_id` columns only if a later version adds them; names are what a person reads.
-- Dates as ISO `yyyy-mm-dd`, times as `HH:mm` on the device's zone at the time of the event, note as written, UTF-8 with a byte-order mark so Excel opens Arabic notes correctly.
+- Note as written, UTF-8 with a byte-order mark so Excel opens Arabic notes correctly.
 - A reversal row carries the negated amount and its `reverses_event_id`; nothing is ever deleted or rewritten, so a reader who ignores reversals will see an edited entry twice.
 
 ### Question 2: navigation
@@ -90,7 +91,10 @@ On Question 2, Option C. A fixed complete bar removes the real problem, that sur
 
 ## 5. Independent reviewer findings
 
-None. This packet changes no code. The review gates apply to the pull request that carries it, not to its contents.
+The packet has been reviewed once on this pull request, and that review applies to the head it names, not to the current one.
+
+- Verdict 7578961780, APPROVE, on head `cdbf5262597e67cbf27534212a63d0c740829dd6`, taken through Google AI Studio on the config-h profile with the pack written for this pull request and the diff from its merge base, and recorded with the scope block `ci/gemini-verdict-check.py --print-scope --pr 261` printed for that head. It reviewed the packet as it stood before the corrections listed below, and it raised nothing.
+- The findings that followed it on this pull request, from the review partner, are dispositioned in their own threads on the pull request rather than copied here: the export deferral recorded in Director Entry 017 item 5, the row unit, the event id column, the account and category identifiers, the time definition, the reversal collapsing rule, the D-020 wording, the review record in this section, and `INDEX.md`'s next id.
 
 ## 6. Evidence
 
