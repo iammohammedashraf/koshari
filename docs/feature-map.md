@@ -24,7 +24,7 @@ was first written against `d446d08` and have not been re-read since. Those rows 
 current: where one of them says a piece of the app does not exist, that is a statement about
 `d446d08` and not about this tree. The counts below are the counts of the rows in this file.
 
-Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, restored to `main` from branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 63 in-scope rows, which are the 39 IN, the 24 IN* and the 1 IN (new), plus four rows that have since moved to LATER and are kept here so the build state recorded against them stays readable, F-106, F-107, F-108 and F-127 by D-075, plus two rows that exist only in Koshari and belong to no pack row: F-139 (the motion layer) and F-140 (the CI gates), both class `repo`. 69 rows in total. The other 7 LATER and all 11 OUT rows are out of scope and are not listed.
+Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, restored to `main` from branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. This map covers the 63 in-scope rows, which are the 38 IN, the 24 IN* and the 1 IN (new), plus four rows that have since moved to LATER and are kept here so the build state recorded against them stays readable, F-106, F-107, F-108 and F-127 by D-075, plus two rows that exist only in Koshari and belong to no pack row: F-139 (the motion layer) and F-140 (the CI gates), both class `repo`. 69 rows in total. The other 7 LATER and all 11 OUT rows are out of scope and are not listed.
 
 ## What the status words mean
 
