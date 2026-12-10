@@ -11,7 +11,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInputNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
@@ -181,6 +183,20 @@ class AllTransactionsScreenTest {
         // be seen in until the panel is closed. Closing it is what a person does next anyway.
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
         rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun `typing in the search narrows the list, and clearing it brings the trail back`() {
+        show(spent())
+        waitForRows(5)
+
+        rule.onNodeWithTag(AllTransactionsTags.SEARCH).performTextInput("salary")
+        waitForRows(1)
+        rule.onAllNodesWithText(shown(egp("3000"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).assertCountEquals(0)
+
+        rule.onNodeWithTag(AllTransactionsTags.SEARCH).performTextClearance()
+        waitForRows(5)
     }
 
     @Test

@@ -168,6 +168,58 @@ class AllTransactionsViewBuilderTest {
     }
 
     @Test
+    fun `the search finds a word in the category, in the account or in the note`() {
+        assertEquals(
+            "a word in a category's name finds the event filed under it",
+            listOf(splitDay),
+            view(TransactionFilter(query = "eating")).rows.map { it.date },
+        )
+        assertEquals(
+            "a word in the note finds the event that carries it",
+            listOf(adjustDay),
+            view(TransactionFilter(query = "drawer")).rows.map { it.date },
+        )
+        assertEquals(
+            "a word in an account's name finds every event that touches it",
+            5,
+            view(TransactionFilter(query = "cash")).matchingCount,
+        )
+        assertEquals(
+            "case and surrounding space do not matter",
+            listOf(adjustDay),
+            view(TransactionFilter(query = "  COUNTED ")).rows.map { it.date },
+        )
+    }
+
+    @Test
+    fun `the search takes two words in either order, from either text`() {
+        assertEquals(
+            listOf(adjustDay),
+            view(TransactionFilter(query = "counted drawer")).rows.map { it.date },
+        )
+        assertEquals(
+            listOf(adjustDay),
+            view(TransactionFilter(query = "drawer counted")).rows.map { it.date },
+        )
+        assertEquals(
+            "one word from the category and one from the note",
+            listOf(adjustDay),
+            view(TransactionFilter(query = "adjustment drawer")).rows.map { it.date },
+        )
+        assertEquals(0, view(TransactionFilter(query = "counted petrol")).matchingCount)
+    }
+
+    @Test
+    fun `the search narrows with the other filters, and matching nothing is not an empty ledger`() {
+        val narrowed = view(TransactionFilter(type = TransactionTypeFilter.INCOME, query = "drawer"))
+        assertEquals(0, narrowed.matchingCount)
+        assertTrue(narrowed.isNarrowedToNothing)
+        assertFalse(narrowed.isEmptyLedger)
+        assertTrue(TransactionFilter(query = "coffee").isActive)
+        assertFalse(TransactionFilter(query = "   ").isActive)
+    }
+
+    @Test
     fun `both ends of the date range are included`() {
         val bounded = view(
             TransactionFilter(from = expenseDay, to = transferDay),

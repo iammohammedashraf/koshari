@@ -1,5 +1,7 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.domain.TransactionSearch
+
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
@@ -47,6 +49,7 @@ data class TransactionFilter(
     val categoryIds: Set<String> = emptySet(),
     val from: LocalDate? = null,
     val to: LocalDate? = null,
+    val query: String = "",
 ) {
     /** True when this filter narrows anything at all. */
     val isActive: Boolean
@@ -54,7 +57,8 @@ data class TransactionFilter(
             accountIds.isNotEmpty() ||
             categoryIds.isNotEmpty() ||
             from != null ||
-            to != null
+            to != null ||
+            query.isNotBlank()
 }
 
 /**
@@ -189,7 +193,24 @@ object AllTransactionsViewBuilder {
             val carries = event.legs.any { leg -> leg.categoryId?.let { it in wantedCategories } == true }
             if (!carries) return false
         }
+        if (filter.query.isNotBlank() && !TransactionSearch.matches(filter.query, haystacks(ledger, event))) {
+            return false
+        }
         return true
+    }
+
+    /**
+     * The text one event offers to a search.
+     *
+     * The names the row already draws, and the note: the category or categories, the account or
+     * accounts, and what the person wrote. A split offers each of its categories rather than the
+     * count the row shows, because someone searching "eating out" is looking for the category and
+     * not for the number of them.
+     */
+    private fun haystacks(ledger: Ledger, event: LedgerEvent): List<String> = buildList {
+        event.legs.mapNotNull { it.categoryId }.distinct().forEach { add(ledger.categories[it]?.name ?: it) }
+        event.legs.mapNotNull { it.accountId }.distinct().forEach { add(ledger.accounts[it]?.name ?: it) }
+        event.note?.let { add(it) }
     }
 
     private fun matchesType(kind: EventKind, filter: TransactionTypeFilter): Boolean = when (filter) {

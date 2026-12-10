@@ -197,6 +197,29 @@ class AccountDetailViewBuilderTest {
     }
 
     @Test
+    fun `a search of two words finds a row whose note holds both, in either order`() {
+        val l = ledger()
+        l.postExpense(cash.id, food.id, egp("100.00"), LocalDate.of(2026, 12, 2), t(), note = "Lunch with Dad")
+        l.postExpense(cash.id, fuel.id, egp("300.00"), LocalDate.of(2026, 12, 3), t(), note = "Petrol")
+
+        val both = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, today, query = "dad lunch",
+        )
+        assertEquals("both words, in the other order", 1, both.rows.size)
+        assertEquals("Lunch with Dad", both.rows.single().note)
+
+        val acrossTexts = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, query = "lunch food",
+        )
+        assertEquals("one word from the note, one from the category", 1, acrossTexts.rows.size)
+
+        val oneMissing = AccountDetailViewBuilder.build(
+            l, cash.id, HistoryPeriod.THIS_MONTH, query = "lunch petrol",
+        )
+        assertEquals("a word that is not there leaves nothing", 0, oneMissing.rows.size)
+    }
+
+    @Test
     fun `a filter and a search narrow together`() {
         val l = ledger()
         l.postExpense(cash.id, food.id, egp("100.00"), LocalDate.of(2026, 12, 2), t(), note = "Lunch")

@@ -410,6 +410,7 @@
 
     <string name="all_transactions_title">كل المعاملات</string>
     <string name="all_transactions_filters">عوامل التصفية</string>
+    <string name="all_transactions_search">ابحث في الملاحظات والفئات والحسابات</string>
     <string name="all_transactions_clear">مسح عوامل التصفية</string>
     <string name="all_transactions_accounts">الحسابات</string>
     <string name="all_transactions_categories">الفئات</string>

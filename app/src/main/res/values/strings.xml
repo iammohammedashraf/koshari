@@ -410,6 +410,7 @@
 
     <string name="all_transactions_title">All transactions</string>
     <string name="all_transactions_filters">Filters</string>
+    <string name="all_transactions_search">Search notes, categories and accounts</string>
     <string name="all_transactions_clear">Clear filters</string>
     <string name="all_transactions_accounts">Accounts</string>
     <string name="all_transactions_categories">Categories</string>
