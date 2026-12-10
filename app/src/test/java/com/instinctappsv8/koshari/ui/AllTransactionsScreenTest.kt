@@ -184,6 +184,24 @@ class AllTransactionsScreenTest {
     }
 
     @Test
+    fun `a parent category keeps an expense filed only under its child`() {
+        val store = spent()
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        // Filed under "fout" and nowhere else: only the tree walk reaches it from "f".
+        AddExpense(store)(cashId, "fout", egp("45"), LocalDate.of(2026, 12, 8), now.minusSeconds(300))
+        show(store)
+        waitForRows(6)
+
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
+        rule.onNodeWithTag(AllTransactionsTags.option("category", "f")).performScrollTo().performClick()
+        // The parent's own expense and the child-only one, and nothing else.
+        waitForRows(2)
+        rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
+        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+    }
+
+    @Test
     fun `a filter that matches nothing says so, and is not read as an empty ledger`() {
         show(spent())
         waitForRows(5)

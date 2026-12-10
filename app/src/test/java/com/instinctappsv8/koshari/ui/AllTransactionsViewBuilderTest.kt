@@ -197,6 +197,41 @@ class AllTransactionsViewBuilderTest {
     }
 
     @Test
+    fun `the panel offers each parent before its own children`() {
+        assertEquals(
+            "a child is drawn under the parent it hangs from, not under the alphabet",
+            listOf("cat-adjust", "cat-food", "cat-food-out", "cat-open", "cat-salary"),
+            view().categories.map { it.id },
+        )
+    }
+
+    @Test
+    fun `two accounts with one name are two accounts, and two categories with one name are two`() {
+        val visaA = Account("acc-visa-a", "Visa", AccountKind.CARD)
+        val visaB = Account("acc-visa-b", "Visa", AccountKind.CARD)
+        val foodA = Category("cat-food-a", "Food", CategoryKind.EXPENSE)
+        val foodB = Category("cat-food-b", "Food", CategoryKind.EXPENSE)
+        val l = Ledger(
+            listOf(visaA, visaB).associateBy { it.id },
+            listOf(foodA, foodB).associateBy { it.id },
+        )
+        l.postTransfer(visaA.id, visaB.id, egp("50.00"), transferDay, t())
+        l.postSplitExpense(
+            accountParts = listOf(SplitPart(visaA.id, egp("80.00"))),
+            categoryParts = listOf(SplitPart(foodA.id, egp("40.00")), SplitPart(foodB.id, egp("40.00"))),
+            date = splitDay,
+            createdAt = t(),
+        )
+
+        val built = AllTransactionsViewBuilder.build(l)
+        val transfer = built.rows.single { it.kind == EventKind.TRANSFER }
+        assertEquals("both accounts are named, even though they share a name", 2, transfer.accountIds.size)
+        assertEquals(listOf("Visa", "Visa"), transfer.accounts)
+        val split = built.rows.single { it.date == splitDay }
+        assertEquals("two categories that share a name are still two", CategorySummary.Many(2), split.category)
+    }
+
+    @Test
     fun `a reversal and its original are both drawn, and the original says it was reversed`() {
         val l = ledger()
         // The fixture holds two EXPENSE events, the plain one and the split, so the original is

@@ -158,10 +158,34 @@ object AllTransactionsViewBuilder {
             accounts = ledger.accounts.values
                 .map { FilterOption(it.id, it.name) }
                 .sortedBy { it.name.lowercase() },
-            categories = ledger.categories.values
-                .map { FilterOption(it.id, it.name, it.parentId) }
-                .sortedBy { it.name.lowercase() },
+            categories = categoryOptions(ledger.categories.values),
         )
+    }
+
+    /**
+     * The categories to offer, each parent followed by its own children.
+     *
+     * Sorted by name alone, a child can sit above its parent and read as another parent's child:
+     * "Bills" then "Eating out" then "Food" puts a child of Food under Bills. The order here is the
+     * tree's, so the indentation the panel draws means what it says. A category whose parent is not
+     * in the ledger is drawn as a parent, because there is nothing to hang it from.
+     */
+    private fun categoryOptions(categories: Collection<Category>): List<FilterOption> {
+        val byParent = categories.groupBy { it.parentId }
+        val out = mutableListOf<FilterOption>()
+        fun add(category: Category) {
+            out += FilterOption(category.id, category.name, category.parentId)
+            byParent[category.id].orEmpty()
+                .sortedBy { it.name.lowercase() }
+                .forEach { add(it) }
+        }
+        byParent[null].orEmpty()
+            .sortedBy { it.name.lowercase() }
+            .forEach { add(it) }
+        categories.filter { it.parentId != null && byParent[it.parentId] == null }
+            .sortedBy { it.name.lowercase() }
+            .forEach { out += FilterOption(it.id, it.name, it.parentId) }
+        return out
     }
 
     /**
