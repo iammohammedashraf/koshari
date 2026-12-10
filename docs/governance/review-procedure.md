@@ -86,6 +86,8 @@ A head that moves during a CodeRabbit review loses that review, so the order is 
 
 The Owner's instruction of 11 December 2026 at 00:14 (Telegram message 93331406): the failure of 10 December must not repeat, where a merge went in while CodeRabbit comments posted on the final head had not been read. The rule is therefore no longer only that findings are dispositioned before the verdict is taken. A merge is not dispatched while any CodeRabbit comment on the final head is unread or undispositioned.
 
+This section is itself a change to a document that states what agents may do, so under D-040 it stops for the orchestrating agent before it merges, and the decision that authorises it is the orchestrating agent's under D-042 condition 3, recorded in the message that dispatches this merge.
+
 The dispatch step, in order, on the head that will be merged:
 
 1. The quiet window. The pass has completed on that head, and ten minutes have passed with no new comment on it. The comments are then read once more, and anything that arrived is dispositioned on its own thread before going further.
@@ -94,7 +96,7 @@ The dispatch step, in order, on the head that will be merged:
 
 The inventory is written on the pull request, in the readiness statement or as its own comment, so a reader can check it against the comments rather than take it on trust. A head that moves after the inventory is taken needs a new inventory: the previous one names a head that is no longer being merged.
 
-What enforces this is stated plainly, because the platform does not. Branch protection is not available to this repository, and the call to read it returns 401, so no rule here is enforced by GitHub itself. This step is enforced at the dispatch step by the agent or person dispatching the merge, and afterwards by the sweep that reads the comments on merged pull requests and reports any that merged with one unread. Nothing in this repository claims that the repository blocks such a merge.
+What enforces this is stated plainly, because the platform does not. Branch protection is not available to this repository, and the call to read it returns 401, so no rule here is enforced by GitHub itself. This step is enforced at the dispatch step by the agent or person dispatching the merge, and afterwards by the post-merge sweep the orchestrating agent runs, which reads the comments on merged pull requests and reports any that merged with a comment unread. No workflow in this repository performs that sweep: it is a process the orchestrating agent holds, not code in this repository. Nothing in this repository claims that the repository blocks such a merge.
 
 ## The review diff is built from a fetched base
 
