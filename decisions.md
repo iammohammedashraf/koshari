@@ -671,3 +671,12 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Related: D-072; D-048; pull request 262; `KoshariApp.kt`
 - Reference: CodeRabbit's finding 4872236231 on pull request 262, on `decisions.md` at D-072's text, answered in 4872266398 and corrected here. The append-only check in `docs-verify` refused the in-place edit, which is why this entry exists. Numbering: D-067 is reserved by pull request 261 while it is unmerged.
 - Status: active
+
+## D-074
+- Date: 2026-12-10
+- Decision and authorized scope: the mirror branch is dropped, and the reason is recorded so the red check it produced is not mistaken for a defect in the change. While pull request 262 was open, its branch was also pushed to `phase1/gate-debt-corrections` because the CI workflow runs on `main` and `phase1/**`, and that was the only way found to get checks at the time. A push run compares `decisions.md` against the pushed commit's own parent (`ci/resolve-docs-base.sh` returns `HEAD^1` for a push), not against the pull request's base. So when 5606abc restored a line of D-072 that an earlier commit had edited in place, the push run read the restoration as an edit and `docs-verify` failed, on a head whose pull request run passed the same check against `main`. The mirror is not needed: the pull request itself runs the full CI on every head, which is what the required contexts read. The mirror branch is therefore removed and not pushed again, and a head is judged by its pull request run.
+- Authorizing role: Instinct engineering decision, on the Owner's instruction relayed by Main on 10 December 2026 that the correction pull request decides and records what it changes.
+- Conditions and exclusions: this changes no workflow, no required check, no branch protection and no check definition. The append-only rule is untouched and still enforced on the pull request's own comparison against `main`; nothing about `decisions.md` or its history changes. This entry adds no product scope and spends nothing.
+- Related: D-068; D-073; pull request 262; `ci/resolve-docs-base.sh`
+- Reference: the push run on 5606abc, job 149158664083, whose log reads "comparison base: HEAD^1" and then reports line 659 of `decisions.md` as changed, against the pull request run 48546186552 on the same head, whose `docs-verify` passed. Numbering: D-067 is reserved by pull request 261 while it is unmerged.
+- Status: active
