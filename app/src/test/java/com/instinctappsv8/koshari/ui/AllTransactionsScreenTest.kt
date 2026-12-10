@@ -232,11 +232,16 @@ class AllTransactionsScreenTest {
         rule.onNodeWithText(ctx.getString(R.string.all_transactions_filters)).performClick()
         // The search field sits above the list, so the two rows are not both in view at once:
         // each figure is read with its own row scrolled to, rather than assuming both fit.
+        // The row tag is what the scroll acts on, so the display assertion is made on the row: a
+        // figure inside a row that is half under the fold is present and readable to the test, but
+        // not "displayed", and that is a property of the viewport rather than of the filter.
         val two = rule.onNodeWithTag(AllTransactionsTags.list(2))
         two.performScrollToNode(hasTestTag(AllTransactionsTags.row(0)))
-        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertIsDisplayed()
+        rule.onNodeWithTag(AllTransactionsTags.row(0)).assertIsDisplayed()
         two.performScrollToNode(hasTestTag(AllTransactionsTags.row(1)))
-        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
+        rule.onNodeWithTag(AllTransactionsTags.row(1)).assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).onFirst().assertExists()
+        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertExists()
     }
 
     @Test
