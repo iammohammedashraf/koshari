@@ -6,6 +6,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 
 | ID | Title | Class | Opened | Packet |
 | --- | --- | --- | --- | --- |
+| DR-007 | Export formats, the CSV column contract, and customisable navigation in 1.0 | Owner | 2026-12-10 | [DR-007/packet.md](DR-007/packet.md) |
 
 ## Answered (ruling recorded, not yet archived)
 
