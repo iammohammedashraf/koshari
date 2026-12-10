@@ -82,6 +82,20 @@ A finding with no disposition, evidence and reason recorded is untriaged, and th
 
 A head that moves during a CodeRabbit review loses that review, so the order is push, then request, then wait (D-035, the triage order this section already runs, and the hand request it makes step 1). On this repository the bot drops a review in flight rather than finishing it on the older head: on pull request 186 a request answered "Head commit changed" because the head had moved, and a later request answered "Review triggered" and then never reached a terminal state because the head moved again. A push made while a review is running therefore costs a full cycle and leaves the newest head uncovered until another request is made. Everything the change needs goes in before the review is requested.
 
+## The comment inventory, before a merge is dispatched
+
+The Owner's instruction of 11 December 2026 at 00:14 (Telegram message 93331406): the failure of 10 December must not repeat, where a merge went in while CodeRabbit comments posted on the final head had not been read. The rule is therefore no longer only that findings are dispositioned before the verdict is taken. A merge is not dispatched while any CodeRabbit comment on the final head is unread or undispositioned.
+
+The dispatch step, in order, on the head that will be merged:
+
+1. The quiet window. The pass has completed on that head, and ten minutes have passed with no new comment on it. The comments are then read once more, and anything that arrived is dispositioned on its own thread before going further.
+2. The inventory. Every CodeRabbit comment on that head is listed, each with one of two things: the thread and comment id where it was answered or fixed, or the reason it is not a finding. The inventory names the head sha it was taken on. A comment that appears in neither form is an unread comment, and an unread comment stops the dispatch.
+3. The verdict-present status. It is green on that head, so the verdict comment names the head the inventory names.
+
+The inventory is written on the pull request, in the readiness statement or as its own comment, so a reader can check it against the comments rather than take it on trust. A head that moves after the inventory is taken needs a new inventory: the previous one names a head that is no longer being merged.
+
+What enforces this is stated plainly, because the platform does not. Branch protection is not available to this repository, and the call to read it returns 401, so no rule here is enforced by GitHub itself. This step is enforced at the dispatch step by the agent or person dispatching the merge, and afterwards by the sweep that reads the comments on merged pull requests and reports any that merged with one unread. Nothing in this repository claims that the repository blocks such a merge.
+
 ## The review diff is built from a fetched base
 
 Before the pack and the diff are assembled, the repository is fetched, and the diff is built against the pull request's target base branch as it stands after that fetch: never against a local `origin/main` that may be behind, and never against `main` when the pull request targets another branch. A stale base shows changes that are already on `main` and can hide changes that were removed, so the reviewer would be judging a tree that is not the one being merged. This closes CodeRabbit finding 4813952623 on PR 104, a major finding that the procedure never required a fetch before building the diff.
