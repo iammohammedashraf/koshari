@@ -6,7 +6,6 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 
 | ID | Title | Class | Opened | Packet |
 | --- | --- | --- | --- | --- |
-| DR-007 | Export formats, the CSV column contract, and customisable navigation in 1.0 | Owner | 2026-12-10 | [DR-007/packet.md](DR-007/packet.md) |
 
 ## Answered (ruling recorded, not yet archived)
 
@@ -18,6 +17,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | DR-004 | Card statement issuance trigger | Owner (ruled by the Director at the Owner's request) | 2026-12-04 | D-018 | [DR-004/packet.md](DR-004/packet.md) |
 | DR-005 | Card statement issued on its closing date | Owner (ruled by the Director under Owner delegation) | 2026-12-07 | D-044 | [DR-005/packet.md](DR-005/packet.md) |
 | DR-006 | Budget periods: merge authority and the two limits that stay in 1.0 | Director | 2026-12-10 | D-066 | [DR-006/packet.md](DR-006/packet.md) |
+| DR-007 | Export formats, the CSV column contract, and customisable navigation in 1.0 | Owner | 2026-12-10 | D-075 | [DR-007/packet.md](DR-007/packet.md) |
 
 ## Archived
 

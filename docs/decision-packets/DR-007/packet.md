@@ -1,12 +1,12 @@
 # DR-007 Export formats, the CSV column contract, and customisable navigation in 1.0
 
-- Status: open
+- Status: answered
 - Opened: 2026-12-10
 - Requested by: Instinct
 - Approval class: Owner
 - Authority required: Owner: product direction and scope, per the approval classes in `docs/decision-packets/README.md` and D-012. Question 1 turns on an approval the Owner has already given and that the repository has not carried out, and question 2 changes what 1.0 contains; neither is Instinct's to settle.
 - Related: F-106, F-107, F-108 (export formats), F-127 (customisable bottom navigation); Director Entry 017 item 5; D-020; D-012; PR 259 (F-042, merged 2026-12-10)
-- Ruling: pending
+- Ruling: D-075 in `decisions.md` (the Owner's ruling of 10 December 2026, Telegram message 92070042, relayed by Main)
 
 ## 1. Decision requested
 
@@ -122,4 +122,12 @@ D-020 is the one this bears on. Option A for Question 2 leaves it standing; Opti
 
 ## 9. Ruling (fill when answered)
 
-Pending.
+Answered 10 December 2026 by the Owner, in his private Telegram chat with Instinct at 20:04 EET, message 92070042, relayed by Main the same evening. Recorded in `decisions.md` as D-075, which is the source of truth for what was decided and is not copied here.
+
+His answer to both questions, in one message: "1B and 2A".
+
+**Question 1: Option B.** The deferral the Owner approved on 4 December 2026 is carried out, and the CSV column contract is deferred with it. F-106 (Excel), F-107 (PDF statement) and F-108 (CSV) move to LATER in `docs/01-feature-inventory.md`, so no export ships in 1.0, and LATER keeps its defined meaning: deferred, not in 1.0, not lost. The CSV column contract is not settled now and is decided when the exports are built. Section 3's contract above is therefore an option that was not adopted: it fixes no row unit, column, column order, identifier, date format, amount representation or encoding, it binds nothing, and it must not be cited later as the agreed contract or treated as a design already approved.
+
+**Question 2: Option A.** F-127 stays unbuilt in 1.0. It moves from IN to LATER in the inventory, and that move is recorded as a scope change in the inventory's amendment table and in D-075. D-020's two-item Accounts / Statements bar stands unchanged as the placeholder: no navigation model, no fixed complete bar in its place and no navigation settings surface is built in this stretch, and D-020 is neither completed nor superseded by this ruling.
+
+The inventory rows changed in the same change that records this ruling, with the change recorded in section 1.9 so the notes on those rows stay as they were written. The export-deferral finding this packet answered on the pull request was held open only until this ruling arrived, and it is closed with the ruling on the record.
