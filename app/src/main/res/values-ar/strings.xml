@@ -177,6 +177,7 @@
     <string name="backup_group_expected">الدخل المتوقع</string>
     <string name="backup_group_trash">المهملات</string>
     <string name="backup_group_statements">كشوف البطاقات</string>
+    <string name="backup_group_budgets">الميزانيات</string>
     <string name="backup_save">حفظ نسخة احتياطية</string>
     <string name="backup_restore">استعادة من ملف</string>
     <string name="backup_undo">التراجع عن آخر استعادة</string>

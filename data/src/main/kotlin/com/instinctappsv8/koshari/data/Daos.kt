@@ -309,6 +309,9 @@ interface BudgetDao {
     @Upsert
     fun upsert(budget: BudgetEntity)
 
+    @Upsert
+    fun upsertAll(budgets: List<BudgetEntity>)
+
     @Query("SELECT * FROM budget ORDER BY category_id")
     fun all(): List<BudgetEntity>
 

@@ -81,6 +81,7 @@ object KoshariBackup {
         EXPECTED_INCOME("expectedIncome"),
         TRASH("trash"),
         STATEMENTS("statements"),
+        BUDGETS("budgets"),
         ;
 
         companion object {
@@ -148,6 +149,8 @@ object KoshariBackup {
         val statementMinimums: List<StatementMinimumEntity> = emptyList(),
         /** Added with database schema 8 (D-017); defaulted so older payloads still decode. */
         val issuedStatements: List<IssuedStatementEntity> = emptyList(),
+        /** Added with database schema 15 (D-049, F-042); defaulted so older payloads still decode. */
+        val budgets: List<BudgetEntity> = emptyList(),
     )
 
     private val json = Json { explicitNulls = false }
@@ -211,6 +214,7 @@ object KoshariBackup {
                 trashEntryEvents = if (has(Group.TRASH)) db.trashDao().allLinks() else emptyList(),
                 statementMinimums = if (has(Group.STATEMENTS)) db.statementMinimumDao().all() else emptyList(),
                 issuedStatements = if (has(Group.STATEMENTS)) db.issuedStatementDao().all() else emptyList(),
+                budgets = if (has(Group.BUDGETS)) db.budgetDao().all() else emptyList(),
             )
         })
         // The payload string is hashed and embedded verbatim (or encrypted),
@@ -353,6 +357,10 @@ object KoshariBackup {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries statement minimums")
         }
 
+        if (container.dbVersion < 15 && payload.budgets.isNotEmpty()) {
+            throw BackupException("backup claims database schema ${container.dbVersion} but carries budget data")
+        }
+
         if (container.dbVersion < 8 && payload.issuedStatements.isNotEmpty()) {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries issued statements")
         }
@@ -406,6 +414,11 @@ object KoshariBackup {
                 Group.STATEMENTS,
                 payload.statementMinimums.isNotEmpty() || payload.issuedStatements.isNotEmpty(),
                 "statement data",
+            )
+            refuseIfPresent(
+                Group.BUDGETS,
+                payload.budgets.isNotEmpty(),
+                "budget data",
             )
         }
 
@@ -482,6 +495,13 @@ object KoshariBackup {
                 throw BackupException("restored data failed the ledger integrity check: a statement row violates a constraint", e)
             }
 
+            // D-049: budgets restore last of the optional groups, after the categories they point at.
+            try {
+                db.budgetDao().upsertAll(payload.budgets)
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                throw BackupException("restored data failed the ledger integrity check: a budget row violates a constraint", e)
+            }
+
             // The restored data must pass the same integrity check the app
             // runs: a backup that rebuilds to broken balances (or cannot even
             // rebuild) is rejected, never swapped in. Runs inside the
@@ -497,6 +517,7 @@ object KoshariBackup {
                 store.loadExpectedIncomes()
                 store.loadDebts()
                 store.loadTrash()
+                store.loadBudgets()
                 // load() also runs the ownership integrity check (I1-I4, I6): a restored
                 // protected income without its owner, or any broken binding, is rejected here.
                 store.load().integrityCheck()

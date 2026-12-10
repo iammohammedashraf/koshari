@@ -177,6 +177,7 @@
     <string name="backup_group_expected">Expected income</string>
     <string name="backup_group_trash">Trash</string>
     <string name="backup_group_statements">Card statements</string>
+    <string name="backup_group_budgets">Budgets</string>
     <string name="backup_save">Save a backup</string>
     <string name="backup_restore">Restore from a file</string>
     <string name="backup_undo">Undo the last restore</string>
