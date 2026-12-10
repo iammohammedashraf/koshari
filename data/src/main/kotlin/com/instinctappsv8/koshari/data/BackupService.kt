@@ -53,8 +53,23 @@ class BackupService(private val context: Context) {
         /** The Room database file, and the two files WAL mode may leave beside it. */
         const val DB_NAME = "koshari.db"
         private const val PREVIOUS_DB = "restore-previous.db"
+
+        /** The name every migration-probe copy starts with, so a leftover can be told from a ledger. */
+        private const val PROBE_SCRATCH_PREFIX = "restore-check-"
         private const val TEMP_DB = "restore-temp.db"
         private const val JOURNAL_FILE = "restore-journal"
+
+        /**
+         * The fingerprint of the kept ledger that passed the undo's own checks.
+         *
+         * The undo proves the kept copy opens and migrates before it records that it started, and
+         * that proof costs a full scratch copy of the file. A process killed after the record leaves
+         * the next start to prove it again, which is the same copy on every start: a device without
+         * the room for it could never finish the undo or open the app, with both ledgers readable on
+         * the device and a rename that needs no room at all. The fingerprint is what lets the restart
+         * reuse the proof instead: same bytes as the file that passed, same proof.
+         */
+        private const val KEPT_PROOF_FILE = "restore-kept-proof"
         /** The snapshot directory of the first F-130 implementation; read once and removed. */
         private const val LEGACY_SNAPSHOT_DIR = "restore-snapshot"
 
@@ -157,6 +172,8 @@ class BackupService(private val context: Context) {
      * so a test could not reach them at all. Production never sets this.
      */
     internal var directorySyncFault: (() -> Unit)? = null
+
+    private val keptProof = File(context.filesDir, KEPT_PROOF_FILE)
 
     private val journal = RestoreJournal(File(context.filesDir, JOURNAL_FILE)) {
         journalSyncFault?.invoke()
@@ -444,6 +461,9 @@ class BackupService(private val context: Context) {
                     "the ledger the undo would put back cannot be opened, so nothing was changed",
                 )
             }
+            // The proof is recorded while the file it is about is the one that just passed, so a
+            // restart after a kill can reuse it instead of copying the whole ledger again.
+            recordKeptProof()
             // The record has to be on the device before anything moves, and if it cannot be, the
             // undo does not start. What the failure means depends on where the write stopped: a
             // write that failed before its rename left the earlier record intact, and that record
@@ -540,6 +560,7 @@ class BackupService(private val context: Context) {
             movedLog?.delete()
             movedShared?.delete()
             deleteDatabaseFiles(tempFile)
+            clearKeptProof()
             noteTransition()
             journal.clear()
     }
@@ -554,6 +575,11 @@ class BackupService(private val context: Context) {
             record(RestorePhase.KEEPING)
             deleteDatabaseFiles(previousFile)
             deleteDatabaseFiles(tempFile)
+            // The deletion the user is promised covers the copies the probe made as well: they hold
+            // the same ledger the kept copy does, so a guarantee that left them behind would be
+            // describing a file that is still on the device.
+            deleteProbeScratch()
+            clearKeptProof()
             // The record stays if the file is still there, so the next start tries again instead of the
             // screen reporting a deletion that did not happen.
             if (previousFile.exists()) {
@@ -583,6 +609,9 @@ class BackupService(private val context: Context) {
         // write to its completed rename. If one is in flight, there is nothing here to recover.
         if (!transitionLock.tryLock()) return
         try {
+            // A probe copy a killed process left is a copy of the previous ledger with no record
+            // pointing at it, so it goes on every start, whatever the record says.
+            deleteProbeScratch()
             migrateLegacySnapshot()
             // A record that cannot be read is not a phase, and it is not a reason to carry on: the
             // live file may be missing the transactions its log held when the process stopped, and
@@ -596,6 +625,8 @@ class BackupService(private val context: Context) {
                     // database yet, which is why this branch does not require one.
                     deleteDatabaseFiles(tempFile)
                     deleteDatabaseFiles(previousFile)
+                    // A proof with no record behind it is about a file that is gone.
+                    clearKeptProof()
                 }
 
                 RestorePhase.REPLACING -> {
@@ -703,7 +734,7 @@ class BackupService(private val context: Context) {
                             // finished here, and only over a copy this app could open: putting an
                             // unreadable file in the live path is worse than leaving the undo
                             // unfinished.
-                            if (!canReadKeptLedger()) {
+                            if (!keptLedgerProofStands() && !canReadKeptLedger()) {
                                 throw KoshariBackup.BackupException(
                                     "the ledger the undo would put back cannot be opened, so nothing was changed",
                                 )
@@ -933,6 +964,63 @@ class BackupService(private val context: Context) {
     }
 
     /**
+     * The SHA-256 of the kept ledger, or null when it cannot be read.
+     *
+     * Read in chunks and never held whole: this runs to answer whether the file is the one that
+     * passed the undo's checks, and it must not be the reason a device with little memory fails.
+     */
+    private fun keptFingerprint(): String? = runCatching {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        previousFile.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    /**
+     * Records the fingerprint of a kept ledger that has just passed [canReadKeptLedger].
+     *
+     * Best effort on purpose: a fingerprint that cannot be written costs the next start the full
+     * check it would have run anyway, so it is not a reason to refuse an undo the user asked for.
+     */
+    private fun recordKeptProof() {
+        val fingerprint = keptFingerprint() ?: return
+        runCatching { keptProof.writeText(fingerprint) }
+    }
+
+    /** True when the kept ledger is byte for byte the file that passed the undo's checks. */
+    private fun keptLedgerProofStands(): Boolean {
+        val recorded = runCatching { keptProof.readText().trim() }.getOrNull()
+        if (recorded.isNullOrEmpty()) return false
+        return recorded == keptFingerprint()
+    }
+
+    /** Drops the recorded proof: there is no kept ledger it can be about any more. */
+    private fun clearKeptProof() {
+        runCatching { keptProof.delete() }
+    }
+
+    /**
+     * Removes the copies the migration probe leaves behind when a process is killed inside it.
+     *
+     * The probe deletes its own copy when it returns, and nothing else looked for one: the copy is
+     * not the live ledger, not the kept copy and not a staging file, so neither the restart cleanup
+     * nor the Keep deletion guarantee covered it, and a named copy of the previous financial ledger
+     * could sit in the app's private database directory for good.
+     */
+    private fun deleteProbeScratch() {
+        val dir = context.getDatabasePath(PREVIOUS_DB).parentFile ?: return
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith(PROBE_SCRATCH_PREFIX)) file.delete()
+        }
+    }
+
+    /**
      * Whether the kept copy can be opened read-only and reads clean, with nothing moved or changed.
      */
     private fun quickChecksClean(): Boolean {
@@ -968,7 +1056,7 @@ class BackupService(private val context: Context) {
      * what keeps a refusal free.
      */
     private fun migratesToThisBuild(): Boolean {
-        val scratchName = "restore-check-${System.nanoTime()}.db"
+        val scratchName = "$PROBE_SCRATCH_PREFIX${System.nanoTime()}.db"
         val scratch = context.getDatabasePath(scratchName)
         try {
             scratch.parentFile?.mkdirs()

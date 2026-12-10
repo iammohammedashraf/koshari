@@ -70,6 +70,7 @@ class BackupServiceTest {
         }
         java.io.File(ctx.filesDir, "restore-snapshot").deleteRecursively()
         java.io.File(ctx.filesDir, "restore-journal").delete()
+        java.io.File(ctx.filesDir, "restore-kept-proof").delete()
         service.swapFault = null
         service.journalFault = null
         service.keptLogLookup = null
@@ -1359,6 +1360,130 @@ class BackupServiceTest {
         service.recoverInterruptedRestore()
         assertEquals(egp("975.00"), balanceOfLive(), "the kept ledger is the one the app starts on")
         assertFalse(service.canUndo(), "the undo is finished, not a decision to offer")
+    }
+
+    /**
+     * A probe copy a killed process left is removed on the next start.
+     *
+     * The probe deletes its own copy when it returns, so only a kill inside it leaves one. It is a
+     * named copy of the previous financial ledger in the app's private database directory, and no
+     * other cleanup looked for it: it is not the live ledger, not the kept copy and not a staging
+     * file.
+     */
+    @Test
+    fun `a probe copy left by a killed process is removed at the next start`() = io {
+        val leftover = java.io.File(dbDir(), "restore-check-123456789.db")
+        leftover.writeBytes(ByteArray(64))
+        assertTrue(leftover.exists(), "the fixture wrote the leftover")
+
+        service.recoverInterruptedRestore()
+
+        assertFalse(leftover.exists(), "the probe copy is not a ledger the app keeps")
+    }
+
+    /**
+     * The deletion the Keep action promises covers those copies too: they hold the same ledger the
+     * kept copy does, so a guarantee that left them behind would be describing a file still there.
+     */
+    @Test
+    fun `keeping the restored ledger deletes a probe copy as well`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        record(RestorePhase.REPLACED)
+        val leftover = java.io.File(dbDir(), "restore-check-987654321.db")
+        leftover.writeBytes(ByteArray(64))
+
+        service.confirmRestore()
+
+        assertFalse(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger is gone",
+        )
+        assertFalse(leftover.exists(), "and so is the copy the probe made of it")
+    }
+
+    /** The SHA-256 the service records for a kept ledger, so a test can stand in for a kill. */
+    private fun fingerprintOf(file: java.io.File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * A start that finishes an undo reuses the proof the undo recorded instead of copying the kept
+     * ledger again.
+     *
+     * The proof is what the undo wrote before it recorded UNDOING: the kept ledger passed the checks
+     * and these are its bytes. Re-proving that costs a full scratch copy on every start, which is a
+     * start that can fail for want of room while both ledgers are readable.
+     */
+    @Test
+    fun `a restart that finishes an undo reuses the recorded proof`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        val kept = java.io.File(dbDir(), "restore-previous.db")
+        java.io.File(dbDir(), "source.db").copyTo(kept, overwrite = true)
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        record(RestorePhase.UNDOING)
+        // The proof the undo wrote, about exactly these bytes.
+        java.io.File(ctx.filesDir, "restore-kept-proof").writeText(fingerprintOf(kept))
+
+        service.recoverInterruptedRestore()
+
+        // The kept ledger is the one the app starts on, the decision is gone, and the proof with it.
+        assertEquals(egp("975.00"), balanceOfLive(), "the kept ledger was put back")
+        assertFalse(service.canUndo(), "the undo is finished, not a decision to offer")
+        assertFalse(
+            java.io.File(ctx.filesDir, "restore-kept-proof").exists(),
+            "the proof goes with the ledger it was about",
+        )
+    }
+
+    /**
+     * A proof about a different file is not a check. When the kept ledger is not the file that
+     * passed, the restart runs the full check and refuses rather than installing it.
+     */
+    @Test
+    fun `a proof about another file does not stand in for the check`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        val kept = java.io.File(dbDir(), "restore-previous.db")
+        java.io.File(dbDir(), "source.db").copyTo(kept, overwrite = true)
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        record(RestorePhase.UNDOING)
+        java.io.File(ctx.filesDir, "restore-kept-proof").writeText(fingerprintOf(kept))
+        // The kept file is damaged after the proof was written: it no longer carries the header a
+        // ledger starts with, so it is not the file the proof describes and not one to put back.
+        kept.writeBytes(ByteArray(4096) { 9 })
+
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+
+        assertTrue(kept.exists(), "the damaged kept ledger was not consumed")
+        assertEquals(
+            RestorePhase.UNDOING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start can finish the undo",
+        )
     }
 
     @Test
