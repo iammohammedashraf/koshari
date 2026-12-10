@@ -6,6 +6,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 
 | ID | Title | Class | Opened | Packet |
 | --- | --- | --- | --- | --- |
+| DR-006 | Budget periods: merge authority and the two limits that stay in 1.0 | Director | 2026-12-10 | [DR-006/packet.md](DR-006/packet.md) |
 
 ## Answered (ruling recorded, not yet archived)
 
@@ -40,4 +41,4 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | D-023 | Credit-card account hierarchy | Director inbox Entry 010 | 2026-12-04 |
 | D-024 | Final Gemini review attempt and PR 54 rebase boundary | Director inbox Entry 011 | 2026-12-04 |
 
-Next ID: DR-006
+Next ID: DR-007
