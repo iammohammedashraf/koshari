@@ -339,8 +339,11 @@ class BudgetsScreenTest {
         // amount, not the roll-over, and not the month the budget is being filed under.
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).assertIsNotEnabled()
         rule.onNodeWithText("Food").assertIsNotEnabled()
-        // A field that cannot be typed into is not a text field at all: the amount input takes no
-        // text while the write runs, which is what disabling it means for an input.
+        // The amount field is still on screen, and it takes no text while the write runs: Compose
+        // drops a disabled field's text-entry semantics, so "present and disabled" is asserted as
+        // presence by its label plus the absence of anything that accepts input. Revert the field's
+        // disabling and an editable input appears, which fails this.
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_amount_label)).onFirst().assertExists()
         rule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).assertIsNotEnabled()
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).assertIsNotEnabled()
