@@ -3,9 +3,11 @@ package com.instinctappsv8.koshari.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -67,6 +69,12 @@ fun BudgetsScreen(
     onClose: () -> Unit,
     /** Injected so a test can sit at a chosen month instead of the wall clock. */
     today: () -> LocalDate = { localDate(Instant.now()) },
+    /**
+     * The keyboard inset the form shrinks for. It is the real IME inset everywhere in the app; a test
+     * passes a fixed one because the harness cannot raise a keyboard, and the form has to be shown to
+     * shrink for the space the keyboard takes rather than for a box the test already shrank.
+     */
+    keyboardInsets: WindowInsets = WindowInsets.ime,
 ) {
     var month by remember { mutableStateOf(YearMonth.from(today())) }
     var statuses by remember { mutableStateOf<List<BudgetMonthStatus>>(emptyList()) }
@@ -116,12 +124,15 @@ fun BudgetsScreen(
         }
     }
 
-    fun act(write: suspend () -> Unit) {
+    fun act(write: suspend () -> Unit, onDone: () -> Unit = {}) {
         if (busy) return
         busy = true
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { write() }
+                // Back on the main thread, and only once the write went through: the form's own
+                // state is not written from the thread that does the writing.
+                onDone()
                 actionFailed = false
                 version++
             } catch (e: CancellationException) {
@@ -142,7 +153,8 @@ fun BudgetsScreen(
     val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
 
     Column(
-        modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = Modifier.fillMaxWidth().windowInsetsPadding(keyboardInsets)
+            .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -157,7 +169,9 @@ fun BudgetsScreen(
         // The month being looked at. A calendar month is the whole period, so moving between them is
         // the only navigation this screen needs.
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { month = month.minusMonths(1) }) {
+            // The month cannot be pointed somewhere else while a write is in flight: the write
+            // carries the month it was submitted for, and this keeps the screen honest about it.
+            TextButton(enabled = !busy, onClick = { month = month.minusMonths(1) }) {
                 Text(stringResource(R.string.budgets_month_previous))
             }
             Text(
@@ -165,7 +179,7 @@ fun BudgetsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { month = month.plusMonths(1) }) {
+            TextButton(enabled = !busy, onClick = { month = month.plusMonths(1) }) {
                 Text(stringResource(R.string.budgets_month_next))
             }
         }
@@ -247,12 +261,19 @@ fun BudgetsScreen(
                 onClick = {
                     val id = picked ?: return@Button
                     val limit = parseBudgetAmount(amountText) ?: return@Button
-                    act {
-                        SetBudget(repo)(id, limit, rollover, month)
-                        picked = null
-                        amountText = ""
-                        rollover = false
-                    }
+                    // Every value the write needs is fixed at the click. The write runs later on
+                    // another thread, and reading the screen's state from there would let a change
+                    // that landed in between be stored as part of what the user submitted.
+                    val submittedRollover = rollover
+                    val submittedMonth = month
+                    act(
+                        write = { SetBudget(repo)(id, limit, submittedRollover, submittedMonth) },
+                        onDone = {
+                            picked = null
+                            amountText = ""
+                            rollover = false
+                        },
+                    )
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.budgets_save)) }

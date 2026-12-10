@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,12 +28,15 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.Budget
 import com.instinctappsv8.koshari.settings.AppSettings
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -232,5 +236,76 @@ class BudgetsScreenTest {
             rule.onAllNodesWithText(ctx.getString(R.string.budgets_load_failed)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodesWithText(limit).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a month whose read is still running does not show the previous month's figures`() {
+        val (store, _) = spent()
+        SetBudget(store)("f", egp("3000"), rollover = false, startMonth = dec)
+        val release = CountDownLatch(1)
+        val hold = AtomicBoolean(false)
+        val slow = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                if (hold.get()) release.await()
+                return store.load()
+            }
+        }
+        show(slow)
+
+        val limit = ctx.getString(R.string.budgets_limit, shown(egp("3000")))
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // January's read is held open, so the screen is looked at while it is still running.
+        hold.set(true)
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
+        rule.waitForIdle()
+
+        // Neither December's figures nor the "no budgets" line may appear under January: the first
+        // would be another month's money, the second would claim January has no budget before anyone
+        // has read it.
+        rule.onAllNodesWithText(limit).assertCountEquals(0)
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).assertCountEquals(0)
+
+        release.countDown()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun `a save in flight disables the form and the month navigation`() {
+        val (store, _) = spent()
+        val release = CountDownLatch(1)
+        val hold = AtomicBoolean(false)
+        val slow = object : LedgerRepository by store {
+            override fun saveBudget(budget: Budget) {
+                if (hold.get()) release.await()
+                store.saveBudget(budget)
+            }
+        }
+        show(slow)
+
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("2500")
+
+        // The write is held open, so the screen is looked at while it is in flight.
+        hold.set(true)
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
+        rule.waitForIdle()
+
+        // Nothing the write depends on can be changed while it runs: not the category, not the
+        // amount, not the roll-over, and not the month the budget is being filed under.
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save)).assertIsNotEnabled()
+        rule.onNodeWithText("Food").assertIsNotEnabled()
+        rule.onAllNodes(hasSetTextAction()).onFirst().assertIsNotEnabled()
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).assertIsNotEnabled()
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).assertIsNotEnabled()
+
+        release.countDown()
     }
 }

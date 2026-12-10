@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredHeight
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -127,6 +129,12 @@ class FormReachabilityTest {
     /**
      * The budgets form is a form: its save button has to be reachable while the keyboard is up, which
      * on targetSdk 36 means the screen has to shrink for the keyboard itself.
+     *
+     * The keyboard is supplied as insets at full height rather than by shrinking the parent box the
+     * way the account case above does. A box the test already shrank stays shrank whether or not the
+     * screen shrinks itself, so it would keep passing with the form's keyboard padding removed. Here
+     * the container the form scrolls in is measured against the window minus the inset, and the only
+     * thing that can make it that much shorter is the screen's own padding.
      */
     private fun checkBudgets(tag: String) {
         val ctx: Context = ApplicationProvider.getApplicationContext()
@@ -137,9 +145,12 @@ class FormReachabilityTest {
         rule.setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.requiredHeight(visibleHeight).fillMaxWidth()) {
-                        BudgetsScreen(repo = repo, onClose = {}, today = { java.time.LocalDate.of(2026, 12, 15) })
-                    }
+                    BudgetsScreen(
+                        repo = repo,
+                        onClose = {},
+                        today = { java.time.LocalDate.of(2026, 12, 15) },
+                        keyboardInsets = WindowInsets(bottom = visibleHeight),
+                    )
                 }
             }
         }
@@ -151,12 +162,14 @@ class FormReachabilityTest {
         rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("2500")
 
         val save = rule.onNodeWithText(ctx.getString(R.string.budgets_save))
-        val visiblePx = with(rule.density) { visibleHeight.toPx() }
+        val insetPx = with(rule.density) { visibleHeight.toPx() }
+        val windowPx = rule.onNode(isRoot()).fetchSemanticsNode().boundsInRoot.height
         val scroll = rule.onAllNodes(hasScrollAction()).onFirst().fetchSemanticsNode()
         assertTrue(
-            "$tag: the budgets scroll container is ${scroll.boundsInRoot.height}px tall, not the $visiblePx px " +
-                "the test asked for, so the squeeze did not apply",
-            kotlin.math.abs(scroll.boundsInRoot.height - visiblePx) <= 1f,
+            "$tag: the budgets form scrolls in ${scroll.boundsInRoot.height}px, not the " +
+                "${windowPx - insetPx}px the ${windowPx}px window leaves above a $visibleHeight keyboard, " +
+                "so the form did not shrink for the keyboard",
+            kotlin.math.abs(scroll.boundsInRoot.height - (windowPx - insetPx)) <= 1f,
         )
         save.performScrollTo()
         rule.waitForIdle()
