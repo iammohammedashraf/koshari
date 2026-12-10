@@ -143,8 +143,10 @@ class BudgetsScreenTest {
         val (store, _) = spent()
         show(store)
 
+        // The form's categories come from the ledger read, so wait for that read to land before
+        // touching the form: the title above it is drawn before the load finishes.
         rule.waitUntil(timeoutMillis = 5_000) {
-            rule.onAllNodesWithText(ctx.getString(R.string.budgets_add_title)).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
         }
         // The form offers only categories without a budget: both expense categories are there.
         rule.onNodeWithText("Food").performScrollTo().performClick()
