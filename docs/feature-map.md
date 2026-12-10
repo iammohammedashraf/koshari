@@ -1,28 +1,31 @@
 # Koshari Phase 1 feature map
 
 As of `main` at `d446d08` (7 December 2026), plus the rows later changes touch: F-081 is recorded as
-IN, which is its class in the pack; F-028 is recorded as Done by the change that re-read it, with the
-surface and the tests it names; the change that corrected this map's stale rows re-read F-011,
-F-029 and F-030; and the change that records D-075 moves F-106, F-107, F-108 and F-127 to LATER,
-which is their class now. The counts below are the counts of the rows in this file. Nothing is
-inferred from a roadmap, a commit message or an intention.
+IN, which is its class in the pack; F-028 is recorded as Done by the change that re-read it, with
+the surface and the tests it names; the change that corrected this map's stale rows re-read F-011,
+F-029 and F-030; the change that records D-075 moves F-106, F-107, F-108 and F-127 to LATER, which
+is their class now; and this change re-reads F-029, which moves from Not started to Partial. The
+counts below are the counts of the rows in this file. Nothing is inferred from a roadmap, a commit
+message or an intention.
 
-**Which tree each re-read row was checked against.** The change that corrected the stale rows checked
-F-011, F-029 and F-030 against `de02830` (7 December 2026), which is the tree the earlier version of
-this header named. F-028 was re-read by the change that recorded it Done, against the tree it merged
-as, `c7f69bc`. F-060 and F-062 were read during the debts journey A1 recorded below. Every other row
-is as of `d446d08`.
+**Which tree each re-read row was checked against.** The change that corrected the stale rows
+checked F-011, F-029 and F-030 against `de02830` (7 December 2026), which is the tree the earlier
+version of this header named. F-028 was re-read by the change that recorded it Done, against the
+tree it merged as, `c7f69bc`. F-060 and F-062 were read during the debts journey A1 recorded below.
+This change re-reads F-029 against its own head. Every other row is as of `d446d08`.
 
 **Which rows were read against that tree, and which were not.** Five rows were re-read against the
 pack's own acceptance items: F-011, F-029 and F-030 by the change that corrected the stale rows, and
 F-060 and F-062 during the debts journey A1 recorded under "What this map does not do" below; F-028
 was re-read by the change that records it as Done. This change re-reads F-011 again, because it adds
-the linked section that row said was missing, and it cites two files it adds (`domain/LinkedItems.kt`
-and its test) and the lines of `ui/AccountDetailScreen.kt` it changes; those citations resolve in this
-change's head and not in `de02830`. The other 63 rows carry the status they were given when the map
-was first written against `d446d08` and have not been re-read since. Those rows are not claimed
-current: where one of them says a piece of the app does not exist, that is a statement about
-`d446d08` and not about this tree. The counts below are the counts of the rows in this file.
+the linked section that row said was missing, and it cites two files it adds
+(`domain/LinkedItems.kt` and its test) and the lines of `ui/AccountDetailScreen.kt` it changes;
+those citations resolve in this change's head and not in `de02830`. This change re-reads F-029,
+because it builds the list that row said did not exist, and its citations resolve in this change's
+head as well. The other 63 rows carry the status they were given when the map was first written
+against `d446d08` and have not been re-read since. Those rows are not claimed current: where one of
+them says a piece of the app does not exist, that is a statement about `d446d08` and not about this
+tree. The counts below are the counts of the rows in this file.
 
 Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, restored to `main` from branch `phase0/pack`. The pack lists 85 features: 41 IN, 24 IN*, 2 IN (new), 7 LATER and 11 OUT. Those are the pack's own counts as approved, and they are not the inventory's current ones: after D-075 the inventory reads 38 IN, 24 IN*, 1 IN (new), 11 LATER and 11 OUT, and this map follows the inventory. This map covers the 63 in-scope rows, which are the 38 IN, the 24 IN* and the 1 IN (new), plus four rows that have since moved to LATER and are kept here so the build state recorded against them stays readable, F-106, F-107, F-108 and F-127 by D-075, plus two rows that exist only in Koshari and belong to no pack row: F-139 (the motion layer) and F-140 (the CI gates), both class `repo`. 69 rows in total. The other 7 LATER and all 11 OUT rows are out of scope and are not listed.
 
@@ -36,7 +39,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, r
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 69 rows listed below: **10 Done, 40 Partial, 19 Not started.**
+Current counts across the 69 rows listed below: **10 Done, 41 Partial, 18 Not started.**
 
 ## Keeping this file current
 
@@ -64,7 +67,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-026 | Edit, delete with undo, trash with restore, auto-delete after N days | IN* | Partial | EditTransaction UseCases.kt:225; ReverseTransaction :326; DeleteTransaction :465; RestoreTrashEntry :505; PurgeTrashEntry :533; ListTrash :541 | LedgerRestoreTest.kt; TrashPersistenceTest.kt | No trash screen, no undo surface, no scheduled purge job. | none stated |
 | F-027 | Bulk edit and bulk date change | IN | Partial | BulkEditTransactions UseCases.kt:294 | EditDateSemanticsTest.kt | No multi-select or bulk-edit UI. | none stated |
 | F-028 | Possible duplicate warning | IN | Done | FindPossibleDuplicates UseCases.kt:404; EntryFlow.possibleDuplicates and EntryFlow.duplicateAmount, ui/EntryFlow.kt:176 and :196; the warning, one row per match and the confirming button, ui/EntryScreen.kt:306 and :336; strings in both locales, res/values/strings.xml and res/values-ar/strings.xml | SplitsTest.kt (the comparison itself), EntryFlowTest.kt:325 and :341, EntryScreenTest.kt:443 | none. The first tap on Save shows what the draft matches and saves nothing; the button becomes Save anyway and the second tap posts it, so the warning never blocks an entry. | none stated |
-| F-029 | Filters: type, accounts, categories, dates, instalments, Gam3ya | IN | Not started | No query layer for a transaction list: nothing in data or domain filters events across accounts. What exists is account-scoped and does not satisfy this row: RowFilter in ui/AccountDetailView.kt:52 narrows one account's history by type only | AccountDetailViewBuilderTest.kt (the type filter) | Depends on F-020's list surface. Multi-account, category, date, instalment and Gam3ya filters are all still to build. | F-020 |
+| F-029 | Filters: type, accounts (multi), categories, dates, instalments, Gam3ya | IN | Partial | The list and its read side, added by this change: ui/AllTransactionsView.kt (TransactionTypeFilter :29, TransactionFilter :44, TransactionRow :90, AllTransactionsView :112, AllTransactionsViewBuilder.build :140, the filter rules :174), ui/AllTransactionsScreen.kt (AllTransactionsState :81, which holds the ledger so a filter change narrows a snapshot already loaded and never re-reads it, the screen :107, the filter panel :285), the entry chip in ui/AccountsScreen.kt:151 and the route in ui/KoshariApp.kt:172. One row per event, never per leg: a transfer posts the same money on two accounts and is drawn once naming both ends, and the figure is the event's own | AllTransactionsViewBuilderTest.kt, AllTransactionsScreenTest.kt, both added by this change | **Instalments and Gam3ya are missing.** The list reads across accounts and narrows by type, accounts, categories and an inclusive date range: the type filter is all, spending, income, transfers or adjustments; a parent category keeps everything filed under it while a child does not pull in its parent; a filter that matched nothing is drawn apart from an empty ledger; the list stops at 500 rows and says so. The instalment and Gam3ya dimensions this row names are not built: they need the loan and instalment-plan rows joined into a list that today reads only the ledger, which is its own change. Search is F-030, and paging is separate. The earlier version of this row said the feature had not started and that no query layer filtered events across accounts; both were true at `de02830` and neither is true here | F-020 |
 | F-030 | Search | IN | Not started | No search query in Daos.kt or LedgerStore.kt. Account-scoped text search exists over one account's history (AccountDetailView.contains :173, matching the counterpart's name and the note, case-insensitive, no transliteration), which is not this row: it does not search across accounts, and it is not a query layer | AccountDetailViewBuilderTest.kt (the matching rule) | Depends on F-020's list surface. | F-020 |
 | F-033 | Per-transaction paid-via account (pay-later parent) | IN* | Partial | AddCardPurchase UseCases.kt:386; liability posting in Posting.kt; CardStatements.kt | - | No paid-via selector in any form. | none stated |
 | F-034 | Notes, auto category suggestion, auto icon by name | IN | Not started | No suggestion or icon-scoring code in main | - | Notes exist only as a field where the engine needs one; the suggestion behaviour does not exist. | none stated |
