@@ -59,10 +59,10 @@ class TransactionSearchTest {
         val arabic = listOf("طعام", "قهوة مع عمر")
         assertTrue(TransactionSearch.matches("قهوة", arabic))
         assertTrue(TransactionSearch.matches("قهوة عمر", arabic))
-        assertFalse("a Latin spelling is not what was written", TransactionSearch.matches("qahwa", arabic))
+        assertFalse(TransactionSearch.matches("qahwa", arabic), "a Latin spelling is not what was written")
         assertFalse(
-            "an alef with a hamza is a different string, and this rule does not normalise it",
             TransactionSearch.matches("أكل", listOf("اكل")),
+            "an alef with a hamza is a different string, and this rule does not normalise it",
         )
     }
 }
