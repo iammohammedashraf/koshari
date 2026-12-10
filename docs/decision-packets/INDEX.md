@@ -16,6 +16,7 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | DR-003 | Card statement due-month rule | Owner (ruled by the Director under Owner delegation) | 2026-12-04 | D-017 | [DR-003/packet.md](DR-003/packet.md) |
 | DR-004 | Card statement issuance trigger | Owner (ruled by the Director at the Owner's request) | 2026-12-04 | D-018 | [DR-004/packet.md](DR-004/packet.md) |
 | DR-005 | Card statement issued on its closing date | Owner (ruled by the Director under Owner delegation) | 2026-12-07 | D-044 | [DR-005/packet.md](DR-005/packet.md) |
+| DR-006 | Budget periods: merge authority and the two limits that stay in 1.0 | Director | 2026-12-10 | D-066 | [DR-006/packet.md](DR-006/packet.md) |
 
 ## Archived
 
@@ -40,4 +41,4 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | D-023 | Credit-card account hierarchy | Director inbox Entry 010 | 2026-12-04 |
 | D-024 | Final Gemini review attempt and PR 54 rebase boundary | Director inbox Entry 011 | 2026-12-04 |
 
-Next ID: DR-006
+Next ID: DR-007
