@@ -72,6 +72,7 @@ fun KoshariApp(
     var showEntry by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }
+    var showBudgets by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var showReconcile by remember { mutableStateOf(false) }
     var showPeople by remember { mutableStateOf(false) }
@@ -199,6 +200,11 @@ fun KoshariApp(
         return
     }
 
+    if (showBudgets) {
+        BudgetsScreen(repo = repo, onClose = { showBudgets = false })
+        return
+    }
+
     if (showTrash) {
         TrashScreen(
             repo = repo,
@@ -218,6 +224,7 @@ fun KoshariApp(
                 null
             },
             onOpenTrash = { showTrash = true },
+            onOpenBudgets = { showBudgets = true },
         )
         return
     }

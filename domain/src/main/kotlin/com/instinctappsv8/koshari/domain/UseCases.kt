@@ -873,6 +873,11 @@ class SetBudget(private val repo: LedgerRepository) {
         require(category.kind == CategoryKind.EXPENSE) {
             "a budget is for an expense category; ${category.id} is ${category.kind}"
         }
+        // P-15 counts spending, so a category that does not count as spending has nothing to
+        // budget: the stored budget would be one the status calculation refuses to read.
+        require(category.countsAsSpending) {
+            "a budget is for a category that counts as spending; ${category.id} does not"
+        }
         val budget = Budget(categoryId = categoryId, limit = limit, rollover = rollover, startMonth = startMonth)
         repo.saveBudget(budget)
         return budget
@@ -902,11 +907,17 @@ class RemoveBudget(private val repo: LedgerRepository) {
  * dated cash timeline under P-16 and are not derived from these figures.
  */
 class ListBudgetStatuses(private val repo: LedgerRepository) {
-    operator fun invoke(month: YearMonth): List<BudgetStatus> {
+    operator fun invoke(month: YearMonth): List<BudgetMonthStatus> {
         val ledger = repo.load()
         return repo.loadBudgets()
             .filter { month >= it.startMonth }
             .sortedBy { it.categoryId }
-            .map { Budgets.status(ledger, it, month) }
+            .map { BudgetMonthStatus(categoryId = it.categoryId, status = Budgets.status(ledger, it, month)) }
     }
 }
+
+/**
+ * D-049 (F-042): one budget and its month. The status alone does not say which budget it belongs
+ * to, so a screen that draws a list of them needs the pair rather than the figures on their own.
+ */
+data class BudgetMonthStatus(val categoryId: String, val status: BudgetStatus)
