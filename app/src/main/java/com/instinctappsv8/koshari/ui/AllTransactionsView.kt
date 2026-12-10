@@ -1,0 +1,231 @@
+package com.instinctappsv8.koshari.ui
+
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.EventKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.money.Money
+import java.time.LocalDate
+
+/**
+ * F-029, the read side of it: every event in the ledger, across all accounts, narrowed by the
+ * filters the user set.
+ *
+ * The ledger decides what an event is and what it posts. This decides only what a person reads: one
+ * line per event, the accounts it touched by name, the categories it carried, and the figure that
+ * belongs to the action rather than to one of its legs.
+ *
+ * Nothing here is Compose, so the rules are tested without a screen.
+ */
+
+/**
+ * Which kinds of event the list is narrowed to.
+ *
+ * The five choices are the account screen's own, so a person who has used one screen recognises the
+ * other. Opening balances and reversals have no chip of their own: they are shown under All, and the
+ * row says what it is, because a bucket for them would be a fourth way to look at a trail that the
+ * account screen already does not offer.
+ */
+enum class TransactionTypeFilter {
+    ALL,
+    SPENDING,
+    INCOME,
+    TRANSFERS,
+    ADJUSTMENTS,
+}
+
+/**
+ * What the list is narrowed to.
+ *
+ * An empty set on a dimension means that dimension is not narrowing anything, so the default filter
+ * shows the whole trail. A date bound of null is unbounded on that side, and both bounds are
+ * inclusive: a person who picks the 1st to the 31st expects the 1st and the 31st.
+ */
+data class TransactionFilter(
+    val type: TransactionTypeFilter = TransactionTypeFilter.ALL,
+    val accountIds: Set<String> = emptySet(),
+    val categoryIds: Set<String> = emptySet(),
+    val from: LocalDate? = null,
+    val to: LocalDate? = null,
+) {
+    /** True when this filter narrows anything at all. */
+    val isActive: Boolean
+        get() = type != TransactionTypeFilter.ALL ||
+            accountIds.isNotEmpty() ||
+            categoryIds.isNotEmpty() ||
+            from != null ||
+            to != null
+}
+
+/** What an event's category side says, already named. */
+sealed interface CategorySummary {
+    /** An expense, an income or an adjustment against one category. */
+    data class One(val name: String) : CategorySummary
+
+    /** One event spread over several categories; the row says how many. */
+    data class Many(val count: Int) : CategorySummary
+
+    /** A transfer's account legs carry no category, and neither does an opening balance. */
+    data object None : CategorySummary
+}
+
+/**
+ * One line on the list.
+ *
+ * [accounts] is every account the event touched, by name, in the order its legs post them. A
+ * transfer names both ends on one row, because it is one action; the alternative, one row per leg,
+ * would let a reader who adds the column up count the same money twice.
+ *
+ * [reversed] and [isReversal] are carried rather than folded into the figure, so a person can see
+ * that a row no longer moves a balance and that the row above it is what undid it.
+ */
+data class TransactionRow(
+    val eventId: String,
+    val date: LocalDate,
+    val kind: EventKind,
+    val amount: Money,
+    val accounts: List<String>,
+    val category: CategorySummary,
+    val note: String?,
+    val reversed: Boolean,
+    val isReversal: Boolean,
+)
+
+/**
+ * The list, and enough of the counts around it to say what is being shown.
+ *
+ * [matchingCount] is how many events the filter lets through and [totalCount] how many the ledger
+ * holds, so the screen can say "12 of 40" and a narrowed list cannot be mistaken for a quiet month.
+ * [truncated] says the drawn rows are a prefix of the matching ones.
+ */
+data class AllTransactionsView(
+    val rows: List<TransactionRow>,
+    val matchingCount: Int,
+    val totalCount: Int,
+    val truncated: Boolean,
+) {
+    /** True when the ledger holds nothing at all, which is not the same as a filter matching nothing. */
+    val isEmptyLedger: Boolean get() = totalCount == 0
+
+    /** True when the ledger holds events but none of them survives the filter. */
+    val isNarrowedToNothing: Boolean get() = rows.isEmpty() && totalCount > 0
+}
+
+object AllTransactionsViewBuilder {
+
+    /**
+     * How many rows the list draws at most.
+     *
+     * The whole ledger is already in memory, so this is not a read limit: it is a drawing limit, so
+     * a long trail cannot turn one screen into thousands of rows in a single measure pass. The
+     * screen says when it has stopped at the cap, and the filters are how a person reaches the rest.
+     */
+    const val DEFAULT_LIMIT = 500
+
+    fun build(
+        ledger: Ledger,
+        filter: TransactionFilter = TransactionFilter(),
+        limit: Int = DEFAULT_LIMIT,
+    ): AllTransactionsView {
+        require(limit > 0) { "a row limit has to be a positive number of rows" }
+        val wanted = filter.categoryIds
+        // Newest first on the effective date, which is the day the money moved as the user recorded
+        // it; then newest first on when it was written, so an edit and its reversal keep their order.
+        val ordered = ledger.events.sortedWith(
+            compareByDescending<LedgerEvent> { it.effectiveDate }.thenByDescending { it.createdAt },
+        )
+        val matching = ordered.filter { matches(it, filter, wanted) }
+        return AllTransactionsView(
+            rows = matching.take(limit).map { row(ledger, it, ledger.persistedReversedEventIds) },
+            matchingCount = matching.size,
+            totalCount = ordered.size,
+            truncated = matching.size > limit,
+        )
+    }
+
+    /**
+     * Whether an event belongs to what the filter asks for.
+     *
+     * An account matches when any of the event's account legs is on it, and a category matches when
+     * any of its category legs is in the wanted set. That is what makes a split expense show up
+     * under either of its categories rather than only under all of them together.
+     */
+    private fun matches(
+        event: LedgerEvent,
+        filter: TransactionFilter,
+        wantedCategories: Set<String>,
+    ): Boolean {
+        if (!matchesType(event.kind, filter.type)) return false
+        val from = filter.from
+        if (from != null && event.effectiveDate.isBefore(from)) return false
+        val to = filter.to
+        if (to != null && event.effectiveDate.isAfter(to)) return false
+        if (filter.accountIds.isNotEmpty()) {
+            val touches = event.legs.any { leg -> leg.accountId?.let { it in filter.accountIds } == true }
+            if (!touches) return false
+        }
+        if (filter.categoryIds.isNotEmpty()) {
+            val carries = event.legs.any { leg -> leg.categoryId?.let { it in wantedCategories } == true }
+            if (!carries) return false
+        }
+        return true
+    }
+
+    private fun matchesType(kind: EventKind, filter: TransactionTypeFilter): Boolean = when (filter) {
+        TransactionTypeFilter.ALL -> true
+        TransactionTypeFilter.SPENDING -> kind == EventKind.EXPENSE || kind == EventKind.TRANSFER_FEE
+        TransactionTypeFilter.INCOME -> kind == EventKind.INCOME
+        TransactionTypeFilter.TRANSFERS -> kind == EventKind.TRANSFER
+        TransactionTypeFilter.ADJUSTMENTS -> kind == EventKind.ADJUSTMENT
+    }
+
+    private fun row(ledger: Ledger, event: LedgerEvent, reversed: Set<String>): TransactionRow =
+        TransactionRow(
+            eventId = event.id,
+            date = event.effectiveDate,
+            kind = event.kind,
+            amount = amountOf(event),
+            accounts = event.legs
+                .mapNotNull { leg -> leg.accountId?.let { ledger.accounts[it]?.name ?: it } }
+                .distinct(),
+            category = categorySummary(ledger, event),
+            note = event.note,
+            reversed = event.id in reversed,
+            isReversal = event.kind == EventKind.REVERSAL || event.reversesEventId != null,
+        )
+
+    /**
+     * The figure one event is worth on the list.
+     *
+     * One row per event, so the figure has to be the event's, not one leg's: a transfer posts the
+     * same money on two accounts, and a split payment posts one expense across several. The rule is
+     * the account side that gave the money up when there is one, and the account side that received
+     * it otherwise, added up. That is what the account screen shows for the account the money left,
+     * and it never counts the same money twice.
+     */
+    private fun amountOf(event: LedgerEvent): Money {
+        val accountLegs = event.legs.filter { it.accountId != null }
+        val currency = (accountLegs.firstOrNull() ?: event.legs.first()).amount.currency
+        val debits = accountLegs.filter { it.amount.minor < 0 }
+        val credits = accountLegs.filter { it.amount.minor > 0 }
+        val side = if (debits.isNotEmpty()) debits else credits
+        // A leg count that overflows the amount type is not a figure worth drawing as a total, so
+        // the largest single leg stands in rather than the screen showing a number that wrapped.
+        return runCatching { side.fold(Money.zero(currency)) { total, leg -> total + leg.amount } }
+            .getOrElse {
+                side.maxByOrNull { if (it.amount.minor < 0) -it.amount.minor else it.amount.minor }
+                    ?.amount ?: Money.zero(currency)
+            }
+    }
+
+    private fun categorySummary(ledger: Ledger, event: LedgerEvent): CategorySummary {
+        val names = event.legs
+            .mapNotNull { leg -> leg.categoryId?.let { ledger.categories[it]?.name ?: it } }
+            .distinct()
+        return when (names.size) {
+            0 -> CategorySummary.None
+            1 -> CategorySummary.One(names.single())
+            else -> CategorySummary.Many(names.size)
+        }
+    }
+}
