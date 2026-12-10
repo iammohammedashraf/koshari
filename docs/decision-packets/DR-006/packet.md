@@ -1,12 +1,12 @@
 # DR-006 Budget periods: merge authority and the two limits that stay in 1.0
 
-- Status: open
+- Status: answered
 - Opened: 2026-12-10
 - Requested by: Instinct, at the Owner's instruction of 10 December 2026
 - Approval class: Director
 - Authority required: Director, on both counts. The first question is the reading of D-039 item 4, which is the Director's own ruling and names the money-arithmetic exception. The second is put at the Owner's instruction as his question, and it asks whether two limits in the change are acceptable for 1.0; it changes no financial policy and adds no scope.
 - Related: PR 259; D-049; D-039; D-012; F-042; P-15; P-16; issue #3
-- Ruling: pending
+- Ruling: D-066 in `decisions.md` (Director's ruling of 10 December 2026, Control Room issue 3, comment 7577805349)
 
 ## 1. Decision requested
 Two questions, both about PR 259 (D-049, F-042 budget periods), which is complete and gated on head `e5d296733468ae8092f3c8d3f203731c1b2349f3`.
@@ -75,4 +75,10 @@ The head is `e5d2967` and does not move while this is open; any commit to the br
 D-039 is read, not changed. D-049 is confirmed as written, not amended. If the Director rules that limit 2 must be closed before the merge, that would supersede D-049's deferral and would need its own entry naming D-049.
 
 ## 9. Ruling (fill when answered)
-Pending.
+Answered 10 December 2026 by the Director (Control Room issue 3, comment 7577805349; disposition to Instinct at pull request 260, comment 7577807531). Recorded in `decisions.md` as D-066, which is the source of truth for what was decided and is not copied here.
+
+Question 1: Option A. PR 259 is within D-039 item 3 and needs no separate Owner click, because the money-arithmetic exception in item 4 means changing the financial calculation or its governing arithmetic rules, not adding the persistence and presentation path for a calculation already decided. The ruling states that the distinction is narrow.
+
+Question 2: both limits accepted for 1.0. Limit 1 stands as an accepted limitation and no edit screen is to be added; the ruling corrects this packet's account of it, and the correction is recorded in D-066: Remove deletes the stored row and SetBudget starts the replacement at the month selected on the screen, so earlier months lose that budget's status, while preserving the old start month would apply the new limit retrospectively. A proper edit and history model needs an explicit effective-period rule and versioned budget history. Limit 2 stands: D-049's deferral is unchanged.
+
+Before PR 259 merges: the D-058 readiness statement on that pull request, and this ruling recorded in `decisions.md` and pointed to from here and from `INDEX.md`.
