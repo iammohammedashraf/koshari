@@ -1,0 +1,219 @@
+package com.instinctappsv8.koshari.ui
+
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.EventKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.SplitPart
+import com.instinctappsv8.koshari.ledger.postAdjustment
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postIncome
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
+import com.instinctappsv8.koshari.ledger.postSplitExpense
+import com.instinctappsv8.koshari.ledger.postTransfer
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * F-029 filters, as the screen reads them.
+ *
+ * The ledger's own rules are tested where they live. This tests what the list adds on top: one row
+ * per event rather than one per leg, the figure that belongs to the action, the four filters, and
+ * the counts the screen uses to say what it is showing.
+ */
+class AllTransactionsViewBuilderTest {
+
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
+    private val foodOut = Category("cat-food-out", "Eating out", CategoryKind.EXPENSE, parentId = food.id)
+    private val salary = Category("cat-salary", "Salary", CategoryKind.INCOME)
+    private val adjust = Category("cat-adjust", "Adjustment", CategoryKind.ADJUSTMENT)
+
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val bank = Account("acc-bank", "Bank", AccountKind.BANK)
+
+    private val t0: Instant = Instant.parse("2026-12-01T10:00:00Z")
+    private var tick = 0L
+    private fun t(): Instant = t0.plusSeconds(++tick * 60)
+    private fun egp(m: String): Money = Money.ofMajor(m, Currency.EGP)
+
+    private val openingDay = LocalDate.of(2026, 11, 30)
+    private val expenseDay = LocalDate.of(2026, 12, 2)
+    private val incomeDay = LocalDate.of(2026, 12, 3)
+    private val transferDay = LocalDate.of(2026, 12, 4)
+    private val splitDay = LocalDate.of(2026, 12, 5)
+    private val adjustDay = LocalDate.of(2026, 12, 6)
+
+    /** Seven events: two openings, an expense, an income, a transfer, a split and an adjustment. */
+    private fun ledger(): Ledger {
+        val l = Ledger(
+            listOf(cash, bank).associateBy { it.id },
+            listOf(opening, food, foodOut, salary, adjust).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, openingDay, t())
+        l.postOpeningBalance(bank.id, egp("1000.00"), opening.id, openingDay, t())
+        l.postExpense(cash.id, food.id, egp("120.00"), expenseDay, t())
+        l.postIncome(bank.id, salary.id, egp("3000.00"), incomeDay, t())
+        l.postTransfer(cash.id, bank.id, egp("250.00"), transferDay, t())
+        l.postSplitExpense(
+            accountParts = listOf(SplitPart(cash.id, egp("300.00"))),
+            categoryParts = listOf(SplitPart(food.id, egp("200.00")), SplitPart(foodOut.id, egp("100.00"))),
+            date = splitDay,
+            createdAt = t(),
+        )
+        l.postAdjustment(cash.id, egp("5000.00"), adjust.id, adjustDay, t(), "Counted the drawer")
+        return l
+    }
+
+    private fun view(filter: TransactionFilter = TransactionFilter(), limit: Int = AllTransactionsViewBuilder.DEFAULT_LIMIT) =
+        AllTransactionsViewBuilder.build(ledger(), filter, limit)
+
+    @Test
+    fun `every event is drawn once, and a transfer names both accounts on one row`() {
+        val view = view()
+        assertEquals(7, view.rows.size)
+        assertEquals(7, view.matchingCount)
+        assertEquals(7, view.totalCount)
+        assertFalse(view.truncated)
+
+        val transferRows = view.rows.filter { it.kind == EventKind.TRANSFER }
+        assertEquals("a transfer is one action, not one row per account", 1, transferRows.size)
+        val transfer = transferRows.single()
+        assertEquals(listOf("Cash", "Bank"), transfer.accounts)
+        assertEquals(egp("-250.00"), transfer.amount)
+        assertEquals(CategorySummary.None, transfer.category)
+        assertEquals(transferDay, transfer.date)
+    }
+
+    @Test
+    fun `a split names how many categories it carried, and an expense names the one`() {
+        val view = view()
+        val split = view.rows.single { it.date == splitDay }
+        assertEquals(CategorySummary.Many(2), split.category)
+        assertEquals(egp("-300.00"), split.amount)
+        val expense = view.rows.single { it.date == expenseDay }
+        assertEquals(CategorySummary.One("Food"), expense.category)
+        assertEquals(egp("-120.00"), expense.amount)
+    }
+
+    @Test
+    fun `the type filter narrows to spending, income, transfers or adjustments`() {
+        assertEquals(7, view(TransactionFilter(type = TransactionTypeFilter.ALL)).rows.size)
+        assertEquals(
+            listOf(expenseDay, splitDay),
+            view(TransactionFilter(type = TransactionTypeFilter.SPENDING)).rows.map { it.date },
+        )
+        assertEquals(
+            listOf(incomeDay),
+            view(TransactionFilter(type = TransactionTypeFilter.INCOME)).rows.map { it.date },
+        )
+        assertEquals(
+            listOf(transferDay),
+            view(TransactionFilter(type = TransactionTypeFilter.TRANSFERS)).rows.map { it.date },
+        )
+        assertEquals(
+            listOf(adjustDay),
+            view(TransactionFilter(type = TransactionTypeFilter.ADJUSTMENTS)).rows.map { it.date },
+        )
+    }
+
+    @Test
+    fun `the account filter keeps every event that touches any selected account`() {
+        val bankOnly = view(TransactionFilter(accountIds = setOf(bank.id)))
+        assertEquals(
+            listOf(transferDay, incomeDay, openingDay),
+            bankOnly.rows.map { it.date },
+        )
+        assertEquals(3, bankOnly.matchingCount)
+        // The cash account is on four events of its own: two of them are the same transfer.
+        val cashOnly = view(TransactionFilter(accountIds = setOf(cash.id)))
+        assertEquals(5, cashOnly.matchingCount)
+        assertEquals(7, view(TransactionFilter(accountIds = setOf(cash.id, bank.id))).matchingCount)
+    }
+
+    @Test
+    fun `a parent category keeps everything filed underneath it`() {
+        val parent = view(TransactionFilter(categoryIds = setOf(food.id)))
+        assertEquals("picking Food has to bring the sub-categories with it", 2, parent.matchingCount)
+        assertEquals(listOf(expenseDay, splitDay), parent.rows.map { it.date })
+
+        val child = view(TransactionFilter(categoryIds = setOf(foodOut.id)))
+        assertEquals("picking a child does not pull in its parent", 1, child.matchingCount)
+        assertEquals(splitDay, child.rows.single().date)
+    }
+
+    @Test
+    fun `both ends of the date range are included`() {
+        val bounded = view(
+            TransactionFilter(from = expenseDay, to = transferDay),
+        )
+        assertEquals(listOf(transferDay, incomeDay, expenseDay), bounded.rows.map { it.date })
+        val openEnded = view(TransactionFilter(from = adjustDay))
+        assertEquals(1, openEnded.matchingCount)
+        assertEquals(adjustDay, openEnded.rows.single().date)
+    }
+
+    @Test
+    fun `an empty filter shows the whole trail and is not narrowing anything`() {
+        val view = view()
+        assertFalse(TransactionFilter().isActive)
+        assertFalse(view.isNarrowedToNothing)
+        assertFalse(view.isEmptyLedger)
+        assertTrue(view.rows.none { it.reversed })
+    }
+
+    @Test
+    fun `a reversal and its original are both drawn, and the original says it was reversed`() {
+        val l = ledger()
+        val expense = l.events.single { it.kind == EventKind.EXPENSE }
+        l.reverse(expense.id, LocalDate.of(2026, 12, 7), t())
+
+        val view = AllTransactionsViewBuilder.build(l)
+        assertEquals(8, view.rows.size)
+        val original = view.rows.single { it.eventId == expense.id }
+        assertTrue(original.reversed)
+        assertFalse(original.isReversal)
+        val reversal = view.rows.single { it.isReversal }
+        assertEquals(egp("120.00"), reversal.amount)
+        assertEquals(LocalDate.of(2026, 12, 7), reversal.date)
+        assertFalse("a reversal is not itself reversed", reversal.reversed)
+    }
+
+    @Test
+    fun `newest first on the effective date`() {
+        assertEquals(
+            listOf(adjustDay, splitDay, transferDay, incomeDay, expenseDay, openingDay, openingDay),
+            view().rows.map { it.date },
+        )
+    }
+
+    @Test
+    fun `the cap draws a prefix and says it stopped`() {
+        val view = view(limit = 3)
+        assertEquals(3, view.rows.size)
+        assertEquals(7, view.matchingCount)
+        assertEquals(7, view.totalCount)
+        assertTrue(view.truncated)
+    }
+
+    @Test
+    fun `an empty ledger is not the same as a filter that matched nothing`() {
+        val empty = AllTransactionsViewBuilder.build(Ledger(emptyMap(), emptyMap()))
+        assertTrue(empty.isEmptyLedger)
+        assertFalse(empty.isNarrowedToNothing)
+
+        val nothing = view(TransactionFilter(from = LocalDate.of(2027, 1, 1)))
+        assertFalse(nothing.isEmptyLedger)
+        assertTrue(nothing.isNarrowedToNothing)
+        assertEquals(7, nothing.totalCount)
+        assertEquals(0, nothing.matchingCount)
+    }
+}
