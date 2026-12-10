@@ -96,9 +96,9 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 | F-103 | Yearly analysis | IN | |
 | F-104 | Median and average spend, savings rate with documented denominator | IN (new) | Spec section 6 |
 | F-105 | Expensy Wrapped story summary | OUT | Cosmetic. Re-offerable after 1.0 |
-| F-106 | Excel export | IN | Own small XLSX writer, no library |
-| F-107 | PDF statement export | IN | Android platform PDF |
-| F-108 | CSV export | IN (new) | Spec section 6 |
+| F-106 | Excel export | LATER | Own small XLSX writer, no library |
+| F-107 | PDF statement export | LATER | Android platform PDF |
+| F-108 | CSV export | LATER | Spec section 6 |
 
 ## 1.7 Settings, backup, platform
 
@@ -111,7 +111,7 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 | F-124 | Language, number format, week start, default currency, hide balance, display name | IN | Numeral preference added |
 | F-125 | Onboarding | IN | Shorter. Accounts, currency, language |
 | F-126 | Customisable Home dashboard (widgets, sizes, edit mode) | IN | Essential warnings cannot be hidden |
-| F-127 | Customisable bottom navigation | IN | |
+| F-127 | Customisable bottom navigation | LATER | |
 | F-128 | Haptics, daily reminder, notification channels | IN | |
 | F-129 | Android home-screen widgets (accounts, budget, add) | LATER | |
 | F-130 | JSON backup, encrypted backup (.enc), selective backup, restore, undo last restore | IN* | One backup registry, versioned, local only (section 4) |
@@ -126,7 +126,7 @@ Classes: **IN** = in Koshari 1.0. **IN*** = in 1.0 but the financial behaviour c
 
 ## 1.8 Totals
 
-IN: 67 items. LATER: 7 (F-010 and F-023 added by your EGP-only decision). OUT: 11. Total 85 rows. Nothing is unclassified. If you disagree with any row, tell me the ID.
+IN: 63 items. LATER: 11 (F-010 and F-023 added by your EGP-only decision; F-106, F-107, F-108 and F-127 by D-075). OUT: 11. Total 85 rows. Nothing is unclassified. If you disagree with any row, tell me the ID.
 
 ## 1.9 Amendments
 
@@ -135,3 +135,4 @@ Append-only. A later decision that changes a row above is recorded here with its
 | Date | Decision | Feature | Effect on the rows above |
 |---|---|---|---|
 | 2026-12-07 | D-049 | F-042 | The row reads "monthly or custom period". 1.0 is calendar-month only: a budget period runs from the first through the last calendar day of a month, with the per-budget start month, the optional roll-over and the P-15 rules unchanged. Weekly, fortnightly and user-defined cycles are deferred beyond 1.0, to be reconsidered after the monthly implementation is validated. F-042 stays IN*. |
+| 2026-12-10 | D-075 | F-106, F-107, F-108, F-127 | The four rows read LATER above, and that is the one place this table departs from the wording rule: a class is a cell, not a sentence, and leaving it reading IN would make the table above state a scope the Owner has changed. F-106, F-107 and F-108 were IN, IN and IN (new); DR-007 was ruled by the Owner on 10 December 2026 ("1B and 2A"), so the deferral approved in Director Entry 017 item 5 is carried out, no export ships in 1.0, and the CSV column contract is deferred too: no contract is approved, and the proposed contract goes to the Director as its own ruling before any export implementation starts, with any decision that affects financial meaning or accounting policy going to the Owner. F-127 was IN; it is not built in 1.0, and D-020's two-item Accounts / Statements placeholder stands unchanged. The notes column keeps its original wording on all four rows. |
