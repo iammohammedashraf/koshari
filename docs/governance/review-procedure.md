@@ -93,6 +93,7 @@ The dispatch step, in order, on the head that will be merged:
 1. The quiet window. The pass has completed on that head, and ten minutes have passed with no new comment on it. The comments are then read once more, and anything that arrived is dispositioned on its own thread before going further.
 2. The inventory. Every CodeRabbit comment on that head is listed, each with one of two things: the thread and comment id where it was answered or fixed, or the reason it is not a finding. The inventory names the head sha it was taken on. A comment that appears in neither form is an unread comment, and an unread comment stops the dispatch.
 3. The verdict-present status. It is green on that head, so the verdict comment names the head the inventory names.
+4. The re-read, immediately before dispatch. The CodeRabbit comments on that head are read once more, because the inventory lists the comments that existed when it was taken and a comment can arrive on the same head afterwards. A comment that is not in the inventory stops the dispatch until it is answered or fixed, or given the reason it is not a finding, and the inventory is updated to include it. This is the step that closes the gap between a complete inventory and a dispatch minutes later.
 
 The inventory is written on the pull request, in the readiness statement or as its own comment, so a reader can check it against the comments rather than take it on trust. A head that moves after the inventory is taken needs a new inventory: the previous one names a head that is no longer being merged.
 
