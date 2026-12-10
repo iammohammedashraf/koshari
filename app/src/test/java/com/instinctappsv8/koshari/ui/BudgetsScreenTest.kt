@@ -339,7 +339,9 @@ class BudgetsScreenTest {
         // amount, not the roll-over, and not the month the budget is being filed under.
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).assertIsNotEnabled()
         rule.onNodeWithText("Food").assertIsNotEnabled()
-        rule.onAllNodes(hasSetTextAction()).onFirst().assertIsNotEnabled()
+        // A field that cannot be typed into is not a text field at all: the amount input takes no
+        // text while the write runs, which is what disabling it means for an input.
+        rule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).assertIsNotEnabled()
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).assertIsNotEnabled()
         rule.onNode(isToggleable()).assertIsNotEnabled()
