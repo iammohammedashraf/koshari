@@ -70,18 +70,29 @@ fun TrashScreen(
     // A read that failed and a write that failed are different things to tell the user.
     var loadFailed by remember { mutableStateOf(false) }
     var actionFailed by remember { mutableStateOf(false) }
+    // The sweep and the read are two answers, so a purge that stops is reported on its own line
+    // rather than replacing the list with a read failure it is not.
+    var purgeFailed by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(version) {
+        // The window is the app's, not the user's: an entry past its purge date is gone before it is
+        // shown, so the screen never offers a restore that cannot be honoured. The sweep is run on
+        // its own because it can stop on one refused row while the rest of the trash is still there
+        // to list: the page's own job is the list, and a sweep that stopped says nothing about
+        // whether the list can be read.
         try {
-            entries = withContext(Dispatchers.IO) {
-                // The window is the app's, not the user's: an entry past its purge date is gone
-                // before it is shown, so the screen never offers a restore that cannot be honoured.
-                PurgeExpiredTrash(repo)(clock())
-                ListTrash(repo)()
-            }
+            withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(clock()) }
+            purgeFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            purgeFailed = true
+        }
+        try {
+            entries = withContext(Dispatchers.IO) { ListTrash(repo)() }
             loaded = true
             // A read that answered clears an earlier failure: the entries on screen are real, so
             // the page must stop reporting a read that is no longer the last word.
@@ -145,6 +156,13 @@ fun TrashScreen(
         if (actionFailed) {
             Text(
                 stringResource(R.string.trash_action_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (purgeFailed) {
+            Text(
+                stringResource(R.string.trash_purge_failed),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )

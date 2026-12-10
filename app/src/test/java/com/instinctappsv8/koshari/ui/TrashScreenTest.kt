@@ -165,6 +165,43 @@ class TrashScreenTest {
         assertEquals(egp("1000"), store.load().balanceOf(cash.id))
     }
 
+    // The sweep and the read answer different questions. A purge that stops on one refused row is
+    // not a trash that cannot be read, and the entries still in it stay reachable.
+    @Test
+    fun a_refused_purge_still_lists_the_trash_and_reports_itself() {
+        val store = seeded()
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", day, now.minusSeconds(600))
+        val spent = AddExpense(store)(cash.id, "f", egp("250"), day, now.minusSeconds(500))
+        // Deleted moments ago: still inside the window, so it is the row that must stay reachable.
+        DeleteTransaction(store)(spent.id, day, now.minusSeconds(400))
+        val old = AddExpense(store)(cash.id, "f", egp("100"), day, now.minusSeconds(300))
+        // Deleted 91 days before "now": one day past the window, and its purge is refused below.
+        DeleteTransaction(store)(old.id, day, now.minusSeconds(91L * 24 * 60 * 60))
+
+        val refusing = object : LedgerRepository by store {
+            override fun deleteTrashEntry(trashId: String) {
+                throw IllegalStateException("the trash entry could not be removed")
+            }
+        }
+
+        rule.setContent {
+            MaterialTheme { Surface { TrashScreen(repo = refusing, onClose = {}, clock = { now }) } }
+        }
+
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_purge_failed))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the refused purge took the list with it",
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_restore)).fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "a read failure was reported for a sweep that failed",
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_load_failed)).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
     // The language is pinned to English for this test: with an Arabic configuration the digits
     // setting would not be what put Arabic-Indic numerals on the screen, so the test would pass
     // even if the screen ignored the setting entirely.

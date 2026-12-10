@@ -31,8 +31,11 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
+import java.util.TimeZone
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,7 +60,29 @@ class AccountDetailDeleteTest {
     val rule = createComposeRule()
 
     private val ctx = RuntimeEnvironment.getApplication()
-    private val today: LocalDate = LocalDate.now()
+    private lateinit var deviceZone: TimeZone
+
+    /**
+     * The delete dates its reversal in the app's own calendar (Africa/Cairo) while the page picks the
+     * month it opens on from the device zone. On a runner whose zone is UTC, a delete in the last two
+     * hours of the last day of a month puts the reversal in the next month, so the closing balance the
+     * page draws never returns to the restored figure and the wait below times out on the runner's
+     * clock rather than on anything the screen does. Pinning the zone to the app's calendar, as
+     * EffectiveDateTest does, puts the fixture and the screen on the same calendar at every hour.
+     */
+    @Before
+    fun cairoDevice() {
+        deviceZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("Africa/Cairo"))
+    }
+
+    @After
+    fun restoreDeviceZone() {
+        TimeZone.setDefault(deviceZone)
+    }
+
+    // Read after the zone is pinned, not at construction: the field is built before @Before runs.
+    private val today: LocalDate get() = LocalDate.now()
     private val t: Instant = Instant.parse("2027-01-15T09:00:00Z")
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)

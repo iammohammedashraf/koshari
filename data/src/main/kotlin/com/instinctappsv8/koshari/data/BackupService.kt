@@ -91,6 +91,14 @@ class BackupService(private val context: Context) {
         internal const val STEP_UNDO_REPLAY_BEFORE_REPLACE = "undo-replay-before-replace"
 
         /**
+         * The probe is about to copy the kept ledger for its migration check.
+         *
+         * Not a point a process can die at: it is the cost the recorded proof exists to avoid, so a
+         * test makes the copy fail here and shows that a matching proof never needs it.
+         */
+        internal const val STEP_PROBE_BEFORE_COPY = "probe-before-copy"
+
+        /**
          * One transition at a time, for the whole process.
          *
          * A restore, an undo, a confirmation and the recovery that finishes one of them all move the
@@ -578,13 +586,21 @@ class BackupService(private val context: Context) {
             // The deletion the user is promised covers the copies the probe made as well: they hold
             // the same ledger the kept copy does, so a guarantee that left them behind would be
             // describing a file that is still on the device.
-            deleteProbeScratch()
+            val scratchCleared = deleteProbeScratch()
             clearKeptProof()
             // The record stays if the file is still there, so the next start tries again instead of the
             // screen reporting a deletion that did not happen.
             if (previousFile.exists()) {
                 throw KoshariBackup.BackupException(
                     "the kept ledger could not be deleted; it is still on the device",
+                )
+            }
+            // The same answer for the copies the probe made of it: a copy that is still on the device
+            // is the previous ledger still on the device, so the record stays and the next start
+            // finishes the deletion rather than the screen reporting one that did not cover them.
+            if (!scratchCleared) {
+                throw KoshariBackup.BackupException(
+                    "a copy of the kept ledger could not be deleted; it is still on the device",
                 )
             }
             journal.clear()
@@ -849,6 +865,14 @@ class BackupService(private val context: Context) {
                             "the kept ledger could not be deleted, so recovery is unfinished and is retried at the next start",
                         )
                     }
+                    // The record is cleared only once every copy of that ledger is gone. Clearing it
+                    // over a probe copy that is still there would acknowledge a deletion that did not
+                    // happen, and the copy would then have nothing left to retry it.
+                    if (!deleteProbeScratch()) {
+                        throw KoshariBackup.BackupException(
+                            "a copy of the kept ledger could not be deleted, so recovery is unfinished and is retried at the next start",
+                        )
+                    }
                     journal.clear()
                 }
 
@@ -1014,12 +1038,23 @@ class BackupService(private val context: Context) {
      * not the live ledger, not the kept copy and not a staging file, so neither the restart cleanup
      * nor the Keep deletion guarantee covered it, and a named copy of the previous financial ledger
      * could sit in the app's private database directory for good.
+     *
+     * Answers whether every such copy is gone. A directory that cannot be listed is not "nothing to
+     * delete": the copy is one this call cannot see, and a deletion the screen reports has to cover
+     * what it cannot see as well. A copy whose delete fails and that is still there is the copy still
+     * on the device; the second test is what tells that apart from a race with the probe's own
+     * cleanup, where the file is already gone.
      */
-    private fun deleteProbeScratch() {
-        val dir = context.getDatabasePath(PREVIOUS_DB).parentFile ?: return
-        dir.listFiles()?.forEach { file ->
-            if (file.name.startsWith(PROBE_SCRATCH_PREFIX)) file.delete()
+    private fun deleteProbeScratch(): Boolean {
+        val dir = context.getDatabasePath(PREVIOUS_DB).parentFile ?: return false
+        val files = dir.listFiles() ?: return false
+        var cleared = true
+        files.forEach { file ->
+            if (file.name.startsWith(PROBE_SCRATCH_PREFIX)) {
+                if (!file.delete() && file.exists()) cleared = false
+            }
         }
+        return cleared
     }
 
     /**
@@ -1061,6 +1096,7 @@ class BackupService(private val context: Context) {
         val scratchName = "$PROBE_SCRATCH_PREFIX${System.nanoTime()}.db"
         val scratch = context.getDatabasePath(scratchName)
         try {
+            swapFault?.invoke(STEP_PROBE_BEFORE_COPY)
             scratch.parentFile?.mkdirs()
             previousFile.copyTo(scratch, overwrite = true)
             // The kept copy is one sealed file, so a log beside it is unexpected; it is copied

@@ -18,6 +18,7 @@ import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -1407,6 +1408,122 @@ class BackupServiceTest {
             "the kept ledger is gone",
         )
         assertFalse(leftover.exists(), "and so is the copy the probe made of it")
+    }
+
+    /**
+     * A copy that cannot be deleted is not a deletion to report.
+     *
+     * The Keep action tells the user the previous ledger is gone, and a copy the probe made of that
+     * ledger is that ledger. A sweep that stops on one of them leaves the record in place, so the
+     * screen does not report a deletion that did not happen and the next start finishes it once the
+     * copy can be removed.
+     */
+    @Test
+    fun `a probe copy that cannot be deleted keeps the record and the next start finishes it`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        java.io.File(dbDir(), "source.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        record(RestorePhase.REPLACED)
+        // A directory with something in it: delete() refuses it, which is what a copy the device will
+        // not let go of looks like from here.
+        val stubborn = java.io.File(dbDir(), "restore-check-24681012.db")
+        stubborn.mkdirs()
+        java.io.File(stubborn, "pages").writeBytes(ByteArray(64))
+
+        assertFailsWith<KoshariBackup.BackupException> { service.confirmRestore() }
+
+        assertEquals(
+            RestorePhase.KEEPING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start finishes the deletion",
+        )
+        assertTrue(stubborn.exists(), "the copy the sweep could not delete is still there")
+
+        // The copy can be removed now, and the next start completes what the Keep could not.
+        java.io.File(stubborn, "pages").delete()
+        stubborn.delete()
+        service.recoverInterruptedRestore()
+
+        assertFalse(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger is gone",
+        )
+        assertNull(
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record is cleared once every copy of that ledger is gone",
+        )
+    }
+
+    /**
+     * The proof is what spares the copy: a start that has it never runs the probe, so a device that
+     * cannot make the copy still finishes the undo.
+     *
+     * This is the property the reuse claims. Asserting only that the proof file is cleaned up holds
+     * whether or not the probe ran.
+     */
+    @Test
+    fun `a matching proof finishes the undo without the probe copy`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        val kept = java.io.File(dbDir(), "restore-previous.db")
+        java.io.File(dbDir(), "source.db").copyTo(kept, overwrite = true)
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        record(RestorePhase.UNDOING)
+        java.io.File(ctx.filesDir, "restore-kept-proof").writeText(fingerprintOf(kept))
+        // The full scratch copy of the kept ledger is the cost the proof exists to avoid, and here it
+        // cannot be made at all.
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_PROBE_BEFORE_COPY) throw java.io.IOException("no room")
+        }
+
+        service.recoverInterruptedRestore()
+
+        assertEquals(egp("975.00"), balanceOfLive(), "the kept ledger was put back")
+        assertFalse(service.canUndo(), "the undo is finished, not a decision to offer")
+        assertFalse(
+            java.io.File(ctx.filesDir, "restore-kept-proof").exists(),
+            "the proof goes with the ledger it was about",
+        )
+    }
+
+    /**
+     * The same fault without a matching proof refuses the undo: the probe is the check, and a check
+     * that cannot run is not a pass.
+     */
+    @Test
+    fun `without a matching proof the same fault refuses the undo and keeps the record`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        val kept = java.io.File(dbDir(), "restore-previous.db")
+        java.io.File(dbDir(), "source.db").copyTo(kept, overwrite = true)
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        record(RestorePhase.UNDOING)
+        // A proof about some other file is not a proof about this one.
+        java.io.File(ctx.filesDir, "restore-kept-proof").writeText("0".repeat(64))
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_PROBE_BEFORE_COPY) throw java.io.IOException("no room")
+        }
+
+        assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+
+        assertTrue(kept.exists(), "the kept ledger was not consumed")
+        assertEquals(
+            RestorePhase.UNDOING,
+            RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read(),
+            "the record stays, so the next start can finish the undo",
+        )
     }
 
     /** The SHA-256 the service records for a kept ledger, so a test can stand in for a kill. */
