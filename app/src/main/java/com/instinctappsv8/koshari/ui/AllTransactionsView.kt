@@ -174,7 +174,10 @@ object AllTransactionsViewBuilder {
         val known = categories.mapTo(mutableSetOf()) { it.id }
         val byParent = categories.groupBy { it.parentId }
         val out = mutableListOf<FilterOption>()
+        val drawn = mutableSetOf<String>()
         fun add(category: Category, drawnAs: String?) {
+            // A parent chain that leads back to where it started is walked once and not again.
+            if (!drawn.add(category.id)) return
             out += FilterOption(category.id, category.name, drawnAs)
             byParent[category.id].orEmpty()
                 .sortedBy { it.name.lowercase() }
@@ -187,6 +190,11 @@ object AllTransactionsViewBuilder {
         // parent. The group keyed by its missing parent id is not empty: it holds the category
         // itself. The test is therefore against the ids the ledger has, not against an empty group.
         categories.filter { it.parentId != null && it.parentId !in known }
+            .sortedBy { it.name.lowercase() }
+            .forEach { add(it, null) }
+        // What neither pass reached hangs from a parent that exists but leads in a circle, so no
+        // root reaches it: it is drawn as a parent too, once, rather than vanishing from the panel.
+        categories.filter { it.id !in drawn }
             .sortedBy { it.name.lowercase() }
             .forEach { add(it, null) }
         return out

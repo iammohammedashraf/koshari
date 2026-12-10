@@ -258,6 +258,39 @@ class AllTransactionsViewBuilderTest {
     }
 
     @Test
+    fun `a category whose parents lead in a circle is offered once, as a parent`() {
+        val selfParent = Category("cat-loop", "Loop", CategoryKind.EXPENSE, parentId = "cat-loop")
+        val a = Category("cat-a", "Ring a", CategoryKind.EXPENSE, parentId = "cat-b")
+        val b = Category("cat-b", "Ring b", CategoryKind.EXPENSE, parentId = "cat-a")
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            listOf(opening, food, selfParent, a, b).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, openingDay, t())
+        l.postExpense(cash.id, selfParent.id, egp("10.00"), expenseDay, t())
+
+        val options = AllTransactionsViewBuilder.build(l).categories
+        assertEquals(
+            "every category is offered exactly once, even the ones no root reaches",
+            listOf("cat-food", "cat-open", "cat-loop", "cat-a", "cat-b"),
+            options.map { it.id },
+        )
+        assertNull(
+            "a category that is its own parent is drawn as a parent",
+            options.single { it.id == "cat-loop" }.parentId,
+        )
+        assertNull(
+            "the ring is drawn from its first name, because there is nothing to hang it from",
+            options.single { it.id == "cat-a" }.parentId,
+        )
+        assertEquals(
+            "and its partner hangs from it rather than vanishing",
+            "cat-a",
+            options.single { it.id == "cat-b" }.parentId,
+        )
+    }
+
+    @Test
     fun `a reversal and its original are both drawn, and the original says it was reversed`() {
         val l = ledger()
         // The fixture holds two EXPENSE events, the plain one and the split, so the original is

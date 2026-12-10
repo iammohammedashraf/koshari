@@ -265,8 +265,10 @@ class AllTransactionsScreenTest {
         val device = Locale.getDefault()
         Locale.setDefault(Locale.ENGLISH)
         try {
+            // Two different months, so each bound has its own text to be found by: a December date
+            // on both sides would let one correct label satisfy the assertion for the other.
             val from = LocalDate.of(2026, 12, 5)
-            val to = LocalDate.of(2026, 12, 7)
+            val to = LocalDate.of(2027, 1, 7)
             val arabic = Locale("ar")
             rule.setContent {
                 val base = LocalConfiguration.current
@@ -280,16 +282,20 @@ class AllTransactionsScreenTest {
                 }
             }
 
-            val month = from.format(DateTimeFormatter.ofPattern("MMM", arabic))
+            fun label(date: LocalDate, locale: Locale): String =
+                date.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+
             assertNotEquals(
-                "the fixture is only meaningful if the two languages write the month differently",
-                from.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)),
-                month,
+                "the fixture is only meaningful if the two languages write the day differently",
+                label(from, Locale.ENGLISH),
+                label(from, arabic),
             )
-            // The bounds read in the app's language even though the device default is English.
-            rule.onAllNodesWithText(month, substring = true).onFirst().assertIsDisplayed()
-            rule.onAllNodesWithText(to.format(DateTimeFormatter.ofPattern("MMM", arabic)), substring = true)
-                .onFirst().assertIsDisplayed()
+            // Each bound reads in the app's language, and each is checked on its own text: the
+            // device default is English, so a bound that fell back to it would not be found here.
+            rule.onAllNodesWithText(label(from, arabic), substring = true).assertCountEquals(1)
+            rule.onAllNodesWithText(label(to, arabic), substring = true).assertCountEquals(1)
+            rule.onAllNodesWithText(label(from, Locale.ENGLISH), substring = true).assertCountEquals(0)
+            rule.onAllNodesWithText(label(to, Locale.ENGLISH), substring = true).assertCountEquals(0)
         } finally {
             Locale.setDefault(device)
         }
