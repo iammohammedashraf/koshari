@@ -69,7 +69,7 @@ class MigrationV15Test {
             "INSERT INTO account VALUES ('acc-bank','CIB','BANK','EGP',NULL,'ev-1',0,NULL,NULL,'01000000000'," +
                 "'Salary card','4242',0)",
         )
-        raw.execSQL("INSERT INTO category VALUES ('cat-food','Food','EXPENSE',NULL,1)")
+        raw.execSQL("INSERT INTO category VALUES ('cat-food','Food','EXPENSE',NULL,1,NULL)")
         raw.version = 14
         raw.close()
 

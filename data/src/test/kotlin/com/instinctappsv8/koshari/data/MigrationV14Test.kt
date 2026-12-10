@@ -73,7 +73,7 @@ class MigrationV14Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_13_14)
+            .addMigrations(MIGRATION_13_14, MIGRATION_14_15)
             .allowMainThreadQueries()
             .build()
         try {

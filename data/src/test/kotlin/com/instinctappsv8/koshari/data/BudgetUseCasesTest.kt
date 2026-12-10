@@ -83,7 +83,8 @@ class BudgetUseCasesTest {
     /** Posts one expense into [store] on a fresh read of the ledger, the way a screen's write does. */
     private fun spend(store: LedgerStore, categoryId: String, major: String, date: String) {
         val ledger = store.load()
-        val from = ledger.events.size
+        // The watermark is the last stored seq, not the count: seq is the trail position.
+        val from = ledger.events.size - 1
         ledger.postExpense(cash.id, categoryId, egp(major), LocalDate.parse(date), t0)
         store.savePosting(ledger, from)
     }
