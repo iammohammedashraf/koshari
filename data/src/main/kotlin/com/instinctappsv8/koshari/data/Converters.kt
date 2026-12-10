@@ -398,3 +398,25 @@ fun TrashEntryEntity.toModel(
         eventsById.getValue(link.eventId)
     },
 )
+
+/** D-049 (F-042): a budget row is one category's limit for calendar months from [Budget.startMonth]. */
+fun com.instinctappsv8.koshari.plans.Budget.toEntity(): BudgetEntity {
+    requireEgpMoney(limit, "budget limit", categoryId)
+    return BudgetEntity(
+        categoryId = categoryId,
+        limitMinor = limit.minor,
+        currency = Currency.EGP.code,
+        rollover = if (rollover) 1 else 0,
+        startMonth = startMonth.toString(),
+    )
+}
+
+fun BudgetEntity.toModel(): com.instinctappsv8.koshari.plans.Budget {
+    requireEgp(currency, "budget", categoryId)
+    return com.instinctappsv8.koshari.plans.Budget(
+        categoryId = categoryId,
+        limit = Money(limitMinor, Currency.EGP),
+        rollover = rollover != 0,
+        startMonth = java.time.YearMonth.parse(startMonth),
+    )
+}

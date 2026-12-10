@@ -299,3 +299,25 @@ interface IssuedStatementDao {
     @Query("SELECT COUNT(*) FROM issued_statement")
     fun count(): Int
 }
+
+/**
+ * D-049 (F-042): one budget per category. Upsert rather than REPLACE so setting a budget twice
+ * updates the row the calculation reads instead of deleting and re-inserting it.
+ */
+@Dao
+interface BudgetDao {
+    @Upsert
+    fun upsert(budget: BudgetEntity)
+
+    @Query("SELECT * FROM budget ORDER BY category_id")
+    fun all(): List<BudgetEntity>
+
+    @Query("SELECT * FROM budget WHERE category_id = :categoryId")
+    fun find(categoryId: String): BudgetEntity?
+
+    @Query("DELETE FROM budget WHERE category_id = :categoryId")
+    fun delete(categoryId: String)
+
+    @Query("SELECT COUNT(*) FROM budget")
+    fun count(): Int
+}
