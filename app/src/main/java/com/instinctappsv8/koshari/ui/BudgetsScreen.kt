@@ -1,0 +1,334 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.BudgetMonthStatus
+import com.instinctappsv8.koshari.domain.ListBudgetStatuses
+import com.instinctappsv8.koshari.domain.RemoveBudget
+import com.instinctappsv8.koshari.domain.SetBudget
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.BudgetStatus
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * D-049 (F-042): the budgets screen, for calendar months only.
+ *
+ * The period is a calendar month, so there is no cycle to choose here and none is offered: the month
+ * at the top is the month being looked at, not a setting. What each budget shows is the month's own
+ * arithmetic from core-plans: the limit, what carried in when roll-over is on, the allowance that
+ * makes, what has been spent, and what is left, which reads negative when the month is over budget
+ * because an overspend is not carried into the next month.
+ *
+ * The payday-to-payday Outlook and Safe-to-Spend are a separate dated cash timeline (P-16). Nothing
+ * on this screen is a cash forecast and the screen does not present one.
+ */
+@Composable
+fun BudgetsScreen(
+    repo: LedgerRepository,
+    onClose: () -> Unit,
+    /** Injected so a test can sit at a chosen month instead of the wall clock. */
+    today: () -> LocalDate = { localDate(Instant.now()) },
+    /**
+     * The keyboard inset the form shrinks for. It is the real IME inset everywhere in the app; a test
+     * passes a fixed one because the harness cannot raise a keyboard, and the form has to be shown to
+     * shrink for the space the keyboard takes rather than for a box the test already shrank.
+     */
+    keyboardInsets: WindowInsets = WindowInsets.ime,
+) {
+    var month by remember { mutableStateOf(YearMonth.from(today())) }
+    var statuses by remember { mutableStateOf<List<BudgetMonthStatus>>(emptyList()) }
+    var categoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var expenseCategories by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    // The month the figures on screen were read for. It is not the selected month until that read
+    // lands: showing December's spend under January, even for a moment or after a failed read, would
+    // put another month's money under the month being looked at.
+    var loadedMonth by remember { mutableStateOf<YearMonth?>(null) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var actionFailed by remember { mutableStateOf(false) }
+    var version by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+
+    var picked by remember { mutableStateOf<String?>(null) }
+    var amountText by remember { mutableStateOf("") }
+    var rollover by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(version, month) {
+        // One month for the whole pass: the read and the month it is filed under must be the same
+        // value, or a click on Next between them would publish one month's figures under another.
+        val reading = month
+        try {
+            val read = withContext(Dispatchers.IO) {
+                val ledger = repo.load()
+                // A budget is for an expense category: P-15 counts spending, so a limit on income or
+                // on an opening balance would be a limit on something the app never spends from.
+                val expenses = ledger.categories.values
+                    .filter { it.kind == CategoryKind.EXPENSE && it.countsAsSpending }
+                    .map { it.id to it.name }
+                    .sortedBy { it.second }
+                Triple(ListBudgetStatuses(repo)(reading), expenses, repo.loadBudgets())
+            }
+            loadedMonth = reading
+            statuses = read.first
+            expenseCategories = read.second.filter { (id, _) -> read.third.none { it.categoryId == id } }
+            categoryNames = read.second.toMap()
+            loaded = true
+            loadFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            loadFailed = true
+        }
+    }
+
+    fun act(write: suspend () -> Unit, onDone: () -> Unit = {}) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { write() }
+                // The stored budgets have changed, so what is on screen is not a read of them any
+                // more: drop the snapshot before asking for a new one. If that read then fails, the
+                // screen shows the failure instead of the row the write just removed, and a second
+                // Remove cannot be aimed at a budget that is already gone.
+                loadedMonth = null
+                loaded = false
+                statuses = emptyList()
+                // Back on the main thread, and only once the write went through: the form's own
+                // state is not written from the thread that does the writing.
+                onDone()
+                actionFailed = false
+                version++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A refused write leaves the stored budgets exactly as they were, so the list on
+                // screen is still true; the screen says the action failed rather than pretending.
+                actionFailed = true
+                version++
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val language = LocalConfiguration.current.locales[0].language
+    val locale = Locale(language)
+    val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
+
+    Column(
+        modifier = Modifier.fillMaxWidth().windowInsetsPadding(keyboardInsets)
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.budgets_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onClose) { Text(stringResource(R.string.budgets_close)) }
+        }
+
+        // The month being looked at. A calendar month is the whole period, so moving between them is
+        // the only navigation this screen needs.
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // The month cannot be pointed somewhere else while a write is in flight: the write
+            // carries the month it was submitted for, and this keeps the screen honest about it.
+            TextButton(enabled = !busy, onClick = { month = month.minusMonths(1) }) {
+                Text(stringResource(R.string.budgets_month_previous))
+            }
+            Text(
+                text = monthLabel(month, locale, arabicDigits),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(enabled = !busy, onClick = { month = month.plusMonths(1) }) {
+                Text(stringResource(R.string.budgets_month_next))
+            }
+        }
+
+        if (loadFailed) {
+            Text(
+                text = stringResource(R.string.budgets_load_failed),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (actionFailed) {
+            Text(
+                text = stringResource(R.string.budgets_action_failed),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        val shown = loadedMonth == month
+        if (shown && loaded && statuses.isEmpty()) {
+            Text(text = stringResource(R.string.budgets_empty))
+        }
+
+        if (shown) {
+            statuses.forEach { entry ->
+                HorizontalDivider()
+                BudgetRow(
+                    status = entry.status,
+                    categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
+                    busy = busy,
+                    onRemove = { id -> act(write = { RemoveBudget(repo)(id) }) },
+                    id = entry.categoryId,
+                )
+            }
+        }
+
+        HorizontalDivider()
+
+        Text(
+            text = stringResource(R.string.budgets_add_title),
+            style = MaterialTheme.typography.titleSmall,
+        )
+
+        if (expenseCategories.isEmpty()) {
+            Text(text = stringResource(R.string.budgets_no_categories))
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                expenseCategories.forEach { (id, name) ->
+                    FilterChip(
+                        selected = picked == id,
+                        enabled = !busy,
+                        onClick = { picked = id },
+                        label = { Text(name) },
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = amountText,
+                enabled = !busy,
+                onValueChange = { amountText = it },
+                label = { Text(stringResource(R.string.budgets_amount_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.budgets_rollover),
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = rollover, enabled = !busy, onCheckedChange = { rollover = it })
+            }
+
+            Button(
+                enabled = !busy && picked != null && parseBudgetAmount(amountText) != null,
+                onClick = {
+                    val id = picked ?: return@Button
+                    val limit = parseBudgetAmount(amountText) ?: return@Button
+                    // Every value the write needs is fixed at the click. The write runs later on
+                    // another thread, and reading the screen's state from there would let a change
+                    // that landed in between be stored as part of what the user submitted.
+                    val submittedRollover = rollover
+                    val submittedMonth = month
+                    act(
+                        write = { SetBudget(repo)(id, limit, submittedRollover, submittedMonth) },
+                        onDone = {
+                            picked = null
+                            amountText = ""
+                            rollover = false
+                        },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.budgets_save)) }
+        }
+    }
+}
+
+/** One budget's month: the figures the calculation produced, and nothing recomputed here. */
+@Composable
+private fun BudgetRow(
+    status: BudgetStatus,
+    categoryName: String,
+    busy: Boolean,
+    onRemove: (String) -> Unit,
+    id: String,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(text = categoryName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(enabled = !busy, onClick = { onRemove(id) }) {
+                Text(stringResource(R.string.budgets_remove))
+            }
+        }
+        Text(text = stringResource(R.string.budgets_limit, moneyText(status.limit)))
+        // The carried amount is only worth a line when there is one: a zero carry is not a fact the
+        // user needs to read every month.
+        if (status.carried.minor != 0L) {
+            Text(text = stringResource(R.string.budgets_carried, moneyText(status.carried)))
+        }
+        Text(text = stringResource(R.string.budgets_allowance, moneyText(status.allowance)))
+        Text(text = stringResource(R.string.budgets_spent, moneyText(status.spent)))
+        if (status.remaining.minor < 0L) {
+            Text(
+                text = stringResource(R.string.budgets_over, moneyText(-status.remaining)),
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            Text(text = stringResource(R.string.budgets_remaining, moneyText(status.remaining)))
+        }
+    }
+}
+
+/**
+ * A budget amount as typed: both digit sets accepted, normalised, and refused when it is not a
+ * positive amount. The parsing is the app's own, so an Arabic keyboard types the same number as an
+ * English one (Director Entry 013).
+ */
+fun parseBudgetAmount(text: String): Money? {
+    val money = AddAccountFlow.parseAmount(text) ?: return null
+    return if (money.minor > 0L) money else null
+}

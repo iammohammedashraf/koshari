@@ -22,6 +22,9 @@ import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.plans.Budget
+import com.instinctappsv8.koshari.plans.BudgetStatus
+import com.instinctappsv8.koshari.plans.Budgets
 import com.instinctappsv8.koshari.plans.CardCycle
 import com.instinctappsv8.koshari.plans.CardStatement
 import com.instinctappsv8.koshari.plans.CardStatements
@@ -31,6 +34,7 @@ import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * Use cases (docs/03 3.2, layer 4). Each loads the ledger, posts through
@@ -845,3 +849,75 @@ class IssueStatement(private val repo: LedgerRepository) {
         return issued
     }
 }
+
+/**
+ * D-049 (F-042): sets one category's budget for calendar months from [startMonth], or changes the one
+ * already there.
+ *
+ * The period is a calendar month and there is nothing to choose: the ruling keeps 1.0 monthly and
+ * defers weekly, fortnightly and user-defined cycles until the monthly behaviour is validated. The
+ * budget applies to an expense category, because P-15 counts expenses and loan interest and fees, and
+ * a limit on an income or opening-balance category would be a limit on something the app never spends
+ * from. The limit is EGP and positive, which [Budget] itself enforces.
+ */
+class SetBudget(private val repo: LedgerRepository) {
+    operator fun invoke(
+        categoryId: String,
+        limit: Money,
+        rollover: Boolean,
+        startMonth: YearMonth,
+    ): Budget {
+        val ledger = repo.load()
+        val category = ledger.categories[categoryId]
+            ?: throw IllegalArgumentException("unknown category $categoryId")
+        require(category.kind == CategoryKind.EXPENSE) {
+            "a budget is for an expense category; ${category.id} is ${category.kind}"
+        }
+        // P-15 counts spending, so a category that does not count as spending has nothing to
+        // budget: the stored budget would be one the status calculation refuses to read.
+        require(category.countsAsSpending) {
+            "a budget is for a category that counts as spending; ${category.id} does not"
+        }
+        val budget = Budget(categoryId = categoryId, limit = limit, rollover = rollover, startMonth = startMonth)
+        repo.saveBudget(budget)
+        return budget
+    }
+}
+
+/**
+ * D-049 (F-042): removes one category's budget.
+ *
+ * A budget is not a posting, so nothing in the ledger moves: the events it counted stay where they
+ * are and the category keeps its spending. Removing a budget that is not there is refused rather than
+ * answered with silence, so a screen cannot report a change it did not make.
+ */
+class RemoveBudget(private val repo: LedgerRepository) {
+    operator fun invoke(categoryId: String) {
+        require(repo.loadBudgets().any { it.categoryId == categoryId }) { "no budget on category $categoryId" }
+        repo.deleteBudget(categoryId)
+    }
+}
+
+/**
+ * D-049 (F-042) with P-15: one calendar month's status for every budget that has started by then.
+ *
+ * The month is a calendar month, and the figures are the month's own: unused allowance carries only
+ * when the budget says so, an overspend never becomes a debt in the next month, and a sub-category's
+ * spending rolls up into its parent. The payday-to-payday Outlook and Safe-to-Spend are a separate
+ * dated cash timeline under P-16 and are not derived from these figures.
+ */
+class ListBudgetStatuses(private val repo: LedgerRepository) {
+    operator fun invoke(month: YearMonth): List<BudgetMonthStatus> {
+        val ledger = repo.load()
+        return repo.loadBudgets()
+            .filter { month >= it.startMonth }
+            .sortedBy { it.categoryId }
+            .map { BudgetMonthStatus(categoryId = it.categoryId, status = Budgets.status(ledger, it, month)) }
+    }
+}
+
+/**
+ * D-049 (F-042): one budget and its month. The status alone does not say which budget it belongs
+ * to, so a screen that draws a list of them needs the pair rather than the figures on their own.
+ */
+data class BudgetMonthStatus(val categoryId: String, val status: BudgetStatus)

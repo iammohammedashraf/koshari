@@ -109,7 +109,9 @@ class BackupScreenTest {
     @Test
     fun `the save dialog offers a clear backup and says what leaving the passphrase out means`() {
         show()
-        rule.onNodeWithText(ctx.getString(R.string.backup_save)).performClick()
+        // The screen scrolls, and the save button sits below the group rows, so the click has to
+        // scroll it into view first: a click on a node outside the viewport lands nowhere.
+        rule.onNodeWithText(ctx.getString(R.string.backup_save)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.backup_save_unencrypted))
                 .fetchSemanticsNodes().isNotEmpty()

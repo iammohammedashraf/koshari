@@ -24,6 +24,7 @@ import androidx.room.RoomDatabase
         TrashEntryEventEntity::class,
         StatementMinimumEntity::class,
         IssuedStatementEntity::class,
+        BudgetEntity::class,
     ],
     version = KoshariDatabase.DB_VERSION,
     exportSchema = true,
@@ -31,7 +32,7 @@ import androidx.room.RoomDatabase
 abstract class KoshariDatabase : RoomDatabase() {
     companion object {
         /** The Room schema version; the backup container rejects newer dumps. */
-        const val DB_VERSION = 14
+        const val DB_VERSION = 15
     }
 
     abstract fun accountDao(): AccountDao
@@ -45,6 +46,7 @@ abstract class KoshariDatabase : RoomDatabase() {
     abstract fun trashDao(): TrashDao
     abstract fun statementMinimumDao(): StatementMinimumDao
     abstract fun issuedStatementDao(): IssuedStatementDao
+    abstract fun budgetDao(): BudgetDao
 }
 
 /**

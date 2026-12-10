@@ -51,6 +51,7 @@ fun SettingsScreen(
     onLanguageChanged: () -> Unit = {},
     onOpenBackup: (() -> Unit)? = null,
     onOpenTrash: (() -> Unit)? = null,
+    onOpenBudgets: (() -> Unit)? = null,
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -82,6 +83,14 @@ fun SettingsScreen(
         if (onOpenTrash != null) {
             Button(onClick = onOpenTrash, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.trash_open))
+            }
+        }
+
+        // D-049 (F-042): budgets, reached from settings for the same reason the trash is, so no
+        // third destination is added to the temporary navigation D-020 keeps.
+        if (onOpenBudgets != null) {
+            Button(onClick = onOpenBudgets, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.budgets_open))
             }
         }
 

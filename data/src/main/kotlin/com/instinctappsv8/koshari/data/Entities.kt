@@ -419,3 +419,27 @@ data class IssuedStatementEntity(
      */
     @ColumnInfo(name = "owed_at_closing_minor") val owedAtClosingMinor: Long? = null,
 )
+
+/**
+ * D-049 (F-042): one budget on one category or sub-category, for calendar months only.
+ *
+ * The period is a calendar month, so the row carries no period setting to read: [startMonth] is the
+ * first month the budget applies to, and every month after it has the same shape. [rollover] is the
+ * optional carry of unused allowance; an overspend never becomes a negative carry (P-15).
+ */
+@Entity(
+    tableName = "budget",
+    foreignKeys = [
+        ForeignKey(entity = CategoryEntity::class, parentColumns = ["id"], childColumns = ["category_id"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+@Serializable
+data class BudgetEntity(
+    @PrimaryKey @ColumnInfo(name = "category_id") val categoryId: String,
+    @ColumnInfo(name = "limit_minor") val limitMinor: Long,
+    val currency: String,
+    /** 1 when unused allowance carries into the next month, 0 when it does not. */
+    val rollover: Int,
+    /** ISO year-month, `2026-12`. */
+    @ColumnInfo(name = "start_month") val startMonth: String,
+)

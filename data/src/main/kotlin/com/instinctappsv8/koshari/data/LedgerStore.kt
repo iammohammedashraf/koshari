@@ -514,6 +514,21 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.planDao().allInstalmentPlans().map { it.toModel(rowsByPlan[it.id] ?: emptyList(), versions[it.id] ?: 0) }
     })
 
+    /** D-049 (F-042): every budget the store holds, by category. */
+    override fun loadBudgets(): List<com.instinctappsv8.koshari.plans.Budget> = db.runInTransaction(java.util.concurrent.Callable {
+        db.budgetDao().all().map { it.toModel() }
+    })
+
+    /** D-049 (F-042): writes one budget, replacing the one on the same category. */
+    override fun saveBudget(budget: com.instinctappsv8.koshari.plans.Budget) {
+        db.budgetDao().upsert(budget.toEntity())
+    }
+
+    /** D-049 (F-042): removes the budget on one category, and nothing else. */
+    override fun deleteBudget(categoryId: String) {
+        db.budgetDao().delete(categoryId)
+    }
+
     /** P-18: every trash entry with its trashed events in trail order. */
     override fun loadTrash(): List<TrashEntry> = db.runInTransaction(java.util.concurrent.Callable {
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }

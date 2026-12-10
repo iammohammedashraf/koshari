@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredHeight
@@ -11,12 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performTextInput
@@ -26,6 +29,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -119,5 +124,74 @@ class FormReachabilityTest {
     fun arabic() {
         RuntimeEnvironment.setQualifiers("ar-rEG-w360dp-h640dp-xhdpi")
         check("ar")
+    }
+
+    /**
+     * The budgets form is a form: its save button has to be reachable while the keyboard is up, which
+     * on targetSdk 36 means the screen has to shrink for the keyboard itself.
+     *
+     * The keyboard is supplied as insets at full height rather than by shrinking the parent box the
+     * way the account case above does. A box the test already shrank stays shrank whether or not the
+     * screen shrinks itself, so it would keep passing with the form's keyboard padding removed. Here
+     * the container the form scrolls in is measured against the window minus the inset, and the only
+     * thing that can make it that much shorter is the screen's own padding.
+     */
+    private fun checkBudgets(tag: String) {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val db = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val repo = LedgerStore(db)
+        repo.saveCategories(listOf(Category("f", "Food", CategoryKind.EXPENSE)))
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    BudgetsScreen(
+                        repo = repo,
+                        onClose = {},
+                        today = { java.time.LocalDate.of(2026, 12, 15) },
+                        keyboardInsets = WindowInsets(bottom = visibleHeight),
+                    )
+                }
+            }
+        }
+        // The chips are drawn from the ledger read, so wait for the one this test selects.
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("2500")
+
+        val save = rule.onNodeWithText(ctx.getString(R.string.budgets_save))
+        val insetPx = with(rule.density) { visibleHeight.toPx() }
+        val windowPx = rule.onNode(isRoot()).fetchSemanticsNode().boundsInRoot.height
+        val scroll = rule.onAllNodes(hasScrollAction()).onFirst().fetchSemanticsNode()
+        assertTrue(
+            "$tag: the budgets form scrolls in ${scroll.boundsInRoot.height}px, not the " +
+                "${windowPx - insetPx}px the ${windowPx}px window leaves above a $visibleHeight keyboard, " +
+                "so the form did not shrink for the keyboard",
+            kotlin.math.abs(scroll.boundsInRoot.height - (windowPx - insetPx)) <= 1f,
+        )
+        save.performScrollTo()
+        rule.waitForIdle()
+        val container = rule.onAllNodes(hasScrollAction()).onFirst().fetchSemanticsNode().boundsInRoot
+        val bounds = save.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "$tag: the save button is not fully inside the scroll container: " +
+                "button=${bounds.top}..${bounds.bottom} container=${container.top}..${container.bottom}",
+            bounds.top >= container.top && bounds.bottom <= container.bottom,
+        )
+        db.close()
+    }
+
+    @Test
+    fun budgets_english() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h640dp-xhdpi")
+        checkBudgets("budgets-en")
+    }
+
+    @Test
+    fun budgets_arabic() {
+        RuntimeEnvironment.setQualifiers("ar-rEG-w360dp-h640dp-xhdpi")
+        checkBudgets("budgets-ar")
     }
 }

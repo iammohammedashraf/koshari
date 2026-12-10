@@ -398,3 +398,30 @@ fun TrashEntryEntity.toModel(
         eventsById.getValue(link.eventId)
     },
 )
+
+/** D-049 (F-042): a budget row is one category's limit for calendar months from [Budget.startMonth]. */
+fun com.instinctappsv8.koshari.plans.Budget.toEntity(): BudgetEntity {
+    requireEgpMoney(limit, "budget limit", categoryId)
+    return BudgetEntity(
+        categoryId = categoryId,
+        limitMinor = limit.minor,
+        currency = Currency.EGP.code,
+        rollover = if (rollover) 1 else 0,
+        startMonth = startMonth.toString(),
+    )
+}
+
+fun BudgetEntity.toModel(): com.instinctappsv8.koshari.plans.Budget {
+    requireEgp(currency, "budget", categoryId)
+    // D-049: the roll-over flag is stored as 0 or 1. Any other value did not come from this app, so
+    // the read fails closed rather than reading 2 as "on" and silently enabling carry.
+    require(rollover == 0 || rollover == 1) {
+        "budget $categoryId: rollover must be 0 or 1, was $rollover"
+    }
+    return com.instinctappsv8.koshari.plans.Budget(
+        categoryId = categoryId,
+        limit = Money(limitMinor, Currency.EGP),
+        rollover = rollover == 1,
+        startMonth = java.time.YearMonth.parse(startMonth),
+    )
+}

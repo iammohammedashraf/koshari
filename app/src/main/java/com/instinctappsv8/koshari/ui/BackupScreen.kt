@@ -251,6 +251,12 @@ fun BackupScreen(
             label = stringResource(R.string.backup_group_statements),
             checked = groups.contains(KoshariBackup.Group.STATEMENTS),
         ) { on -> groups = toggle(groups, KoshariBackup.Group.STATEMENTS, on) }
+        // D-049: budgets are a group of their own rather than part of the ledger, so a copy the user
+        // asks to leave them out of is a copy that carries no budget, not one that silently drops it.
+        GroupRow(
+            label = stringResource(R.string.backup_group_budgets),
+            checked = groups.contains(KoshariBackup.Group.BUDGETS),
+        ) { on -> groups = toggle(groups, KoshariBackup.Group.BUDGETS, on) }
 
         Button(
             enabled = !busy,
