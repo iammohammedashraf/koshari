@@ -1,6 +1,6 @@
 # DR-007 Export formats, the CSV column contract, and customisable navigation in 1.0
 
-- Status: draft
+- Status: open
 - Opened: 2026-12-10
 - Requested by: Instinct
 - Approval class: Owner
