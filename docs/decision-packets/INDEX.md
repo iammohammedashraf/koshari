@@ -42,4 +42,4 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | D-023 | Credit-card account hierarchy | Director inbox Entry 010 | 2026-12-04 |
 | D-024 | Final Gemini review attempt and PR 54 rebase boundary | Director inbox Entry 011 | 2026-12-04 |
 
-Next ID: DR-007
+Next ID: DR-008
