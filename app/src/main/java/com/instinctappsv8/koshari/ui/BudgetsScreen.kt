@@ -42,7 +42,6 @@ import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -290,14 +289,4 @@ private fun BudgetRow(
 fun parseBudgetAmount(text: String): Money? {
     val money = AddAccountFlow.parseAmount(text) ?: return null
     return if (money.minor > 0L) money else null
-}
-
-/**
- * The month as the user's language writes it, in the digits their setting asks for: a month name is
- * text, but the year beside it is a number and follows the same rule as every other number.
- */
-fun monthLabel(month: YearMonth, locale: Locale, arabicDigits: Boolean): String {
-    val name = month.month.getDisplayName(TextStyle.FULL, locale)
-    val year = if (arabicDigits) toArabicIndicDigits(month.year.toString()) else month.year.toString()
-    return "$name $year"
 }
