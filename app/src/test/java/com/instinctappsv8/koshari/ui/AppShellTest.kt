@@ -86,7 +86,8 @@ class AppShellTest {
     /**
      * D-048: the 90-day window is a rule about what the app keeps. A launch sweeps the expired trash
      * whether or not anyone opens the Trash screen, so an entry past its window cannot sit in the
-     * store, and in a backup, for as long as the app is never taken to that screen.
+     * store, and in a backup, for as long as the app is never taken to that screen. The launch holds
+     * an entry inside its window as well: the sweep is the window, not a flush of whatever it finds.
      */
     @Test
     fun an_expired_trash_entry_is_purged_at_launch() {
@@ -101,9 +102,14 @@ class AppShellTest {
             "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
         )
         val spent = AddExpense(repo)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
-        // Deleted 91 days ago: one day past the window.
+        val recent = AddExpense(repo)(cash.id, "f", Money.ofMajor("100", Currency.EGP), LocalDate.now(), Instant.now())
+        // One entry past the window and one well inside it: the sweep has to tell them apart, and a
+        // test with only an expired entry passes a sweep that purges everything it finds.
         DeleteTransaction(repo)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
-        assertEquals(1, ListTrash(repo)().size)
+        val kept = DeleteTransaction(repo)(
+            recent.id, LocalDate.now().minusDays(10), Instant.now().minus(10L, ChronoUnit.DAYS),
+        )
+        assertEquals(2, ListTrash(repo)().size)
         // The ids, not only the count: two different events with the same net effect would satisfy a
         // count, and the claim is that the purge leaves the original and its reversal exactly where
         // they are.
@@ -123,10 +129,14 @@ class AppShellTest {
             }
         }
 
-        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(repo)().isEmpty() }
+        // The expired entry goes and the one inside its window stays, restorable: the sweep is a
+        // window, not a flush.
+        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(repo)().map { it.id } == listOf(kept.id) }
+        assertEquals(listOf(kept.id), ListTrash(repo)().map { it.id })
         // Only the trash entry went. The delete's reversal still stands, so the account reads what
         // it read before the expense was ever posted, and the ledger still holds the same events.
-        assertEquals(emptyList<String>(), ListTrash(repo)().map { it.id })
+        // Both expenses are deleted, so both reversals stand and the account reads what it read
+        // before either was posted. The purge removes recoverability metadata and moves no money.
         assertEquals(Money.ofMajor("1000", Currency.EGP), repo.load().balanceOf(cash.id))
         assertEquals(eventsBefore, repo.load().events.map { it.id })
     }

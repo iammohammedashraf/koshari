@@ -54,7 +54,10 @@ class DebitCardPersistenceTest {
         val t = Instant.parse("2027-01-01T08:00:00Z")
         val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
         AddExpense(store)(bank.id, "f", egp("250"), LocalDate.of(2026, 12, 5), t)
-        val eventsBefore = db.eventDao().count()
+        // The rows themselves, not their number: a write that reposted the same events with new
+        // ids, or rewrote a leg, would keep the count and change the ledger.
+        val eventsBefore = db.eventDao().allEvents()
+        val legsBefore = db.eventDao().allLegs()
         val balanceBefore = store.load().balanceOf(bank.id)
         val accountsBefore = db.accountDao().all().size
         val rowBefore = db.accountDao().all().first { it.id == bank.id }
@@ -66,7 +69,8 @@ class DebitCardPersistenceTest {
         assertEquals("4242", stored.debitCard?.last4)
         // The card is not an account and posts nothing: no second account, no new event, no balance.
         assertEquals(accountsBefore, db.accountDao().all().size)
-        assertEquals(eventsBefore, db.eventDao().count())
+        assertEquals(eventsBefore, db.eventDao().allEvents(), "linking the card posts nothing and edits no event")
+        assertEquals(legsBefore, db.eventDao().allLegs(), "linking the card edits no leg")
         assertEquals(balanceBefore, store.load().balanceOf(bank.id))
         // And the rest of the account row is exactly what it was, the opening-event link included:
         // the whole row is compared with only the two card columns taken out, so a setter that
@@ -85,14 +89,21 @@ class DebitCardPersistenceTest {
         // The card survives a backup round trip.
         val target = newDb()
         KoshariBackup.restore(KoshariBackup.export(db, "0.1.0", 1L), null, target)
-        assertEquals("4242", LedgerStore(target).load().accounts.getValue(bank.id).debitCard?.last4)
+        // The whole card, not just the last four: a backup that kept the digits and lost the name
+        // would pass a last4 check.
+        assertEquals(
+            DebitCard("Salary card", "4242"),
+            LedgerStore(target).load().accounts.getValue(bank.id).debitCard,
+            "the backup round trip keeps the whole card",
+        )
 
         // Unlinking removes the card and the link only.
         SetDebitCard(store)(bank.id, null)
         assertNull(store.load().accounts.getValue(bank.id).debitCard)
         assertTrue(bank.id in store.load().accounts)
         assertEquals(balanceBefore, store.load().balanceOf(bank.id))
-        assertEquals(eventsBefore, db.eventDao().count())
+        assertEquals(eventsBefore, db.eventDao().allEvents(), "unlinking the card posts nothing and edits no event")
+        assertEquals(legsBefore, db.eventDao().allLegs(), "unlinking the card edits no leg")
         assertEquals("CIB", store.load().accounts.getValue(bank.id).name)
         assertEquals(
             rowBefore,
