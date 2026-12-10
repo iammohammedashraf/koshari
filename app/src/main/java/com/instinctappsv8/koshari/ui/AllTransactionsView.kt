@@ -153,7 +153,7 @@ object AllTransactionsViewBuilder {
         val ordered = ledger.events.sortedWith(
             compareByDescending<LedgerEvent> { it.effectiveDate }.thenByDescending { it.createdAt },
         )
-        val matching = ordered.filter { matches(it, filter, wanted) }
+        val matching = ordered.filter { matches(ledger, it, filter, wanted) }
         return AllTransactionsView(
             rows = matching.take(limit).map { row(ledger, it, ledger.persistedReversedEventIds) },
             matchingCount = matching.size,
@@ -176,6 +176,7 @@ object AllTransactionsViewBuilder {
      * under either of its categories rather than only under all of them together.
      */
     private fun matches(
+        ledger: Ledger,
         event: LedgerEvent,
         filter: TransactionFilter,
         wantedCategories: Set<String>,
