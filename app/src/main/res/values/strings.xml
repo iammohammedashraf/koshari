@@ -407,4 +407,21 @@
     <string name="detail_undo">Undo</string>
     <string name="detail_delete_failed">That transaction could not be deleted.</string>
     <string name="detail_restore_failed">That transaction could not be restored. It is still in the trash.</string>
+
+    <string name="all_transactions_title">All transactions</string>
+    <string name="all_transactions_filters">Filters</string>
+    <string name="all_transactions_clear">Clear filters</string>
+    <string name="all_transactions_accounts">Accounts</string>
+    <string name="all_transactions_categories">Categories</string>
+    <string name="all_transactions_no_options">Nothing to choose from yet</string>
+    <string name="all_transactions_date_from">From %1$s</string>
+    <string name="all_transactions_date_to">To %1$s</string>
+    <string name="all_transactions_any_day">any day</string>
+    <string name="all_transactions_any">Nothing selected means everything</string>
+    <string name="all_transactions_apply">Done</string>
+    <string name="all_transactions_cancel">Cancel</string>
+    <string name="all_transactions_showing">%1$d of %2$d</string>
+    <string name="all_transactions_truncated">Showing the first %1$d of %2$d. Narrow the filters to see the rest.</string>
+    <string name="all_transactions_empty">No transactions yet</string>
+    <string name="all_transactions_unavailable">Transactions could not be read</string>
 </resources>
