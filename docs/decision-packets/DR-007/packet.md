@@ -91,10 +91,15 @@ On Question 2, Option C. A fixed complete bar removes the real problem, that sur
 
 ## 5. Independent reviewer findings
 
-The packet has been reviewed once on this pull request, and that review applies to the head it names, not to the current one.
+This packet has been reviewed on each head the pull request has carried. Each verdict is copied here with the head it names, because review submissions and inline threads may not be visible where the ruling is read.
 
-- Verdict 7578961780, APPROVE, on head `cdbf5262597e67cbf27534212a63d0c740829dd6`, taken through Google AI Studio on the config-h profile with the pack written for this pull request and the diff from its merge base, and recorded with the scope block `ci/gemini-verdict-check.py --print-scope --pr 261` printed for that head. It reviewed the packet as it stood before the corrections listed below, and it raised nothing.
-- The findings that followed it on this pull request, from the review partner, are dispositioned in their own threads on the pull request rather than copied here: the export deferral recorded in Director Entry 017 item 5, the row unit, the event id column, the account and category identifiers, the time definition, the reversal collapsing rule, the D-020 wording, the review record in this section, and `INDEX.md`'s next id.
+- Verdict 7578961780, APPROVE, on head `cdbf5262597e67cbf27534212a63d0c740829dd6`, taken through Google AI Studio on the config-h profile with the pack written for this pull request and the diff from its merge base, and recorded with the scope block `ci/gemini-verdict-check.py --print-scope --pr 261` printed for that head. It reviewed the packet before the corrections listed below, and it raised nothing.
+- Verdict 7580908609, APPROVE, on head `7b640495a7419124733a3998e5e5502a70c01533`, the same route and the same scope method, after the corrections to the row unit, the event id column, the account and category identifiers, the time definition, the reversal collapsing rule, the D-020 wording and this section.
+- Verdict 7595787264, APPROVE, on head `b12d71d47e090bea840dbbdf8dc4b8f43de8933f`, after the ruling was recorded in section 9 and in D-075, and before the Owner's correction of its reading had reached the packet.
+- Verdict 7595895044, APPROVE, on head `18dfa1d73026c621ce6b50fa00e53caab96ad4f3`, after the correction was recorded in section 9, in D-075 and in the inventory.
+- The verdict on the head that merges is the one posted on the pull request for that head. It is taken after this change and is not copied here, because the head it names cannot be written into the file it reviews.
+
+The findings raised on this pull request, from the review partner and from these reviews, are dispositioned in their own threads on the pull request rather than copied here: the export deferral recorded in Director Entry 017 item 5, the row unit, the event id column, the account and category identifiers, the time definition, the reversal collapsing rule, the D-020 wording, the review record in this section, `INDEX.md`'s next id, the ruling's one-record question and the verdicts copied above.
 
 ## 6. Evidence
 
