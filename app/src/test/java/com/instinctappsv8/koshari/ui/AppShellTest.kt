@@ -131,7 +131,9 @@ class AppShellTest {
 
         // The expired entry goes and the one inside its window stays, restorable: the sweep is a
         // window, not a flush.
-        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(repo)().map { it.id } == listOf(kept.id) }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the trash holds only the kept entry") {
+            ListTrash(repo)().map { it.id } == listOf(kept.id)
+        }
         assertEquals(listOf(kept.id), ListTrash(repo)().map { it.id })
         // Only the trash entry went. The delete's reversal still stands, so the account reads what
         // it read before the expense was ever posted, and the ledger still holds the same events.
@@ -188,7 +190,9 @@ class AppShellTest {
 
         // The failing read was reached and awaited before the app was judged to be standing: remove
         // the launch containment and this exception takes the composition down instead.
-        rule.waitUntil(timeoutMillis = 5_000) { reads.get() >= 1 }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the shell has read the ledger") {
+            reads.get() >= 1
+        }
         rule.waitForIdle()
 
         // The app drew, and the entry it could not purge is still there for the next attempt.
@@ -199,7 +203,9 @@ class AppShellTest {
         rule.onNode(hasText(ctx.getString(R.string.nav_accounts)) and isSelectable()).performClick()
         rule.onNodeWithText(ctx.getString(R.string.settings_open)).performClick()
         rule.onNodeWithText(ctx.getString(R.string.trash_open)).performClick()
-        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(store)().isEmpty() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the launch sweep empties the expired trash") {
+            ListTrash(store)().isEmpty()
+        }
         rule.onNodeWithText(ctx.getString(R.string.trash_empty)).assertExists()
     }
 
@@ -237,7 +243,9 @@ class AppShellTest {
         rule.waitForIdle()
 
         adopted.value = restored
-        rule.waitUntil(timeoutMillis = 5_000) { ListTrash(restored)().isEmpty() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the adopted ledger is swept") {
+            ListTrash(restored)().isEmpty()
+        }
     }
 
     @Test
