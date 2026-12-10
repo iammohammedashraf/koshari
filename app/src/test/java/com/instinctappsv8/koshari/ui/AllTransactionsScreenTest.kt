@@ -255,9 +255,12 @@ class AllTransactionsScreenTest {
 
         // The ledger in hand belongs to a repository that is no longer the one the screen was given:
         // it has to be read again, or the rows of a replaced ledger stay on screen until a filter
-        // change hides them.
+        // change hides them. The rows are checked by what they say, not only by how many there are,
+        // so a count that happens to match cannot stand in for the ledger that was asked for.
         waitForRows(2)
         rule.onAllNodesWithTag(AllTransactionsTags.list(5)).assertCountEquals(0)
+        rule.onAllNodesWithText(shown(egp("-45"))).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText(shown(egp("-120"))).assertCountEquals(0)
     }
 
     @Test

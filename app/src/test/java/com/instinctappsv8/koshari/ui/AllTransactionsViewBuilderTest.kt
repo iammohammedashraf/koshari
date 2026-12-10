@@ -291,6 +291,33 @@ class AllTransactionsViewBuilderTest {
     }
 
     @Test
+    fun `a category tree deeper than the call stack is still offered in full`() {
+        val depth = 20_000
+        val chain = (0 until depth).map { i ->
+            Category(
+                "cat-$i",
+                "Category $i",
+                CategoryKind.EXPENSE,
+                parentId = if (i == 0) null else "cat-${i - 1}",
+            )
+        }
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            (chain + opening).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, openingDay, t())
+
+        val options = AllTransactionsViewBuilder.build(l).categories
+        assertEquals("every category in the chain is offered", depth + 1, options.size)
+        assertEquals(
+            "and in the tree's own order",
+            listOf("cat-0", "cat-1", "cat-2"),
+            options.take(3).map { it.id },
+        )
+        assertEquals("cat-open", options.last().id)
+    }
+
+    @Test
     fun `a reversal and its original are both drawn, and the original says it was reversed`() {
         val l = ledger()
         // The fixture holds two EXPENSE events, the plain one and the split, so the original is

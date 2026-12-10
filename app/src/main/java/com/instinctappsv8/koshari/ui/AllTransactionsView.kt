@@ -175,13 +175,21 @@ object AllTransactionsViewBuilder {
         val byParent = categories.groupBy { it.parentId }
         val out = mutableListOf<FilterOption>()
         val drawn = mutableSetOf<String>()
+        // An explicit stack rather than a recursive walk: the ledger bounds a category's depth at
+        // nothing, and a tree deep enough to exhaust the call stack would fail the whole list, not
+        // just the panel, because the options are built before any row is returned.
         fun add(category: Category, drawnAs: String?) {
-            // A parent chain that leads back to where it started is walked once and not again.
-            if (!drawn.add(category.id)) return
-            out += FilterOption(category.id, category.name, drawnAs)
-            byParent[category.id].orEmpty()
-                .sortedBy { it.name.lowercase() }
-                .forEach { add(it, it.parentId) }
+            val pending = ArrayDeque<Pair<Category, String?>>()
+            pending.addLast(category to drawnAs)
+            while (pending.isNotEmpty()) {
+                val (current, parent) = pending.removeLast()
+                // A parent chain that leads back to where it started is walked once and not again.
+                if (!drawn.add(current.id)) continue
+                out += FilterOption(current.id, current.name, parent)
+                byParent[current.id].orEmpty()
+                    .sortedByDescending { it.name.lowercase() }
+                    .forEach { pending.addLast(it to it.parentId) }
+            }
         }
         byParent[null].orEmpty()
             .sortedBy { it.name.lowercase() }
