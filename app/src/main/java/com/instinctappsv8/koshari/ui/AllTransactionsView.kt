@@ -57,6 +57,14 @@ data class TransactionFilter(
             to != null
 }
 
+/**
+ * One thing a filter can be narrowed to, already named.
+ *
+ * The list is drawn from this rather than from the ledger, so the screen never holds a second copy
+ * of the accounts and categories and cannot draw an option the ledger does not have.
+ */
+data class FilterOption(val id: String, val name: String, val parentId: String? = null)
+
 /** What an event's category side says, already named. */
 sealed interface CategorySummary {
     /** An expense, an income or an adjustment against one category. */
@@ -84,6 +92,9 @@ data class TransactionRow(
     val date: LocalDate,
     val kind: EventKind,
     val amount: Money,
+    /** The accounts the event touched, by id, so the screen can open one of them. */
+    val accountIds: List<String>,
+    /** The accounts the event touched, by name, in the order its legs post them. */
     val accounts: List<String>,
     val category: CategorySummary,
     val note: String?,
@@ -103,6 +114,10 @@ data class AllTransactionsView(
     val matchingCount: Int,
     val totalCount: Int,
     val truncated: Boolean,
+    /** The accounts the filter can be narrowed to, by name. */
+    val accounts: List<FilterOption>,
+    /** The categories the filter can be narrowed to, by name, with the parent they hang under. */
+    val categories: List<FilterOption>,
 ) {
     /** True when the ledger holds nothing at all, which is not the same as a filter matching nothing. */
     val isEmptyLedger: Boolean get() = totalCount == 0
@@ -140,6 +155,12 @@ object AllTransactionsViewBuilder {
             matchingCount = matching.size,
             totalCount = ordered.size,
             truncated = matching.size > limit,
+            accounts = ledger.accounts.values
+                .map { FilterOption(it.id, it.name) }
+                .sortedBy { it.name.lowercase() },
+            categories = ledger.categories.values
+                .map { FilterOption(it.id, it.name, it.parentId) }
+                .sortedBy { it.name.lowercase() },
         )
     }
 
@@ -212,6 +233,7 @@ object AllTransactionsViewBuilder {
             date = event.effectiveDate,
             kind = event.kind,
             amount = amountOf(event),
+            accountIds = event.legs.mapNotNull { it.accountId }.distinct(),
             accounts = event.legs
                 .mapNotNull { leg -> leg.accountId?.let { ledger.accounts[it]?.name ?: it } }
                 .distinct(),

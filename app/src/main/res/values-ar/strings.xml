@@ -407,4 +407,21 @@
     <string name="detail_undo">تراجع</string>
     <string name="detail_delete_failed">تعذّر حذف هذه المعاملة.</string>
     <string name="detail_restore_failed">تعذّرت استعادة هذه المعاملة. ما زالت في المهملات.</string>
+
+    <string name="all_transactions_title">كل المعاملات</string>
+    <string name="all_transactions_filters">عوامل التصفية</string>
+    <string name="all_transactions_clear">مسح عوامل التصفية</string>
+    <string name="all_transactions_accounts">الحسابات</string>
+    <string name="all_transactions_categories">الفئات</string>
+    <string name="all_transactions_no_options">لا يوجد شيء للاختيار منه بعد</string>
+    <string name="all_transactions_date_from">من %1$s</string>
+    <string name="all_transactions_date_to">إلى %1$s</string>
+    <string name="all_transactions_any_day">أي يوم</string>
+    <string name="all_transactions_any">عدم اختيار أي شيء يعني الكل</string>
+    <string name="all_transactions_apply">تم</string>
+    <string name="all_transactions_cancel">إلغاء</string>
+    <string name="all_transactions_showing">%1$d من %2$d</string>
+    <string name="all_transactions_truncated">يتم عرض أول %1$d من %2$d. ضيّق عوامل التصفية لرؤية الباقي.</string>
+    <string name="all_transactions_empty">لا توجد معاملات بعد</string>
+    <string name="all_transactions_unavailable">تعذّر قراءة المعاملات</string>
 </resources>
