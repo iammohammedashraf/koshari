@@ -17,9 +17,11 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.SetDebitCard
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
@@ -80,6 +82,23 @@ class EditAccountArchiveReportScreenTest {
         }
     }
 
+    /** A bank account, so the debit card controls are drawn as well as the archive action. */
+    private fun storeWithBankCard(card: Boolean): Pair<LedgerStore, String> {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val bank = AddAccount(store)(
+            "CIB", AccountKind.BANK, egp("500.00"), "o",
+            LocalDate.of(2026, 12, 1), t,
+        )
+        if (card) {
+            SetDebitCard(store)(bank.id, DebitCard(label = "Visa", last4 = "4242"))
+        }
+        return store to bank.id
+    }
+
     private fun storeWithCash(): Pair<LedgerStore, String> {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
@@ -132,6 +151,29 @@ class EditAccountArchiveReportScreenTest {
         assertTrue(store.load().accounts.getValue(accountId).archived)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
+    fun a_card_removal_that_landed_whose_read_back_failed_clears_the_fields() {
+        val (store, accountId) = storeWithBankCard(card = true)
+        val repo = FlakyRepo(store)
+
+        draw(repo, accountId)
+        val remove = ctx.getString(R.string.edit_account_debit_card_remove)
+        rule.waitUntil(UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(remove).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(remove).performScrollTo().performClick()
+
+        // The card is gone from the store, and the screen says nothing about a save it cannot
+        // confirm: a card that is absent and a read that failed are different answers.
+        rule.waitUntil(UI_WAIT_MILLIS) {
+            store.load().accounts.getValue(accountId).debitCard == null
+        }
+        rule.waitForIdle()
+        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
+        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
     }
 
     @Test

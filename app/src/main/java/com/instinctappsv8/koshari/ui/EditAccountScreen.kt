@@ -131,13 +131,17 @@ fun EditAccountScreen(
                     // Off the main thread, and the button stays busy until the write returns: a
                     // database that is slow must not freeze the screen, and a write that fails must
                     // come back as something the user can read rather than as a crash.
+                    // The fields stay editable while the write is in flight, so what was submitted is
+                    // captured here: reconciling against what the field holds later would compare the
+                    // write with text the user typed after it.
+                    val submitted = name.trim()
                     scope.launch {
                         busy = true
                         storageFailed = false
                         unconfirmed = false
                         try {
                             val errors = withContext(Dispatchers.IO) {
-                                EditAccountFlow.rename(repo, accountId, name)
+                                EditAccountFlow.rename(repo, accountId, submitted)
                             }
                             if (errors.isEmpty()) onSaved() else refused = errors
                         } catch (e: CancellationException) {
@@ -151,7 +155,7 @@ fun EditAccountScreen(
                                 withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
                             }.getOrNull()
                             if (stored != null) account = stored
-                            when (EditAccountFlow.reportAfterFailedWrite(stored?.name, name.trim())) {
+                            when (EditAccountFlow.reportAfterFailedWrite(stored?.name, submitted)) {
                                 EditAccountWriteReport.SAVED -> onSaved()
                                 EditAccountWriteReport.NOT_SAVED -> storageFailed = true
                                 EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
@@ -201,13 +205,16 @@ fun EditAccountScreen(
                 Button(
                     enabled = !busy,
                     onClick = {
+                        // Snapshot before dispatch: the fields stay editable while the write runs.
+                        val submittedLabel = cardLabel
+                        val submittedLast4 = cardLast4
                         scope.launch {
                             busy = true
                             storageFailed = false
                             unconfirmed = false
                             try {
                                 val errors = withContext(Dispatchers.IO) {
-                                    EditAccountFlow.setDebitCard(repo, accountId, cardLabel, cardLast4)
+                                    EditAccountFlow.setDebitCard(repo, accountId, submittedLabel, submittedLast4)
                                 }
                                 if (errors.isEmpty()) {
                                     // The card write is committed on its own, so the screen re-reads
@@ -225,20 +232,22 @@ fun EditAccountScreen(
                                 val stored = runCatching {
                                     withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
                                 }.getOrNull()
-                                if (stored != null) account = stored
-                                val wanted = Pair(
-                                    cardLabel.trim().ifBlank { null },
-                                    cardLast4.trim().ifBlank { null },
-                                )
-                                when (
-                                    EditAccountFlow.reportAfterFailedWrite(
-                                        stored?.debitCard?.let { Pair(it.label, it.last4) },
-                                        wanted,
+                                if (stored == null) {
+                                    // No read, so nothing can be compared: the card may or may not be
+                                    // stored. A card that is absent is not the same answer as a read
+                                    // that failed, which is why the account is checked first.
+                                    unconfirmed = true
+                                } else {
+                                    account = stored
+                                    val wanted = DebitCard(
+                                        label = submittedLabel.trim().ifBlank { null },
+                                        last4 = submittedLast4.trim().ifBlank { null },
                                     )
-                                ) {
-                                    EditAccountWriteReport.SAVED -> cardSaved = true
-                                    EditAccountWriteReport.NOT_SAVED -> storageFailed = true
-                                    EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                                    when (EditAccountFlow.reportAfterFailedWrite(stored.debitCard, wanted)) {
+                                        EditAccountWriteReport.SAVED -> cardSaved = true
+                                        EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                        EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                                    }
                                 }
                             } finally {
                                 busy = false
@@ -270,20 +279,27 @@ fun EditAccountScreen(
                                     val stored = runCatching {
                                         withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
                                     }.getOrNull()
-                                    if (stored != null) account = stored
-                                    when (
-                                        EditAccountFlow.reportAfterFailedWrite(
-                                            stored?.debitCard?.label,
-                                            null as String?,
-                                        )
-                                    ) {
-                                        EditAccountWriteReport.SAVED -> {
-                                            cardLabel = ""
-                                            cardLast4 = ""
-                                            cardSaved = false
+                                    if (stored == null) {
+                                        unconfirmed = true
+                                    } else {
+                                        account = stored
+                                        // The whole card is compared, not its optional label: a card
+                                        // that is gone and a read that failed both look like a null
+                                        // label, and they are different answers.
+                                        when (
+                                            EditAccountFlow.reportAfterFailedWrite(
+                                                stored.debitCard,
+                                                null as DebitCard?,
+                                            )
+                                        ) {
+                                            EditAccountWriteReport.SAVED -> {
+                                                cardLabel = ""
+                                                cardLast4 = ""
+                                                cardSaved = false
+                                            }
+                                            EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                            EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
                                         }
-                                        EditAccountWriteReport.NOT_SAVED -> storageFailed = true
-                                        EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
                                     }
                                 } finally {
                                     busy = false
