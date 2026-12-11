@@ -356,7 +356,24 @@ class AppShellTest {
         }
         rule.waitForIdle()
 
-        adopted.value = restored
+        val reads = AtomicInteger(0)
+        val counted = object : LedgerRepository by restored {
+            override fun loadTrash(): List<TrashEntry> {
+                reads.incrementAndGet()
+                return restored.loadTrash()
+            }
+        }
+        adopted.value = counted
+        // The composition only sees the new store when it gets a frame. Without this the test sat
+        // idle, the effect never relaunched, and the wait below timed out with the sweep never
+        // having run: that is what made this test fail on some CI heads and pass on others. The
+        // counter is the assertion that the sweep was reached at all, so a future regression that
+        // stops the effect relaunching fails here instead of looking like a slow purge.
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.waitUntil(timeoutMillis = 15_000, conditionDescription = "the sweep is reached after adoption") {
+            reads.get() > 0
+        }
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the adopted ledger is swept") {
             ListTrash(restored)().isEmpty()
         }
