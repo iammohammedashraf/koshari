@@ -64,19 +64,21 @@ row.
 
 ## One wait budget for the UI suite
 
-`UiWait.kt` holds the budget the Compose tests in the unit-test source set use, and the direction is that no
-test in that set carries its own number. `app/src/androidTest` is a separate source set with its own timeouts,
-and this budget does not reach it.
+`UiWait.kt` holds the budget every Compose test in this module uses, and no test carries its own number. The
+file lives in `app/src/testShared`, which both the unit-test source set and `app/src/androidTest` compile, so
+the number reaches the instrumented tests and the unit tests together and there is no second copy to keep in
+step.
 
 A per-test budget makes the failing wait a property of the machine: on a loaded runner the number that runs
 out is whichever wait happened to be slowest, so the test that fails says nothing about the code it covers.
 
 `a339b63` (8 December 2026) introduced the shared budget for that reason and missed four waits in
 `AppShellTest`, which kept their own five seconds. Those four were an oversight of that migration, not a
-judgement about them, and PR 268 brought them onto the budget. The migration is not finished: at the time of
-writing, `AllTransactionsScreenTest`, `TrashScreenTest`, `FormReachabilityTest` and `BudgetsScreenTest` still
-carry their own five seconds and `AccountDetailDeleteTest` carries ten and fifteen, so a failing wait in one of
-those files still reports the machine rather than the test.
+judgement about them. The migration then finished in two steps: PR 268 brought the four `AppShellTest` waits
+onto the budget, and a later change moved the waits still carrying their own numbers in
+`AllTransactionsScreenTest`, `TrashScreenTest`, `FormReachabilityTest`, `BudgetsScreenTest`,
+`AccountDetailDeleteTest`, `SmokeTest` and `MotionLaneTest`, and put the constant in the shared directory so
+both source sets read the same number.
 
 The cost of the gap is recorded: the adopted-ledger sweep timed out on a loaded runner and passed on the same
 head when it was re-run, and a real hang and a busy machine look the same when the number is local.
