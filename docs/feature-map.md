@@ -5,8 +5,8 @@ IN, which is its class in the pack; F-028 is recorded as Done by the change that
 the surface and the tests it names; the change that corrected this map's stale rows re-read F-011,
 F-029 and F-030; the change that records D-075 moves F-106, F-107, F-108 and F-127 to LATER, which
 is their class now; this change re-reads F-029, which moves from Not started to Partial; and the change that corrects two
-rows the map denied, F-026 and F-042, re-reads both against `935f0d5`, moves F-042 to Done and F-026
-to Partial with the limits it still has. The counts below are the counts of the rows in this file.
+rows the map denied, F-026 and F-042, re-reads both against `935f0d5` and keeps both Partial, with the
+surfaces that exist recorded and the limits each still has named on its row. The counts below are the counts of the rows in this file.
 Nothing is inferred from a roadmap, a commit message or an intention.
 
 **Which tree each re-read row was checked against.** The change that corrected the stale rows
@@ -42,7 +42,7 @@ Scope authority: the approved Phase 0 pack v6, `docs/01-feature-inventory.md`, r
 
 Zero Done does not mean zero working code, and it does not mean the app cannot be used. It means no feature has yet met the complete acceptance-criteria standard this map applies. An engine, a persistence layer or a single screen is not a feature until the whole agreed behaviour is there and verified.
 
-Current counts across the 69 rows listed below: **11 Done, 41 Partial, 17 Not started.**
+Current counts across the 69 rows listed below: **10 Done, 42 Partial, 17 Not started.**
 
 ## Keeping this file current
 
@@ -76,7 +76,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-034 | Notes, auto category suggestion, auto icon by name | IN | Not started | No suggestion or icon-scoring code in main | - | Notes exist only as a field where the engine needs one; the suggestion behaviour does not exist. | none stated |
 | F-040 | Category tree, colour, icon, reorder | IN | Partial | AddCategory UseCases.kt:192; CategoryKind; Categories in Model.kt | - | No category screen, no tree editing, no reorder. | none stated |
 | F-041 | Default subcategory seed | IN | Not started | Held by Owner instruction; superseded for 1.0 by D-037, which ships a flat default category set (thirteen expense, four income, Arabic and English names, first run only) in `domain/DefaultCategories.kt`, `domain/SeedDefaultCategories.kt` and `ui/DefaultCategoryNames.kt`, tested by `SeedDefaultCategoriesTest.kt` | `SeedDefaultCategoriesTest.kt`, `BackupTest.kt` | Nested default subcategories are deliberately not built, and D-037 replaces this feature with the flat set rather than extending it. The flat set is not a pack feature, so it has no row of its own here. | none stated |
-| F-042 | Budgets by category, monthly or custom period | IN* | Done | Budgets.kt; the budget screen and its month and roll-over controls, ui/BudgetsScreen.kt:79 and :260 | BudgetsTest.kt; BudgetsScreenTest.kt | Calendar-month periods only, and a budget is set, removed and re-created rather than edited in place, both per D-049 and DR-006. Weekly, fortnightly and user-defined cycles are deferred past 1.0. | none stated |
+| F-042 | Budgets by category, monthly or custom period | IN* | Partial | Budgets.kt; the budget screen and its month and roll-over controls, ui/BudgetsScreen.kt:79 and :260 | BudgetsTest.kt; BudgetsScreenTest.kt | Calendar-month periods only, and a budget is set, removed and re-created rather than edited in place, both per D-049 and DR-006. Weekly, fortnightly and user-defined cycles are deferred past 1.0. One defect keeps the row Partial: "not edited in place" is a property of the screen, not of the store. The screen offers only categories that have no budget (`ui/BudgetsScreen.kt:116`), but `saveBudget` upserts by category (`data/LedgerStore.kt:524`), so a save for a category that already has a budget replaces it. The path is reachable: if a save succeeds and the reload after it fails, the chip for the just-saved category stays on screen and a second save replaces the budget. Fixing it is a code change, not made here. | none stated |
 | F-043 | Roll-over of unused budget | IN* | Partial | Budgets.kt | BudgetsTest.kt | Roll-over behaviour not confirmed as implemented; unverified. | none stated |
 | F-044 | Budget pacing and safe-to-spend daily allowance | IN* | Partial | Budgets.kt; Outlook.kt reserve logic | - | No pacing surface; the daily allowance is not a user-visible number yet. | none stated |
 | F-045 | Budget alerts (notification at thresholds) | IN | Not started | No notification code in main | - | Needs notification channels first (F-128). | F-128 |
