@@ -36,6 +36,21 @@ android {
         // Robolectric needs merged resources (strings, themes) on the unit-test classpath.
         unitTests.isIncludeAndroidResources = true
     }
+    sourceSets {
+        // One wait budget for both test source sets. The constant lives in `src/testShared` and is
+        // compiled into each of them, so the unit tests and the instrumented tests cannot drift to
+        // two numbers. `kotlin.srcDir` is the one that matters: with AGP 9's built-in Kotlin the
+        // Kotlin sources come from the source set's Kotlin directory set, and adding the directory
+        // to `java` alone leaves it out of the Kotlin compilation.
+        getByName("test") {
+            java.srcDir("src/testShared/java")
+            kotlin.srcDir("src/testShared/java")
+        }
+        getByName("androidTest") {
+            java.srcDir("src/testShared/java")
+            kotlin.srcDir("src/testShared/java")
+        }
+    }
 }
 
 dependencies {

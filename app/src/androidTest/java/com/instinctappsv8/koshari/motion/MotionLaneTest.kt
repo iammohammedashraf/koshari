@@ -25,6 +25,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.instinctappsv8.koshari.MainActivity
 import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.ui.UI_WAIT_MILLIS
 import java.io.File
 import java.io.FileOutputStream
 import org.junit.Assert.assertEquals
@@ -212,7 +213,7 @@ class MotionLaneTest {
         }
 
         // Start of the journey: the seeded cash account, at 360dp, animations running.
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(text(R.string.accounts_show_archived)).assertExists()
@@ -287,10 +288,10 @@ class MotionLaneTest {
         rule.onNodeWithText(text(R.string.account_add)).performScrollTo().performClick()
 
         // The form closing is what makes the next assertion mean the row and not the kind chip.
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(text(R.string.add_account_title)).fetchSemanticsNodes().isEmpty()
         }
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()
         }
         shot("03-after-save")
@@ -300,7 +301,7 @@ class MotionLaneTest {
         rule.waitForIdle()
         shot("04-statements")
         rule.onNode(hasText(text(R.string.nav_accounts)) and isSelectable()).performClick()
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()
         }
         // Any row, not exactly one: this asserts the account survived the round trip through the

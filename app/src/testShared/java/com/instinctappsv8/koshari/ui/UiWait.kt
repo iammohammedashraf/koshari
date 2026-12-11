@@ -1,9 +1,10 @@
 package com.instinctappsv8.koshari.ui
 
 /**
- * The single wait budget every Compose UI test in the unit-test source set uses. A change to this
- * number does not reach `app/src/androidTest`, which is a different source set with its own
- * timeouts.
+ * The single wait budget every Compose UI test in this module uses, in both the unit-test source set
+ * and `app/src/androidTest`. The file lives in `app/src/testShared`, which both source sets compile,
+ * so a change to this number reaches the instrumented tests and the unit tests together and there is
+ * no second copy to keep in step.
  *
  * These tests drive real screens against an in-memory store, and most of what they wait for arrives
  * from a coroutine rather than from the frame the assertion runs on. Each test used to carry its own
@@ -16,8 +17,7 @@ package com.instinctappsv8.koshari.ui
  * the condition holds, so a passing run is not slower. A genuine hang now takes this long to fail
  * instead of ten seconds, and it still fails with a `ComposeTimeoutException`. What that exception
  * carries is the timeout: how long it waited. It describes the condition only when the call site
- * passes a `conditionDescription`, and none of these calls pass one, so a timeout here still costs
- * a stack line to identify. Adding a description to each call site is the next step, and it is not
- * in this change.
+ * passes a `conditionDescription`; the waits in `AppShellTest` do, and the rest of the suite does
+ * not yet, so a timeout in those files still costs a stack line to identify.
  */
 const val UI_WAIT_MILLIS: Long = 60_000L

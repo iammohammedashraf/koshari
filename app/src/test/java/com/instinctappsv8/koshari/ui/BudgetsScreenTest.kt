@@ -114,7 +114,7 @@ class BudgetsScreenTest {
         show(store)
 
         val limit = ctx.getString(R.string.budgets_limit, shown(egp("3000")))
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(limit).assertIsDisplayed()
@@ -126,7 +126,7 @@ class BudgetsScreenTest {
 
         rule.onNodeWithText(ctx.getString(R.string.budgets_remove)).performScrollTo().performClick()
 
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodesWithText(limit).assertCountEquals(0)
@@ -139,7 +139,7 @@ class BudgetsScreenTest {
         show(store)
 
         val over = ctx.getString(R.string.budgets_over, shown(egp("200")))
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(over).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(over).assertIsDisplayed()
@@ -153,7 +153,7 @@ class BudgetsScreenTest {
 
         // The form's categories come from the ledger read, so wait for that read to land before
         // touching the form: the title above it is drawn before the load finishes.
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
         }
         // The form offers only categories without a budget: both expense categories are there.
@@ -162,7 +162,7 @@ class BudgetsScreenTest {
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
 
         val limit = ctx.getString(R.string.budgets_limit, shown(egp("2500")))
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(limit).assertIsDisplayed()
@@ -179,20 +179,20 @@ class BudgetsScreenTest {
         show(store)
 
         val december = monthLabel(dec, Locale(language), arabicDigits)
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(december).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(december).assertIsDisplayed()
 
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
         val january = monthLabel(YearMonth.of(2027, 1), Locale(language), arabicDigits)
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(january).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(january).assertIsDisplayed()
 
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).performClick()
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(december).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -205,7 +205,7 @@ class BudgetsScreenTest {
         show(store)
 
         val carried = ctx.getString(R.string.budgets_carried, shown(egp("3000")))
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(carried).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(carried).assertIsDisplayed()
@@ -227,14 +227,14 @@ class BudgetsScreenTest {
         show(flaky)
 
         val limit = ctx.getString(R.string.budgets_limit, shown(egp("3000")))
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
         }
 
         flaky.fail = true
         rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
 
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.budgets_load_failed)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodesWithText(limit).assertCountEquals(0)
@@ -255,7 +255,7 @@ class BudgetsScreenTest {
         show(slow)
 
         val limit = ctx.getString(R.string.budgets_limit, shown(egp("3000")))
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -273,7 +273,7 @@ class BudgetsScreenTest {
         // Released, January's read lands: the budget started in December, so January has it too and
         // its figures appear. What was pending was the figures, not the absence of them.
         release.countDown()
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(limit).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(limit).assertIsDisplayed()
@@ -294,7 +294,7 @@ class BudgetsScreenTest {
         show(slow)
 
         val empty = ctx.getString(R.string.budgets_empty)
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(empty).fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -307,7 +307,7 @@ class BudgetsScreenTest {
         rule.onAllNodesWithText(empty).assertCountEquals(0)
 
         release.countDown()
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(empty).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -325,7 +325,7 @@ class BudgetsScreenTest {
         }
         show(slow)
 
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Food").performScrollTo().performClick()
@@ -365,7 +365,7 @@ class BudgetsScreenTest {
         }
         show(refusing)
 
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Food").performScrollTo().performClick()
@@ -377,7 +377,7 @@ class BudgetsScreenTest {
         // tried again. Revert the refusal handling and the failure message never appears; leave the
         // form disabled after a rejection and the retry below cannot be clicked.
         val failed = ctx.getString(R.string.budgets_action_failed)
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty()
         }
         org.junit.Assert.assertEquals(0, store.loadBudgets().count { it.categoryId == "f" })
@@ -387,7 +387,7 @@ class BudgetsScreenTest {
         // The retry goes through and the budget is stored.
         refuse.set(false)
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             store.loadBudgets().any { it.categoryId == "f" }
         }
         org.junit.Assert.assertEquals(1, store.loadBudgets().count { it.categoryId == "f" })

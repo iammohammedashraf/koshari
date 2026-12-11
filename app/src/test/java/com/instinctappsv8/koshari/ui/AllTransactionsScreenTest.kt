@@ -126,7 +126,7 @@ class AllTransactionsScreenTest {
     }
 
     private fun waitForRows(rows: Int) {
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithTag(AllTransactionsTags.list(rows)).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -250,7 +250,7 @@ class AllTransactionsScreenTest {
         waitForRows(5)
 
         rule.onNodeWithText(ctx.getString(R.string.detail_filter_adjustments)).performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_no_matches)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodesWithText(ctx.getString(R.string.all_transactions_empty)).assertCountEquals(0)
@@ -259,7 +259,7 @@ class AllTransactionsScreenTest {
     @Test
     fun `an empty ledger says it is empty`() {
         show(seeded())
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.all_transactions_empty)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodesWithText(ctx.getString(R.string.detail_no_matches)).assertCountEquals(0)

@@ -147,7 +147,7 @@ class AccountDetailDeleteTest {
             }
         }
         val deleteLabel = ctx.getString(R.string.detail_delete)
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
         }
         // The balance the page draws, before anything is deleted: the 1,000 opening minus the 250
@@ -161,7 +161,7 @@ class AccountDetailDeleteTest {
         rule.onAllNodesWithText(deleteLabel)[0].performClick()
 
         // The event itself is what moves: it leaves the balance and lands in the trash.
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_deleted)).fetchSemanticsNodes().isNotEmpty()
         }
         val trashed = ListTrash(store)()
@@ -170,7 +170,7 @@ class AccountDetailDeleteTest {
         // the test clicked is the row that moved.
         assertEquals(listOf(expenseId), trashed.single().events.map { it.id })
         assertEquals(egp("1000"), balance(store, accountId))
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("1,000", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(
@@ -178,7 +178,7 @@ class AccountDetailDeleteTest {
             rule.onAllNodesWithText("750", substring = true).fetchSemanticsNodes().isEmpty(),
         )
         // And the row it came from no longer offers the action that would only be refused.
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().isEmpty()
         }
         val rowsAfterDelete = drawnRows()
@@ -188,12 +188,12 @@ class AccountDetailDeleteTest {
 
         // Undo goes through the same restore the trash screen uses: the entry is gone and the same
         // expense counts again.
-        rule.waitUntil(timeoutMillis = 10_000) { ListTrash(store)().isEmpty() }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { ListTrash(store)().isEmpty() }
         assertEquals(egp("750"), balance(store, accountId))
         // The page re-read the ledger and the history grew by the restored copy: the undo is not
         // only a change in storage, it is a row on the screen again.
-        rule.waitUntil(timeoutMillis = 15_000) { drawnRows() > rowsAfterDelete }
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { drawnRows() > rowsAfterDelete }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("750", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(
@@ -271,12 +271,12 @@ class AccountDetailDeleteTest {
             }
         }
         val deleteLabel = ctx.getString(R.string.detail_delete)
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
         }
         rule.onAllNodesWithText(deleteLabel)[0].performClick()
 
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_delete_failed)).fetchSemanticsNodes().isNotEmpty()
         }
         // Nothing moved: the balance is what it was, the trash is empty, and the row still offers the
@@ -308,18 +308,18 @@ class AccountDetailDeleteTest {
             }
         }
         val deleteLabel = ctx.getString(R.string.detail_delete)
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(deleteLabel).fetchSemanticsNodes().size == 1
         }
         rule.onAllNodesWithText(deleteLabel)[0].performClick()
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_deleted)).fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(1, ListTrash(store)().size)
 
         rule.onNodeWithText(ctx.getString(R.string.detail_undo)).performClick()
 
-        rule.waitUntil(timeoutMillis = 10_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.detail_restore_failed)).fetchSemanticsNodes().isNotEmpty()
         }
         // The entry is still restorable from the trash screen, and the money is still out of the
