@@ -5,11 +5,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -26,7 +28,11 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,13 +69,21 @@ class EditAccountArchiveReportScreenTest {
     private class FlakyRepo(private val inner: LedgerStore) : LedgerRepository by inner {
         var failReadsAfterWrite = 0
         var failWrites = 0
+        /** Reads that were made to fail, so a test can prove the branch it names was reached. */
+        var readsFailed = 0
 
         override fun load(): Ledger {
             if (failReadsAfterWrite > 0) {
                 failReadsAfterWrite--
+                readsFailed++
                 throw IllegalStateException("the store could not be read")
             }
             return inner.load()
+        }
+
+        override fun setAccountDebitCard(accountId: String, card: DebitCard?) {
+            inner.setAccountDebitCard(accountId, card)
+            failReadsAfterWrite++
         }
 
         override fun setAccountArchived(accountId: String, archived: Boolean) {
@@ -169,10 +183,77 @@ class EditAccountArchiveReportScreenTest {
         // The card is gone from the store, and the screen says nothing about a save it cannot
         // confirm: a card that is absent and a read that failed are different answers.
         rule.waitUntil(UI_WAIT_MILLIS) {
-            store.load().accounts.getValue(accountId).debitCard == null
+            store.load().accounts.getValue(accountId).debitCard == null && repo.readsFailed == 1
         }
         rule.waitForIdle()
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
+        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
+        // The behaviour the test is named for: the fields the removal cleared are empty, not the
+        // seeded Visa and 4242 still sitting there.
+        val fields = rule.onAllNodes(hasSetTextAction())
+        fields.assertCountEquals(2)
+        rule.onNodeWithText("Visa").assertDoesNotExist()
+        rule.onNodeWithText("4242").assertDoesNotExist()
+    }
+
+    /**
+     * The reconciliation compares the stored value with what was SUBMITTED, not with what the field
+     * holds when the catch runs. The fields stay editable while a write is in flight, so a user who
+     * types during the write would otherwise have a write that landed reported as "nothing was
+     * changed", because the stored name no longer matches the field.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
+    fun a_rename_that_landed_is_not_reported_as_unchanged_when_the_field_changed_meanwhile() {
+        val (store, accountId) = storeWithCash()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val slow = object : LedgerRepository by store {
+            var failReadAfterWrite = false
+
+            override fun setAccountName(accountId: String, name: String) {
+                entered.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                store.setAccountName(accountId, name)
+                failReadAfterWrite = true
+            }
+
+            override fun load(): Ledger {
+                if (failReadAfterWrite) {
+                    failReadAfterWrite = false
+                    throw IllegalStateException("the store could not be read")
+                }
+                return store.load()
+            }
+        }
+        val saved = AtomicBoolean(false)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    EditAccountScreen(
+                        repo = slow,
+                        accountId = accountId,
+                        onSaved = { saved.set(true) },
+                        onCancel = {},
+                    )
+                }
+            }
+        }
+        rule.waitUntil(UI_WAIT_MILLIS) {
+            rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onAllNodes(hasSetTextAction())[0].performTextReplacement("Rent")
+        rule.onNodeWithText(ctx.getString(R.string.entry_save)).performScrollTo().performClick()
+        // The write is now in flight, and the user types over the field before it returns.
+        org.junit.Assert.assertTrue(entered.await(10, TimeUnit.SECONDS))
+        rule.onAllNodes(hasSetTextAction())[0].performTextReplacement("Something else")
+        release.countDown()
+
+        // "Rent" is what was submitted and what the store holds, so the write landed and the screen
+        // behaves as the success path does rather than claiming nothing changed.
+        rule.waitUntil(UI_WAIT_MILLIS) { saved.get() }
+        assertEquals("Rent", store.load().accounts.getValue(accountId).name)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
     }
 

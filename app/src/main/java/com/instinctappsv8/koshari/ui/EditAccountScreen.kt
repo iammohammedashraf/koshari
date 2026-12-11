@@ -243,7 +243,7 @@ fun EditAccountScreen(
                                         label = submittedLabel.trim().ifBlank { null },
                                         last4 = submittedLast4.trim().ifBlank { null },
                                     )
-                                    when (EditAccountFlow.reportAfterFailedWrite(stored.debitCard, wanted)) {
+                                    when (EditAccountFlow.reportAfterRead(stored.debitCard, wanted)) {
                                         EditAccountWriteReport.SAVED -> cardSaved = true
                                         EditAccountWriteReport.NOT_SAVED -> storageFailed = true
                                         EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
@@ -287,7 +287,7 @@ fun EditAccountScreen(
                                         // that is gone and a read that failed both look like a null
                                         // label, and they are different answers.
                                         when (
-                                            EditAccountFlow.reportAfterFailedWrite(
+                                            EditAccountFlow.reportAfterRead(
                                                 stored.debitCard,
                                                 null as DebitCard?,
                                             )

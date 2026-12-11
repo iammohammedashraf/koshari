@@ -83,11 +83,18 @@ object EditAccountFlow {
      * too, and [wanted] is what the write asked for. Every path in the edit screen uses this: the
      * exclusion flag, the name, the archive state and the debit card.
      */
-    fun <T> reportAfterFailedWrite(stored: T?, wanted: T): EditAccountWriteReport = when {
-        stored == null -> EditAccountWriteReport.UNCONFIRMED
-        stored == wanted -> EditAccountWriteReport.SAVED
-        else -> EditAccountWriteReport.NOT_SAVED
-    }
+    fun <T> reportAfterFailedWrite(stored: T?, wanted: T): EditAccountWriteReport =
+        if (stored == null) EditAccountWriteReport.UNCONFIRMED else reportAfterRead(stored, wanted)
+
+    /**
+     * The same decision once the account HAS been read.
+     *
+     * Kept separate because a null stored value and a failed read are not the same thing, and one of
+     * the values being compared is legitimately null: removing a debit card asks for a card that is
+     * absent, and an absent card that was read is a saved removal, not an unknown one.
+     */
+    fun <T> reportAfterRead(stored: T, wanted: T): EditAccountWriteReport =
+        if (stored == wanted) EditAccountWriteReport.SAVED else EditAccountWriteReport.NOT_SAVED
 
     /**
      * F-006 (D-047): takes this account's balance out of the totals, or puts it back.
