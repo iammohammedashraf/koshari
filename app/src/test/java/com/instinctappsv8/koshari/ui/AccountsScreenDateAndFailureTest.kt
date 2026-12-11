@@ -5,7 +5,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -15,8 +17,11 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import java.time.Instant
+import java.time.LocalDate
 import java.util.TimeZone
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -107,6 +112,51 @@ class AccountsScreenDateAndFailureTest {
         assertTrue(
             "the empty state is the right thing to show once the read works and there are no accounts",
             rule.onAllNodesWithText(ctx.getString(R.string.accounts_empty)).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    /**
+     * D-080: the form's opening date is the list's Cairo date. At 21:30 UTC on 1 January it is
+     * 22:30 in Cairo and already 2 January in Tokyo, so a form defaulting to the device's date posts
+     * an opening balance the list then reads as zero until the next day.
+     */
+    @Test
+    fun an_account_created_here_is_opened_on_the_cairo_date() {
+        val store = store()
+        render(store)
+
+        rule.onNodeWithText(ctx.getString(R.string.add_account_action)).performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.add_account_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val fields = rule.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("Cash")
+        fields[1].performTextInput("500")
+        rule.waitForIdle()
+        rule.onNodeWithText(ctx.getString(R.string.account_add)).performClick()
+
+        // The form closing is what makes the next wait mean the row rather than the field the name
+        // was typed into.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.add_account_title)).fetchSemanticsNodes().isEmpty()
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("Cash", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val ledger = store.load()
+        val cash = ledger.accounts.values.first { it.name == "Cash" }
+        val opening = ledger.events.single()
+        assertEquals(
+            "the opening event is dated the Cairo day, not the Tokyo one",
+            LocalDate.of(2027, 1, 1),
+            opening.effectiveDate,
+        )
+        assertEquals(Money.ofMajor("500", Currency.EGP), ledger.balanceOf(cash.id))
+        // And the row shows the money, rather than a zero dated tomorrow.
+        assertTrue(
+            "the new account's balance is on the row",
+            rule.onAllNodesWithText("500", substring = true).fetchSemanticsNodes().isNotEmpty(),
         )
     }
 }
