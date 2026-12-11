@@ -6,8 +6,11 @@ the surface and the tests it names; the change that corrected this map's stale r
 F-029 and F-030; the change that records D-075 moves F-106, F-107, F-108 and F-127 to LATER, which
 is their class now; this change re-reads F-029, which moves from Not started to Partial; and the change that corrects two
 rows the map denied, F-026 and F-042, re-reads both against `935f0d5` and keeps both Partial, with the
-surfaces that exist recorded and the limits each still has named on its row; and this change re-reads F-006
-against `82c7b00`, moves it from Not started to Partial, and adds the control that sets the flag it records. The counts below are the counts of the rows in this file.
+surfaces that exist recorded and the limits each still has named on its row; the change that re-read F-006
+against `82c7b00` moves it from Not started to Partial and adds the control that sets the flag it records; and
+this change re-reads F-002 against `6b9eb55`, corrects the link its row denied, and keeps it Partial with the
+gap that is actually open named on it, and re-reads F-006, F-026 and F-042 against the same tree without
+changing any of the three. The counts below are the counts of the rows in this file.
 Nothing is inferred from a roadmap, a commit message or an intention.
 
 **Which tree each re-read row was checked against.** The change that corrected the stale rows
@@ -16,7 +19,10 @@ version of this header named. F-028 was re-read by the change that recorded it D
 tree it merged as, `c7f69bc`. F-060 and F-062 were read during the debts journey A1 recorded below.
 This change re-reads F-029 against its own head, and the change after it re-reads F-030 against
 `a91b4e9` plus its own. The change that corrects F-026 and F-042 read both against `935f0d5`, the
-main it branched from. Every other row is as of `d446d08`.
+main it branched from. This change re-reads F-002, F-006, F-026 and F-042 against `6b9eb55`, the main it
+branched from; F-006's row was written against `82c7b00` and F-026's and F-042's against `935f0d5`, and all
+three were found true again at this tree, so F-002 is the only row this change rewrites. Every other row is
+as of `d446d08`.
 
 **Which rows were read against that tree, and which were not.** Five rows were re-read against the
 pack's own acceptance items: F-011, F-029 and F-030 by the change that corrected the stale rows, and
@@ -26,7 +32,9 @@ the linked section that row said was missing, and it cites two files it adds
 (`domain/LinkedItems.kt` and its test) and the lines of `ui/AccountDetailScreen.kt` it changes;
 those citations resolve in this change's head and not in `de02830`. This change re-reads F-029,
 because it builds the list that row said did not exist, and its citations resolve in this change's
-head as well. The other 63 rows carry the status they were given when the map was first written
+head as well. This change re-reads F-002, F-006, F-026 and F-042, and its citations for all four resolve in
+`6b9eb55`, including `Account.debitCard`, `SetDebitCard` and `DebitCardTest.kt`, which `d446d08` does not
+have. The other 63 rows carry the status they were given when the map was first written
 against `d446d08` and have not been re-read since. Those rows are not claimed current: where one of
 them says a piece of the app does not exist, that is a statement about `d446d08` and not about this
 tree. The counts below are the counts of the rows in this file.
@@ -54,7 +62,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | ID | Feature | Class | Status | Implementation and persistence evidence | Tests | Remaining gap | Dependencies |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | F-001 | Cash, bank, wallet and savings accounts; opening balance; colour; order; archive | IN | Partial | AccountKind CASH/BANK/WALLET/SAVINGS/DEPOSIT, Model.kt:12; Account fields and archived flag, Model.kt:14; AddAccount UseCases.kt:118; RenameAccount UseCases.kt:433; ArchiveAccount UseCases.kt:444; AccountsScreen.kt; AddAccountFlow.kt; the edit half, ui/EditAccountFlow.kt and ui/EditAccountScreen.kt (rename, archive, restore) | AddAccountFlowTest.kt, SeedDefaultAccountTest.kt, EditAccountFlowTest.kt | No colour, no user-defined order. | none stated |
-| F-002 | Debit card linked to a bank account, shares its balance | IN* | Partial | The card on the account, `Account.debitCard` (a label and last four), core-ledger Model.kt:65, refused on anything but a bank account Model.kt:85; `SetDebitCard` UseCases.kt:733; the controls that set and clear it, ui/EditAccountScreen.kt through `EditAccountFlow.setDebitCard` and `removeDebitCard`; the card drawn on the account's own screen, ui/AccountDetailScreen.kt:304 and ui/AccountDetailView.kt:103 | DebitCardTest.kt; UseCasesTest.kt; EditAccountFlowTest.kt; EditAccountArchiveReportScreenTest.kt; AccountDetailViewBuilderTest.kt | The link exists and the account keeps one balance, which is what D-046 and D-077 require: a card is a label on its bank account with no figures of its own, no cycle, no minimum and no limit, and a debit-card purchase posts once to the account. What is missing is every per-card figure. A posting carries an account, not a card, so no purchase can be attributed to the card, the card has no statement of its own, and nothing shows spending by card; D-077 defers that attribution to its own request rather than ruling it here. One gap is recorded with it: a credit limit can be recorded on a bank account today, because `AddAccount` accepts one for any kind offering the field and `Account` validates only its currency and sign (Model.kt:88-92), so the split D-077 describes is enforced for the cycle and the card and not yet for the limit. | none stated |
+| F-002 | Debit card linked to a bank account, shares its balance | IN* | Partial | The card on the account, `Account.debitCard` (a label and last four), core-ledger Model.kt:65, refused on anything but a bank account Model.kt:85; `SetDebitCard` UseCases.kt:733; the controls that set and clear it, ui/EditAccountScreen.kt through `EditAccountFlow.setDebitCard` and `removeDebitCard`; the card drawn on the account's own screen, ui/AccountDetailScreen.kt:304 and ui/AccountDetailView.kt:103 | DebitCardTest.kt; UseCasesTest.kt; EditAccountFlowTest.kt; EditAccountArchiveReportScreenTest.kt; AccountDetailViewBuilderTest.kt | The link exists and the account keeps one balance, which is what D-046 requires and what D-077 records: a card is a label on its bank account with no figures of its own, no cycle, no minimum and no limit, and a debit-card purchase posts once to the account. What is missing is every per-card figure. A posting carries an account, not a card, so no purchase can be attributed to the card, the card has no statement of its own, and nothing shows spending by card; D-077, which sits in pull request 278 and is not on `main` yet, defers that attribution to its own request rather than ruling it here. One gap is recorded with it: a credit limit can be recorded on a bank account today, because `AddAccount` accepts one for any kind offering the field and `Account` validates only its currency and sign (Model.kt:88-92), so the split D-077 describes is enforced for the cycle and the card and not yet for the limit. | none stated |
 | F-003 | Credit cards: limit, statement day, due day, minimum payment, reminders | IN* | Partial | creditLimit/statementDay/dueDay on Account Model.kt:14; SetCardCycle UseCases.kt:551; SetStatementMinimum UseCases.kt:598; GetCardStatement UseCases.kt:617; IssueStatement UseCases.kt:635; CardStatements.kt; CardStatementScreen.kt | - | No card reminder is scheduled yet: the notification channel and the daily reminder exist (F-128), the statement-cycle reminder does not. Minimum-payment UI not present. | none stated |
 | F-004 | Pay-later accounts (Valu, Fawry+) with parent link and grouping | IN | Partial | PAYLATER kind Model.kt:12; AddCardPurchase UseCases.kt:386; Debts.kt | DebtPersistenceTest.kt | Parent link and grouping not confirmed in the Account model; treat as unverified rather than present. | none stated |
 | F-005 | Mobile wallet phone number field | IN | Done | phoneNumber on Account Model.kt:33; migration 10 to 11 Migrations.kt:175; the field on the wallet form, ui/AddAccountScreen.kt:117; the rules, ui/AddAccountFlow.kt:149 | MigrationV11Test.kt, AddAccountFlowTest.kt, AddAccountDraftTest.kt, ConvertersTest.kt | none. A plain text field: trimmed, blank means none, no format imposed, and no other account kind carries one. | none stated |
