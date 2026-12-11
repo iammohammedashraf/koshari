@@ -64,15 +64,22 @@ row.
 
 ## One wait budget for the UI suite
 
-`UiWait.kt` holds the budget every Compose wait in the suite uses, and no test carries its own number. A
-per-test budget makes the failing wait a property of the machine: on a loaded runner the number that runs out
-is whichever wait happened to be slowest, so the test that fails says nothing about the code it covers.
+`UiWait.kt` holds the budget the Compose tests in the unit-test source set use, and the direction is that no
+test in that set carries its own number. `app/src/androidTest` is a separate source set with its own timeouts,
+and this budget does not reach it.
 
-`a339b63` (8 December 2026) converted the suite to one budget for that reason and missed four waits in
-`AppShellTest`, which kept their own five seconds. That was an oversight of the migration, not a judgement
-about those four; PR 268 brought them onto the budget. The cost of the gap is recorded: the adopted-ledger
-sweep timed out on a loaded runner and passed on the same head when re-run, and a real hang and a busy machine
-look the same when the number is local.
+A per-test budget makes the failing wait a property of the machine: on a loaded runner the number that runs
+out is whichever wait happened to be slowest, so the test that fails says nothing about the code it covers.
+
+`a339b63` (8 December 2026) introduced the shared budget for that reason and missed four waits in
+`AppShellTest`, which kept their own five seconds. Those four were an oversight of that migration, not a
+judgement about them, and PR 268 brought them onto the budget. The migration is not finished: at the time of
+writing, `AllTransactionsScreenTest`, `TrashScreenTest`, `FormReachabilityTest` and `BudgetsScreenTest` still
+carry their own five seconds and `AccountDetailDeleteTest` carries ten and fifteen, so a failing wait in one of
+those files still reports the machine rather than the test.
+
+The cost of the gap is recorded: the adopted-ledger sweep timed out on a loaded runner and passed on the same
+head when it was re-run, and a real hang and a busy machine look the same when the number is local.
 
 Two practices follow. Wait on a condition that is a state rather than a duration, and pass
 `conditionDescription` so a timeout names what it waited for instead of costing a stack line to identify.
