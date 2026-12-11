@@ -36,14 +36,14 @@ class BalanceAsOfTest {
 
         val today = LocalDate.of(2026, 12, 15)
         assertEquals(
-            "the cache counts the future-dated expense, which is the gap D-078 records",
             egp("750.00"),
             l.balanceOf(cash.id),
+            "the cache counts the future-dated expense, which is the gap D-078 records",
         )
         assertEquals(
-            "as of today the expense has not happened",
             egp("1000.00"),
             l.balanceAsOf(cash.id, today),
+            "as of today the expense has not happened",
         )
     }
 
