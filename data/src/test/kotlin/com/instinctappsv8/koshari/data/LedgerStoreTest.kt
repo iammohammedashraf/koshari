@@ -408,15 +408,25 @@ class LedgerStoreTest {
         db.close()
     }
 
-    /** DIR-08: a statement is never saved without the amount it was issued with. */
+    /**
+     * DIR-08: a statement is never saved without the amount it was issued with, and an amount of
+     * zero is an amount.
+     *
+     * The card is seeded because a store with no accounts refuses the save for an unknown account,
+     * so the original version of this test passed whether or not a missing amount was refused at
+     * all. With a real card the only reason left to throw is the missing figure.
+     */
     @Test
     fun a_statement_is_never_saved_without_an_amount() {
         val (db, store) = newStore()
         try {
+            val card = Account("acc-card", "Visa", AccountKind.CARD, statementDay = 15, dueDay = 5)
+            store.saveAccounts(listOf(card), emptyMap())
+
             assertFailsWith<IllegalArgumentException> {
                 store.saveIssuedStatement(
                     IssuedStatement(
-                        accountId = "acc-cash",
+                        accountId = card.id,
                         closing = LocalDate.parse("2027-01-15"),
                         statementDay = 15,
                         dueDay = 5,
@@ -426,7 +436,22 @@ class LedgerStoreTest {
                     ),
                 )
             }
-            assertNull(db.issuedStatementDao().find("acc-cash", "2027-01-15"), "nothing may be written")
+            assertNull(db.issuedStatementDao().find(card.id, "2027-01-15"), "nothing may be written")
+
+            // An explicit zero is stored: nothing is owed on this card, and a statement saying so is
+            // a real figure. Without this half the refusal above could be a refusal of zero.
+            store.saveIssuedStatement(
+                IssuedStatement(
+                    accountId = card.id,
+                    closing = LocalDate.parse("2027-01-15"),
+                    statementDay = 15,
+                    dueDay = 5,
+                    dueDate = LocalDate.parse("2027-02-05"),
+                    issuedAtUtcMs = 1L,
+                    owedAtClosing = egp("0.00"),
+                ),
+            )
+            assertEquals(0L, db.issuedStatementDao().find(card.id, "2027-01-15")?.owedAtClosingMinor ?: -1L)
         } finally {
             db.close()
         }

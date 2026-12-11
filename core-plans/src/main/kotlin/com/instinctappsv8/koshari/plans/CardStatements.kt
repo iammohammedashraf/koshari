@@ -58,11 +58,13 @@ data class CardStatement(
  *
  * DIR-08: [owedAtClosing] is the amount owed at the closing day, taken from the ledger at the
  * moment of issue and frozen with the rest of the snapshot. It is the figure the statement
- * claimed when it was issued, so a later payment, refund or correction cannot move it: those
- * change what is still due through the ledger, and [CardStatement.remainingDue] is the stored
- * amount less what has been paid since. A null here means the row was written before the amount
- * was stored (before DIR-08), and only then does the statement fall back to deriving the figure
- * from the ledger; a new statement is never written without it.
+ * claimed when it was issued, so a later payment, refund or correction cannot move it. What is
+ * still due is not measured from this frozen figure: [CardStatement.remainingDue] is the amount
+ * the ledger says was owed at closing less what has been paid since, floored at zero, so a
+ * correction dated on or before closing moves it while [owedAtClosing] stays where it was. A
+ * null here means the row was written before the amount was stored (before DIR-08), and only
+ * then does the statement fall back to deriving the claimed figure from the ledger; a new
+ * statement is never written without it.
  */
 data class IssuedStatement(
     val accountId: String,
