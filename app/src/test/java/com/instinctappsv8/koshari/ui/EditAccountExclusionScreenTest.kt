@@ -3,6 +3,8 @@ package com.instinctappsv8.koshari.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -23,6 +25,8 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +60,7 @@ class EditAccountExclusionScreenTest {
      */
     private class FlakyRepo(private val inner: LedgerStore) : LedgerRepository by inner {
         var failLoadsAfterWrite = 0
+        var failWrites = 0
 
         override fun load(): Ledger {
             if (failLoadsAfterWrite > 0) {
@@ -66,6 +71,10 @@ class EditAccountExclusionScreenTest {
         }
 
         override fun setAccountExcluded(accountId: String, excluded: Boolean) {
+            if (failWrites > 0) {
+                failWrites--
+                throw IllegalStateException("the store refused the write")
+            }
             inner.setAccountExcluded(accountId, excluded)
             failLoadsAfterWrite++
         }
@@ -115,6 +124,61 @@ class EditAccountExclusionScreenTest {
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage))
             .assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed))
+            .assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    fun a_write_that_does_not_commit_says_nothing_changed_and_the_switch_is_still_there_to_try_again() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("500.00"), "o",
+            LocalDate.of(2026, 12, 1), t,
+        )
+        val repo = FlakyRepo(store)
+        repo.failWrites = 1
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    EditAccountScreen(
+                        repo = repo,
+                        accountId = cash.id,
+                        onSaved = {},
+                        onCancel = {},
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodes(isToggleable()).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onAllNodes(isToggleable())[0].performClick()
+
+        // Nothing was stored, the screen could read the store, so "nothing was changed" is true
+        // here and the switch shows the stored flag rather than the one that was asked for.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertFalse(store.load().accounts.getValue(cash.id).excluded)
+        rule.onAllNodes(isToggleable())[0].assertIsOff()
+        rule.onAllNodes(isToggleable())[0].assertIsEnabled()
+        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed))
+            .assertCountEquals(0)
+
+        // The failure released the screen: the same control, tried again, now stores the flag.
+        rule.onAllNodes(isToggleable())[0].performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            runCatching { rule.onAllNodes(isToggleable())[0].assertIsOn() }.isSuccess
+        }
+        assertTrue(store.load().accounts.getValue(cash.id).excluded)
+        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage))
             .assertCountEquals(0)
     }
 }
