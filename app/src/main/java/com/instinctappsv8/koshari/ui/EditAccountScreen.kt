@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,6 +69,9 @@ fun EditAccountScreen(
     var refused by remember { mutableStateOf<List<EditAccountError>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
+    // F-006: a write whose outcome could not be read back says so in its own words, because
+    // "nothing was changed" would be a claim the screen cannot support.
+    var unconfirmed by remember { mutableStateOf(false) }
 
     // Item 25: system Back does what Cancel does, and does nothing while a save is in flight.
     // The handler stays ENABLED and swallows the press instead of being disabled: a disabled
@@ -103,6 +108,10 @@ fun EditAccountScreen(
 
         if (storageFailed) {
             Text(stringResource(R.string.edit_account_err_storage), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (unconfirmed) {
+            Text(stringResource(R.string.edit_account_err_unconfirmed), style = MaterialTheme.typography.bodyMedium)
         }
 
         if (refused.isNotEmpty()) {
@@ -284,6 +293,65 @@ fun EditAccountScreen(
                     stringResource(
                         if (current.archived) R.string.edit_account_restore else R.string.edit_account_archive,
                     ),
+                )
+            }
+
+            // F-006 (D-047): the balance-inclusion flag, here for the same reason archive is: the
+            // engine has had it since the account slice, and until this control there was no way for
+            // a user to set it. It changes which totals count this account's balance and nothing
+            // else, so the note says that rather than leaving the user to guess.
+            Text(
+                stringResource(R.string.edit_account_excluded_note),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.edit_account_excluded_label),
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = current.excluded,
+                    enabled = !busy,
+                    onCheckedChange = { wanted ->
+                        scope.launch {
+                            busy = true
+                            storageFailed = false
+                            unconfirmed = false
+                            try {
+                                val errors = withContext(Dispatchers.IO) {
+                                    EditAccountFlow.setExcluded(repo, accountId, wanted)
+                                }
+                                if (errors.isEmpty()) {
+                                    // The flag is committed on its own, so the screen re-reads what
+                                    // was stored rather than assuming the change it asked for landed.
+                                    account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                } else {
+                                    refused = errors
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // A write that may already have committed: re-read so the switch shows
+                                // what is actually stored, and let the stored flag decide what the
+                                // screen says. A committed write must never be reported as "nothing
+                                // was changed", and a re-read that fails cannot report either way.
+                                val stored = runCatching {
+                                    withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                }.getOrNull()
+                                if (stored != null) account = stored
+                                when (EditAccountFlow.reportAfterFailedWrite(stored?.excluded, wanted)) {
+                                    EditAccountWriteReport.SAVED -> Unit
+                                    EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                    EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                                }
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
                 )
             }
         }

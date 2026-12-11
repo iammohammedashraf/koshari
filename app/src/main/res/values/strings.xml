@@ -259,11 +259,14 @@
     <string name="edit_account_name">Name</string>
     <string name="edit_account_archive_note">Archiving takes the account out of the list and keeps everything recorded on it. Nothing is deleted.</string>
     <string name="edit_account_archived_note">This account is archived. Restoring puts it back in the list with its history.</string>
+    <string name="edit_account_excluded_label">Leave this account out of the totals</string>
+    <string name="edit_account_excluded_note">The balance is not counted in the totals. Nothing else changes: what you spent from this account still counts where you spent it, and its transactions stay in its history.</string>
     <string name="edit_account_archive">Archive this account</string>
     <string name="edit_account_restore">Restore this account</string>
     <string name="edit_account_err_blank">A name is needed.</string>
     <string name="edit_account_err_long">That name is too long.</string>
     <string name="edit_account_err_bound">A debt uses this account to track what is owed, so it cannot be archived until the debt is closed.</string>
+    <string name="edit_account_err_unconfirmed">That could not be confirmed. Open this account again to see what was saved.</string>
     <string name="edit_account_err_storage">That could not be saved. Nothing was changed; try again.</string>
     <string name="edit_account_debit_card_title">Debit card</string>
     <string name="edit_account_debit_card_note">A debit card is a view of this account: one balance and one set of transactions. Removing it leaves the account and everything recorded on it untouched.</string>

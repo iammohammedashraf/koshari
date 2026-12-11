@@ -5,9 +5,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -15,6 +17,7 @@ import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -187,5 +190,144 @@ class EditAccountDebitCardFlowTest {
         assertEquals(cardBeforeRefusals, s.load().accounts.getValue(bank).debitCard)
         assertNull(s.load().accounts.getValue(bank).debitCard?.last4)
         assertNull(s.load().accounts.getValue(bank).debitCard?.label)
+    }
+}
+
+/**
+ * F-006 (D-047): the exclusion half of the edit screen.
+ *
+ * The flag moves one account's balance out of the totals and changes nothing else, which is why the
+ * test asserts the account with only its flag flipped and the event count unchanged. Until this
+ * control existed the engine honoured a flag no screen could set, so the test drives the flag the
+ * way the screen does rather than through the repository directly.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class EditAccountExclusionFlowTest {
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private val t = Instant.parse("2027-01-01T08:00:00Z")
+
+    private fun store(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val s = LedgerStore(db)
+        s.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        return s
+    }
+
+    @Test
+    fun the_flag_takes_the_balance_out_of_the_totals_and_changes_nothing_else() {
+        val s = store()
+        val cash = AddAccount(s)("Cash", AccountKind.CASH, egp("500"), "o", LocalDate.of(2026, 12, 1), t).id
+        AddAccount(s)("Bank", AccountKind.BANK, egp("1500"), "o", LocalDate.of(2026, 12, 1), t)
+
+        val before = s.load()
+        assertEquals(egp("2000"), before.netWorth())
+        assertEquals(egp("2000"), before.liquidCash())
+
+        assertEquals(emptyList<EditAccountError>(), EditAccountFlow.setExcluded(s, cash, true))
+
+        val after = s.load()
+        // One column moved: the account is otherwise the same account, and no event was posted,
+        // reversed or rewritten to make the balance stop counting.
+        assertEquals(before.accounts.getValue(cash).copy(excluded = true), after.accounts.getValue(cash))
+        assertEquals(before.events.map { it.id }, after.events.map { it.id })
+        assertEquals(egp("1500"), after.netWorth())
+        assertEquals(egp("1500"), after.liquidCash())
+        // The account row is the one place today that says the balance is out of the totals.
+        assertTrue(AccountsViewBuilder.build(after).assets.first { it.id == cash }.excluded)
+
+        assertEquals(emptyList<EditAccountError>(), EditAccountFlow.setExcluded(s, cash, false))
+        assertEquals(egp("2000"), s.load().netWorth())
+        assertFalse(AccountsViewBuilder.build(s.load()).assets.first { it.id == cash }.excluded)
+    }
+}
+
+/**
+ * F-006 (D-047): the failure paths behind the exclusion control.
+ *
+ * A write and a read fail differently. The screen cannot tell them apart from the catch, so it asks
+ * the store what is actually there and reports what it finds: a committed write is never reported
+ * as "nothing was changed", and an unreadable store is not reported as a failure to save either.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class EditAccountExclusionFailureTest {
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private val t = Instant.parse("2027-01-01T08:00:00Z")
+
+    private fun store(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val s = LedgerStore(db)
+        s.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        return s
+    }
+
+    /** The store, with a write or a read made to fail the way a device can make it fail. */
+    private class FlakyRepo(private val inner: LedgerStore) : LedgerRepository by inner {
+        var failWrite = false
+        var failNextRead = false
+
+        override fun load(): Ledger {
+            if (failNextRead) {
+                failNextRead = false
+                throw IllegalStateException("the store could not be read")
+            }
+            return inner.load()
+        }
+
+        override fun setAccountExcluded(accountId: String, excluded: Boolean) {
+            if (failWrite) throw IllegalStateException("the store refused the write")
+            inner.setAccountExcluded(accountId, excluded)
+        }
+    }
+
+    @Test
+    fun a_write_that_throws_leaves_the_flag_alone_and_the_screen_says_nothing_changed() {
+        val s = store()
+        val id = AddAccount(s)("Cash", AccountKind.CASH, egp("500"), "o", LocalDate.of(2026, 12, 1), t).id
+        val repo = FlakyRepo(s)
+        repo.failWrite = true
+
+        assertThrows(IllegalStateException::class.java) { EditAccountFlow.setExcluded(repo, id, true) }
+
+        // The write did not land, the re-read can still see the truth, so the honest report is that
+        // the flag did not change rather than that it is unknown.
+        val stored = repo.load().accounts.getValue(id).excluded
+        assertFalse(stored)
+        assertEquals(EditAccountWriteReport.NOT_SAVED, EditAccountFlow.reportAfterFailedWrite(stored, true))
+    }
+
+    @Test
+    fun a_write_that_commits_is_not_reported_as_nothing_changed_when_the_read_after_it_fails() {
+        val s = store()
+        val id = AddAccount(s)("Cash", AccountKind.CASH, egp("500"), "o", LocalDate.of(2026, 12, 1), t).id
+        val repo = FlakyRepo(s)
+
+        // The write commits; the read the screen does next is the one that fails.
+        EditAccountFlow.setExcluded(repo, id, true)
+        repo.failNextRead = true
+        assertThrows(IllegalStateException::class.java) { repo.load() }
+
+        val stored = repo.load().accounts.getValue(id).excluded
+        assertTrue(stored)
+        // The flag is set and the store is readable again: the screen reports nothing, because
+        // telling the user nothing changed would be false about a write that committed.
+        assertEquals(EditAccountWriteReport.SAVED, EditAccountFlow.reportAfterFailedWrite(stored, true))
+    }
+
+    @Test
+    fun a_write_whose_outcome_cannot_be_read_back_is_reported_as_unconfirmed_not_as_unchanged() {
+        assertEquals(
+            EditAccountWriteReport.UNCONFIRMED,
+            EditAccountFlow.reportAfterFailedWrite(null, true),
+        )
     }
 }

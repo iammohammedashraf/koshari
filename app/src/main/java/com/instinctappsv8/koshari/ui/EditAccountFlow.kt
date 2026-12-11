@@ -3,8 +3,16 @@ package com.instinctappsv8.koshari.ui
 import com.instinctappsv8.koshari.domain.ArchiveAccount
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.RenameAccount
+import com.instinctappsv8.koshari.domain.SetAccountExcluded
 import com.instinctappsv8.koshari.domain.SetDebitCard
 import com.instinctappsv8.koshari.ledger.DebitCard
+
+/** What the screen can say after a write threw: the flag is stored, it is not, or it is unknown. */
+enum class EditAccountWriteReport {
+    SAVED,
+    NOT_SAVED,
+    UNCONFIRMED,
+}
 
 /** Why an account change was not saved, as something the screen can say in either language. */
 enum class EditAccountError {
@@ -61,6 +69,36 @@ object EditAccountFlow {
         } catch (e: IllegalArgumentException) {
             listOf(EditAccountError.BOUND_TO_DEBT)
         }
+
+    /**
+     * F-006 (D-047): what the screen can honestly say after a write threw and the re-read was tried.
+     *
+     * The write and the read are two different failures. A write that committed and a read that
+     * failed look identical from the catch, so the screen asks the store instead of guessing: when
+     * the read works, the stored flag is the answer, and the banner follows it. Reporting "nothing
+     * was changed" after a write that did change the flag is the one outcome that must not happen,
+     * because it tells the user their money rule was not applied when it was.
+     *
+     * [storedExcluded] is the flag as stored, or null when the re-read failed too.
+     */
+    fun reportAfterFailedWrite(storedExcluded: Boolean?, wanted: Boolean): EditAccountWriteReport = when {
+        storedExcluded == null -> EditAccountWriteReport.UNCONFIRMED
+        storedExcluded == wanted -> EditAccountWriteReport.SAVED
+        else -> EditAccountWriteReport.NOT_SAVED
+    }
+
+    /**
+     * F-006 (D-047): takes this account's balance out of the totals, or puts it back.
+     *
+     * The flag is a balance-inclusion rule and nothing else. It changes no posted event, no posting
+     * rule and no rebuildable balance, and spending from the account still counts in the category it
+     * was spent in, which is why there is no refusal case here the way there is for archive: D-047
+     * puts no account kind and no account state outside the flag.
+     */
+    fun setExcluded(repo: LedgerRepository, accountId: String, excluded: Boolean): List<EditAccountError> {
+        SetAccountExcluded(repo)(accountId, excluded)
+        return emptyList()
+    }
 
     /** A card label is read on one line beside the account, so it is bounded like the name. */
     const val CARD_LABEL_MAX_LENGTH = 40
