@@ -4,9 +4,9 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /**
  * D-078: the balance a screen shows "as of today" must not count what has not happened yet.
@@ -63,7 +63,7 @@ class BalanceAsOfTest {
     @Test
     fun `an unknown account is a programming error, as it is for the cached balance`() {
         val l = Ledger(listOf(cash).associateBy { it.id }, listOf(opening, food).associateBy { it.id })
-        assertThrows(IllegalArgumentException::class.java) {
+        assertFailsWith<IllegalArgumentException> {
             l.balanceAsOf("acc-nope", LocalDate.of(2026, 12, 15))
         }
     }
