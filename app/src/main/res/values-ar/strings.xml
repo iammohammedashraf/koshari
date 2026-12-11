@@ -44,6 +44,7 @@
     <string name="accounts_assets">أموالك</string>
     <string name="accounts_liabilities">ما عليك</string>
     <string name="accounts_empty">لا توجد حسابات بعد.</string>
+    <string name="accounts_read_failed">تعذّر قراءة بعض الأرصدة. لم يتغيّر شيء.</string>
     <string name="accounts_show_archived">إظهار المؤرشفة</string>
     <string name="accounts_archived_tag">مؤرشف</string>
     <string name="accounts_excluded_tag">خارج الإجماليات</string>

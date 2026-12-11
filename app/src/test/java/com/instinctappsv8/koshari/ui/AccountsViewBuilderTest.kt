@@ -117,11 +117,15 @@ class AccountsViewBuilderTest {
         assertEquals(egp("-2000"), ledger.balanceOf(card.id))
         assertTrue("the cache and its rebuild still agree", ledger.integrityCheck().isEmpty())
 
-        val today = AccountsViewBuilder.build(ledger, today = LocalDate.of(2027, 2, 1)).liabilities.single()
-        assertEquals("the row shows what is owed today, not what will be owed", egp("3000"), today.amount)
+        val today = AccountsViewBuilder.build(ledger, today = LocalDate.of(2027, 2, 1))
+        assertEquals("the row shows what is owed today, not what will be owed", egp("3000"), today.liabilities.single().amount)
+        // The other side of the same payment: the bank it comes out of. Without this the asset read
+        // could go back to the all-event balance and every assertion here would still pass.
+        assertEquals("the money is still in the bank today", egp("10000"), today.assets.single { it.id == bank.id }.amount)
 
-        val onItsDate = AccountsViewBuilder.build(ledger, today = LocalDate.of(2027, 3, 1)).liabilities.single()
-        assertEquals("from its effective date the payment counts", egp("2000"), onItsDate.amount)
+        val onItsDate = AccountsViewBuilder.build(ledger, today = LocalDate.of(2027, 3, 1))
+        assertEquals("from its effective date the payment counts", egp("2000"), onItsDate.liabilities.single().amount)
+        assertEquals("and it has left the bank", egp("9000"), onItsDate.assets.single { it.id == bank.id }.amount)
     }
 
     @Test
