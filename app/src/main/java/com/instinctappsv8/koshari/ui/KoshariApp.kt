@@ -44,19 +44,26 @@ import kotlinx.coroutines.withContext
  * is recorded instead of the launch path looking the same whether the sweep ran or not. The default
  * is a no-op so a caller that has nowhere to report can still use it.
  */
+/**
+ * The sweep itself, so the two things it does with a failure can be told apart by a test: an
+ * ordinary failure is reported to [onFailure] and the sweep stops there, while a cancellation is
+ * rethrown, because the screen or the store going away is the composition ending and not a failed
+ * sweep. Inside the composable the difference is invisible to a caller, since a cancelled effect
+ * ends either way; here it is an exception that either comes out or does not.
+ */
+internal suspend fun sweepExpiredTrash(repo: LedgerRepository, onFailure: (Throwable) -> Unit) {
+    try {
+        withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failed: Throwable) {
+        onFailure(failed)
+    }
+}
+
 @Composable
 fun PurgeExpiredTrashOnLaunch(repo: LedgerRepository, onFailure: (Throwable) -> Unit = {}) {
-    LaunchedEffect(repo) {
-        try {
-            withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) }
-        } catch (cancelled: CancellationException) {
-            // The sweep was cancelled because the screen or the store went away; that is the
-            // composition ending, not a failed sweep, and it must not be reported as one.
-            throw cancelled
-        } catch (failed: Throwable) {
-            onFailure(failed)
-        }
-    }
+    LaunchedEffect(repo) { sweepExpiredTrash(repo, onFailure) }
 }
 
 /**

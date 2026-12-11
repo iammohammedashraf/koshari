@@ -36,6 +36,7 @@ import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -295,6 +296,31 @@ class AppShellTest {
 
         // The cancellation was not turned into a report, and it did not take the composition down.
         assertNull(reported.get())
+    }
+
+    /**
+     * D-048: a cancelled sweep propagates out of the sweep itself.
+     *
+     * The composable cannot show this: a cancelled effect ends whether the exception is rethrown or
+     * swallowed, so asserting on the caller alone would pass with the rethrow deleted. Calling the
+     * sweep directly makes the difference observable, and it is the difference that matters, because
+     * a swallowed cancellation is a coroutine that carries on after it was told to stop.
+     */
+    @Test
+    fun a_cancelled_sweep_propagates_instead_of_being_swallowed() = runBlocking {
+        val store = repo()
+        val cancelling = object : LedgerRepository by store {
+            override fun loadTrash(): List<TrashEntry> = throw CancellationException("the composition went away")
+        }
+        val reported = AtomicReference<Throwable?>(null)
+
+        val outcome = runCatching { sweepExpiredTrash(cancelling) { reported.set(it) } }
+
+        assertTrue(
+            "the cancellation must come out of the sweep, not be absorbed by it",
+            outcome.exceptionOrNull() is CancellationException,
+        )
+        assertNull("a cancellation is not a failure to report", reported.get())
     }
 
     /**
