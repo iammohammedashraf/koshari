@@ -232,40 +232,6 @@ class AccountDetailViewBuilderTest {
         assertEquals("spending that also answers the search", listOf(egp("-100.00")), narrowed.rows.map { it.amount })
         assertEquals("the income row answers the search but not the filter", 3, narrowed.periodRowCount)
     }
-}
-
-/**
- * F-002 (D-046): the page carries the card of the account it is showing, and an account with no card
- * carries none. The card is drawn beside the account, so the view has to hold it; nothing here reads
- * it as a balance.
- */
-class AccountDetailDebitCardViewTest {
-
-    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
-    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
-    private val bank = Account("acc-bank", "Bank", AccountKind.BANK)
-    private val today = LocalDate.of(2026, 12, 15)
-    private var tick = 0L
-    private fun t(): Instant = Instant.parse("2026-12-01T10:00:00Z").plusSeconds(++tick * 60)
-    private fun egp(m: String): Money = Money.ofMajor(m, Currency.EGP)
-
-    @Test
-    fun `the page carries the card of the account and nothing for an account without one`() {
-        val withCard = bank.copy(debitCard = DebitCard("Salary card", "4242"))
-        val l = Ledger(
-            listOf(cash, withCard).associateBy { it.id },
-            listOf(opening).associateBy { it.id },
-        )
-        l.postOpeningBalance(bank.id, egp("1000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
-
-        val view = AccountDetailViewBuilder.build(l, bank.id, HistoryPeriod.ALL, today)
-
-        assertEquals("Salary card", view.debitCard?.label)
-        assertEquals("4242", view.debitCard?.last4)
-        assertEquals("the card adds no balance of its own", egp("1000.00"), view.closingBalance)
-        assertNull(AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.ALL, today).debitCard)
-    }
-
     /**
      * D-078: available credit on a card is the limit plus its balance as of today, floored at zero
      * and capped at the limit, and a payment dated in the future does not raise it before its date.
@@ -326,4 +292,39 @@ class AccountDetailDebitCardViewTest {
         val cashView = AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.ALL, today)
         assertNull("a cash account has no credit limit and no available credit", cashView.availableCredit)
     }
+
+}
+
+/**
+ * F-002 (D-046): the page carries the card of the account it is showing, and an account with no card
+ * carries none. The card is drawn beside the account, so the view has to hold it; nothing here reads
+ * it as a balance.
+ */
+class AccountDetailDebitCardViewTest {
+
+    private val opening = Category("cat-open", "Opening balance", CategoryKind.OPENING_BALANCE)
+    private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+    private val bank = Account("acc-bank", "Bank", AccountKind.BANK)
+    private val today = LocalDate.of(2026, 12, 15)
+    private var tick = 0L
+    private fun t(): Instant = Instant.parse("2026-12-01T10:00:00Z").plusSeconds(++tick * 60)
+    private fun egp(m: String): Money = Money.ofMajor(m, Currency.EGP)
+
+    @Test
+    fun `the page carries the card of the account and nothing for an account without one`() {
+        val withCard = bank.copy(debitCard = DebitCard("Salary card", "4242"))
+        val l = Ledger(
+            listOf(cash, withCard).associateBy { it.id },
+            listOf(opening).associateBy { it.id },
+        )
+        l.postOpeningBalance(bank.id, egp("1000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
+
+        val view = AccountDetailViewBuilder.build(l, bank.id, HistoryPeriod.ALL, today)
+
+        assertEquals("Salary card", view.debitCard?.label)
+        assertEquals("4242", view.debitCard?.last4)
+        assertEquals("the card adds no balance of its own", egp("1000.00"), view.closingBalance)
+        assertNull(AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.ALL, today).debitCard)
+    }
+
 }

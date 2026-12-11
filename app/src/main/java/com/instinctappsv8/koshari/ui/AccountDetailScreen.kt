@@ -44,8 +44,6 @@ import com.instinctappsv8.koshari.domain.DeleteTransaction
 import com.instinctappsv8.koshari.domain.GetCardStatement
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.RestoreTrashEntry
-import com.instinctappsv8.koshari.ledger.AccountKind
-import com.instinctappsv8.koshari.plans.CardCycle
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.domain.LinkedItem
 import com.instinctappsv8.koshari.domain.ListLinkedItems
@@ -139,7 +137,18 @@ fun AccountDetailScreen(
     // Keyed on the trash version too: AccountDetailState only reloads when the account or the
     // refresh key changes, so a delete that bumped the version would otherwise re-read the same
     // cached ledger and keep drawing the row it just deleted.
-    val state = remember(repo, refreshKey, trashVersion) { AccountDetailState { repo.load() } }
+    // D-078: the statement figure is read from the latest statement actually issued, never from a
+    // calculated one for a cycle that has not been issued, and only when the ledger is re-read.
+    val state = remember(repo, refreshKey, trashVersion) {
+        AccountDetailState(
+            load = { repo.load() },
+            statementDue = { id, today ->
+                repo.latestIssuedStatement(id)?.let { issued ->
+                    GetCardStatement(repo)(id, issued.closing, today).remainingDue
+                }
+            },
+        )
+    }
 
     // Both reads answer into one snapshot, published together. The list is built once, from what
     // the page holds, instead of having its items changed under a measure pass that is already
@@ -165,25 +174,9 @@ fun AccountDetailScreen(
         val read = withContext(Dispatchers.IO) {
             runCatching {
                 // D-078: available credit is read as of today from the events that are effective by
-                // then, and the latest issued statement's remaining due is read beside it. Both are
-                // reads: nothing here changes what the ledger holds or how it balances.
-                val today = LocalDate.now()
-                val card = repo.load().accounts[accountId]
-                val statementDue = if (
-                    card != null && card.kind == AccountKind.CARD &&
-                    card.statementDay != null && card.creditLimit != null
-                ) {
-                    runCatching {
-                        GetCardStatement(repo)(
-                            accountId,
-                            CardCycle.closingBefore(today, card.statementDay),
-                            today,
-                        ).remainingDue
-                    }.getOrNull()
-                } else {
-                    null
-                }
-                state.apply(accountId, refreshKey, choice, filter, query, today, statementDue)
+                // then. "Today" is the app's Cairo date, the same one the reversal below is dated
+                // with, so a delete and the figure that follows it cannot land on different days.
+                state.apply(accountId, refreshKey, choice, filter, query, localDate(Instant.now()))
             }
         }
         // Caught here rather than left to escape: a storage failure on this read must not take the

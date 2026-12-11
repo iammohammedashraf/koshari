@@ -10,11 +10,21 @@ import java.time.LocalDate
  * This sits outside the composable so the loading rule can be tested without a device: a screen
  * that re-read the ledger on every keystroke looks exactly like one that does not.
  */
-class AccountDetailState(private val load: () -> Ledger) {
+class AccountDetailState(
+    private val load: () -> Ledger,
+    /**
+     * D-078: the latest issued statement's remaining due for this account, or null when none has
+     * been issued. Supplied rather than computed here because the issued record and the entered
+     * minimum live in the store. Called only when the ledger is re-read, so a search keystroke or a
+     * period change costs nothing: it reuses the snapshot and this figure with it.
+     */
+    private val statementDue: (String, LocalDate) -> Money? = { _, _ -> null },
+) {
 
     private var snapshot: Ledger? = null
     private var loadedAccountId: String? = null
     private var loadedRefreshKey: Int? = null
+    private var loadedStatementDue: Money? = null
 
     /** The view for the last parameters asked for, or null when the account is not in the ledger. */
     var view: AccountDetailView? = null
@@ -45,7 +55,6 @@ class AccountDetailState(private val load: () -> Ledger) {
         filter: RowFilter,
         query: String,
         today: LocalDate,
-        statementRemainingDue: Money? = null,
     ): AccountDetailView? {
         val stale = snapshot == null || accountId != loadedAccountId || refreshKey != loadedRefreshKey
         val ledger = if (stale) {
@@ -54,13 +63,14 @@ class AccountDetailState(private val load: () -> Ledger) {
                 loadedAccountId = accountId
                 loadedRefreshKey = refreshKey
                 loads += 1
+                loadedStatementDue = runCatching { statementDue(accountId, today) }.getOrNull()
             }
         } else {
             snapshot
         }
         // Returned as well as kept: the caller publishes the view it asked for, not whatever the
         // shared state holds by the time it looks.
-        val narrowed = narrow(ledger, accountId, choice, filter, query, today, statementRemainingDue)
+        val narrowed = narrow(ledger, accountId, choice, filter, query, today, loadedStatementDue)
         view = narrowed
         return narrowed
     }

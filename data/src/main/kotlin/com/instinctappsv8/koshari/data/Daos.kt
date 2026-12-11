@@ -290,6 +290,10 @@ interface IssuedStatementDao {
     @Query("SELECT * FROM issued_statement WHERE account_id = :accountId AND closing_date = :closingDate")
     fun find(accountId: String, closingDate: String): IssuedStatementEntity?
 
+    /** D-078: the latest statement issued for one account, which is the one a screen may quote. */
+    @Query("SELECT * FROM issued_statement WHERE account_id = :accountId ORDER BY closing_date DESC LIMIT 1")
+    fun latestFor(accountId: String): IssuedStatementEntity?
+
     @Query("SELECT * FROM issued_statement ORDER BY account_id, closing_date")
     fun all(): List<IssuedStatementEntity>
 

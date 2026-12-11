@@ -5,15 +5,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.AddTransfer
+import com.instinctappsv8.koshari.domain.IssueStatement
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -50,6 +55,8 @@ class AvailableCreditScreenshotTest {
     @get:Rule
     val rule = createComposeRule()
 
+    private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
     private val t = Instant.parse("2027-01-01T08:00:00Z")
     private val day = LocalDate.of(2026, 12, 1)
@@ -75,8 +82,11 @@ class AvailableCreditScreenshotTest {
             "Visa", AccountKind.CARD, egp("0"), "o", day, t,
             creditLimit = limit?.let { egp(it) }, statementDay = 25, dueDay = 10,
         )
-        AddExpense(s)(card.id, "f", egp(owed), LocalDate.of(2026, 12, 5), t)
-        paid?.let { AddTransfer(s)(cash.id, card.id, egp(it), LocalDate.of(2026, 12, 10), t) }
+        AddExpense(s)(card.id, "f", egp(owed), LocalDate.of(2026, 11, 10), t)
+        paid?.let { AddTransfer(s)(cash.id, card.id, egp(it), LocalDate.of(2026, 11, 20), t) }
+        // A statement that has actually been issued: the row quotes the latest issued one and never a
+        // calculated figure for a cycle nobody issued.
+        IssueStatement(s)(card.id, LocalDate.of(2026, 11, 25), LocalDate.of(2026, 11, 26), t.toEpochMilli())
         return s to card.id
     }
 
@@ -99,21 +109,34 @@ class AvailableCreditScreenshotTest {
         check(out.length() > 0) { "screenshot $name was not written" }
     }
 
+    /** The two rows and the information line, asserted before the picture is taken. */
+    private fun assertRows() {
+        rule.onNodeWithText(ctx.getString(R.string.detail_available_credit)).assertExists()
+        rule.onNodeWithText(ctx.getString(R.string.detail_statement_due)).assertExists()
+        rule.onNodeWithText(ctx.getString(R.string.detail_available_credit_note), substring = true)
+            .assertExists()
+    }
+
     private fun owed(name: String) {
         val (repo, cardId) = card(limit = "10000", owed = "3000")
         show(repo, cardId, "Visa")
+        assertRows()
         capture(name)
     }
 
     private fun inCredit(name: String) {
         val (repo, cardId) = card(limit = "10000", owed = "3000", paid = "3500")
         show(repo, cardId, "Visa")
+        assertRows()
         capture(name)
     }
 
     private fun noLimit(name: String) {
         val (repo, cardId) = card(limit = null, owed = "3000")
         show(repo, cardId, "Visa")
+        // Neither row may appear on a card that carries no limit.
+        rule.onNodeWithText(ctx.getString(R.string.detail_available_credit)).assertDoesNotExist()
+        rule.onNodeWithText(ctx.getString(R.string.detail_statement_due)).assertDoesNotExist()
         capture(name)
     }
 
