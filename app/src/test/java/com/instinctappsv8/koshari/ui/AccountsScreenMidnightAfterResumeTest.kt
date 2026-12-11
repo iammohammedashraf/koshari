@@ -6,7 +6,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -23,7 +27,9 @@ import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,5 +103,74 @@ class AccountsScreenMidnightAfterResumeTest {
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText("2,000", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /**
+     * D-080: a form opened before Cairo midnight and submitted after it posts on the new day. The
+     * form takes its date from the list, so a form that kept the date it was opened with would post
+     * an opening balance dated yesterday, and posted events cannot be edited.
+     */
+    @Test
+    fun a_form_opened_before_midnight_posts_on_the_day_it_is_submitted() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+
+        // 23:59 in Cairo on 28 February.
+        var clock = Instant.parse("2027-02-28T21:59:00Z")
+        val waits = AtomicInteger(0)
+        val crossMidnight = CompletableDeferred<Unit>()
+
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    AccountsScreen(
+                        repo = store,
+                        now = { clock },
+                        waitForNextDay = { millis ->
+                            when (waits.getAndIncrement()) {
+                                // The first wait is the minute to midnight, and it is held open so
+                                // the form can be opened before the day turns.
+                                0 -> {
+                                    crossMidnight.await()
+                                    clock = clock.plusMillis(millis)
+                                }
+                                else -> awaitCancellation()
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(rule.activity.getString(com.instinctappsv8.koshari.R.string.add_account_action))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onNodeWithText(rule.activity.getString(com.instinctappsv8.koshari.R.string.add_account_action)).performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(rule.activity.getString(com.instinctappsv8.koshari.R.string.add_account_title))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val fields = rule.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("Cash")
+        fields[1].performTextInput("500")
+        rule.waitForIdle()
+
+        // Midnight passes with the form open, and only then is it submitted.
+        crossMidnight.complete(Unit)
+        rule.waitForIdle()
+        rule.onNodeWithText(rule.activity.getString(com.instinctappsv8.koshari.R.string.account_add)).performClick()
+
+        rule.waitUntil(timeoutMillis = 10_000) {
+            store.load().accounts.values.any { it.name == "Cash" }
+        }
+        assertEquals(
+            "the opening event is dated the day it was submitted, not the day the form opened",
+            LocalDate.of(2027, 3, 1),
+            store.load().events.single().effectiveDate,
+        )
     }
 }
