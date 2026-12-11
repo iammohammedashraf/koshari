@@ -35,12 +35,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class EditAccountFlowTest {
+    // D-080: the fixtures post in December 2026 and January 2027, so a fixed later date keeps
+    // every existing assertion about the all-event balance true while the read is as-of.
+    private val AS_OF = LocalDate.parse("2027-02-01")
+
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
     private val t = Instant.parse("2027-01-01T08:00:00Z")
 
     private fun store(): LedgerStore {
+
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
         ).allowMainThreadQueries().build()
@@ -107,16 +112,16 @@ class EditAccountFlowTest {
 
         // Gone from the working list, still there when archived accounts are asked for, and its
         // balance and history are untouched: archive hides an account, it does not close it.
-        val shown = AccountsViewBuilder.build(s.load())
+        val shown = AccountsViewBuilder.build(s.load(), today = AS_OF)
         assertFalse(shown.assets.any { it.id == id } || shown.liabilities.any { it.id == id })
-        val withArchived = AccountsViewBuilder.build(s.load(), includeArchived = true)
+        val withArchived = AccountsViewBuilder.build(s.load(), includeArchived = true, today = AS_OF)
         assertTrue(withArchived.liabilities.any { it.id == id })
         assertEquals(egp("500"), s.load().balanceOf(cash))
         assertEquals("Visa", s.load().accounts.getValue(id).name)
 
         assertEquals(emptyList<EditAccountError>(), EditAccountFlow.setArchived(s, id, false))
         assertFalse(s.load().accounts.getValue(id).archived)
-        assertTrue(AccountsViewBuilder.build(s.load()).liabilities.any { it.id == id })
+        assertTrue(AccountsViewBuilder.build(s.load(), today = AS_OF).liabilities.any { it.id == id })
     }
 }
 
@@ -204,6 +209,10 @@ class EditAccountDebitCardFlowTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class EditAccountExclusionFlowTest {
+    // D-080: the fixtures post in December 2026 and January 2027, so a fixed later date keeps
+    // every existing assertion about the all-event balance true while the read is as-of.
+    private val AS_OF = LocalDate.parse("2027-02-01")
+
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
@@ -238,11 +247,11 @@ class EditAccountExclusionFlowTest {
         assertEquals(egp("1500"), after.netWorth())
         assertEquals(egp("1500"), after.liquidCash())
         // The account row is the one place today that says the balance is out of the totals.
-        assertTrue(AccountsViewBuilder.build(after).assets.first { it.id == cash }.excluded)
+        assertTrue(AccountsViewBuilder.build(after, today = AS_OF).assets.first { it.id == cash }.excluded)
 
         assertEquals(emptyList<EditAccountError>(), EditAccountFlow.setExcluded(s, cash, false))
         assertEquals(egp("2000"), s.load().netWorth())
-        assertFalse(AccountsViewBuilder.build(s.load()).assets.first { it.id == cash }.excluded)
+        assertFalse(AccountsViewBuilder.build(s.load(), today = AS_OF).assets.first { it.id == cash }.excluded)
     }
 }
 

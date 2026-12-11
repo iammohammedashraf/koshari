@@ -30,8 +30,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -67,7 +69,13 @@ fun AccountsScreen(
     // without the user having to leave the tab and come back.
     LaunchedEffect(showArchived, reloads, refreshKey) {
         view = withContext(Dispatchers.IO) {
-            AccountsViewBuilder.build(repo.load(), includeArchived = showArchived)
+            // D-080: the rows read as of today, and "today" is the app's Cairo date rather than the
+            // device's, the same date the statement and available-credit reads use.
+            AccountsViewBuilder.build(
+                repo.load(),
+                includeArchived = showArchived,
+                today = localDate(Instant.now()),
+            )
         }
     }
 

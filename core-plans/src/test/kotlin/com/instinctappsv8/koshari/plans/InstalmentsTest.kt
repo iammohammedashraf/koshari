@@ -31,6 +31,34 @@ class InstalmentsTest {
     )
     private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
     private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
+
+    /**
+     * D-080: the account-wide liability is what is owed today, not what will be owed after a payment
+     * dated later.
+     */
+    @Test
+    fun `account liability reads as of today and ignores a payment dated later`() {
+        val plan = phonePlan()
+        val owed = ledger.accountLiability(plan.paylaterAccountId, LocalDate.of(2026, 1, 15))
+        ledger.payInstalment(plan, egp("1000.00"), cash.id, LocalDate.of(2026, 2, 15), tick(30))
+
+        assertEquals(
+            owed,
+            ledger.accountLiability(plan.paylaterAccountId, LocalDate.of(2026, 1, 15)),
+            "a payment dated later does not reduce what is owed today",
+        )
+        assertTrue(ledger.integrityCheck().isEmpty(), "the cache and its rebuild still agree")
+        assertTrue(
+            ledger.balanceOf(plan.paylaterAccountId) != -owed,
+            "the cache still holds the payment, which is what the ledger is for",
+        )
+        assertEquals(
+            owed - egp("1000.00"),
+            ledger.accountLiability(plan.paylaterAccountId, LocalDate.of(2026, 2, 15)),
+            "from its date the payment reduces what is owed",
+        )
+    }
+
     private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
 
     private fun funded() {

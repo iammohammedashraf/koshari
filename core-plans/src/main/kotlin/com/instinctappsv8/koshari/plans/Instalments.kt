@@ -209,9 +209,12 @@ fun Ledger.recogniseInstalmentFee(
 
 /** Outstanding liability posted on a pay-later ACCOUNT (account-wide: every
  * plan on the same account is included). For what one plan can still absorb,
- * use [InstalmentPlan.payableOutstanding] instead. */
-fun Ledger.accountLiability(accountId: String): Money =
-    -balanceOf(accountId)
+ * use [InstalmentPlan.payableOutstanding] instead.
+ *
+ * D-080: it is the liability as of [today], not the cached all-event balance, so a payment dated
+ * later does not reduce what is owed before its date. [today] is the app's Cairo date. */
+fun Ledger.accountLiability(accountId: String, today: LocalDate): Money =
+    -balanceAsOf(accountId, today)
 
 /**
  * What a payment toward THIS plan can still absorb: unpaid scheduled

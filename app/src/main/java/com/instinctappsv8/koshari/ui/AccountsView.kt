@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Money
+import java.time.LocalDate
 
 /**
  * F-001 account list, the read side of it: which accounts are shown, in what order, and what
@@ -42,17 +43,23 @@ data class AccountsView(
 
 object AccountsViewBuilder {
 
-    fun build(ledger: Ledger, includeArchived: Boolean = false): AccountsView {
+    /**
+     * D-080: a row shows the account's balance as of [today], not the cached all-event balance, so
+     * a payment dated later does not move the row before its date. [today] is the app's Cairo date,
+     * which the caller reads with `localDate(Instant.now())`; it is a parameter rather than a default
+     * so a screen cannot show a figure as of the device's zone by accident.
+     */
+    fun build(ledger: Ledger, includeArchived: Boolean = false, today: LocalDate): AccountsView {
         val shown = ledger.accounts.values
             .filter { includeArchived || !it.archived }
             .sortedBy { it.name.lowercase() }
-        val assets = shown.filter { !it.isLiability }.map { row(ledger, it) }
-        val liabilities = shown.filter { it.isLiability }.map { row(ledger, it) }
+        val assets = shown.filter { !it.isLiability }.map { row(ledger, it, today) }
+        val liabilities = shown.filter { it.isLiability }.map { row(ledger, it, today) }
         return AccountsView(assets = assets, liabilities = liabilities)
     }
 
-    private fun row(ledger: Ledger, account: Account): AccountRow {
-        val balance = ledger.balanceOf(account.id)
+    private fun row(ledger: Ledger, account: Account, today: LocalDate): AccountRow {
+        val balance = ledger.balanceAsOf(account.id, today)
         val inCredit = account.isLiability && balance.minor > 0
         val amount = when {
             !account.isLiability -> balance
