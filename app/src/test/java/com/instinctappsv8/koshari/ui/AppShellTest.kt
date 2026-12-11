@@ -32,9 +32,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -257,6 +259,42 @@ class AppShellTest {
         assertEquals("storage is unavailable", reported.get()?.message)
         // Reported, not retried into silence: the entry the sweep could not reach is still there.
         assertEquals(1, ListTrash(store)().size)
+    }
+
+    /**
+     * D-048: a cancelled sweep is the composition ending, not a failed sweep.
+     *
+     * The launch sweep is keyed to the store, so it is cancelled whenever the screen goes away or a
+     * restore replaces the ledger under it. Reporting that would put a failure in the log for the
+     * normal end of a composition, and every adopted ledger would look broken.
+     */
+    @Test
+    fun a_cancelled_launch_sweep_is_not_reported_as_a_failure() {
+        val store = repo()
+        val reads = AtomicInteger(0)
+        val cancelling = object : LedgerRepository by store {
+            override fun loadTrash(): List<TrashEntry> {
+                reads.getAndIncrement()
+                throw CancellationException("the composition went away")
+            }
+        }
+        val reported = AtomicReference<Throwable?>(null)
+
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    PurgeExpiredTrashOnLaunch(cancelling) { reported.set(it) }
+                }
+            }
+        }
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the sweep has read the trash") {
+            reads.get() >= 1
+        }
+        rule.waitForIdle()
+
+        // The cancellation was not turned into a report, and it did not take the composition down.
+        assertNull(reported.get())
     }
 
     /**
