@@ -162,6 +162,14 @@ class EditAccountExclusionScreenTest {
         // landed, so neither "nothing was changed" nor "could not be confirmed" belongs on screen.
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
+
+        // The failed read-back released the screen. A `busy` left set by that path would draw the
+        // control enabled in the tree only if the flag were cleared, so the control is used again and
+        // the store is asked what it holds: the second toggle has to land, and land as off.
+        rule.onAllNodes(isToggleable())[0].assertIsEnabled()
+        clickExclusionSwitch()
+        waitForSwitch(ToggleableState.Off)
+        assertFalse(store.load().accounts.getValue(accountId).excluded)
     }
 
     @Test
