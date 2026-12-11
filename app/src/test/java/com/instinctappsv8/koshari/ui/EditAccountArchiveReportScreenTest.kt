@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -188,11 +190,13 @@ class EditAccountArchiveReportScreenTest {
         rule.waitForIdle()
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
-        // The behaviour the test is named for: the fields the removal cleared are empty, not the
-        // seeded Visa and 4242 still sitting there. The bank screen has more text fields than the
-        // card's two, so the assertion is on the card's own values rather than on a field count.
-        rule.onAllNodesWithText("Visa").assertCountEquals(0)
-        rule.onAllNodesWithText("4242").assertCountEquals(0)
+        // The behaviour the test is named for: the card's fields are empty. The account name is the
+        // only field that still holds text, which says the label and the last four were cleared
+        // rather than replaced with something else.
+        val filled = rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+            .map { it.config.getOrNull(SemanticsProperties.EditableText)?.text ?: "" }
+            .filter { it.isNotEmpty() }
+        assertEquals(listOf("CIB"), filled)
     }
 
     /**
@@ -208,22 +212,16 @@ class EditAccountArchiveReportScreenTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val slow = object : LedgerRepository by store {
-            var failReadAfterWrite = false
 
             override fun setAccountName(accountId: String, name: String) {
                 entered.countDown()
                 release.await(10, TimeUnit.SECONDS)
+                // The write lands and then throws, which is the case the catch exists for: the
+                // rename is committed and the screen cannot tell from the exception alone.
                 store.setAccountName(accountId, name)
-                failReadAfterWrite = true
+                throw IllegalStateException("the store refused the write after committing it")
             }
 
-            override fun load(): Ledger {
-                if (failReadAfterWrite) {
-                    failReadAfterWrite = false
-                    throw IllegalStateException("the store could not be read")
-                }
-                return store.load()
-            }
         }
         val saved = AtomicBoolean(false)
         rule.setContent {
