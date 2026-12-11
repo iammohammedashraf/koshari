@@ -45,7 +45,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AddAccountScreen(
     repo: LedgerRepository,
-    today: LocalDate = LocalDate.now(),
+    // D-080: the opening date is the caller's, and there is no default: a default of the device's
+    // date is what dated an opening balance a day ahead of the Cairo day the list reads, and a
+    // required parameter cannot be silently omitted.
+    today: LocalDate,
     initialKind: AccountKind = AccountKind.BANK,
     onCreated: () -> Unit,
     onCancel: () -> Unit,

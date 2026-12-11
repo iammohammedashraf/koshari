@@ -47,6 +47,7 @@ class AddAccountScreenshotTest {
                 Surface {
                     AddAccountScreen(
                         repo = repo,
+                        today = java.time.LocalDate.of(2027, 1, 1),
                         initialKind = kind,
                         onCreated = {},
                         onCancel = {},
