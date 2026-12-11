@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.DeleteTransaction
+import com.instinctappsv8.koshari.domain.GetCardStatement
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.RestoreTrashEntry
 import com.instinctappsv8.koshari.ledger.localDate
@@ -136,7 +137,18 @@ fun AccountDetailScreen(
     // Keyed on the trash version too: AccountDetailState only reloads when the account or the
     // refresh key changes, so a delete that bumped the version would otherwise re-read the same
     // cached ledger and keep drawing the row it just deleted.
-    val state = remember(repo, refreshKey, trashVersion) { AccountDetailState { repo.load() } }
+    // D-078: the statement figure is read from the latest statement actually issued, never from a
+    // calculated one for a cycle that has not been issued, and only when the ledger is re-read.
+    val state = remember(repo, refreshKey, trashVersion) {
+        AccountDetailState(
+            load = { repo.load() },
+            statementDue = { id, today ->
+                repo.latestIssuedStatement(id)?.let { issued ->
+                    GetCardStatement(repo)(id, issued.closing, today).remainingDue
+                }
+            },
+        )
+    }
 
     // Both reads answer into one snapshot, published together. The list is built once, from what
     // the page holds, instead of having its items changed under a measure pass that is already
@@ -161,7 +173,10 @@ fun AccountDetailScreen(
         val rereadLinked = linkedSnapshotKey != snapshotKey
         val read = withContext(Dispatchers.IO) {
             runCatching {
-                state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
+                // D-078: available credit is read as of today from the events that are effective by
+                // then. "Today" is the app's Cairo date, the same one the reversal below is dated
+                // with, so a delete and the figure that follows it cannot land on different days.
+                state.apply(accountId, refreshKey, choice, filter, query, localDate(Instant.now()))
             }
         }
         // Caught here rather than left to escape: a storage failure on this read must not take the
@@ -281,6 +296,32 @@ fun AccountDetailScreen(
                         ) {
                             Text(stringResource(R.string.detail_closing_balance), style = MaterialTheme.typography.bodyMedium)
                             Text(moneyText(current.closingBalance), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                        }
+                        // D-078: a card's available credit, with the latest statement's remaining
+                        // due beside it as information and never as the arithmetic. The note says
+                        // which question each figure answers, and that an instalment plan is owed
+                        // from the day it posts rather than when its fee is recognised.
+                        current.availableCredit?.let { available ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(stringResource(R.string.detail_available_credit), style = MaterialTheme.typography.bodyMedium)
+                                Text(moneyText(available), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                            }
+                            current.statementRemainingDue?.let { due ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(stringResource(R.string.detail_statement_due), style = MaterialTheme.typography.bodyMedium)
+                                    Text(moneyText(due), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                                }
+                            }
+                            Text(
+                                stringResource(R.string.detail_available_credit_note),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

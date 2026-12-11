@@ -369,6 +369,9 @@
     <string name="detail_closing_balance">Balance at the end</string>
     <string name="detail_net_movement_unavailable">Not available for this period</string>
     <string name="detail_net_movement">Moved in this period</string>
+    <string name="detail_available_credit">Available credit</string>
+    <string name="detail_statement_due">Due on the latest statement</string>
+    <string name="detail_available_credit_note">Available credit is read from the card\'s balance as of today. The statement figure beside it is information and is not part of that number. An instalment plan is owed from the day it posts.</string>
     <string name="detail_empty">Nothing in this period</string>
     <string name="detail_split_categories">%1$d categories</string>
     <string name="detail_adjustment">Adjustment</string>

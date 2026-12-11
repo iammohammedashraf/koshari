@@ -232,6 +232,67 @@ class AccountDetailViewBuilderTest {
         assertEquals("spending that also answers the search", listOf(egp("-100.00")), narrowed.rows.map { it.amount })
         assertEquals("the income row answers the search but not the filter", 3, narrowed.periodRowCount)
     }
+    /**
+     * D-078: available credit on a card is the limit plus its balance as of today, floored at zero
+     * and capped at the limit, and a payment dated in the future does not raise it before its date.
+     * The cache still counts that payment, which is the difference this test is built to catch.
+     */
+    @Test
+    fun `available credit is read as of today, not from the cached balance`() {
+        val card = Account(
+            "acc-card",
+            "Visa",
+            AccountKind.CARD,
+            creditLimit = egp("10000.00"),
+            statementDay = 25,
+            dueDay = 10,
+        )
+        val l = Ledger(
+            listOf(card, cash).associateBy { it.id },
+            listOf(opening, food).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("5000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
+        l.postExpense(card.id, food.id, egp("3000.00"), LocalDate.of(2026, 12, 5), t())
+        // A payment dated after today: it is in the ledger, and it must not raise the figure yet.
+        l.postTransfer(cash.id, card.id, egp("1000.00"), LocalDate.of(2026, 12, 20), t())
+
+        val view = AccountDetailViewBuilder.build(l, card.id, HistoryPeriod.ALL, today)
+
+        assertEquals(
+            "the cached balance counts the future-dated payment, which is D-078's recorded gap",
+            egp("-2000.00"),
+            l.balanceOf(card.id),
+        )
+        assertEquals(egp("7000.00"), view.availableCredit)
+        assertNull("the statement figure is supplied by the screen, not invented here", view.statementRemainingDue)
+    }
+
+    @Test
+    fun `a card in credit shows its limit, and an account without a limit shows nothing`() {
+        val card = Account(
+            "acc-card",
+            "Visa",
+            AccountKind.CARD,
+            creditLimit = egp("10000.00"),
+            statementDay = 25,
+            dueDay = 10,
+        )
+        val l = Ledger(
+            listOf(card, cash).associateBy { it.id },
+            listOf(opening, food).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("5000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
+        l.postExpense(card.id, food.id, egp("3000.00"), LocalDate.of(2026, 12, 5), t())
+        // More paid into the card than it owes: a credit balance, not more credit.
+        l.postTransfer(cash.id, card.id, egp("3500.00"), LocalDate.of(2026, 12, 10), t())
+
+        val cardView = AccountDetailViewBuilder.build(l, card.id, HistoryPeriod.ALL, today)
+        assertEquals("a card in credit never shows more than its limit", egp("10000.00"), cardView.availableCredit)
+
+        val cashView = AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.ALL, today)
+        assertNull("a cash account has no credit limit and no available credit", cashView.availableCredit)
+    }
+
 }
 
 /**
@@ -265,4 +326,5 @@ class AccountDetailDebitCardViewTest {
         assertEquals("the card adds no balance of its own", egp("1000.00"), view.closingBalance)
         assertNull(AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.ALL, today).debitCard)
     }
+
 }

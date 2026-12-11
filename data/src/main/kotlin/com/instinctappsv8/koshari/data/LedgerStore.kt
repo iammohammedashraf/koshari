@@ -209,6 +209,11 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    override fun latestIssuedStatement(accountId: String): IssuedStatement? =
+        db.issuedStatementDao().latestFor(accountId)?.let { row ->
+            loadIssuedStatement(row.accountId, LocalDate.parse(row.closingDate))
+        }
+
     override fun loadIssuedStatement(accountId: String, closing: LocalDate): IssuedStatement? =
         db.issuedStatementDao().find(accountId, closing.toString())?.let {
             IssuedStatement(

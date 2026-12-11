@@ -2,6 +2,7 @@ package com.instinctappsv8.koshari.ui
 
 import com.instinctappsv8.koshari.domain.TransactionSearch
 import com.instinctappsv8.koshari.ledger.AccountHistory
+import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
@@ -9,6 +10,7 @@ import com.instinctappsv8.koshari.ledger.OtherSide
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.accountHistory
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.CardCycle
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -109,6 +111,17 @@ data class AccountDetailView(
     /** The period's total, or null when it is not representable and the screen says so (D-045). */
     val netMovement: Money?,
     val closingBalance: Money,
+    /**
+     * D-078: available credit, shown only for a card that carries a credit limit. The figure is read
+     * as of the day the page is showing, from the events that are effective by then, so a payment
+     * dated in the future does not raise it before its date.
+     */
+    val availableCredit: Money? = null,
+    /**
+     * D-078: the latest issued statement's remaining due, shown beside the available figure as
+     * information. It never enters the available-credit arithmetic.
+     */
+    val statementRemainingDue: Money? = null,
 ) {
     val isEmpty: Boolean get() = rows.isEmpty()
 
@@ -159,6 +172,13 @@ object AccountDetailViewBuilder {
             periodRowCount = inPeriod.size,
             netMovement = history.netMovement,
             closingBalance = history.closingBalance,
+            // D-078: a card's available credit is the limit plus its balance as of today, floored at
+            // zero and capped at the limit. The arithmetic is CardCycle's, already tested; this only
+            // feeds it an as-of figure rather than the cached balance, which counts future-dated
+            // events.
+            availableCredit = account.creditLimit
+                ?.takeIf { account.kind == AccountKind.CARD }
+                ?.let { limit -> CardCycle.available(limit, ledger.balanceAsOf(accountId, today)) },
         )
     }
 

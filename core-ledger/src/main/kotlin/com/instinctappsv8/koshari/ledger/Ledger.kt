@@ -489,6 +489,25 @@ class Ledger(
         }
     }
 
+    /**
+     * D-078: balance as of a date, for a read that must not count what has not happened yet.
+     *
+     * The same per-event fold as [rebuildBalance], counting only events whose effective date is on or
+     * before [asOf]. It is a read and not a rule: the cached balance, the posting rules and
+     * [SettleCard]'s treatment of a future-dated payment are untouched, so a screen can show a figure
+     * "as of today" without changing what the ledger holds or how it balances.
+     */
+    fun balanceAsOf(accountId: String, asOf: LocalDate): Money {
+        if (accountId !in accounts) throw IllegalArgumentException("unknown account $accountId")
+        return _events.fold(Money.zero(Currency.EGP)) { acc, event ->
+            if (event.effectiveDate.isAfter(asOf)) return@fold acc
+            val delta = event.legs
+                .filter { it.accountId == accountId }
+                .fold(Money.zero(Currency.EGP)) { d, leg -> d + leg.amount }
+            acc + delta
+        }
+    }
+
     data class IntegrityIssue(val accountId: String, val cached: Money, val rebuilt: Money)
 
     /** P-02: rebuilt balance versus cached balance for every account. */

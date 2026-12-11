@@ -116,6 +116,13 @@ interface LedgerRepository {
         throw UnsupportedOperationException("loadIssuedStatement is not supported by this repository")
 
     /**
+     * D-078: the most recent statement actually issued for this account, or null when none has been.
+     * A screen quoting "the latest issued statement" must not fall back to a calculated one.
+     */
+    fun latestIssuedStatement(accountId: String): IssuedStatement? =
+        throw UnsupportedOperationException("latestIssuedStatement is not supported by this repository")
+
+    /**
      * Commits a new account, its opening-balance posting and the opening-event
      * link in ONE transaction, with the same watermark check as [savePosting].
      * Separate [saveAccounts] + [savePosting] calls would leave the account

@@ -192,4 +192,41 @@ class AccountDetailStateTest {
         assertNull("no view for an unknown account", state.view)
         assertEquals("the read still happened", 1, state.loads)
     }
+
+    /**
+     * D-078: the statement figure is as of a date, so the day is part of what it is cached against.
+     * A page left open across midnight must re-read it on the next look, while a search on the same
+     * day must still cost nothing. Remove the day from the cache identity and the next-day
+     * assertion fails: the second view keeps the first day's figure.
+     */
+    @Test
+    fun `the statement figure is re-read when the day changes and not when the search does`() {
+        var statementReads = 0
+        val dayOne = LocalDate.of(2026, 12, 11)
+        val dayTwo = LocalDate.of(2026, 12, 12)
+        val state = AccountDetailState(
+            statementDue = { _, today ->
+                statementReads += 1
+                if (today == dayOne) egp("3000.00") else egp("2000.00")
+            },
+            load = { ledger() },
+        )
+
+        val first = state.apply("acc-cash", refreshKey = 0, HistoryPeriod.ALL, RowFilter.ALL, "", dayOne)
+        assertEquals(egp("3000.00"), first?.statementRemainingDue)
+        assertEquals(1, state.loads)
+        assertEquals(1, statementReads)
+
+        // Same day, a search: the snapshot and the figure are reused, nothing is read again.
+        val searched = state.apply("acc-cash", refreshKey = 0, HistoryPeriod.ALL, RowFilter.ALL, "Lunch", dayOne)
+        assertEquals(egp("3000.00"), searched?.statementRemainingDue)
+        assertEquals(1, state.loads)
+        assertEquals(1, statementReads)
+
+        // Midnight passed: the figure is read again for the new day, and the ledger is not.
+        val nextDay = state.apply("acc-cash", refreshKey = 0, HistoryPeriod.ALL, RowFilter.ALL, "", dayTwo)
+        assertEquals(egp("2000.00"), nextDay?.statementRemainingDue)
+        assertEquals(1, state.loads)
+        assertEquals(2, statementReads)
+    }
 }
