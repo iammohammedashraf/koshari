@@ -6,7 +6,9 @@
 
 Four things the file itself has to carry, because a reader may hold the file and nothing else:
 
-1. **Do not add a category leg to account legs.** Legs of one event sum to zero, so a category leg carries the opposite sign to the account leg beside it; adding the two columns together gives a figure that means nothing. This is stated in the contract as a rule and repeated here so no reader has to infer it from the arithmetic.
+1. **Do not add a category leg to account legs.** Legs of one event sum to zero, so a category leg carries the opposite sign to the account leg beside it; adding the two columns together gives a figure that means nothing.
+
+   A CSV of one header row and data rows cannot carry a sentence, and this contract does not put a prose line in the file: an extra line would break the single-header RFC 4180 shape that 3.1 defines and that every reader depends on. So the rule lives where the file can point at it: the header row and its column order are the version's own identity (3.1, contract version), `contract_version` on every row names the contract the reader must consult, and the columns themselves carry the evidence the rule is about, because a category leg has empty account columns and the opposite sign. What the file cannot do is stop a reader who sums the amount column without reading the contract, and this packet says so rather than claiming the file enforces it.
 2. **A row marked `excluded_from_totals = TRUE` is exported and marked, not dropped.** Its account's balance is out of the app's totals (D-047) and its spending is still in its category. It is in the file because the ledger holds it; it is marked so a reader who sums balances can leave it out on purpose.
 3. **The category is written as three levels in three columns, and the levels are the category tree's, not a fixed vocabulary.** A category shallower than three levels leaves the deeper columns empty; a category deeper than three levels has no column of its own and is written as a path in the third.
 4. **Which version of this contract produced the file**, so an older file is never read under a newer contract.
@@ -68,7 +70,8 @@ account_id, account, category_id, parent_category_folder, main_category, subcate
 amount_minor, currency, note, reverses_event_id, excluded_from_totals, contract_version
 ```
 
-- `event_id` is the row's own event, so `reverses_event_id` can be matched to a row in the same file. `leg_id` identifies the row within its event.
+- `event_id` is the row's own event, so a reversal can be tied to the event it undoes. `leg_id` identifies the row within its event.
+- **A reversal can name an event that is not in the file.** The export covers a date range and a reversal is dated when it was posted, so a February reversal of a January entry appears in a February-only export while its target does not (`Ledger.kt` permits the later reversal date). An unmatched `reverses_event_id` therefore means the reversed event falls outside the requested range, not that the file is broken. A reader who wants both halves must widen the range; the contract does not silently include the target event, because that would make the file disagree with the range the user asked for.
 - `group_id` ties the legs and events of one user action together: it is a join key for finding the two halves of a transfer or the parts of a split. It is not the unit of a line, because a reversal copies its original's `group_id`, so collapsing rows by `group_id` alone would merge an entry with the reversal that undid it.
 - `kind` is the event kind (`OPENING_BALANCE`, `EXPENSE`, `INCOME`, `TRANSFER`, `TRANSFER_FEE`, `ADJUSTMENT`, `REVERSAL`); `source` is the event source (`MANUAL`, `RECURRING`, `IMPORT`, `ADJUSTMENT`).
 - `account_id` and `account` are the stable identifier and the name as the app draws it; `category_id` is the identifier of the category the leg posts to, and the three level columns carry its name path. Both are written because names are not unique: two accounts can both be called `Visa`, and their rows would be indistinguishable by name alone. The account pair is empty on a category leg and the category columns are empty on an account leg, as a transfer's account legs carry no category.
@@ -84,23 +87,28 @@ Why financial: the sign is the direction of money movement, and it decides what 
 **Reversals and deletions. FINANCIAL, ruled, stands as drafted.** A reversal is its own row: `kind = REVERSAL`, the negated amount, and `reverses_event_id` naming the event it reverses. A deletion is the same thing with no replacement event beside it. Nothing is rewritten or omitted to make the file look tidier.
 Why financial: the ledger is append-only and an edit is a reversal plus a new event, so an edited entry appears twice with opposite signs, and a deleted entry appears reversed. A reader who ignores `reverses_event_id` will see a gross total inflated by the original; a reader who pairs it gets the net. Both readings are available only if the reversal is in the file. Dropping reversals would make the export disagree with the ledger it came from.
 
-**Accounts outside totals. FINANCIAL, ruled, stands as drafted.** Every leg is exported. An account flagged as excluded from totals (D-047) is marked in the file, and its rows are not dropped. The column is `excluded_from_totals`, present on every row, values `TRUE` and `FALSE`; the ledger field behind it is `Account.excluded`.
+**Accounts outside totals. FINANCIAL, ruled, stands as drafted.** Every leg is exported. An account flagged as excluded from totals (D-047) is marked in the file, and its rows are not dropped. The column is `excluded_from_totals`, present on every row, values `TRUE` and `FALSE`.
+
+- On an **account leg** the value is that account's flag, read from `Account.excluded`.
+- On a **category leg** the value is `FALSE`, always. A category leg has no account, so there is no flag to read, and `FALSE` is the value that keeps the spending counted: D-047 leaves an excluded account's spending in its category, so a `TRUE` here would remove from a reader's totals exactly the spending the app keeps.
 Why financial: D-047 keeps an excluded account's balance out of totals while leaving every event where it is, and an expense paid from it still counts in its category. Dropping those rows would silently remove spending from a file the user believes is their ledger; keeping them unmarked invites a reader to count a balance the app deliberately excludes.
 
 **The category, in three named levels. FINANCIAL, ruled by the Owner, and the one element he changed.** The category is exported in three levels, each in its own column, in his words: **parent category folder**, **main categories**, **subcategories**. In the file they are `parent_category_folder`, `main_category`, `subcategory`, in that order, beside `category_id`.
 
-How the three columns map onto the model's tree, deepest-last:
+**Each column holds one fixed tree level, not a position relative to the leaf.**
 
-| Category's place in the tree | `parent_category_folder` | `main_category` | `subcategory` |
-| --- | --- | --- | --- |
-| Level 1 only | empty | the category's name | empty |
-| Level 2 (child of a level 1) | empty | the parent's name | the category's name |
-| Level 3 | the root's name | the middle category's name | the category's name |
-| Level 4 or deeper | the root's name | the second level's name | the path from level three down to the category, joined by `" > "` |
+| Column | Holds |
+| --- | --- |
+| `parent_category_folder` | the name of the category at **level 1**, the root of its branch |
+| `main_category` | the name of the category at **level 2** |
+| `subcategory` | the name at **level 3**, and, for a deeper category, the names from level 3 down joined by `" > "` |
 
-- The columns are names, not identifiers: `category_id` is the identity, and the three columns exist so a reader can group and pivot without the app. Two categories with the same name in different branches are told apart by `category_id`, and by their level columns where they differ.
-- A cell is empty, never `null`, never a placeholder, when that level does not exist for the row.
-- **A category at depth four or deeper has no column of its own.** It appears in the `subcategory` cell as a path from level three down, so no information is lost and no row is dropped, and a reader who splits on `" > "` sees the depth the app itself shows. This is the part the Director is asked to confirm or replace; section 3.2 gives the alternatives and what each costs.
+So `Food` posted at level 1 is in `parent_category_folder` with the other two cells empty; `Food > Dining > Cafe` has `Food`, `Dining` and `Cafe` in the three columns; and a category four levels deep has its root and second level in the first two columns and `C > D` in the third. The earlier draft of this packet mapped the columns relative to the leaf, which shifted a root category from one column to another depending on how deep the posted category was, and made a pivot on any one column mix a root with a child. That is corrected here.
+
+- **Totals belong to `category_id`, not to a level column.** A level column answers "where in the tree is this row", so a reader who groups by `parent_category_folder` gets everything under one root, including rows whose own category sits at level two or three; a reader who wants one category's total groups by `category_id`. `category_id` is the identity and the level columns are the names, which is why both are written.
+- A cell is empty, never `null`, never a placeholder, when that level does not exist for the row. A level-one category has two empty level cells, which is the truth about the tree rather than a loss.
+- **A category at depth four or deeper has no column of its own.** It appears in the `subcategory` cell as a path from level three down. This is the part the Director is asked to confirm or replace; section 3.2 gives the alternatives and what each costs.
+- **The path in the third cell is not reversible.** Category names may contain `" > "`, and `AddCategory` refuses only a blank name, so `C > D` as one level-three name and `C` at level three with a child `D` produce the same third cell. CSV quoting does not separate them, and a reader cannot recover the depth from the cell. The export is therefore not lossless for those two shapes, and the packet does not claim it is; `category_id` still tells them apart for a reader who can reach the app, and section 3.2 offers a reversible form as an option for the Director.
 - The names are the user's own category names as stored, in the language they were entered in, not translated and not normalised. Renaming a category changes the file produced after the rename and does not rewrite a file already produced.
 
 **Dates and times. Not financial: representation only.**
@@ -112,9 +120,12 @@ How the three columns map onto the model's tree, deepest-last:
 - `note` is the note as written, with newlines preserved inside quotes and absent notes written as empty, never as `null` or a placeholder.
 - A category name containing the path separator `" > "` is quoted and kept as written; the file does not escape it, and the contract tells the reader what the separator is.
 
-**Scope of the file. Not financial: scope only, and already settled by D-075.** The file is the ledger: one export of the events in the requested date range. It carries no budget rows, no account balances, no plan or circle rows, and no totals row. A totals row would be a computed figure in a file of stored ones, and it would have to choose a rule (net of reversals, in or out of excluded accounts) that belongs to a report, not an export.
+**Scope of the file. Not financial: scope only, proposed and not yet ruled.** D-075 defers this contract and approves none; it does not decide that the export is ledger-only or that it is a date range. The file is the ledger: one export of the events in the requested date range. It carries no budget rows, no account balances, no plan or circle rows, and no totals row. A totals row would be a computed figure in a file of stored ones, and it would have to choose a rule (net of reversals, in or out of excluded accounts) that belongs to a report, not an export.
 
-**Contract version. Not financial: representation only.** `contract_version` is a column on every row, `1` for this contract, so a file carries the version that produced it and an older file is never read under a newer contract. A column rather than a separate document, because a file copied on its own must still say which contract it follows. If the Director's answer to section 3.2 changes the category columns, the version this packet describes becomes `1` as answered, and no `1` file is ever produced under two different shapes.
+**Contract version. Not financial: representation only.** `contract_version` is a column on every row, `1` for this contract, so a file carries the version that produced it and an older file is never read under a newer contract. A column rather than a separate document, because a file copied on its own must still say which contract it follows.
+
+- **An empty export carries no value in that column, and the header row is what identifies it.** A date range with no events produces a file of one header row. The header row is therefore part of the contract, not decoration: its column set and order are the version's identity, so a header-only file is identified by its header. The consequence is a rule on later versions: a version that changes what a value means must change the header too, because a header-identical file cannot be told apart from version 1. This packet states that rule rather than adding a marker row, since a marker row would be a row that is not a leg.
+- If the Director's answer to section 3.2 changes the category columns, the version this packet describes becomes `1` as answered, and no `1` file is ever produced under two different shapes.
 
 ### 3.2 The one open question: a category deeper than three levels
 
@@ -123,10 +134,13 @@ The Owner named three levels. The model has no cap. Today the app's own creation
 1. **Option A: three columns, and depth four or deeper folded into `subcategory` as a path.** Every row is exported, nothing is lost, and the shape stays fixed at three level columns. The cost: a reader who wants one level per column gets a path in the third and has to split it, and a category renamed so that its path separator appears in a name makes that cell ambiguous for a naive splitter, which is why the contract tells the reader what the separator is.
 2. **Option B: three columns, and a row whose category is deeper than three levels is refused at export, with the refusal reported to the user.** The file never contains a shape the columns cannot express. The cost: a user with a four-level tree cannot export at all, and an export that refuses on one row is worse than a file that carries the row, because the user's only remedy is to restructure their categories.
 3. **Option C: one `category_path` column instead of three level columns, carrying the whole path from the root, joined by `" > "`.** One column always holds the truth at any depth and no information is ever folded. The cost: it departs from the Owner's three named columns, and every reader who wants levels must split the string themselves; it also puts the Owner's naming back in question, which is why it is not recommended.
+4. **Option D: three columns as in Option A, with the separator escaped inside a name so a path can be read back.** The third cell stays reversible: a `>` inside a name is written `\>`, and a reader who splits on an unescaped `" > "` recovers the levels exactly. The cost: the escaping is one more rule a reader must implement, a cell written by hand can get it wrong, and a name containing a backslash needs its own escape rule, so the contract grows a small grammar where it otherwise had none. It is the only option that keeps the Owner's three columns and makes the path reversible.
 
 ## 4. Instinct's recommendation
 
-Adopt the contract as section 3.1 states it, with **Option A** for the depth question: three named level columns as the Owner specified, and a deeper category written in the `subcategory` cell as a path. It is the only option that keeps the Owner's three columns, exports every row, and loses nothing; its cost is a documented separator in one cell, which the contract states on the file's face.
+Adopt the contract as section 3.1 states it, with **Option A** for the depth question: three named level columns as the Owner specified, one fixed tree level per column, and a deeper category written in the `subcategory` cell as a path.
+
+Option A is not lossless, and this recommendation says so: two shapes, a single level-three name containing `" > "` and a level-three name with a deeper child, produce the same cell. If the Director wants that closed rather than documented, Option D below is the one to take, and its cost is a real one for readers who open the file in a spreadsheet.
 
 The four elements the Owner kept as drafted are already the ones whose sums match the ledger's own: integer minor units with the currency code, one signed amount column with the sign rule written down, one row per leg, reversals and deletions as their own rows, and excluded accounts exported and marked. Every element that is a matter of taste (headers, order, encoding, quoting, date format) is stated once so no later argument is needed.
 
