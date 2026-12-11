@@ -7,7 +7,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -48,9 +49,11 @@ import org.robolectric.annotation.GraphicsMode
 class EditAccountExclusionScreenTest {
 
     @get:Rule
-    val rule = createComposeRule()
+    // The screen installs a BackHandler, which needs a dispatcher owner, so the rule hosts an activity
+    // rather than composing into a bare harness.
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
     private val t = Instant.parse("2027-01-01T08:00:00Z")
 
@@ -121,9 +124,9 @@ class EditAccountExclusionScreenTest {
 
         // The two messages that would be wrong here: the write did land, and it is known to have
         // landed, so neither "nothing was changed" nor "could not be confirmed" belongs on screen.
-        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage))
+        rule.onAllNodesWithText(rule.activity.getString(R.string.edit_account_err_storage))
             .assertCountEquals(0)
-        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed))
+        rule.onAllNodesWithText(rule.activity.getString(R.string.edit_account_err_unconfirmed))
             .assertCountEquals(0)
     }
 
@@ -163,13 +166,13 @@ class EditAccountExclusionScreenTest {
         // Nothing was stored, the screen could read the store, so "nothing was changed" is true
         // here and the switch shows the stored flag rather than the one that was asked for.
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage))
+            rule.onAllNodesWithText(rule.activity.getString(R.string.edit_account_err_storage))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         assertFalse(store.load().accounts.getValue(cash.id).excluded)
         rule.onAllNodes(isToggleable())[0].assertIsOff()
         rule.onAllNodes(isToggleable())[0].assertIsEnabled()
-        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed))
+        rule.onAllNodesWithText(rule.activity.getString(R.string.edit_account_err_unconfirmed))
             .assertCountEquals(0)
 
         // The failure released the screen: the same control, tried again, now stores the flag.
@@ -178,7 +181,7 @@ class EditAccountExclusionScreenTest {
             runCatching { rule.onAllNodes(isToggleable())[0].assertIsOn() }.isSuccess
         }
         assertTrue(store.load().accounts.getValue(cash.id).excluded)
-        rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage))
+        rule.onAllNodesWithText(rule.activity.getString(R.string.edit_account_err_storage))
             .assertCountEquals(0)
     }
 }
