@@ -32,8 +32,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -207,6 +211,116 @@ class AppShellTest {
             ListTrash(store)().isEmpty()
         }
         rule.onNodeWithText(ctx.getString(R.string.trash_empty)).assertExists()
+    }
+
+    /**
+     * D-048: the launch sweep reports a failure instead of vanishing.
+     *
+     * The sweep at launch is the one path where an entry past its window can sit in the store, and
+     * in the next export, until the app is started again. Before this, a failure there looked
+     * exactly like a clean sweep: the reason was dropped by the wrapper and nothing anywhere said
+     * the entries were still there. The shell now hands the reason to its caller.
+     */
+    @Test
+    fun a_launch_sweep_that_fails_reports_why() {
+        val store = repo()
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
+        )
+        val spent = AddExpense(store)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
+        DeleteTransaction(store)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
+
+        // The sweep's own first read is what fails, so the failure comes out of PurgeExpiredTrash
+        // rather than from the removal it tolerates losing.
+        val failing = object : LedgerRepository by store {
+            override fun loadTrash(): List<TrashEntry> = throw IllegalStateException("storage is unavailable")
+        }
+        val reported = AtomicReference<Throwable?>(null)
+
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    PurgeExpiredTrashOnLaunch(failing) { reported.set(it) }
+                }
+            }
+        }
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the failed sweep is reported") {
+            reported.get() != null
+        }
+
+        // The reason survives to the caller, and it is the sweep's own failure rather than a
+        // stand-in: the message is the one the store raised.
+        assertEquals("storage is unavailable", reported.get()?.message)
+        // Reported, not retried into silence: the entry the sweep could not reach is still there.
+        assertEquals(1, ListTrash(store)().size)
+    }
+
+    /**
+     * D-048: a cancelled sweep is the composition ending, not a failed sweep.
+     *
+     * The launch sweep is keyed to the store, so it is cancelled whenever the screen goes away or a
+     * restore replaces the ledger under it. Reporting that would put a failure in the log for the
+     * normal end of a composition, and every adopted ledger would look broken.
+     */
+    @Test
+    fun a_cancelled_launch_sweep_is_not_reported_as_a_failure() {
+        val store = repo()
+        val reads = AtomicInteger(0)
+        val cancelling = object : LedgerRepository by store {
+            override fun loadTrash(): List<TrashEntry> {
+                reads.getAndIncrement()
+                throw CancellationException("the composition went away")
+            }
+        }
+        val reported = AtomicReference<Throwable?>(null)
+
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    PurgeExpiredTrashOnLaunch(cancelling) { reported.set(it) }
+                }
+            }
+        }
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the sweep has read the trash") {
+            reads.get() >= 1
+        }
+        rule.waitForIdle()
+
+        // The cancellation was not turned into a report, and it did not take the composition down.
+        assertNull(reported.get())
+    }
+
+    /**
+     * D-048: a cancelled sweep propagates out of the sweep itself.
+     *
+     * The composable cannot show this: a cancelled effect ends whether the exception is rethrown or
+     * swallowed, so asserting on the caller alone would pass with the rethrow deleted. Calling the
+     * sweep directly makes the difference observable, and it is the difference that matters, because
+     * a swallowed cancellation is a coroutine that carries on after it was told to stop.
+     */
+    @Test
+    fun a_cancelled_sweep_propagates_instead_of_being_swallowed() = runBlocking {
+        val store = repo()
+        val cancelling = object : LedgerRepository by store {
+            override fun loadTrash(): List<TrashEntry> = throw CancellationException("the composition went away")
+        }
+        val reported = AtomicReference<Throwable?>(null)
+
+        val outcome = runCatching { sweepExpiredTrash(cancelling) { reported.set(it) } }
+
+        assertTrue(
+            "the cancellation must come out of the sweep, not be absorbed by it",
+            outcome.exceptionOrNull() is CancellationException,
+        )
+        assertNull("a cancellation is not a failure to report", reported.get())
     }
 
     /**
