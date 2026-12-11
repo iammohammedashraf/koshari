@@ -3,6 +3,8 @@ package com.instinctappsv8.koshari.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -91,6 +93,7 @@ internal object AccountDetailTags {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun AccountDetailScreen(
     repo: LedgerRepository,
     accountId: String,
@@ -412,9 +415,13 @@ fun AccountDetailScreen(
         }
 
         item(key = "periods") {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            // A wrapped row rather than a scrolling one: at phone width the four period chips do not
+            // fit on one line, and a row that scrolls silently cuts its last chip in half, which
+            // reads as a broken control rather than as something to scroll.
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 HistoryPeriod.entries.forEach { option ->
                     FilterChip(
@@ -437,9 +444,10 @@ fun AccountDetailScreen(
         }
 
         item(key = "filters") {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 RowFilter.entries.forEach { option ->
                     FilterChip(

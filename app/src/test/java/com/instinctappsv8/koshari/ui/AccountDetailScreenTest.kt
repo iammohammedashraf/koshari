@@ -100,7 +100,7 @@ class AccountDetailScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a long linked section scrolls, and the history below it is reachable`() {
         val store = store()
         val today = LocalDate.now()
@@ -171,7 +171,7 @@ class AccountDetailScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a failed linked read is reported, and the screen keeps its history`() {
         val store = store()
         val today = LocalDate.now()
@@ -234,7 +234,7 @@ class AccountDetailScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a ledger read that fails after a success does not keep the previous rows`() {
         val store = store()
         val today = LocalDate.now()
@@ -285,7 +285,7 @@ class AccountDetailScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `switching account does not keep the previous account's rows`() {
         val store = store()
         val today = LocalDate.now()
@@ -328,7 +328,7 @@ class AccountDetailScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a refresh does not leave the previous list under the handle while it is pending`() {
         val store = store()
         val today = LocalDate.now()
@@ -399,7 +399,7 @@ class AccountDetailScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a read that a key change cancelled cannot publish`() {
         val store = store()
         val today = LocalDate.now()
@@ -515,7 +515,7 @@ class AccountDetailDebitCardDrawTest {
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
     @Test
-    @Config(qualifiers = "en-rGB-w360dp-h400dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a bank account with a debit card draws the card and says it shares the balance`() {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
