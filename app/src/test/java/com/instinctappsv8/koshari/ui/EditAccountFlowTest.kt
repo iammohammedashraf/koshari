@@ -189,3 +189,56 @@ class EditAccountDebitCardFlowTest {
         assertNull(s.load().accounts.getValue(bank).debitCard?.label)
     }
 }
+
+/**
+ * F-006 (D-047): the exclusion half of the edit screen.
+ *
+ * The flag moves one account's balance out of the totals and changes nothing else, which is why the
+ * test asserts the account with only its flag flipped and the event count unchanged. Until this
+ * control existed the engine honoured a flag no screen could set, so the test drives the flag the
+ * way the screen does rather than through the repository directly.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class EditAccountExclusionFlowTest {
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private val t = Instant.parse("2027-01-01T08:00:00Z")
+
+    private fun store(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val s = LedgerStore(db)
+        s.saveCategories(listOf(Category("o", "Opening", CategoryKind.OPENING_BALANCE)))
+        return s
+    }
+
+    @Test
+    fun the_flag_takes_the_balance_out_of_the_totals_and_changes_nothing_else() {
+        val s = store()
+        val cash = AddAccount(s)("Cash", AccountKind.CASH, egp("500"), "o", LocalDate.of(2026, 12, 1), t).id
+        AddAccount(s)("Bank", AccountKind.BANK, egp("1500"), "o", LocalDate.of(2026, 12, 1), t)
+
+        val before = s.load()
+        assertEquals(egp("2000"), before.netWorth())
+        assertEquals(egp("2000"), before.liquidCash())
+
+        assertEquals(emptyList<EditAccountError>(), EditAccountFlow.setExcluded(s, cash, true))
+
+        val after = s.load()
+        // One column moved: the account is otherwise the same account, and no event was posted,
+        // reversed or rewritten to make the balance stop counting.
+        assertEquals(before.accounts.getValue(cash).copy(excluded = true), after.accounts.getValue(cash))
+        assertEquals(before.events.map { it.id }, after.events.map { it.id })
+        assertEquals(egp("1500"), after.netWorth())
+        assertEquals(egp("1500"), after.liquidCash())
+        // The account row is the one place today that says the balance is out of the totals.
+        assertTrue(AccountsViewBuilder.build(after).assets.first { it.id == cash }.excluded)
+
+        assertEquals(emptyList<EditAccountError>(), EditAccountFlow.setExcluded(s, cash, false))
+        assertEquals(egp("2000"), s.load().netWorth())
+        assertFalse(AccountsViewBuilder.build(s.load()).assets.first { it.id == cash }.excluded)
+    }
+}

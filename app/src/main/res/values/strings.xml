@@ -259,6 +259,8 @@
     <string name="edit_account_name">Name</string>
     <string name="edit_account_archive_note">Archiving takes the account out of the list and keeps everything recorded on it. Nothing is deleted.</string>
     <string name="edit_account_archived_note">This account is archived. Restoring puts it back in the list with its history.</string>
+    <string name="edit_account_excluded_label">Leave this account out of the totals</string>
+    <string name="edit_account_excluded_note">The balance is not counted in the totals. Nothing else changes: what you spent from this account still counts where you spent it, and its transactions stay in its history.</string>
     <string name="edit_account_archive">Archive this account</string>
     <string name="edit_account_restore">Restore this account</string>
     <string name="edit_account_err_blank">A name is needed.</string>

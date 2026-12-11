@@ -3,6 +3,7 @@ package com.instinctappsv8.koshari.ui
 import com.instinctappsv8.koshari.domain.ArchiveAccount
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.RenameAccount
+import com.instinctappsv8.koshari.domain.SetAccountExcluded
 import com.instinctappsv8.koshari.domain.SetDebitCard
 import com.instinctappsv8.koshari.ledger.DebitCard
 
@@ -61,6 +62,19 @@ object EditAccountFlow {
         } catch (e: IllegalArgumentException) {
             listOf(EditAccountError.BOUND_TO_DEBT)
         }
+
+    /**
+     * F-006 (D-047): takes this account's balance out of the totals, or puts it back.
+     *
+     * The flag is a balance-inclusion rule and nothing else. It changes no posted event, no posting
+     * rule and no rebuildable balance, and spending from the account still counts in the category it
+     * was spent in, which is why there is no refusal case here the way there is for archive: D-047
+     * puts no account kind and no account state outside the flag.
+     */
+    fun setExcluded(repo: LedgerRepository, accountId: String, excluded: Boolean): List<EditAccountError> {
+        SetAccountExcluded(repo)(accountId, excluded)
+        return emptyList()
+    }
 
     /** A card label is read on one line beside the account, so it is bounded like the name. */
     const val CARD_LABEL_MAX_LENGTH = 40

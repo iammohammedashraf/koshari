@@ -259,6 +259,8 @@
     <string name="edit_account_name">الاسم</string>
     <string name="edit_account_archive_note">الأرشفة تُخرج الحساب من القائمة وتحفظ كل ما سُجّل عليه. لا يُحذف شيء.</string>
     <string name="edit_account_archived_note">هذا الحساب مؤرشف. الاستعادة تُعيده إلى القائمة بتاريخه.</string>
+    <string name="edit_account_excluded_label">استبعاد هذا الحساب من الإجماليات</string>
+    <string name="edit_account_excluded_note">لا يُحتسب الرصيد في الإجماليات. لا يتغير شيء آخر: ما أنفقته من هذا الحساب يبقى محسوبًا حيث أنفقته، وتبقى حركاته في سجله.</string>
     <string name="edit_account_archive">أرشفة هذا الحساب</string>
     <string name="edit_account_restore">استعادة هذا الحساب</string>
     <string name="edit_account_err_blank">الاسم مطلوب.</string>
