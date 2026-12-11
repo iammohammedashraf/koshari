@@ -7,6 +7,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -21,11 +22,13 @@ import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.money.Currency
+import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.money.Money
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDate
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -107,12 +110,38 @@ class AvailableCreditScreenshotTest {
         check(out.length() > 0) { "screenshot $name was not written" }
     }
 
+    /**
+     * Every period and filter chip inside the screen's width. A row that scrolls puts its later
+     * chips past the right edge, so this fails on the layout that clipped them and passes on the
+     * wrapped one.
+     */
+    private fun assertChipsFit() {
+        val screen = rule.onRoot().getUnclippedBoundsInRoot()
+        val width = screen.right - screen.left
+        val labels = HistoryPeriod.entries.map { ctx.getString(periodLabel(it)) } +
+            RowFilter.entries.map { ctx.getString(filterLabel(it)) }
+        // "All" is both a period and a filter, so a label can match more than one chip.
+        for (label in labels) {
+            val matches = rule.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().size
+            for (index in 0 until matches) {
+                val bounds = rule.onAllNodesWithText(label, useUnmergedTree = true)[index]
+                    .getUnclippedBoundsInRoot()
+                assertTrue(
+                    "$label sits outside the screen: right ${bounds.right} > width $width",
+                    bounds.right <= width,
+                )
+                assertTrue("$label starts off screen: left ${bounds.left}", bounds.left >= 0.dp)
+            }
+        }
+    }
+
     /** The two rows and the information line, asserted before the picture is taken. */
     private fun assertRows() {
         rule.onNodeWithText(ctx.getString(R.string.detail_available_credit)).assertExists()
         rule.onNodeWithText(ctx.getString(R.string.detail_statement_due)).assertExists()
         rule.onNodeWithText(ctx.getString(R.string.detail_available_credit_note), substring = true)
             .assertExists()
+        assertChipsFit()
     }
 
     private fun owed(name: String) {
