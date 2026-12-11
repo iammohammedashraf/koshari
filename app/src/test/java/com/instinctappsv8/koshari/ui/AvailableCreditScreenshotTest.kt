@@ -28,6 +28,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -118,12 +119,14 @@ class AvailableCreditScreenshotTest {
     private fun assertChipsFit() {
         val screen = rule.onRoot().getUnclippedBoundsInRoot()
         val width = screen.right - screen.left
-        val labels = HistoryPeriod.entries.map { ctx.getString(periodLabel(it)) } +
-            RowFilter.entries.map { ctx.getString(filterLabel(it)) }
-        // "All" is both a period and a filter, so a label can match more than one chip.
-        for (label in labels) {
-            val matches = rule.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().size
-            for (index in 0 until matches) {
+        // Every chip, with how many times its label must appear: "All" is one of each group.
+        val expected = (HistoryPeriod.entries.map { ctx.getString(periodLabel(it)) } +
+            RowFilter.entries.map { ctx.getString(filterLabel(it)) })
+            .groupingBy { it }.eachCount()
+        for ((label, count) in expected) {
+            val matches = rule.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes()
+            assertEquals("$label should be drawn $count time(s), found ${matches.size}", count, matches.size)
+            for (index in 0 until count) {
                 val bounds = rule.onAllNodesWithText(label, useUnmergedTree = true)[index]
                     .getUnclippedBoundsInRoot()
                 assertTrue(
