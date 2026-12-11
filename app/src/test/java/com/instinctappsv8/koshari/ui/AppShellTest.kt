@@ -203,7 +203,7 @@ class AppShellTest {
         rule.onNode(hasText(ctx.getString(R.string.nav_accounts)) and isSelectable()).performClick()
         rule.onNodeWithText(ctx.getString(R.string.settings_open)).performClick()
         rule.onNodeWithText(ctx.getString(R.string.trash_open)).performClick()
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the launch sweep empties the expired trash") {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the Trash screen's sweep empties the expired trash") {
             ListTrash(store)().isEmpty()
         }
         rule.onNodeWithText(ctx.getString(R.string.trash_empty)).assertExists()
