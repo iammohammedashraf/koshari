@@ -139,18 +139,18 @@ class AvailableCreditScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h891dp-en-rGB")
+    @Config(qualifiers = "en-rGB-w411dp-h891dp")
     fun available_credit_owed_english() = owed("available-credit-owed-en")
 
     @Test
-    @Config(qualifiers = "w411dp-h891dp-ar-rEG")
+    @Config(qualifiers = "ar-rEG-w411dp-h891dp")
     fun available_credit_owed_arabic() = owed("available-credit-owed-ar")
 
     @Test
-    @Config(qualifiers = "w411dp-h891dp-en-rGB")
+    @Config(qualifiers = "en-rGB-w411dp-h891dp")
     fun available_credit_in_credit_english() = inCredit("available-credit-in-credit-en")
 
     @Test
-    @Config(qualifiers = "w411dp-h891dp-en-rGB")
+    @Config(qualifiers = "en-rGB-w411dp-h891dp")
     fun available_credit_without_a_limit_english() = noLimit("available-credit-no-limit-en")
 }
