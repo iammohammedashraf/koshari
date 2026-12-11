@@ -17,9 +17,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,19 +77,15 @@ fun AccountsScreen(
     // excluded. The ticker re-reads the date when the Cairo day turns; the state change is what
     // reloads the list, so nothing else has to know about midnight.
     var today by remember { mutableStateOf(localDate(now())) }
-    LaunchedEffect(now) {
-        keepCairoDateCurrent(now, wait = { delay(it) }) { today = it }
-    }
-    // The wait above counts awake time, so a device that sleeps across Cairo midnight wakes with a
-    // stale date until the wait finishes. Coming back to the screen re-reads the date from the wall
-    // clock, so the rows and the date the add form posts with are the day the user is actually in.
+    // The date is re-read whenever the screen comes back, and the wait is restarted with it. The
+    // wait counts awake time, so a device that sleeps across Cairo midnight would otherwise resume
+    // with a stale date and a wait that is still counting from before the day turned; restarting on
+    // resume is what keeps the rows, and the date the add form posts with, on the day the user is in.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, now) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) today = localDate(now())
+    LaunchedEffect(now, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            keepCairoDateCurrent(now, wait = { delay(it) }) { today = it }
         }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
     }
 
     // refreshKey moves when a form that wrote something closes, so the list shows what was written
