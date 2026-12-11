@@ -189,11 +189,10 @@ class EditAccountArchiveReportScreenTest {
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
         // The behaviour the test is named for: the fields the removal cleared are empty, not the
-        // seeded Visa and 4242 still sitting there.
-        val fields = rule.onAllNodes(hasSetTextAction())
-        fields.assertCountEquals(2)
-        rule.onNodeWithText("Visa").assertDoesNotExist()
-        rule.onNodeWithText("4242").assertDoesNotExist()
+        // seeded Visa and 4242 still sitting there. The bank screen has more text fields than the
+        // card's two, so the assertion is on the card's own values rather than on a field count.
+        rule.onAllNodesWithText("Visa").assertCountEquals(0)
+        rule.onAllNodesWithText("4242").assertCountEquals(0)
     }
 
     /**
