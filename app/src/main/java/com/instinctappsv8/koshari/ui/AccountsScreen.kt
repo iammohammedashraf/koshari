@@ -64,6 +64,8 @@ fun AccountsScreen(
     onEditAccount: (String) -> Unit = {},
     refreshKey: Int = 0,
     now: () -> Instant = Instant::now,
+    // The wait between midnights, a parameter so the rollover can be tested without waiting for one.
+    waitForNextDay: suspend (Long) -> Unit = { delay(it) },
 ) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
@@ -84,7 +86,7 @@ fun AccountsScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(now, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            keepCairoDateCurrent(now, wait = { delay(it) }) { today = it }
+            keepCairoDateCurrent(now, wait = waitForNextDay) { today = it }
         }
     }
 
