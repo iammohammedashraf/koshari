@@ -46,6 +46,39 @@ reviewing the pull request that introduced it. The other, a screen whose test su
 it did not work, was reported by the agent that built it before any reviewer named it. Every new
 screen ships with at least one test that asserts what the screen draws.
 
+## A Compose test asserts display on the row it scrolls to
+
+A text node inside a lazy list is a viewport property: whether it is displayed depends on where the list is
+scrolled and how much room is left above it, not on whether the screen drew it. Asserting `assertIsDisplayed`
+on a figure inside a row makes the test pass or fail with the layout above the list rather than with the code
+it covers.
+
+PR 264 taught this. It added a search field above the all-transactions list, and the parent-category test
+asserted that the -45.00 and -120.00 figures were displayed. With the field in place the second row's figures
+sat under the fold while the filter was doing exactly what it should. The test took three formulations before
+it asserted what it meant: scroll to the row by its tag, assert the row is displayed, assert the figures
+exist. The filter itself is covered by the builder test, where no viewport is in the way.
+
+So: scroll to the row you mean, assert display on the row tag, and use `assertExists` for text inside that
+row.
+
+## One wait budget for the UI suite
+
+`UiWait.kt` holds the budget every Compose wait in the suite uses, and no test carries its own number. A
+per-test budget makes the failing wait a property of the machine: on a loaded runner the number that runs out
+is whichever wait happened to be slowest, so the test that fails says nothing about the code it covers.
+
+`a339b63` (8 December 2026) converted the suite to one budget for that reason and missed four waits in
+`AppShellTest`, which kept their own five seconds. That was an oversight of the migration, not a judgement
+about those four; PR 268 brought them onto the budget. The cost of the gap is recorded: the adopted-ledger
+sweep timed out on a loaded runner and passed on the same head when re-run, and a real hang and a busy machine
+look the same when the number is local.
+
+Two practices follow. Wait on a condition that is a state rather than a duration, and pass
+`conditionDescription` so a timeout names what it waited for instead of costing a stack line to identify.
+When the wait is on work that was moved to another dispatcher, say so in the description, because that wait is
+on the scheduler and not on a frame.
+
 ## A behaviour fix lands its failing test first
 
 The failing run is the evidence that the test can fail. Capture it from CI on the test-first head,
