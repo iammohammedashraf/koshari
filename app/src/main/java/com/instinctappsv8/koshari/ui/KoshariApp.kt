@@ -22,7 +22,9 @@ import com.instinctappsv8.koshari.domain.PurgeExpiredTrash
 import com.instinctappsv8.koshari.domain.SeedDefaultAccount
 import com.instinctappsv8.koshari.domain.SeedDefaultCategories
 import com.instinctappsv8.koshari.settings.SettingsStore
+import android.util.Log
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -36,11 +38,24 @@ import kotlinx.coroutines.withContext
  *
  * Nothing on this path may take the app down: a sweep that cannot finish leaves the entries where
  * they are, and the next start, the next adopted ledger, or the Trash screen sweeps again.
+ *
+ * It is not swallowed either. [PurgeExpiredTrash] rethrows when an entry is past its window and is
+ * still in the store after a failed removal, and the shell hands that to [onFailure] so the reason
+ * is recorded instead of the launch path looking the same whether the sweep ran or not. The default
+ * is a no-op so a caller that has nowhere to report can still use it.
  */
 @Composable
-fun PurgeExpiredTrashOnLaunch(repo: LedgerRepository) {
+fun PurgeExpiredTrashOnLaunch(repo: LedgerRepository, onFailure: (Throwable) -> Unit = {}) {
     LaunchedEffect(repo) {
-        runCatching { withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) } }
+        try {
+            withContext(Dispatchers.IO) { PurgeExpiredTrash(repo)(Instant.now()) }
+        } catch (cancelled: CancellationException) {
+            // The sweep was cancelled because the screen or the store went away; that is the
+            // composition ending, not a failed sweep, and it must not be reported as one.
+            throw cancelled
+        } catch (failed: Throwable) {
+            onFailure(failed)
+        }
     }
 }
 
@@ -97,7 +112,13 @@ fun KoshariApp(
     // D-048: the 90-day window is a rule about what the app keeps, not only about what the Trash
     // screen draws. Purged at every start as well, so an entry past its window cannot sit in the
     // store, or in a backup of it, for as long as nobody happens to open the trash.
-    PurgeExpiredTrashOnLaunch(repo)
+    // A failed launch sweep is the one path where an entry past its window can sit in the store and
+    // in the next export, so the reason is logged rather than dropped. The user is not interrupted
+    // at start for it: the entries are still listed in the Trash screen, which reports its own
+    // failed sweep on the page, and the next start or the next adopted ledger sweeps again.
+    PurgeExpiredTrashOnLaunch(repo) { failed ->
+        Log.w("KoshariApp", "the launch trash sweep did not finish; expired entries stay in the trash", failed)
+    }
 
     // D-037: the default category set, seeded after onboarding finishes so the names are in the
     // language the user chose there. Seeding before it would fix the names in the language the app

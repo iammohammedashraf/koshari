@@ -33,6 +33,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -207,6 +208,55 @@ class AppShellTest {
             ListTrash(store)().isEmpty()
         }
         rule.onNodeWithText(ctx.getString(R.string.trash_empty)).assertExists()
+    }
+
+    /**
+     * D-048: the launch sweep reports a failure instead of vanishing.
+     *
+     * The sweep at launch is the one path where an entry past its window can sit in the store, and
+     * in the next export, until the app is started again. Before this, a failure there looked
+     * exactly like a clean sweep: the reason was dropped by the wrapper and nothing anywhere said
+     * the entries were still there. The shell now hands the reason to its caller.
+     */
+    @Test
+    fun a_launch_sweep_that_fails_reports_why() {
+        val store = repo()
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o", LocalDate.now(), Instant.now(),
+        )
+        val spent = AddExpense(store)(cash.id, "f", Money.ofMajor("250", Currency.EGP), LocalDate.now(), Instant.now())
+        DeleteTransaction(store)(spent.id, LocalDate.now().minusDays(91), Instant.now().minus(91L, ChronoUnit.DAYS))
+
+        // The sweep's own first read is what fails, so the failure comes out of PurgeExpiredTrash
+        // rather than from the removal it tolerates losing.
+        val failing = object : LedgerRepository by store {
+            override fun loadTrash(): List<TrashEntry> = throw IllegalStateException("storage is unavailable")
+        }
+        val reported = AtomicReference<Throwable?>(null)
+
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    PurgeExpiredTrashOnLaunch(failing) { reported.set(it) }
+                }
+            }
+        }
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the failed sweep is reported") {
+            reported.get() != null
+        }
+
+        // The reason survives to the caller, and it is the sweep's own failure rather than a
+        // stand-in: the message is the one the store raised.
+        assertEquals("storage is unavailable", reported.get()?.message)
+        // Reported, not retried into silence: the entry the sweep could not reach is still there.
+        assertEquals(1, ListTrash(store)().size)
     }
 
     /**
