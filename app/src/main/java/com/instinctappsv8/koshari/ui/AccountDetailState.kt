@@ -11,20 +11,26 @@ import java.time.LocalDate
  * that re-read the ledger on every keystroke looks exactly like one that does not.
  */
 class AccountDetailState(
-    private val load: () -> Ledger,
     /**
      * D-078: the latest issued statement's remaining due for this account, or null when none has
      * been issued. Supplied rather than computed here because the issued record and the entered
      * minimum live in the store. Called only when the ledger is re-read, so a search keystroke or a
      * period change costs nothing: it reuses the snapshot and this figure with it.
+     *
+     * Declared before [load] on purpose: a caller that writes `AccountDetailState { ... }` with a
+     * trailing lambda means the ledger, and that only holds while the ledger is the last parameter.
      */
     private val statementDue: (String, LocalDate) -> Money? = { _, _ -> null },
+    private val load: () -> Ledger,
 ) {
 
     private var snapshot: Ledger? = null
     private var loadedAccountId: String? = null
     private var loadedRefreshKey: Int? = null
     private var loadedStatementDue: Money? = null
+
+    /** The day [loadedStatementDue] was read for: the figure is as-of a date, so the day is part of its identity. */
+    private var loadedStatementOn: LocalDate? = null
 
     /** The view for the last parameters asked for, or null when the account is not in the ledger. */
     var view: AccountDetailView? = null
@@ -63,10 +69,16 @@ class AccountDetailState(
                 loadedAccountId = accountId
                 loadedRefreshKey = refreshKey
                 loads += 1
-                loadedStatementDue = runCatching { statementDue(accountId, today) }.getOrNull()
             }
         } else {
             snapshot
+        }
+        // D-078: the statement figure is as of a date, so the day is part of what it is cached
+        // against. A page left open across midnight re-reads it on the next look; a search or a
+        // period change on the same day does not.
+        if (stale || loadedStatementOn != today) {
+            loadedStatementDue = runCatching { statementDue(accountId, today) }.getOrNull()
+            loadedStatementOn = today
         }
         // Returned as well as kept: the caller publishes the view it asked for, not whatever the
         // shared state holds by the time it looks.
