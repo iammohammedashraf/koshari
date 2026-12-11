@@ -1,6 +1,6 @@
 # DR-008 The CSV column contract for a transaction export
 
-> **Status: open, sent to the Director for its own ruling.** The Owner has ruled on the five financial elements (section 9); the four he kept stand exactly as this packet drafted them, and the fifth, the category, he specified as three named levels. One question is left to the Director, and it is the only one: what the file does with a category deeper than the three levels the Owner named (section 3.2). Nothing in this packet is a final ruling until it appears in `decisions.md` as a `D-###` entry, and no export work starts before then (D-075).
+> **Status: answered.** The Director ruled on 11 December 2026, and the ruling is recorded in `decisions.md` as D-079. This packet points at that entry and does not restate it. The Owner's five financial elements stand as section 9 records them, and the Director's ruling answers the depth question in section 3.2 as option D, adds `root_category_id`, and fixes the version-1 header and its order. No export work starts under this packet alone: the ruling approves no implementation (D-075).
 
 ## What a reader of the file must be able to know without guessing
 
@@ -30,7 +30,7 @@ The contract's three levels are a naming of the model's tree, and the model is n
 - Approval class: Director for the file's shape and vocabulary, and for the depth question in section 3.2. The five financial elements in section 3.1 were Owner class ("financial policy", `docs/decision-packets/README.md`) and the Owner has ruled on them; his ruling is recorded in section 9.
 - Authority required: Director, approval within established boundaries (D-012), for the column contract as a whole; Owner for anything that fixes financial meaning or accounting policy rather than how a value is written out.
 - Related: F-108 (CSV export, now LATER), F-106, F-107, DR-007, D-075, D-047; the model in `core-ledger/.../Model.kt` and `core-money/.../Money.kt`
-- Ruling: Owner, 11 December 2026, on the five financial elements (section 9). Director: none yet.
+- Ruling: Owner, 11 December 2026, on the five financial elements (section 9). Director, 11 December 2026, on the file's shape, the depth question in section 3.2 and the root identity, recorded as D-079.
 
 ## 1. Decision requested
 
@@ -180,4 +180,4 @@ D-075 is the authority for bringing this packet and is not changed by it. D-047 
 
 What that means in the contract: integer minor units with the currency code, the signed amount column with the sign rule, one row per leg, reversals and deletions as their own rows, and excluded accounts exported and marked all stand exactly as drafted. The category becomes three named level columns.
 
-**Director: not yet ruled.** The question in section 3.2 is the one that needs his word before any export work starts. When he rules, the ruling is recorded in `decisions.md` as a `D-###` entry and this section links it; the packet is not a second record of the ruling.
+**Director, 11 December 2026: ruled, and recorded as D-079.** The ruling is in `decisions.md` at https://github.com/iammohammedashraf/koshari/issues/3#issuecomment-7617485006, and it answers section 3.2 as option D, adds `root_category_id` immediately after `category_id`, fixes the version-1 header and its order, and restates the section 3.1 terms. This packet is not a second record of it: the decision log is the source of truth, and no export work starts under the ruling alone.
