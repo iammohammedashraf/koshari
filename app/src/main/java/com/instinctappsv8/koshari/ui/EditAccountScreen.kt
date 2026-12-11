@@ -69,6 +69,9 @@ fun EditAccountScreen(
     var refused by remember { mutableStateOf<List<EditAccountError>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
+    // F-006: a write whose outcome could not be read back says so in its own words, because
+    // "nothing was changed" would be a claim the screen cannot support.
+    var unconfirmed by remember { mutableStateOf(false) }
 
     // Item 25: system Back does what Cancel does, and does nothing while a save is in flight.
     // The handler stays ENABLED and swallows the press instead of being disabled: a disabled
@@ -105,6 +108,10 @@ fun EditAccountScreen(
 
         if (storageFailed) {
             Text(stringResource(R.string.edit_account_err_storage), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (unconfirmed) {
+            Text(stringResource(R.string.edit_account_err_unconfirmed), style = MaterialTheme.typography.bodyMedium)
         }
 
         if (refused.isNotEmpty()) {
@@ -312,6 +319,7 @@ fun EditAccountScreen(
                         scope.launch {
                             busy = true
                             storageFailed = false
+                            unconfirmed = false
                             try {
                                 val errors = withContext(Dispatchers.IO) {
                                     EditAccountFlow.setExcluded(repo, accountId, wanted)
@@ -327,11 +335,18 @@ fun EditAccountScreen(
                                 throw e
                             } catch (e: Exception) {
                                 // A write that may already have committed: re-read so the switch shows
-                                // what is actually stored before offering another attempt.
-                                storageFailed = true
-                                account = runCatching {
+                                // what is actually stored, and let the stored flag decide what the
+                                // screen says. A committed write must never be reported as "nothing
+                                // was changed", and a re-read that fails cannot report either way.
+                                val stored = runCatching {
                                     withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
-                                }.getOrNull() ?: account
+                                }.getOrNull()
+                                if (stored != null) account = stored
+                                when (EditAccountFlow.reportAfterFailedWrite(stored?.excluded, wanted)) {
+                                    EditAccountWriteReport.SAVED -> Unit
+                                    EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                    EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                                }
                             } finally {
                                 busy = false
                             }
