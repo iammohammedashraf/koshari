@@ -367,6 +367,9 @@
     <string name="detail_linked_loan">قرض</string>
     <string name="detail_linked_unavailable">تعذّرت قراءة السجلات المرتبطة</string>
     <string name="detail_closing_balance">الرصيد في النهاية</string>
+    <string name="detail_available_credit">الحد المتاح</string>
+    <string name="detail_statement_due">المستحق من آخر كشف</string>
+    <string name="detail_available_credit_note">الحد المتاح مقروء من رصيد الكارت حتى اليوم. والرقم الذي بجانبه هو المستحق من آخر كشف، معلومة وليس جزءًا من هذا الحساب. وخطة التقسيط تُحتسب من يوم تسجيلها.</string>
     <string name="detail_net_movement_unavailable">غير متاح لهذه الفترة</string>
     <string name="detail_net_movement">الحركة في هذه الفترة</string>
     <string name="detail_empty">لا يوجد شيء في هذه الفترة</string>

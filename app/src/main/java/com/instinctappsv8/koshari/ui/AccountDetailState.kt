@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.ui
 
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.money.Money
 import java.time.LocalDate
 
 /**
@@ -44,6 +45,7 @@ class AccountDetailState(private val load: () -> Ledger) {
         filter: RowFilter,
         query: String,
         today: LocalDate,
+        statementRemainingDue: Money? = null,
     ): AccountDetailView? {
         val stale = snapshot == null || accountId != loadedAccountId || refreshKey != loadedRefreshKey
         val ledger = if (stale) {
@@ -58,7 +60,7 @@ class AccountDetailState(private val load: () -> Ledger) {
         }
         // Returned as well as kept: the caller publishes the view it asked for, not whatever the
         // shared state holds by the time it looks.
-        val narrowed = narrow(ledger, accountId, choice, filter, query, today)
+        val narrowed = narrow(ledger, accountId, choice, filter, query, today, statementRemainingDue)
         view = narrowed
         return narrowed
     }
@@ -70,10 +72,15 @@ class AccountDetailState(private val load: () -> Ledger) {
         filter: RowFilter,
         query: String,
         today: LocalDate,
+        statementRemainingDue: Money?,
     ): AccountDetailView? {
         if (ledger == null) return null
         return try {
             AccountDetailViewBuilder.build(ledger, accountId, choice, today, filter = filter, query = query)
+                // D-078: the statement's remaining due is drawn beside available credit as
+                // information. It is passed in rather than computed here because the issued
+                // statement and the entered minimum live in the store, not in the ledger.
+                .copy(statementRemainingDue = statementRemainingDue)
         } catch (e: IllegalArgumentException) {
             // An account that is not in the ledger is not an empty account. Saying so is better
             // than drawing a blank list that looks like one.

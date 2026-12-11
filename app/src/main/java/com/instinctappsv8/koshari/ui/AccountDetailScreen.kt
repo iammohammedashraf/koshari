@@ -41,8 +41,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.DeleteTransaction
+import com.instinctappsv8.koshari.domain.GetCardStatement
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.RestoreTrashEntry
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.plans.CardCycle
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.domain.LinkedItem
 import com.instinctappsv8.koshari.domain.ListLinkedItems
@@ -161,7 +164,26 @@ fun AccountDetailScreen(
         val rereadLinked = linkedSnapshotKey != snapshotKey
         val read = withContext(Dispatchers.IO) {
             runCatching {
-                state.apply(accountId, refreshKey, choice, filter, query, LocalDate.now())
+                // D-078: available credit is read as of today from the events that are effective by
+                // then, and the latest issued statement's remaining due is read beside it. Both are
+                // reads: nothing here changes what the ledger holds or how it balances.
+                val today = LocalDate.now()
+                val card = repo.load().accounts[accountId]
+                val statementDue = if (
+                    card != null && card.kind == AccountKind.CARD &&
+                    card.statementDay != null && card.creditLimit != null
+                ) {
+                    runCatching {
+                        GetCardStatement(repo)(
+                            accountId,
+                            CardCycle.closingBefore(today, card.statementDay),
+                            today,
+                        ).remainingDue
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                state.apply(accountId, refreshKey, choice, filter, query, today, statementDue)
             }
         }
         // Caught here rather than left to escape: a storage failure on this read must not take the
@@ -281,6 +303,32 @@ fun AccountDetailScreen(
                         ) {
                             Text(stringResource(R.string.detail_closing_balance), style = MaterialTheme.typography.bodyMedium)
                             Text(moneyText(current.closingBalance), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                        }
+                        // D-078: a card's available credit, with the latest statement's remaining
+                        // due beside it as information and never as the arithmetic. The note says
+                        // which question each figure answers, and that an instalment plan is owed
+                        // from the day it posts rather than when its fee is recognised.
+                        current.availableCredit?.let { available ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(stringResource(R.string.detail_available_credit), style = MaterialTheme.typography.bodyMedium)
+                                Text(moneyText(available), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                            }
+                            current.statementRemainingDue?.let { due ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(stringResource(R.string.detail_statement_due), style = MaterialTheme.typography.bodyMedium)
+                                    Text(moneyText(due), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                                }
+                            }
+                            Text(
+                                stringResource(R.string.detail_available_credit_note),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
