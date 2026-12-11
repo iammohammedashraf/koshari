@@ -105,6 +105,11 @@ gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
 When the smoke lane fails, a final step prints the instrumented test results into the job log, so a
 red run names its failing test instead of only pointing at an artifact.
 
+The unit tests and the instrumented tests share one source directory, `app/src/testShared`, which
+`app/build.gradle.kts` adds to both test source sets. The Compose wait budget, `UI_WAIT_MILLIS` in
+`ui/UiWait.kt`, lives there, so a change to it reaches both lanes instead of leaving one of them with
+a number of its own.
+
 The `verify` job caches the `android-all` jars Robolectric downloads from Maven Central. Robolectric
 fetches them itself, outside Gradle's dependency cache, and that fetch failed twice on the night of
 6 December, taking the whole job down and burying whatever was behind it. The cache key carries the
