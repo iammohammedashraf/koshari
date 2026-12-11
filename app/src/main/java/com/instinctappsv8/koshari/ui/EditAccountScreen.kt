@@ -88,7 +88,9 @@ fun EditAccountScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            storageFailed = true
+            // #274: nothing was written, so "nothing was changed" is not the message for this: the
+            // account could not be read, and the screen says what it knows.
+            unconfirmed = true
         }
     }
 
@@ -132,6 +134,7 @@ fun EditAccountScreen(
                     scope.launch {
                         busy = true
                         storageFailed = false
+                        unconfirmed = false
                         try {
                             val errors = withContext(Dispatchers.IO) {
                                 EditAccountFlow.rename(repo, accountId, name)
@@ -140,7 +143,19 @@ fun EditAccountScreen(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            storageFailed = true
+                            // #274: the rename may have landed before the failure. The stored name
+                            // decides what the screen says, and a rename that landed closes the
+                            // screen the way a successful one does rather than claiming nothing
+                            // changed.
+                            val stored = runCatching {
+                                withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                            }.getOrNull()
+                            if (stored != null) account = stored
+                            when (EditAccountFlow.reportAfterFailedWrite(stored?.name, name.trim())) {
+                                EditAccountWriteReport.SAVED -> onSaved()
+                                EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                            }
                         } finally {
                             busy = false
                         }
@@ -189,6 +204,7 @@ fun EditAccountScreen(
                         scope.launch {
                             busy = true
                             storageFailed = false
+                            unconfirmed = false
                             try {
                                 val errors = withContext(Dispatchers.IO) {
                                     EditAccountFlow.setDebitCard(repo, accountId, cardLabel, cardLast4)
@@ -204,10 +220,26 @@ fun EditAccountScreen(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                storageFailed = true
-                                account = runCatching {
+                                // #274: the card may have been stored before the failure, so the
+                                // stored card decides the message rather than the exception.
+                                val stored = runCatching {
                                     withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
-                                }.getOrNull() ?: account
+                                }.getOrNull()
+                                if (stored != null) account = stored
+                                val wanted = Pair(
+                                    cardLabel.trim().ifBlank { null },
+                                    cardLast4.trim().ifBlank { null },
+                                )
+                                when (
+                                    EditAccountFlow.reportAfterFailedWrite(
+                                        stored?.debitCard?.let { Pair(it.label, it.last4) },
+                                        wanted,
+                                    )
+                                ) {
+                                    EditAccountWriteReport.SAVED -> cardSaved = true
+                                    EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                    EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                                }
                             } finally {
                                 busy = false
                             }
@@ -232,7 +264,27 @@ fun EditAccountScreen(
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    storageFailed = true
+                                    // #274: the card may already be gone. The stored state decides,
+                                    // and a removal that landed clears the fields as the successful
+                                    // path does.
+                                    val stored = runCatching {
+                                        withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    }.getOrNull()
+                                    if (stored != null) account = stored
+                                    when (
+                                        EditAccountFlow.reportAfterFailedWrite(
+                                            stored?.debitCard?.label,
+                                            null as String?,
+                                        )
+                                    ) {
+                                        EditAccountWriteReport.SAVED -> {
+                                            cardLabel = ""
+                                            cardLast4 = ""
+                                            cardSaved = false
+                                        }
+                                        EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                        EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                                    }
                                 } finally {
                                     busy = false
                                 }
@@ -263,6 +315,7 @@ fun EditAccountScreen(
                     scope.launch {
                         busy = true
                         storageFailed = false
+                        unconfirmed = false
                         try {
                             val errors = withContext(Dispatchers.IO) {
                                 EditAccountFlow.setArchived(repo, accountId, !current.archived)
@@ -277,12 +330,20 @@ fun EditAccountScreen(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            // A write that may already have committed: re-read so the screen shows
-                            // what is actually stored before offering another attempt.
-                            storageFailed = true
-                            account = runCatching {
+                            // #274: a write that may already have committed. Re-read so the screen
+                            // shows what is stored, and let the stored state decide what it says: an
+                            // archive that landed must never be reported as "nothing was changed".
+                            val stored = runCatching {
                                 withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
-                            }.getOrNull() ?: account
+                            }.getOrNull()
+                            if (stored != null) account = stored
+                            when (
+                                EditAccountFlow.reportAfterFailedWrite(stored?.archived, !current.archived)
+                            ) {
+                                EditAccountWriteReport.SAVED -> Unit
+                                EditAccountWriteReport.NOT_SAVED -> storageFailed = true
+                                EditAccountWriteReport.UNCONFIRMED -> unconfirmed = true
+                            }
                         } finally {
                             busy = false
                         }
