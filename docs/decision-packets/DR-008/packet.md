@@ -24,7 +24,7 @@ The contract's three levels are a naming of the model's tree, and the model is n
 
 **What that means for the file.** Three named columns describe a tree of arbitrary depth. Levels one, two and three are written in their own columns. A category at depth four or deeper has no column of its own and appears inside the third column as a descendant path (section 3.1). That is a decision about this file, not about the model, and the Director is asked to confirm it or choose another of the options in section 3.2.
 
-- Status: open
+- Status: answered, by D-079
 - Opened: 2026-12-11
 - Requested by: Instinct
 - Approval class: Director for the file's shape and vocabulary, and for the depth question in section 3.2. The five financial elements in section 3.1 were Owner class ("financial policy", `docs/decision-packets/README.md`) and the Owner has ruled on them; his ruling is recorded in section 9.
@@ -55,7 +55,9 @@ So a row per event cannot carry "the account, the category and the amount", beca
 
 ## 3. Options and consequences
 
-### 3.1 The contract as ruled, with each financial element named
+### 3.1 The contract as drafted, with each financial element named
+
+> **This section is the proposal as it was put, not the version-1 contract.** The Director ruled on it in D-079, which adds `root_category_id` immediately after `category_id`, fixes the header and its order, and makes the third level column reversible by escaping, so the header below and the sentence in the escaping bullet that says the file does not escape the separator are both superseded. The decision log is the source of truth for the contract; this section is kept as the record of what was proposed and what the Owner ruled in it.
 
 Marked **FINANCIAL** where the element fixes financial meaning or accounting policy rather than only how a value is written out. Each of the five was ruled by the Owner on 11 December 2026 and stands as drafted, except the category, which he specified.
 
