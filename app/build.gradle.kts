@@ -36,6 +36,13 @@ android {
         // Robolectric needs merged resources (strings, themes) on the unit-test classpath.
         unitTests.isIncludeAndroidResources = true
     }
+    sourceSets {
+        // One wait budget for both test source sets. The constant lives in `src/testShared` and is
+        // compiled into each of them, so the unit tests and the instrumented tests cannot drift to
+        // two numbers.
+        getByName("test").java.srcDir("src/testShared/java")
+        getByName("androidTest").java.srcDir("src/testShared/java")
+    }
 }
 
 dependencies {

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.instinctappsv8.koshari.ui.UI_WAIT_MILLIS
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,7 +76,7 @@ class SmokeTest {
     fun fresh_install_seeds_an_account_creates_one_and_navigates() {
         passOnboardingIfShown()
         // Launched, and the database opened on a fresh install: the seeded cash account appears.
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
         }
         // The accounts destination is showing. Its title shares the word "Accounts" with the
@@ -91,10 +92,10 @@ class SmokeTest {
         rule.onNodeWithText(text(R.string.account_add)).performScrollTo().performClick()
 
         // The form closing is what makes the next assertion mean the row, not the kind chip.
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(text(R.string.add_account_title)).fetchSemanticsNodes().isEmpty()
         }
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -108,7 +109,7 @@ class SmokeTest {
         rule.onNode(hasText(text(R.string.nav_accounts)) and isSelectable()).performClick()
         // Back on the accounts destination: its title and its tab are both on screen again.
         rule.onAllNodesWithText(text(R.string.accounts_title)).assertCountEquals(2)
-        rule.waitUntil(timeoutMillis = 20_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Wallet").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Wallet").assertExists()

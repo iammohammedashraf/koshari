@@ -95,7 +95,7 @@ class TrashScreenTest {
         rule.setContent {
             MaterialTheme { Surface { TrashScreen(repo = store, onClose = {}, clock = { now }) } }
         }
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.trash_kind_expense)).fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -107,7 +107,7 @@ class TrashScreenTest {
 
         rule.onNodeWithText(ctx.getString(R.string.trash_restore)).performClick()
 
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.trash_empty)).fetchSemanticsNodes().isNotEmpty()
         }
         // Restored through the same operation the snackbar undo calls: the money is back and the
@@ -159,7 +159,7 @@ class TrashScreenTest {
         } finally {
             release.countDown()
         }
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.trash_empty)).fetchSemanticsNodes().isNotEmpty()
         }
         // Purged on open. The purge removed the trash entry only: the delete's reversal still
@@ -196,7 +196,7 @@ class TrashScreenTest {
         // finished loading.
         val restoreLabel = ctx.getString(R.string.trash_restore)
         val recentRow = hasAnyAncestor(hasTestTag(TrashTags.row(recent.id)))
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.trash_purge_failed))
                 .fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasText(restoreLabel) and recentRow, useUnmergedTree = true)
@@ -242,7 +242,7 @@ class TrashScreenTest {
         assertTrue("the delete date kept western digits: $deletedOn", deletedOn.any { it in '\u0660'..'\u0669' })
         val expectedPurge = ctx.getString(R.string.trash_purge_on, purgeDate)
         val expectedDeleted = ctx.getString(R.string.trash_deleted_on, deletedOn)
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(expectedPurge).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodesWithText(expectedDeleted).fetchSemanticsNodes().isNotEmpty()
         }

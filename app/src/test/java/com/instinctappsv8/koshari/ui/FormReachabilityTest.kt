@@ -155,7 +155,7 @@ class FormReachabilityTest {
             }
         }
         // The chips are drawn from the ledger read, so wait for the one this test selects.
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Food").performScrollTo().performClick()
