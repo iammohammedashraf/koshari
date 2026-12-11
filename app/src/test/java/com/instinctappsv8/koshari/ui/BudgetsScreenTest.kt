@@ -240,6 +240,54 @@ class BudgetsScreenTest {
         rule.onAllNodesWithText(limit).assertCountEquals(0)
     }
 
+    /**
+     * #272: a save whose reload fails must not leave the just-saved category on offer.
+     *
+     * The chips are drawn from the budget list, and the store replaces a budget on the same
+     * category rather than refusing it, so a chip that survived a failed reload would let a second
+     * save replace the budget the first one created. The screen drops the snapshot before re-reading
+     * and now draws no chip until a read succeeds.
+     */
+    @Test
+    fun `a save whose reload failed offers no category to save onto again`() {
+        val (store, _) = spent()
+        val flaky = object : LedgerRepository by store {
+            /** The first read after a budget write fails, which is the reload that follows a save. */
+            var failReadAfterWrite = false
+
+            override fun saveBudget(budget: Budget) {
+                store.saveBudget(budget)
+                failReadAfterWrite = true
+            }
+
+            override fun load(): Ledger {
+                if (failReadAfterWrite) {
+                    failReadAfterWrite = false
+                    throw IllegalStateException("the ledger could not be read")
+                }
+                return store.load()
+            }
+        }
+        show(flaky)
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("2500")
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
+
+        // The reload failed and the screen says so.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_load_failed)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The budget is in the store, and Food is not offered: a second save on it would replace
+        // this budget instead of creating one.
+        org.junit.Assert.assertEquals("f", store.loadBudgets().single().categoryId)
+        rule.onAllNodesWithText("Food").assertCountEquals(0)
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_save)).assertCountEquals(0)
+    }
+
     @Test
     fun `a month whose read is still running does not show the previous month's figures`() {
         val (store, _) = spent()

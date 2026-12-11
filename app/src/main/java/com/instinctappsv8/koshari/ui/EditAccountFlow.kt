@@ -71,21 +71,30 @@ object EditAccountFlow {
         }
 
     /**
-     * F-006 (D-047): what the screen can honestly say after a write threw and the re-read was tried.
+     * What the screen can honestly say after a write threw and the re-read was tried (#274).
      *
      * The write and the read are two different failures. A write that committed and a read that
      * failed look identical from the catch, so the screen asks the store instead of guessing: when
-     * the read works, the stored flag is the answer, and the banner follows it. Reporting "nothing
-     * was changed" after a write that did change the flag is the one outcome that must not happen,
-     * because it tells the user their money rule was not applied when it was.
+     * the read works, what is stored is the answer, and the banner follows it. Reporting "nothing
+     * was changed" after a write that did change something is the one outcome that must not happen,
+     * because it tells the user their change was not applied when it was.
      *
-     * [storedExcluded] is the flag as stored, or null when the re-read failed too.
+     * [stored] is the value as the store holds it after the failure, or null when the re-read failed
+     * too, and [wanted] is what the write asked for. Every path in the edit screen uses this: the
+     * exclusion flag, the name, the archive state and the debit card.
      */
-    fun reportAfterFailedWrite(storedExcluded: Boolean?, wanted: Boolean): EditAccountWriteReport = when {
-        storedExcluded == null -> EditAccountWriteReport.UNCONFIRMED
-        storedExcluded == wanted -> EditAccountWriteReport.SAVED
-        else -> EditAccountWriteReport.NOT_SAVED
-    }
+    fun <T> reportAfterFailedWrite(stored: T?, wanted: T): EditAccountWriteReport =
+        if (stored == null) EditAccountWriteReport.UNCONFIRMED else reportAfterRead(stored, wanted)
+
+    /**
+     * The same decision once the account HAS been read.
+     *
+     * Kept separate because a null stored value and a failed read are not the same thing, and one of
+     * the values being compared is legitimately null: removing a debit card asks for a card that is
+     * absent, and an absent card that was read is a saved removal, not an unknown one.
+     */
+    fun <T> reportAfterRead(stored: T, wanted: T): EditAccountWriteReport =
+        if (stored == wanted) EditAccountWriteReport.SAVED else EditAccountWriteReport.NOT_SAVED
 
     /**
      * F-006 (D-047): takes this account's balance out of the totals, or puts it back.

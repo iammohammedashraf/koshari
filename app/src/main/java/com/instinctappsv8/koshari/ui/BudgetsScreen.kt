@@ -229,9 +229,13 @@ fun BudgetsScreen(
             style = MaterialTheme.typography.titleSmall,
         )
 
-        if (expenseCategories.isEmpty()) {
+        // #272: the chips come from the budget list, and after a write the list on screen is not a
+        // read of the store any more. Offering a chip while that read has not succeeded would offer
+        // a category the write may just have given a budget, and a second save on it would replace
+        // the budget rather than create one. So no chip is drawn until a read has succeeded.
+        if (loaded && expenseCategories.isEmpty()) {
             Text(text = stringResource(R.string.budgets_no_categories))
-        } else {
+        } else if (loaded) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
