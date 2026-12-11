@@ -111,11 +111,26 @@ class GoalBook private constructor(
     }
 }
 
-/** Earmark against the live ledger balance of the account (the account must exist and not be a liability). */
-fun Ledger.earmarkGoal(book: GoalBook, goalId: String, accountId: String, amount: Money): GoalBook {
+/**
+ * Earmark against the ledger balance of the account as of [today] (the account must exist and not
+ * be a liability).
+ *
+ * D-080: the balance this validates against is the as-of figure, not the cached all-event balance,
+ * so money that arrives in the future cannot be earmarked before its date. [today] is the app's
+ * Cairo date, read with `localDate(Instant.now())` by the caller.
+ */
+fun Ledger.earmarkGoal(
+    book: GoalBook,
+    goalId: String,
+    accountId: String,
+    amount: Money,
+    today: LocalDate,
+): GoalBook {
     val account = requireNotNull(accounts[accountId]) { "unknown account $accountId" }
     require(!account.isLiability) { "a goal cannot be funded from a card or pay-later account" }
-    return book.earmark(goalId, accountId, amount, balanceOf(accountId))
+    return book.earmark(goalId, accountId, amount, balanceAsOf(accountId, today))
 }
 
-fun Ledger.freeToSpend(book: GoalBook, accountId: String): Money = book.freeToSpend(accountId, balanceOf(accountId))
+/** D-080: free to spend is read from the balance as of [today], not the cached all-event balance. */
+fun Ledger.freeToSpend(book: GoalBook, accountId: String, today: LocalDate): Money =
+    book.freeToSpend(accountId, balanceAsOf(accountId, today))

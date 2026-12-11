@@ -33,12 +33,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class AccountsViewBuilderTest {
+    // D-080: the fixtures post in December 2026 and January 2027, so a fixed later date keeps
+    // every existing assertion about the all-event balance true while the read is as-of.
+    private val AS_OF = LocalDate.parse("2027-02-01")
+
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
     private val t = Instant.parse("2027-01-01T08:00:00Z")
 
     private fun store(): LedgerStore {
+
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
         ).allowMainThreadQueries().build()
@@ -63,7 +68,7 @@ class AccountsViewBuilderTest {
         )
         AddCardPurchase(s)(card.id, "f", egp("3312.75"), LocalDate.of(2027, 1, 10), t)
 
-        val view = AccountsViewBuilder.build(s.load())
+        val view = AccountsViewBuilder.build(s.load(), today = AS_OF)
         assertEquals(listOf("Cash", "CIB"), view.assets.map { it.name })
         assertEquals(listOf("Visa"), view.liabilities.map { it.name })
         assertEquals(egp("10000"), view.assets.first { it.name == "CIB" }.amount)
@@ -84,9 +89,43 @@ class AccountsViewBuilderTest {
         // Pay more than is owed: the card holds a credit.
         SettleCard(s)(card.id, bank.id, egp("1500"), LocalDate.of(2027, 1, 20), t.plusSeconds(5))
 
-        val row = AccountsViewBuilder.build(s.load()).liabilities.single()
+        val row = AccountsViewBuilder.build(s.load(), today = AS_OF).liabilities.single()
         assertTrue(row.inCredit)
         assertEquals(egp("500"), row.amount)
+    }
+
+    /**
+     * D-080: a payment dated later is in the ledger but not in today's figure.
+     *
+     * Before this the row read the cached all-event balance, so recording a payment for next month
+     * paid the card off on the list a month early, and the row disagreed with the available-credit
+     * figure on the card's own page, which already read as of today.
+     */
+    @Test
+    fun a_payment_dated_later_does_not_move_the_card_row_until_its_date() {
+        val s = store()
+        val bank = AddAccount(s)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
+        val card = AddAccount(s)(
+            "Visa", AccountKind.CARD, egp("3000"), "o", LocalDate.of(2026, 12, 1), t,
+            creditLimit = egp("20000"), statementDay = 15, dueDay = 5,
+        )
+        SettleCard(s)(card.id, bank.id, egp("1000"), LocalDate.of(2027, 3, 1), t.plusSeconds(5))
+
+        val ledger = s.load()
+        // The ledger itself is untouched by D-080: the cache counts every posted event, and the
+        // integrity check compares that same figure against its own rebuild.
+        assertEquals(egp("-2000"), ledger.balanceOf(card.id))
+        assertTrue("the cache and its rebuild still agree", ledger.integrityCheck().isEmpty())
+
+        val today = AccountsViewBuilder.build(ledger, today = LocalDate.of(2027, 2, 1))
+        assertEquals("the row shows what is owed today, not what will be owed", egp("3000"), today.liabilities.single().amount)
+        // The other side of the same payment: the bank it comes out of. Without this the asset read
+        // could go back to the all-event balance and every assertion here would still pass.
+        assertEquals("the money is still in the bank today", egp("10000"), today.assets.single { it.id == bank.id }.amount)
+
+        val onItsDate = AccountsViewBuilder.build(ledger, today = LocalDate.of(2027, 3, 1))
+        assertEquals("from its effective date the payment counts", egp("2000"), onItsDate.liabilities.single().amount)
+        assertEquals("and it has left the bank", egp("9000"), onItsDate.assets.single { it.id == bank.id }.amount)
     }
 
     @Test
@@ -101,7 +140,7 @@ class AccountsViewBuilderTest {
 
         val ledger = s.load()
         assertEquals(egp("-3000"), ledger.balanceOf(card.id))
-        val row = AccountsViewBuilder.build(ledger).liabilities.single()
+        val row = AccountsViewBuilder.build(ledger, today = AS_OF).liabilities.single()
         assertFalse("a card that owes money is not in credit", row.inCredit)
         assertEquals(egp("3000"), row.amount)
         // 10,000.00 of cash less the 3,000.00 owed, not plus it.
@@ -115,11 +154,11 @@ class AccountsViewBuilderTest {
         val old = AddAccount(s)("Old wallet", AccountKind.WALLET, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
         ArchiveAccount(s)(old.id)
 
-        val hidden = AccountsViewBuilder.build(s.load())
+        val hidden = AccountsViewBuilder.build(s.load(), today = AS_OF)
         assertEquals(listOf("CIB"), hidden.assets.map { it.name })
         assertFalse(hidden.assets.any { it.archived })
 
-        val shown = AccountsViewBuilder.build(s.load(), includeArchived = true)
+        val shown = AccountsViewBuilder.build(s.load(), includeArchived = true, today = AS_OF)
         assertEquals(listOf("CIB", "Old wallet"), shown.assets.map { it.name })
         assertTrue(shown.assets.first { it.name == "Old wallet" }.archived)
     }
@@ -127,7 +166,7 @@ class AccountsViewBuilderTest {
     @Test
     fun an_empty_ledger_is_an_empty_list_not_an_error() {
         val s = store()
-        val view = AccountsViewBuilder.build(s.load())
+        val view = AccountsViewBuilder.build(s.load(), today = AS_OF)
         assertTrue(view.isEmpty)
         assertEquals(emptyList<AccountRow>(), view.assets)
         assertEquals(emptyList<AccountRow>(), view.liabilities)
@@ -141,6 +180,10 @@ class AccountsViewBuilderTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class AccountsViewExcludedRowTest {
+    // D-080: the fixtures post in December 2026 and January 2027, so a fixed later date keeps
+    // every existing assertion about the all-event balance true while the read is as-of.
+    private val AS_OF = LocalDate.parse("2027-02-01")
+
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
     private val t = Instant.parse("2027-01-01T08:00:00Z")
@@ -160,12 +203,12 @@ class AccountsViewExcludedRowTest {
         val bank = AddAccount(s)("CIB", AccountKind.BANK, egp("1000"), "o", LocalDate.of(2026, 12, 1), t).id
         SetAccountExcluded(s)(bank, true)
 
-        val view = AccountsViewBuilder.build(s.load())
+        val view = AccountsViewBuilder.build(s.load(), today = AS_OF)
         val row = view.assets.single { it.id == bank }
 
         assertTrue(row.excluded)
         assertFalse(row.archived)
         assertEquals("the row still shows the account's own balance", egp("1000"), row.amount)
-        assertFalse(AccountsViewBuilder.build(s.load()).assets.isEmpty())
+        assertFalse(AccountsViewBuilder.build(s.load(), today = AS_OF).assets.isEmpty())
     }
 }

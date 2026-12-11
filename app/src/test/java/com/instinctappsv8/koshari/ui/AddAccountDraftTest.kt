@@ -78,7 +78,7 @@ class AddAccountDraftTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val tester = StateRestorationTester(rule)
         tester.setContent {
-            MaterialTheme { Surface { AddAccountScreen(repo = repo, onCreated = {}, onCancel = {}) } }
+            MaterialTheme { Surface { AddAccountScreen(repo = repo, today = LocalDate.of(2027, 1, 1), onCreated = {}, onCancel = {}) } }
         }
         rule.waitForIdle()
         // A card, so all six saved fields exist: name, opening balance, limit, statement day, due day
@@ -136,7 +136,7 @@ class AddAccountDraftTest {
         val repo = seeded()
         val ctx: Context = ApplicationProvider.getApplicationContext()
         rule.setContent {
-            MaterialTheme { Surface { AddAccountScreen(repo = repo, onCreated = {}, onCancel = {}) } }
+            MaterialTheme { Surface { AddAccountScreen(repo = repo, today = LocalDate.of(2027, 1, 1), onCreated = {}, onCancel = {}) } }
         }
         rule.waitForIdle()
         val label = ctx.getString(R.string.account_phone_label)
@@ -247,7 +247,7 @@ class AddAccountDraftTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val tester = StateRestorationTester(rule)
         tester.setContent {
-            MaterialTheme { Surface { AddAccountScreen(repo = repo, onCreated = {}, onCancel = {}) } }
+            MaterialTheme { Surface { AddAccountScreen(repo = repo, today = LocalDate.of(2027, 1, 1), onCreated = {}, onCancel = {}) } }
         }
         rule.waitForIdle()
         val fields = rule.onAllNodes(hasSetTextAction())
@@ -333,7 +333,7 @@ class AddAccountDraftTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val repo = seeded()
         rule.setContent {
-            MaterialTheme { Surface { AddAccountScreen(repo = repo, onCreated = {}, onCancel = {}) } }
+            MaterialTheme { Surface { AddAccountScreen(repo = repo, today = LocalDate.of(2027, 1, 1), onCreated = {}, onCancel = {}) } }
         }
         rule.waitForIdle()
         val offered = listOf(

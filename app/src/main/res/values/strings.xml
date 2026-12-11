@@ -44,6 +44,7 @@
     <string name="accounts_assets">Your money</string>
     <string name="accounts_liabilities">What you owe</string>
     <string name="accounts_empty">No accounts yet.</string>
+    <string name="accounts_read_failed">Some balances could not be read. Nothing was changed.</string>
     <string name="accounts_show_archived">Show archived</string>
     <string name="accounts_archived_tag">Archived</string>
     <string name="accounts_excluded_tag">Not in totals</string>

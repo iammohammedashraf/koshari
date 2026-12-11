@@ -39,30 +39,58 @@ class GoalsTest {
     @Test fun worked_example_earmark_does_not_move_cash_or_net_worth() {
         val l = ledger()
         val eventsBefore = l.events.size
-        val book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("5000"))
+        val book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("5000"), d0)
         assertEquals(eventsBefore, l.events.size, "an earmark posts nothing")
         assertEquals(egp("20000"), l.balanceOf("cash"))
         assertEquals(egp("20000"), l.netWorth())
-        assertEquals(egp("15000"), l.freeToSpend(book, "cash"))
+        assertEquals(egp("15000"), l.freeToSpend(book, "cash", d0))
         assertEquals(egp("5000"), book.progress("car"))
         assertEquals(egp("45000"), book.remaining("car"))
     }
 
+    /**
+     * D-080: money that has not left the account yet does not reduce what is free today.
+     *
+     * Before this the validation read the cached all-event balance, so an expense dated next month
+     * lowered free-to-spend now and refused an earmark the account could still cover today.
+     */
+    @Test fun a_future_dated_expense_does_not_reduce_free_to_spend_or_block_an_earmark() {
+        val l = ledger()
+        val later = d0.plusDays(31)
+        l.postExpense("cash", "food", egp("5000"), later, t0.plusSeconds(60))
+
+        // The ledger still holds it: the cache is the all-event figure and it rebuilds to itself.
+        assertEquals(egp("15000"), l.balanceOf("cash"))
+        assertTrue(l.integrityCheck().isEmpty(), "the cache and its rebuild still agree")
+
+        val book = GoalBook().withGoal(car)
+        assertEquals(egp("20000"), l.freeToSpend(book, "cash", d0), "today's free money does not count an expense dated later")
+        assertEquals(egp("15000"), l.freeToSpend(book, "cash", later), "from its date the expense counts")
+
+        // The validation follows the same figure: what today's balance covers is allowed today.
+        val earmarked = l.earmarkGoal(book, "car", "cash", egp("20000"), d0)
+        assertEquals(egp("0"), l.freeToSpend(earmarked, "cash", d0))
+        // And on the day the expense lands, the same earmark no longer fits.
+        assertFailsWith<IllegalArgumentException> {
+            l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("16000"), later)
+        }
+    }
+
     @Test fun cannot_earmark_more_than_is_free() {
         val l = ledger()
-        var book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("15000"))
+        var book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("15000"), d0)
         book = book.withGoal(Goal("trip", "Trip"))
-        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(book, "trip", "cash", egp("5001")) }
-        val ok = l.earmarkGoal(book, "trip", "cash", egp("5000"))
-        assertEquals(egp("0"), l.freeToSpend(ok, "cash"))
+        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(book, "trip", "cash", egp("5001"), d0) }
+        val ok = l.earmarkGoal(book, "trip", "cash", egp("5000"), d0)
+        assertEquals(egp("0"), l.freeToSpend(ok, "cash", d0))
     }
 
     @Test fun release_frees_the_money_and_cash_never_moved() {
         val l = ledger()
-        var book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("5000"))
+        var book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("5000"), d0)
         book = book.release("car", "cash", egp("2000"))
         assertEquals(egp("3000"), book.progress("car"))
-        assertEquals(egp("17000"), l.freeToSpend(book, "cash"))
+        assertEquals(egp("17000"), l.freeToSpend(book, "cash", d0))
         assertEquals(egp("20000"), l.netWorth())
         book = book.release("car", "cash", egp("3000"))
         assertTrue(book.earmarks().isEmpty())
@@ -71,16 +99,19 @@ class GoalsTest {
 
     @Test fun release_cannot_exceed_earmark() {
         val l = ledger()
-        val book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("1000"))
+        val book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("1000"), d0)
         assertFailsWith<IllegalArgumentException> { book.release("car", "cash", egp("1000.01")) }
     }
 
     @Test fun spending_below_earmark_shows_over_earmarked_never_negative_free() {
         val l = ledger()
-        val book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("15000"))
+        val book = l.earmarkGoal(GoalBook().withGoal(car), "car", "cash", egp("15000"), d0)
         l.postExpense("cash", "food", egp("8000"), d0.plusDays(1), t0)
         assertEquals(egp("12000"), l.balanceOf("cash"))
-        assertEquals(egp("0"), l.freeToSpend(book, "cash"))
+        // D-080: read on the day the spending happened. As of d0 itself the 8,000.00 has not left
+        // the account yet, so free is still 5,000.00; the over-earmarked state is what the day after
+        // shows, and that is the case this test is about.
+        assertEquals(egp("0"), l.freeToSpend(book, "cash", d0.plusDays(1)))
         assertTrue(book.isOverEarmarked("cash", l.balanceOf("cash")))
         assertFalse(book.isOverEarmarked("cash", egp("15000")))
     }
@@ -91,30 +122,30 @@ class GoalsTest {
         l.postOpeningBalance("cash", egp("1000"), "open", d0, t0)
         l.postOpeningBalance("bank", egp("4000"), "open", d0, t0)
         var book = GoalBook().withGoal(car)
-        book = l.earmarkGoal(book, "car", "cash", egp("600"))
-        book = l.earmarkGoal(book, "car", "bank", egp("2500"))
-        book = l.earmarkGoal(book, "car", "bank", egp("500"))
+        book = l.earmarkGoal(book, "car", "cash", egp("600"), d0)
+        book = l.earmarkGoal(book, "car", "bank", egp("2500"), d0)
+        book = l.earmarkGoal(book, "car", "bank", egp("500"), d0)
         assertEquals(egp("3600"), book.progress("car"))
         assertEquals(egp("3000"), book.earmarked("car", "bank"))
-        assertEquals(egp("1000"), l.freeToSpend(book, "bank"))
+        assertEquals(egp("1000"), l.freeToSpend(book, "bank", d0))
         assertEquals(egp("5000"), l.netWorth())
     }
 
     @Test fun liability_account_cannot_fund_a_goal() {
         val l = ledger()
-        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(GoalBook().withGoal(car), "car", "card", egp("1")) }
-        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(GoalBook().withGoal(car), "car", "nope", egp("1")) }
+        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(GoalBook().withGoal(car), "car", "card", egp("1"), d0) }
+        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(GoalBook().withGoal(car), "car", "nope", egp("1"), d0) }
     }
 
     @Test fun validation_and_snapshot_semantics() {
         val l = ledger()
         val empty = GoalBook().withGoal(car)
-        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(empty, "car", "cash", egp("0")) }
-        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(empty, "ghost", "cash", egp("1")) }
+        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(empty, "car", "cash", egp("0"), d0) }
+        assertFailsWith<IllegalArgumentException> { l.earmarkGoal(empty, "ghost", "cash", egp("1"), d0) }
         assertFailsWith<IllegalArgumentException> { empty.withGoal(car) }
         assertFailsWith<IllegalArgumentException> { Goal("g", " ") }
         assertFailsWith<IllegalArgumentException> { Goal("g", "G", target = egp("0")) }
-        val after = l.earmarkGoal(empty, "car", "cash", egp("100"))
+        val after = l.earmarkGoal(empty, "car", "cash", egp("100"), d0)
         assertEquals(egp("0"), empty.progress("car"), "old book is an unchanged snapshot")
         assertEquals(egp("100"), after.progress("car"))
         assertNull(GoalBook().withGoal(Goal("g", "G")).remaining("g"))
@@ -123,7 +154,7 @@ class GoalsTest {
     @Test fun remaining_floors_at_zero_when_target_exceeded() {
         val l = ledger()
         val small = Goal("s", "Small", target = egp("1000"))
-        val book = l.earmarkGoal(GoalBook().withGoal(small), "s", "cash", egp("1500"))
+        val book = l.earmarkGoal(GoalBook().withGoal(small), "s", "cash", egp("1500"), d0)
         assertEquals(egp("0"), book.remaining("s"))
     }
 

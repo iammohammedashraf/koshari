@@ -70,7 +70,7 @@ class FormReachabilityTest {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.requiredHeight(visibleHeight).fillMaxWidth()) {
-                        AddAccountScreen(repo = repo, onCreated = {}, onCancel = {})
+                        AddAccountScreen(repo = repo, today = java.time.LocalDate.of(2027, 1, 1), onCreated = {}, onCancel = {})
                     }
                 }
             }

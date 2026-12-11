@@ -17,6 +17,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,9 +33,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.ledger.millisUntilNextCairoMidnight
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -56,6 +63,9 @@ fun AccountsScreen(
     onOpenTransactions: () -> Unit = {},
     onEditAccount: (String) -> Unit = {},
     refreshKey: Int = 0,
+    now: () -> Instant = Instant::now,
+    // The wait between midnights, a parameter so the rollover can be tested without waiting for one.
+    waitForNextDay: suspend (Long) -> Unit = { delay(it) },
 ) {
     var view by remember { mutableStateOf<AccountsView?>(null) }
     var showArchived by remember { mutableStateOf(false) }
@@ -63,17 +73,49 @@ fun AccountsScreen(
     var adding by rememberSaveable { mutableStateOf(false) }
     var reloads by remember { mutableStateOf(0) }
 
+    // D-080: the rows are as of today's Cairo date, so the date itself is part of what the list
+    // depends on. A list left open across midnight would otherwise keep yesterday's figures until
+    // something else reloaded it, and an entry whose effective date has just arrived would stay
+    // excluded. The ticker re-reads the date when the Cairo day turns; the state change is what
+    // reloads the list, so nothing else has to know about midnight.
+    var today by remember { mutableStateOf(localDate(now())) }
+    // The date is re-read whenever the screen comes back, and the wait is restarted with it. The
+    // wait counts awake time, so a device that sleeps across Cairo midnight would otherwise resume
+    // with a stale date and a wait that is still counting from before the day turned; restarting on
+    // resume is what keeps the rows, and the date the add form posts with, on the day the user is in.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(now, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            keepCairoDateCurrent(now, wait = waitForNextDay) { today = it }
+        }
+    }
+
     // refreshKey moves when a form that wrote something closes, so the list shows what was written
     // without the user having to leave the tab and come back.
-    LaunchedEffect(showArchived, reloads, refreshKey) {
-        view = withContext(Dispatchers.IO) {
-            AccountsViewBuilder.build(repo.load(), includeArchived = showArchived)
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(showArchived, reloads, refreshKey, today) {
+        val read = withContext(Dispatchers.IO) {
+            runCatching {
+                AccountsViewBuilder.build(
+                    repo.load(),
+                    includeArchived = showArchived,
+                    today = today,
+                )
+            }
         }
+        // A read that cannot be trusted fails rather than taking the list with it: one account whose
+        // as-of balance cannot be computed must not leave the screen with nothing on it and no word
+        // about why.
+        read.onSuccess { view = it; failed = false }.onFailure { failed = true }
     }
 
     if (adding) {
         AddAccountScreen(
             repo = repo,
+            // D-080: the form's opening date defaults to the same Cairo date the list reads, so a
+            // balance recorded today cannot be dated tomorrow on a device set outside Cairo and
+            // then read as zero here.
+            today = today,
             onCreated = { adding = false; reloads++ },
             onCancel = { adding = false },
         )
@@ -99,7 +141,19 @@ fun AccountsScreen(
             }
         }
 
-        if (current != null && current.isEmpty && !showArchived) {
+        if (failed) {
+            // D-080: the rows are computed from the ledger's events now rather than read from the
+            // cache, so a balance that cannot be computed is a state the screen has to name. It says
+            // so and keeps the rest of the page, instead of showing an empty list as if there were
+            // no accounts.
+            Text(
+                stringResource(R.string.accounts_read_failed),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        if (!failed && current != null && current.isEmpty && !showArchived) {
             Text(stringResource(R.string.accounts_empty), style = MaterialTheme.typography.bodyLarge)
         }
 
@@ -236,3 +290,20 @@ internal fun kindLabel(kind: AccountKind): Int = when (kind) {
     AccountKind.PAYLATER -> R.string.kind_paylater
 }
 
+/**
+ * D-080: keeps [onDate] at the app's current Cairo date, waiting out the rest of each day.
+ *
+ * [wait] is a parameter so the rollover can be tested without waiting for a real midnight: the test
+ * hands in a wait that moves its own clock and stops the loop, and the production call is `delay`.
+ */
+internal suspend fun keepCairoDateCurrent(
+    now: () -> Instant,
+    wait: suspend (Long) -> Unit,
+    onDate: (java.time.LocalDate) -> Unit,
+) {
+    while (true) {
+        val instant = now()
+        onDate(localDate(instant))
+        wait(millisUntilNextCairoMidnight(instant))
+    }
+}
