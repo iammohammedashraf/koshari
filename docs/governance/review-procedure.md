@@ -82,6 +82,8 @@ The sequence, run in this order (D-035):
 
 A review that was skipped, rate-limited or cut short is not a pass, and the merge stays blocked under D-058 until a complete pass exists on the exact head. D-084 makes that state visible rather than silent, and this paragraph says where the fact lives so that D-058 and D-084 are one rule and not two.
 
+This paragraph is added under the orchestrating agent's pre-merge decision of 13 December 2026 under D-042 condition 3, which directed the single record location be written here after CodeRabbit raised the conflict on pull request 289. It fixes where D-084's fact is recorded and when; it adds no check, no workflow and no condition a merge must meet beyond the one D-058 already sets.
+
 There is one record location, and it is the pull request itself. The absence is recorded there, on the head it applies to, as a comment that names that head and what the integration returned, posted before any verdict is requested. The verdict's `FINDINGS` line repeats it whenever a verdict is taken, so a reader of the verdict sees the same statement, and it is never the only record: a skipped pass blocks the verdict under step 6 above, so the record on the pull request is what carries the fact while the merge waits, and the findings line carries it again once a verdict exists.
 
 A pass that never publishes is recorded the same way, as an absence on the head, and the absence explains why the merge waited rather than standing in for the pass. The two gate rules D-084 adds are unaffected: one round per pull request, with what the pass raises collected and answered in a single head, and every state reported as exactly what it was.
