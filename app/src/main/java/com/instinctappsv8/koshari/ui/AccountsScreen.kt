@@ -269,8 +269,19 @@ private fun AccountLine(row: AccountRow, onEditAccount: (String) -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // moneyText carries the currency word and isolates the digits, so both locales read right.
-            Text(moneyText(row.amount), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
-            if (row.kind == AccountKind.CARD || row.kind == AccountKind.PAYLATER) {
+            // D-082: a row whose figure cannot be represented says so, and carries no owed/credit
+            // label, because there is no figure to label.
+            val amount = row.amount
+            if (amount == null) {
+                Text(
+                    stringResource(R.string.accounts_amount_unavailable),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.End,
+                )
+            } else {
+                Text(moneyText(amount), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+            }
+            if (amount != null && (row.kind == AccountKind.CARD || row.kind == AccountKind.PAYLATER)) {
                 Text(
                     stringResource(if (row.inCredit) R.string.accounts_credit else R.string.accounts_owed),
                     style = MaterialTheme.typography.bodySmall,

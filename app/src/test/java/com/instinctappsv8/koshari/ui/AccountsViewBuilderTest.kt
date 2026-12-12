@@ -10,6 +10,10 @@ import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.ArchiveAccount
 import com.instinctappsv8.koshari.domain.SetAccountExcluded
 import com.instinctappsv8.koshari.domain.SettleCard
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postExpense
+import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -19,6 +23,7 @@ import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -211,4 +216,41 @@ class AccountsViewExcludedRowTest {
         assertEquals("the row still shows the account's own balance", egp("1000"), row.amount)
         assertFalse(AccountsViewBuilder.build(s.load(), today = AS_OF).assets.isEmpty())
     }
+
+    /**
+     * D-082: a liability whose owed amount cannot be represented keeps its row, with no number, and
+     * the other rows are untouched. The signed minimum is the case the ruling names: the balance is
+     * representable, and negating it to show what is owed is not.
+     */
+    @Test
+    fun a_liability_at_the_signed_minimum_keeps_its_row_without_a_number() {
+        val opening = Category("o-min", "Opening", CategoryKind.OPENING_BALANCE)
+        val food = Category("f-min", "Food", CategoryKind.EXPENSE)
+        val cash = Account("acc-cash-min", "Cash", AccountKind.CASH)
+        val card = Account(
+            "acc-card-min", "Visa", AccountKind.CARD,
+            creditLimit = egp("10000"), statementDay = 25, dueDay = 10,
+        )
+        val l = Ledger(
+            listOf(cash, card).associateBy { it.id },
+            listOf(opening, food).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("500.00"), opening.id, LocalDate.of(2026, 12, 1), t)
+        l.postExpense(card.id, food.id, Money.ofMinor(Long.MAX_VALUE, Currency.EGP), LocalDate.of(2026, 12, 5), t)
+        l.postExpense(card.id, food.id, Money.ofMinor(1, Currency.EGP), LocalDate.of(2026, 12, 6), t)
+        assertEquals(
+            "the balance itself is representable; what cannot be shown is the owed amount",
+            Money.ofMinor(Long.MIN_VALUE, Currency.EGP),
+            l.balanceAsOf(card.id, AS_OF),
+        )
+
+        val view = AccountsViewBuilder.build(l, today = AS_OF)
+
+        val row = view.liabilities.single()
+        assertEquals("the row is still listed", "Visa", row.name)
+        assertNull("no figure is shown rather than a substitute", row.amount)
+        assertFalse("a row with no figure carries no owed-or-credit label", row.inCredit)
+        assertEquals("the other rows keep their figures", egp("500.00"), view.assets.single().amount)
+    }
+
 }

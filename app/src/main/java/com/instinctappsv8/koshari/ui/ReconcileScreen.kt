@@ -63,6 +63,9 @@ fun ReconcileScreen(
     repo: LedgerRepository,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
+    // D-080: the date this reconciliation is for, defaulting to today's Cairo date. A parameter so a
+    // test can reconcile a past day without moving the device clock.
+    initialDate: LocalDate = localDate(Instant.now()),
 ) {
     // The date is drawn the way the rest of the app draws one: localised, and in the digit set the
     // user chose, so an Arabic screen does not show a mangled ISO string.
@@ -74,38 +77,70 @@ fun ReconcileScreen(
     // Kept as Money, not text: moneyText reads the locale and the hide-balance setting, so it can
     // only be called while the screen is being composed, not while the ledger is being loaded.
     var balances by remember { mutableStateOf<Map<String, Money>>(emptyMap()) }
+    // D-080: which date the balances above were read for. While it is not the date on screen, the
+    // figures belong to another day: they are not shown and Save stays disabled, because a balance
+    // from one day against an adjustment dated another would post a correction nobody saw.
+    var balancesDate by remember { mutableStateOf<LocalDate?>(null) }
+    // D-081: the accounts whose as-of figure for this date cannot be represented at all. They stay
+    // visible, they show no number, and they cannot be reconciled for this date; the rest of the
+    // screen keeps working.
+    var unavailable by remember { mutableStateOf<Set<String>>(emptySet()) }
     var loaded by remember { mutableStateOf(false) }
     var accountId by remember { mutableStateOf<String?>(null) }
     var realBalanceText by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<String?>(null) }
     var reason by remember { mutableStateOf("") }
     // The app's calendar is Cairo (core-ledger localDate), not the device zone.
-    var date by remember { mutableStateOf(localDate(Instant.now())) }
+    var date by remember { mutableStateOf(initialDate) }
     var showDatePicker by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<List<ReconcileError>>(emptyList()) }
     var submitting by remember { mutableStateOf(false) }
     var saveRequested by remember { mutableStateOf(false) }
     var confirmed by remember { mutableStateOf(false) }
-    var storageFailed by remember { mutableStateOf(false) }
+    // Two failures, kept apart: a read that failed and a write that failed. A date reload answers the
+    // first and must not answer the second, or changing the date would hide a save that never landed
+    // and re-enable Save without the posting having happened.
+    val unavailableText = stringResource(R.string.reconcile_balance_unavailable)
+    var loadFailed by remember { mutableStateOf(false) }
+    var writeFailed by remember { mutableStateOf(false) }
 
     // Item 25: system Back does what Cancel does, and does nothing while a save is in flight.
     // The handler stays ENABLED and swallows the press instead of being disabled: a disabled
     // callback is skipped and the press reaches the host, which closes the screen mid-write.
     BackHandler { if (!submitting) onCancel() }
 
-    LaunchedEffect(Unit) {
+    // D-080: the balance shown beside each account is read as of the date this reconciliation is
+    // for, because that is the figure the adjustment will be computed against. It is keyed on the
+    // date so picking another day re-reads the figures rather than showing the ones from the day the
+    // screen opened.
+    LaunchedEffect(date) {
         try {
             val ledger = withContext(Dispatchers.IO) { repo.load() }
             accounts = ReconcileFlow.selectableAccounts(ledger)
             categories = ReconcileFlow.reasonCategories(ledger)
-            balances = accounts.associate { it.id to ledger.balanceOf(it.id) }
-            accountId = accounts.firstOrNull()?.id
-            categoryId = categories.firstOrNull()?.id
+            // D-081: one account's unrepresentable figure is that account's state, not the
+            // screen's. Only the numeric failure is contained here; anything else the read throws
+            // is still the screen-level failure it was.
+            val figures = accounts.associate { account ->
+                account.id to try {
+                    ledger.balanceAsOf(account.id, date)
+                } catch (e: ArithmeticException) {
+                    null
+                }
+            }
+            balances = figures.filterValues { it != null }.mapValues { requireNotNull(it.value) }
+            unavailable = figures.filterValues { it == null }.keys
+            balancesDate = date
+            accountId = accountId ?: accounts.firstOrNull { it.id !in unavailable }?.id
+            categoryId = categoryId ?: categories.firstOrNull()?.id
             loaded = true
+            // A reload that answers clears the read failure the previous date hit. The write failure
+            // is a different state and is left alone.
+            loadFailed = false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            storageFailed = true
+            loadFailed = true
         }
     }
 
@@ -124,7 +159,7 @@ fun ReconcileScreen(
             throw e
         } catch (e: Exception) {
             // Nothing was posted; the form keeps what was typed and says the write failed.
-            storageFailed = true
+            writeFailed = true
             submitting = false
             saveRequested = false
             return@LaunchedEffect
@@ -183,10 +218,18 @@ fun ReconcileScreen(
             accounts.forEach { account ->
                 FilterChip(
                     selected = account.id == accountId,
+                    enabled = !submitting,
                     onClick = { accountId = account.id },
                     label = {
-                        val balance = balances[account.id]
-                        Text(if (balance == null) account.name else account.name + "  " + moneyText(balance))
+                        val balance = balances[account.id].takeIf { balancesDate == date }
+                        Text(
+                            when {
+                                balancesDate == date && account.id in unavailable ->
+                                    account.name + "  " + unavailableText
+                                balance == null -> account.name
+                                else -> account.name + "  " + moneyText(balance)
+                            },
+                        )
                     },
                 )
             }
@@ -195,6 +238,7 @@ fun ReconcileScreen(
         OutlinedTextField(
             value = realBalanceText,
             onValueChange = { realBalanceText = it },
+            enabled = !submitting,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.reconcile_real_balance)) },
             singleLine = true,
@@ -209,6 +253,7 @@ fun ReconcileScreen(
             categories.forEach { category ->
                 FilterChip(
                     selected = category.id == categoryId,
+                    enabled = !submitting,
                     onClick = { categoryId = category.id },
                     label = { Text(category.name) },
                 )
@@ -218,13 +263,17 @@ fun ReconcileScreen(
         OutlinedTextField(
             value = reason,
             onValueChange = { reason = it },
+            enabled = !submitting,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.reconcile_reason)) },
             singleLine = true,
         )
 
         Text(stringResource(R.string.entry_date), style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = { showDatePicker = true }) {
+        // A save in flight belongs to the form it was submitted for: the date, the account, the
+        // category, the figure and the reason are all locked until the answer arrives, so a late
+        // "the figures agreed" cannot end up beside a different day or a different figure.
+        TextButton(enabled = !submitting, onClick = { showDatePicker = true }) {
             Text(EntryFlow.dateLabel(date, locale, arabicDigits))
         }
 
@@ -240,14 +289,25 @@ fun ReconcileScreen(
             Text(stringResource(R.string.reconcile_confirmed), style = MaterialTheme.typography.bodyMedium)
         }
 
-        if (storageFailed) {
+        if (loadFailed || writeFailed) {
             Text(stringResource(R.string.reconcile_err_storage), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        // D-081: when every account's figure for this date is unrepresentable, the screen says so
+        // rather than leaving a disabled Save with no reason beside it.
+        if (balancesDate == date && accounts.isNotEmpty() && unavailable.size == accounts.size) {
+            Text(
+                stringResource(R.string.reconcile_no_account_reconcilable),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = loaded && !submitting && !storageFailed && accounts.isNotEmpty() && categories.isNotEmpty(),
-                onClick = { submitting = true; confirmed = false; storageFailed = false; saveRequested = true },
+                enabled = loaded && !submitting && !loadFailed && balancesDate == date &&
+                    accountId?.let { it in balances } == true &&
+                    accounts.isNotEmpty() && categories.isNotEmpty(),
+                onClick = { submitting = true; confirmed = false; writeFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
             TextButton(enabled = !submitting, onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
         }

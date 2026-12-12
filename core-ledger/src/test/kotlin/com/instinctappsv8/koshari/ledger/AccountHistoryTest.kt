@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -255,4 +256,38 @@ class AccountHistoryTest {
         val whole = l.accountHistory(cash.id)
         assertEquals(Money(1, Currency.EGP), whole.netMovement, "the whole trail still adds up")
     }
+
+    /**
+     * D-082: a period whose closing figure cannot be represented loses that figure and nothing else.
+     * The offsetting expense is dated outside the period and posted between the two incomes, so the
+     * whole trail closes inside the money type's range while the period's own fold passes the top of
+     * it: the rows are the same events either way, and only the figure goes.
+     */
+    @Test
+    fun `a period whose closing figure is not representable keeps its rows`() {
+        val l = Ledger(
+            listOf(cash, bank).associateBy { it.id },
+            listOf(opening, food, salary).associateBy { it.id },
+        )
+        val top = Money.ofMinor(Long.MAX_VALUE - 2, Currency.EGP)
+        l.postIncome(cash.id, salary.id, top, LocalDate.of(2026, 12, 2), t())
+        l.postExpense(cash.id, food.id, Money.ofMinor(Long.MAX_VALUE - 100, Currency.EGP), LocalDate.of(2027, 1, 5), t())
+        l.postIncome(cash.id, salary.id, Money.ofMinor(100, Currency.EGP), LocalDate.of(2026, 12, 1), t())
+
+        val december = l.accountHistory(cash.id, ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
+        assertNull(december.closingBalance, "the period's closing figure is unavailable")
+        assertNull(december.netMovement, "D-045's total is contained the way it always was")
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 1)),
+            december.rows.map { it.date },
+            "the rows are the events themselves and are untouched",
+        )
+        assertEquals(listOf(top, Money.ofMinor(100, Currency.EGP)), december.rows.map { it.amount })
+
+        // The same account closes inside the range when the whole trail is read: the containment is
+        // the period's, not a refusal to show a closing balance at all.
+        assertEquals(egp("1.98"), l.accountHistory(cash.id).closingBalance, "the whole trail closes inside the range")
+        assertEquals(l.balanceOf(cash.id), l.accountHistory(cash.id).closingBalance)
+    }
+
 }

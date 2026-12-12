@@ -110,13 +110,19 @@ data class AccountDetailView(
     val periodRowCount: Int,
     /** The period's total, or null when it is not representable and the screen says so (D-045). */
     val netMovement: Money?,
-    val closingBalance: Money,
+    /** D-082: null when the period's closing balance is not representable; the rows stay. */
+    val closingBalance: Money?,
     /**
      * D-078: available credit, shown only for a card that carries a credit limit. The figure is read
      * as of the day the page is showing, from the events that are effective by then, so a payment
      * dated in the future does not raise it before its date.
      */
     val availableCredit: Money? = null,
+    /**
+     * D-082: true when the card has a limit and the available-credit arithmetic could not be
+     * represented. The figure is unavailable, not zero, and the rest of the page is unaffected.
+     */
+    val availableCreditUnavailable: Boolean = false,
     /**
      * D-078: the latest issued statement's remaining due, shown beside the available figure as
      * information. It never enters the available-credit arithmetic.
@@ -151,6 +157,18 @@ object AccountDetailViewBuilder {
         val account = ledger.accounts[accountId]
             ?: throw IllegalArgumentException("unknown account $accountId")
         val history: AccountHistory = ledger.accountHistory(accountId, periodFor(choice, today))
+        // D-082: the available-credit calculation is contained on its own. Only an unrepresentable
+        // figure is caught; anything else the read throws keeps its existing path.
+        val hasCreditLimit = account.kind == AccountKind.CARD && account.creditLimit != null
+        val availableCredit: Money? = account.creditLimit
+            ?.takeIf { account.kind == AccountKind.CARD }
+            ?.let { limit ->
+                try {
+                    CardCycle.available(limit, ledger.balanceAsOf(accountId, today))
+                } catch (e: ArithmeticException) {
+                    null
+                }
+            }
         val inPeriod = history.rows.map { row ->
             HistoryRow(
                 eventId = row.eventId,
@@ -176,9 +194,8 @@ object AccountDetailViewBuilder {
             // zero and capped at the limit. The arithmetic is CardCycle's, already tested; this only
             // feeds it an as-of figure rather than the cached balance, which counts future-dated
             // events.
-            availableCredit = account.creditLimit
-                ?.takeIf { account.kind == AccountKind.CARD }
-                ?.let { limit -> CardCycle.available(limit, ledger.balanceAsOf(accountId, today)) },
+            availableCredit = availableCredit,
+            availableCreditUnavailable = hasCreditLimit && availableCredit == null,
         )
     }
 

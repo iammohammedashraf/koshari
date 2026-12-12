@@ -78,7 +78,15 @@ data class AccountHistory(
      * balances instead, because then the figure on screen would not be the total of the list.
      */
     val netMovement: Money?,
-    val closingBalance: Money,
+    /**
+     * The balance at the end of the period, or null when that balance is not representable (D-082).
+     *
+     * The same containment [netMovement] has carried since D-045, for the same reason: the rows are
+     * readable and the screen keeps them, and only the one figure that cannot be represented reports
+     * itself as unavailable. It is never replaced by the cached balance, a previous period's figure
+     * or a partial sum.
+     */
+    val closingBalance: Money?,
 )
 
 private fun zeroEgp(): Money = Money.zero(Currency.EGP)
@@ -118,7 +126,14 @@ fun Ledger.accountHistory(accountId: String, period: ReportPeriod? = null): Acco
             null
         }
     }
-    return AccountHistory(accountId, period, rows, net, balanceThrough(accountId, period?.to))
+    // D-082: the closing figure is contained on its own. A period whose closing balance cannot be
+    // represented keeps its rows, its period strip and its actions; only the figure goes.
+    val closing = try {
+        balanceThrough(accountId, period?.to)
+    } catch (e: ArithmeticException) {
+        null
+    }
+    return AccountHistory(accountId, period, rows, net, closing)
 }
 
 /**

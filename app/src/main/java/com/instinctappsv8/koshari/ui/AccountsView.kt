@@ -22,8 +22,12 @@ data class AccountRow(
     val id: String,
     val name: String,
     val kind: AccountKind,
-    /** Assets: the balance. Liabilities: what is owed, positive. */
-    val amount: Money,
+    /**
+     * Assets: the balance. Liabilities: what is owed, positive. D-082: null when the figure for the
+     * row cannot be represented, including a liability whose owed amount overflows the negation of
+     * the signed minimum. The row stays visible with no number rather than showing a substitute.
+     */
+    val amount: Money?,
     /** True when a liability holds a credit balance instead of a debt. */
     val inCredit: Boolean,
     val archived: Boolean,
@@ -59,13 +63,21 @@ object AccountsViewBuilder {
     }
 
     private fun row(ledger: Ledger, account: Account, today: LocalDate): AccountRow {
+        // D-082 contains the row's own negation and nothing else. A liability whose owed amount
+        // cannot be represented keeps the row with no number, and it is never replaced by the
+        // cache, a clipped value or zero. The balance read itself keeps its existing path: a read
+        // that cannot be computed is the screen's read failure, not one row's missing figure.
         val balance = ledger.balanceAsOf(account.id, today)
-        val inCredit = account.isLiability && balance.minor > 0
-        val amount = when {
-            !account.isLiability -> balance
-            balance.minor < 0 -> -balance
-            else -> balance
+        val amount: Money? = if (!account.isLiability || balance.minor >= 0) {
+            balance
+        } else {
+            try {
+                -balance
+            } catch (e: ArithmeticException) {
+                null
+            }
         }
+        val inCredit = account.isLiability && balance.minor > 0
         return AccountRow(
             id = account.id,
             name = account.name,

@@ -293,6 +293,40 @@ class AccountDetailViewBuilderTest {
         assertNull("a cash account has no credit limit and no available credit", cashView.availableCredit)
     }
 
+    /**
+     * D-082: a card whose available credit cannot be represented says so instead of showing zero,
+     * the limit, or any other stand-in, and the rest of the page is untouched: the closing figure,
+     * the rows and the actions are all still there. An account with no limit has nothing unavailable
+     * about it, so the state cannot be read as "no credit limit".
+     */
+    @Test
+    fun `available credit that cannot be represented is unavailable rather than a substitute`() {
+        val card = Account(
+            "acc-card",
+            "Visa",
+            AccountKind.CARD,
+            creditLimit = Money.ofMinor(Long.MAX_VALUE - 2, Currency.EGP),
+            statementDay = 25,
+            dueDay = 10,
+        )
+        val l = Ledger(
+            listOf(card, cash).associateBy { it.id },
+            listOf(opening, food).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("5000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
+        // The card holds a credit balance, so the limit plus the balance passes the top of the range.
+        l.postTransfer(cash.id, card.id, egp("100.00"), LocalDate.of(2026, 12, 5), t())
+
+        val view = AccountDetailViewBuilder.build(l, card.id, HistoryPeriod.ALL, today)
+
+        assertNull("the figure is unavailable, not zero and not the limit", view.availableCredit)
+        assertTrue("the page knows a limit is set and the figure could not be read", view.availableCreditUnavailable)
+        assertEquals("the page's other figures are untouched", egp("100.00"), view.closingBalance)
+        assertEquals("and its rows are still there", 1, view.rows.size)
+
+        val cashView = AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.ALL, today)
+        assertFalse("an account with no limit has nothing unavailable about it", cashView.availableCreditUnavailable)
+    }
 }
 
 /**
@@ -326,5 +360,7 @@ class AccountDetailDebitCardViewTest {
         assertEquals("the card adds no balance of its own", egp("1000.00"), view.closingBalance)
         assertNull(AccountDetailViewBuilder.build(l, cash.id, HistoryPeriod.ALL, today).debitCard)
     }
+
+
 
 }
