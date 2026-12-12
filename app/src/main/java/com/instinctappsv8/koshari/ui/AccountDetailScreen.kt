@@ -333,19 +333,22 @@ fun AccountDetailScreen(
                                 Text(stringResource(R.string.detail_available_credit), style = MaterialTheme.typography.bodyMedium)
                                 Text(moneyText(available), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
                             }
-                            current.statementRemainingDue?.let { due ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(stringResource(R.string.detail_statement_due), style = MaterialTheme.typography.bodyMedium)
-                                    Text(moneyText(due), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
-                                }
-                            }
                             Text(
                                 stringResource(R.string.detail_available_credit_note),
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                        // D-078, D-082: the statement's remaining due answers a different question
+                        // from available credit, so it is drawn whenever the statement has it. One
+                        // figure being unavailable never takes the other one with it.
+                        current.statementRemainingDue?.let { due ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(stringResource(R.string.detail_statement_due), style = MaterialTheme.typography.bodyMedium)
+                                Text(moneyText(due), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                            }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

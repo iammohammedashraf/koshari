@@ -63,21 +63,21 @@ object AccountsViewBuilder {
     }
 
     private fun row(ledger: Ledger, account: Account, today: LocalDate): AccountRow {
-        // D-082: the row's own figure is contained here. An unrepresentable figure leaves the row in
-        // the list with no amount; it is never replaced by the cache, a clipped value or zero.
-        val balance: Money? = try {
-            ledger.balanceAsOf(account.id, today)
-        } catch (e: ArithmeticException) {
-            null
-        }
-        val amount: Money? = balance?.let { figure ->
+        // D-082 contains the row's own negation and nothing else. A liability whose owed amount
+        // cannot be represented keeps the row with no number, and it is never replaced by the
+        // cache, a clipped value or zero. The balance read itself keeps its existing path: a read
+        // that cannot be computed is the screen's read failure, not one row's missing figure.
+        val balance = ledger.balanceAsOf(account.id, today)
+        val amount: Money? = if (!account.isLiability || balance.minor >= 0) {
+            balance
+        } else {
             try {
-                if (!account.isLiability || figure.minor >= 0) figure else -figure
+                -balance
             } catch (e: ArithmeticException) {
                 null
             }
         }
-        val inCredit = account.isLiability && balance != null && balance.minor > 0
+        val inCredit = account.isLiability && balance.minor > 0
         return AccountRow(
             id = account.id,
             name = account.name,

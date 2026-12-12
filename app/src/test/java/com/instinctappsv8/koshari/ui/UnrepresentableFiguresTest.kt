@@ -4,8 +4,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -118,18 +122,20 @@ class UnrepresentableFiguresTest {
         val cash = Account("acc-cash", "Cash", AccountKind.CASH)
         val visa = card(egp("10000"))
         val l = ledger(cash, visa)
-        l.postOpeningBalance(cash.id, egp("500.00"), "o", today.minusDays(10), t)
+        l.postOpeningBalance(cash.id, egp("777.00"), "o", today.minusDays(10), t)
         l.postExpense(visa.id, "f", piastres(Long.MAX_VALUE), today.minusDays(5), t)
         l.postExpense(visa.id, "f", piastres(1), today.minusDays(4), t)
         showAccounts(repoOf(l))
 
         rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.accounts_amount_unavailable)) }
         assertTrue("the row is still listed by name", shown("Visa"))
-        assertTrue("the other account keeps its figure", shown("500"))
+        assertTrue("the other account keeps its figure", shown("777"))
         assertTrue(
-            "no substitute figure is shown for the unavailable row",
-            !shown("92,233,720,368,547,758"),
+            "no substitute figure is shown for the unavailable row, and no zero either",
+            !shown("92,233,720,368,547,758") && !shown("0.00"),
         )
+        // D-082: the row stays usable, not just visible.
+        rule.onNodeWithText("Visa", substring = true).assertHasClickAction()
     }
 
     /**
@@ -142,18 +148,31 @@ class UnrepresentableFiguresTest {
         val visa = card(piastres(Long.MAX_VALUE - 2))
         val l = ledger(cash, visa)
         l.postOpeningBalance(cash.id, egp("5000.00"), "o", today.minusDays(30), t)
-        l.postTransfer(cash.id, visa.id, egp("100.00"), today.minusDays(2), t)
+        // Dated today, so the row is inside the month the page opens on whatever day this runs.
+        // Three piastres of credit is enough: the limit is two piastres below the top of the range.
+        l.postTransfer(cash.id, visa.id, egp("3.00"), today, t)
+
         showDetail(repoOf(l), visa.id)
 
         rule.waitUntil(timeoutMillis = 60_000) {
             shown(ctx.getString(R.string.detail_available_credit_unavailable))
         }
         assertTrue("the transactions are still drawn", shown("Cash"))
-        assertTrue("the closing figure is still drawn", shown(ctx.getString(R.string.detail_closing_balance)))
+        // The healthy closing figure is still drawn as a figure, not replaced by unavailable text.
+        assertTrue("the closing figure's label is drawn", shown(ctx.getString(R.string.detail_closing_balance)))
+        assertTrue("and its value is drawn", shown("3.00"))
+        assertTrue(
+            "the closing figure is not turned into an unavailable one",
+            !shown(ctx.getString(R.string.detail_closing_balance_unavailable)),
+        )
         assertTrue(
             "the unavailable figure is not replaced by the limit or by zero",
-            !shown("92,233,720,368,547,758"),
+            !shown("92,233,720,368,547,758") && !shown("0.00"),
         )
+        // D-082: the period controls are still usable while one figure is unavailable.
+        rule.onNodeWithText(ctx.getString(R.string.detail_period_this_year)).assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 60_000) { shown("Cash") }
+        assertTrue(shown(ctx.getString(R.string.detail_available_credit_unavailable)))
     }
 
     /**
@@ -182,6 +201,12 @@ class UnrepresentableFiguresTest {
             "the all-event balance is not shown in place of the period's figure",
             !shown("1.98"),
         )
+        // D-082: the period selector is still usable while the closing figure is unavailable. This
+        // year still ends before the offsetting expense, so the figure stays unavailable and the
+        // rows stay; the whole-trail figure that comes back is asserted in AccountHistoryTest.
+        rule.onNodeWithText(ctx.getString(R.string.detail_period_this_year)).assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 60_000) { shown("Salary") }
+        assertTrue(shown(ctx.getString(R.string.detail_closing_balance_unavailable)))
     }
 
     /**
