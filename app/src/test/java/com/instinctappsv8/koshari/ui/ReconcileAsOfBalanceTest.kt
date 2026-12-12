@@ -302,8 +302,15 @@ class ReconcileAsOfBalanceTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { submitStarted.count == 0L }
         rule.waitForIdle()
 
+        // Every control the submission was built from is locked, not just the date: a late answer
+        // must not describe a form the user has since edited.
         rule.onNodeWithText(EntryFlow.dateLabel(LocalDate.of(2027, 1, 5), Locale.ENGLISH, false))
             .assertIsNotEnabled()
+        rule.onNodeWithText("Cash", substring = true).assertIsNotEnabled()
+        // A disabled field has no SetText action, so these two are found by their text alone.
+        rule.onNode(hasText("900", substring = true)).assertIsNotEnabled()
+        rule.onNodeWithText("Reconciliation").assertIsNotEnabled()
+        rule.onNode(hasText("Counted the drawer", substring = true)).assertIsNotEnabled()
 
         releaseSubmit.countDown()
         rule.waitForIdle()
