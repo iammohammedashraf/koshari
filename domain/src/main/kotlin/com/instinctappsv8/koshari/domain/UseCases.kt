@@ -168,6 +168,11 @@ class AddAccount(private val repo: LedgerRepository) {
         // P-12: reject non-EGP input even on the zero-balance fast path.
         Koshari10.requireEgp(openingBalance)
         creditLimit?.let { Koshari10.requireEgp(it) }
+        // D-077: the same rule Account enforces, refused here so the form path fails before it
+        // builds the account and its opening posting.
+        require(creditLimit == null || kind == AccountKind.CARD || kind == AccountKind.PAYLATER) {
+            "a credit limit applies to a card or pay-later account, not to a $kind account"
+        }
         val account = Account(
             id = accountId,
             name = name.trim(),

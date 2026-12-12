@@ -527,6 +527,28 @@ class UseCasesTest {
     }
 
     @Test
+    fun `add account refuses a credit limit on a bank account and writes nothing`() {
+        val repo = FakeLedgerRepository()
+        repo.saveCategories(listOf(Category("cat-opening", "Opening", CategoryKind.OPENING_BALANCE)))
+
+        assertFailsWith<IllegalArgumentException> {
+            AddAccount(repo)(
+                "Bank", AccountKind.BANK, egp(500), "cat-opening", date, now,
+                creditLimit = egp(5000),
+            )
+        }
+        assertTrue(repo.load().accounts.isEmpty())
+        assertTrue(repo.openingEventIds.isEmpty())
+
+        // the liability path still takes a limit, so the guard narrows the kind and nothing else
+        val card = AddAccount(repo)(
+            "Card", AccountKind.CARD, egp(0), "cat-opening", date, now.plusSeconds(1),
+            creditLimit = egp(5000),
+        )
+        assertEquals(egp(5000), repo.load().accounts.getValue(card.id).creditLimit)
+    }
+
+    @Test
     fun `add category validates the parent`() {
         val (repo, _) = seededRepo()
 
