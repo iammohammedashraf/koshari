@@ -15,7 +15,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
@@ -84,6 +86,12 @@ class AccountsScreenDateAndFailureTest {
     @Test
     fun a_read_that_fails_says_so_and_clears_when_it_succeeds() {
         val store = store()
+        // An account is on the books, so a read that answers has a row to draw: clearing the message
+        // without the row would otherwise look the same as an account list with nothing in it.
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, Money.ofMajor("1000", Currency.EGP), "o",
+            LocalDate.of(2027, 1, 1), Instant.now(),
+        )
         var failing = true
         val repo = object : LedgerRepository by store {
             override fun load() = if (failing) throw IllegalStateException("storage is unavailable") else store.load()
@@ -108,10 +116,16 @@ class AccountsScreenDateAndFailureTest {
             rule.onAllNodesWithText(ctx.getString(R.string.accounts_read_failed)).fetchSemanticsNodes().isEmpty()
         }
         rule.onNodeWithText(ctx.getString(R.string.accounts_show_archived)).performClick()
-        rule.waitForIdle()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("Cash", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         assertTrue(
-            "the empty state is the right thing to show once the read works and there are no accounts",
-            rule.onAllNodesWithText(ctx.getString(R.string.accounts_empty)).fetchSemanticsNodes().isNotEmpty(),
+            "the account the store holds is drawn once the read works",
+            rule.onAllNodesWithText("1,000", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "an account list with an account in it must not say there are none",
+            rule.onAllNodesWithText(ctx.getString(R.string.accounts_empty)).fetchSemanticsNodes().isEmpty(),
         )
     }
 
