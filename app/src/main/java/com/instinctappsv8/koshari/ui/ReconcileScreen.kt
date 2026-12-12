@@ -77,6 +77,10 @@ fun ReconcileScreen(
     // Kept as Money, not text: moneyText reads the locale and the hide-balance setting, so it can
     // only be called while the screen is being composed, not while the ledger is being loaded.
     var balances by remember { mutableStateOf<Map<String, Money>>(emptyMap()) }
+    // D-080: which date the balances above were read for. While it is not the date on screen, the
+    // figures belong to another day: they are not shown and Save stays disabled, because a balance
+    // from one day against an adjustment dated another would post a correction nobody saw.
+    var balancesDate by remember { mutableStateOf<LocalDate?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var accountId by remember { mutableStateOf<String?>(null) }
     var realBalanceText by remember { mutableStateOf("") }
@@ -106,9 +110,13 @@ fun ReconcileScreen(
             accounts = ReconcileFlow.selectableAccounts(ledger)
             categories = ReconcileFlow.reasonCategories(ledger)
             balances = accounts.associate { it.id to ledger.balanceAsOf(it.id, date) }
+            balancesDate = date
             accountId = accountId ?: accounts.firstOrNull()?.id
             categoryId = categoryId ?: categories.firstOrNull()?.id
             loaded = true
+            // A reload that answers clears the load failure the previous date hit. The write failure
+            // is a different state and is left alone.
+            storageFailed = false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -192,7 +200,7 @@ fun ReconcileScreen(
                     selected = account.id == accountId,
                     onClick = { accountId = account.id },
                     label = {
-                        val balance = balances[account.id]
+                        val balance = balances[account.id].takeIf { balancesDate == date }
                         Text(if (balance == null) account.name else account.name + "  " + moneyText(balance))
                     },
                 )
@@ -253,7 +261,8 @@ fun ReconcileScreen(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = loaded && !submitting && !storageFailed && accounts.isNotEmpty() && categories.isNotEmpty(),
+                enabled = loaded && !submitting && !storageFailed && balancesDate == date &&
+                    accounts.isNotEmpty() && categories.isNotEmpty(),
                 onClick = { submitting = true; confirmed = false; storageFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
             TextButton(enabled = !submitting, onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }

@@ -4,21 +4,34 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,8 +53,7 @@ class ReconcileAsOfBalanceTest {
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
-    @Test
-    fun the_balance_shown_is_the_one_as_of_the_reconciliation_date() {
+    private fun seededStore(): LedgerStore {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
         ).allowMainThreadQueries().build()
@@ -56,27 +68,131 @@ class ReconcileAsOfBalanceTest {
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("1000"), "o", LocalDate.of(2026, 12, 1), Instant.now())
         // 300.00 spent on 20 January, after the day being reconciled.
         AddExpense(store)(cash.id, "f", egp("300"), LocalDate.of(2027, 1, 20), Instant.now())
+        return store
+    }
 
+    private fun show(repo: LedgerRepository, initialDate: LocalDate) {
         rule.setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ReconcileScreen(
-                        repo = store,
-                        onSaved = {},
-                        onCancel = {},
-                        initialDate = LocalDate.of(2027, 1, 5),
-                    )
+                    ReconcileScreen(repo = repo, onSaved = {}, onCancel = {}, initialDate = initialDate)
                 }
             }
         }
+    }
+
+    private fun shown(text: String) =
+        rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** Opens the date button and picks [day] on the picker's calendar grid. */
+    private fun pickDate(current: LocalDate, day: LocalDate) {
+        rule.onNodeWithText(EntryFlow.dateLabel(current, Locale.ENGLISH, false)).performClick()
+        val dayLabel = "%s, %s %d, %d".format(
+            day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH),
+            day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH),
+            day.dayOfMonth,
+            day.year,
+        )
+        rule.onNodeWithText(dayLabel).performClick()
+        rule.onNode(hasText("Save") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun the_balance_shown_is_the_one_as_of_the_reconciliation_date() {
+        show(seededStore(), LocalDate.of(2027, 1, 5))
 
         // 1,000.00 on 5 January, not the 700.00 the all-event balance holds.
-        rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText("1,000", substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("1,000") }
         assertTrue(
             "the all-event figure must not be the one shown",
-            rule.onAllNodesWithText("700", substring = true).fetchSemanticsNodes().isEmpty(),
+            !shown("700"),
         )
+    }
+
+    /**
+     * CodeRabbit 4895698918: the first test only ever sees the screen's first load, so a screen that
+     * read the balance once and never again would pass it. This one changes the date on the screen
+     * and requires the figure to be re-read for the new day.
+     */
+    @Test
+    fun the_balance_is_re_read_when_the_reconciliation_date_changes() {
+        show(seededStore(), LocalDate.of(2027, 1, 5))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("1,000") }
+
+        pickDate(LocalDate.of(2027, 1, 5), LocalDate.of(2027, 1, 20))
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("700") }
+        assertTrue(
+            "the figure for the day left behind must be gone",
+            !shown("1,000"),
+        )
+    }
+
+    /**
+     * CodeRabbit 4895698910: while a new date's figures are still being read, the screen held the
+     * previous date's balance and kept Save enabled, so a save in that window posted against a
+     * figure the user could no longer see the date of. Both must wait for the load.
+     */
+    @Test
+    fun the_stale_balance_and_save_wait_for_the_new_date_to_load() {
+        val store = seededStore()
+        val loads = AtomicInteger(0)
+        val secondLoadStarted = CountDownLatch(1)
+        val releaseSecondLoad = CountDownLatch(1)
+        val slowRepo = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                if (loads.incrementAndGet() >= 2) {
+                    secondLoadStarted.countDown()
+                    releaseSecondLoad.await(UI_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+                }
+                return store.load()
+            }
+        }
+        show(slowRepo, LocalDate.of(2027, 1, 5))
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("1,000") }
+        rule.onNodeWithText("Save").assertIsEnabled()
+
+        pickDate(LocalDate.of(2027, 1, 5), LocalDate.of(2027, 1, 20))
+        assertTrue("the second load must have been asked for", secondLoadStarted.await(UI_WAIT_MILLIS, TimeUnit.MILLISECONDS))
+
+        // The new day's figures are not in yet: the old day's must not stand in for them.
+        rule.waitForIdle()
+        assertTrue(
+            "the balance for 5 January must not be shown while 20 January is loading",
+            !shown("1,000"),
+        )
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+
+        releaseSecondLoad.countDown()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("700") }
+        rule.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    /**
+     * CodeRabbit 4895698914: a failed read left the screen's error up for good, so a date whose
+     * figures loaded fine still told the user nothing had been recorded.
+     */
+    @Test
+    fun a_failed_load_is_cleared_by_a_reload_that_succeeds() {
+        val store = seededStore()
+        val loads = AtomicInteger(0)
+        val flaky = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                if (loads.incrementAndGet() == 1) throw IllegalStateException("read failed")
+                return store.load()
+            }
+        }
+        show(flaky, LocalDate.of(2027, 1, 5))
+
+        val failure = "That could not be saved"
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown(failure) }
+
+        pickDate(LocalDate.of(2027, 1, 5), LocalDate.of(2027, 1, 20))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("700") }
+
+        assertTrue("a read that answered must clear the earlier failure", !shown(failure))
+        rule.onNodeWithText("Save").assertIsEnabled()
     }
 }
