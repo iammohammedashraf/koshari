@@ -67,8 +67,10 @@ class AccountsScreenMidnightAfterResumeTest {
         AddCardPurchase(store)(card.id, "f", egp("3000"), LocalDate.of(2027, 1, 10), Instant.now())
         SettleCard(store)(card.id, bank.id, egp("1000"), LocalDate.of(2027, 3, 1), Instant.now())
 
-        // 23:59 in Cairo on 28 February.
-        var clock = Instant.parse("2027-02-28T21:59:00Z")
+        // 23:58 in Cairo on 28 February, so the wait the screen starts with is two minutes and the
+        // one the resumed ticker should ask for is one: a duration carried over from before the
+        // resume is a different number, not the same one.
+        var clock = Instant.parse("2027-02-28T21:58:00Z")
         // Every wait the screen asks for, in order, so the one the resumed ticker asks for can be
         // read before it is taken.
         val waits = java.util.concurrent.CopyOnWriteArrayList<Long>()
@@ -103,15 +105,20 @@ class AccountsScreenMidnightAfterResumeTest {
             rule.onAllNodesWithText("3,000", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Resume at 23:59. The resumed ticker must ask for the minute to Cairo midnight, not for a
-        // duration carried over from before the resume: a stale wait would still reach the new day
-        // here, so the duration itself has to be checked before it is taken.
+        assertEquals("the screen starts two minutes before Cairo midnight", 120_000L, waits[0])
+
+        // The minute passes while the screen is away, so the wait it would resume with is not the
+        // wait it started with.
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        clock = Instant.parse("2027-02-28T21:59:00Z")
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
 
+        // The resumed ticker must ask for the minute to Cairo midnight, not reuse the two minutes it
+        // started with: a stale wait would still reach the new day here, so the duration itself has
+        // to be checked before it is taken.
         rule.waitUntil(timeoutMillis = 10_000) { waits.size >= 2 }
         assertEquals(
-            "the resumed ticker waits the minute to Cairo midnight, not a stale duration",
+            "the resumed ticker recomputes the wait instead of reusing the one it started with",
             60_000L,
             waits[1],
         )
