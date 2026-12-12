@@ -33,6 +33,25 @@ class ConvertersTest {
         assertEquals("ev-9", account.toEntity(openingEventId = "ev-9").openingEventId)
     }
 
+    // D-077's rule is enforced where an account is recorded, not on the hydration path: a row
+    // saved before the rule existed carries a limit on a bank account, and it has to load as it
+    // was written rather than fail the whole ledger.
+    @Test
+    fun `a stored bank account with a credit limit still hydrates`() {
+        val legacy = AccountEntity(
+            id = "acc-legacy",
+            name = "Old bank",
+            kind = AccountKind.BANK.name,
+            currency = Currency.EGP.code,
+            creditLimitMinor = 500_000,
+        )
+        val model = legacy.toModel()
+        assertEquals(AccountKind.BANK, model.kind)
+        assertEquals(egp("5000.00"), model.creditLimit)
+        // and it round trips back without losing the stored figure
+        assertEquals(500_000, model.toEntity().creditLimitMinor)
+    }
+
     @Test
     fun `account without a limit round trips as null`() {
         val account = Account("acc-2", "Cash", AccountKind.CASH)

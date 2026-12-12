@@ -41,6 +41,13 @@ data class Account(
     val id: String,
     val name: String,
     val kind: AccountKind,
+    /**
+     * D-077: a limit belongs to a liability kind, and that rule is enforced where an account is
+     * recorded, in `AddAccount`, not here. This constructor is also the hydration path for rows
+     * already on a device (`AccountEntity.toModel`), and a stored row has to load as it was
+     * written: a guard here would fail the whole ledger load for any account saved before the
+     * rule existed. `ConvertersTest` holds that case.
+     */
     val creditLimit: Money? = null,
     /**
      * F-001: archiving replaces deletion. An archived account keeps its history and
@@ -89,12 +96,6 @@ data class Account(
         creditLimit?.let {
             Koshari10.requireEgp(it)
             require(it.minor >= 0) { "card limit cannot be negative, got ${it.format()}" }
-        }
-        // D-077: a credit limit belongs to a liability kind. The importer already refuses one on
-        // anything else (core-importer Importer.kt:150), and this is the same rule where an account
-        // is built, so the two paths stop disagreeing.
-        require(creditLimit == null || kind == AccountKind.CARD || kind == AccountKind.PAYLATER) {
-            "a credit limit applies to a card or pay-later account, not to a $kind account"
         }
     }
 
