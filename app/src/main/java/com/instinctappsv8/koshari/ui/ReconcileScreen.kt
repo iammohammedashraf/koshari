@@ -63,6 +63,9 @@ fun ReconcileScreen(
     repo: LedgerRepository,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
+    // D-080: the date this reconciliation is for, defaulting to today's Cairo date. A parameter so a
+    // test can reconcile a past day without moving the device clock.
+    initialDate: LocalDate = localDate(Instant.now()),
 ) {
     // The date is drawn the way the rest of the app draws one: localised, and in the digit set the
     // user chose, so an Arabic screen does not show a mangled ISO string.
@@ -80,7 +83,7 @@ fun ReconcileScreen(
     var categoryId by remember { mutableStateOf<String?>(null) }
     var reason by remember { mutableStateOf("") }
     // The app's calendar is Cairo (core-ledger localDate), not the device zone.
-    var date by remember { mutableStateOf(localDate(Instant.now())) }
+    var date by remember { mutableStateOf(initialDate) }
     var showDatePicker by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<List<ReconcileError>>(emptyList()) }
     var submitting by remember { mutableStateOf(false) }
@@ -93,14 +96,18 @@ fun ReconcileScreen(
     // callback is skipped and the press reaches the host, which closes the screen mid-write.
     BackHandler { if (!submitting) onCancel() }
 
-    LaunchedEffect(Unit) {
+    // D-080: the balance shown beside each account is read as of the date this reconciliation is
+    // for, because that is the figure the adjustment will be computed against. It is keyed on the
+    // date so picking another day re-reads the figures rather than showing the ones from the day the
+    // screen opened.
+    LaunchedEffect(date) {
         try {
             val ledger = withContext(Dispatchers.IO) { repo.load() }
             accounts = ReconcileFlow.selectableAccounts(ledger)
             categories = ReconcileFlow.reasonCategories(ledger)
-            balances = accounts.associate { it.id to ledger.balanceOf(it.id) }
-            accountId = accounts.firstOrNull()?.id
-            categoryId = categories.firstOrNull()?.id
+            balances = accounts.associate { it.id to ledger.balanceAsOf(it.id, date) }
+            accountId = accountId ?: accounts.firstOrNull()?.id
+            categoryId = categoryId ?: categories.firstOrNull()?.id
             loaded = true
         } catch (e: CancellationException) {
             throw e

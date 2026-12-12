@@ -189,7 +189,11 @@ fun Ledger.postAdjustment(
     createdAt: Instant,
     reason: String,
 ): LedgerEvent? {
-    val difference = realBalance - balanceOf(accountId)
+    // D-080 (Owner's ruling under D-039, 12 December 2026): the reference figure is the balance as
+    // of the reconciliation's own date, not the all-event cache, so the figure the screen showed is
+    // the figure the adjustment is computed against. The event itself is written as it always was,
+    // and the cache, the rebuild and the integrity check are untouched.
+    val difference = realBalance - balanceAsOf(accountId, date)
     // P-19 records the DIFFERENCE as the event; a zero difference is a
     // confirmation, not a transaction, so no event is posted (S-8).
     if (difference.isZero()) return null

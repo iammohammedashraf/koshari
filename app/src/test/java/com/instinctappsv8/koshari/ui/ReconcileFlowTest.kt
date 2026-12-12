@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.ReconcileAccount
+import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -14,6 +16,8 @@ import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -148,5 +152,35 @@ class ReconcileFlowTest {
             listOf(ReconcileError.ACCOUNT_MISSING, ReconcileError.BALANCE_INVALID),
             ReconcileFlow.validate(form("nope", real = "not a number"), ledger),
         )
+    }
+
+    /**
+     * D-080 under D-039, as the Owner approved it on 12 December 2026: the reconciliation reads the
+     * balance as of its own date and the adjustment is computed against that same figure.
+     *
+     * A payment dated after the reconciliation is in the ledger but has not happened on the day
+     * being counted, so it must not change what the user is shown or what gets posted. Before this,
+     * both came from the all-event cache and the screen's figure moved with a payment that had not
+     * been made.
+     */
+    @Test
+    fun the_adjustment_is_computed_against_the_balance_as_of_the_reconciliation_date() {
+        val s = store()
+        val cash = AddAccount(s)("Cash", AccountKind.CASH, egp("1000"), "o", LocalDate.of(2026, 12, 1), t)
+        // A 300.00 expense dated after the day being counted.
+        AddExpense(s)(cash.id, "f", egp("300"), LocalDate.of(2027, 1, 20), t.plusSeconds(1))
+
+        // The drawer holds 1,000.00 on the day being counted, so nothing should be posted.
+        val none = ReconcileAccount(s)(cash.id, egp("1000"), "adj", day, t.plusSeconds(2), "counted the drawer")
+        assertNull("the figure counted matches the as-of balance, so there is nothing to adjust", none)
+
+        // And counting 900.00 posts -100.00, not the -400.00 the all-event cache would give.
+        val posted = ReconcileAccount(s)(cash.id, egp("900"), "adj", day, t.plusSeconds(3), "counted the drawer")
+        assertNotNull(posted)
+        assertEquals(LocalDate.of(2027, 1, 5), posted!!.effectiveDate)
+        val ledger = s.load()
+        assertEquals(egp("600"), ledger.balanceOf(cash.id))
+        assertEquals(egp("900"), ledger.balanceAsOf(cash.id, day))
+        assertTrue("the cache and its rebuild still agree", ledger.integrityCheck().isEmpty())
     }
 }
