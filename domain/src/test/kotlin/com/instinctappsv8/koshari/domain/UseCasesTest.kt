@@ -20,6 +20,7 @@ import java.time.temporal.ChronoUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -1081,5 +1082,46 @@ class AccountExclusionUseCaseTest {
 
         assertEquals(egp(-25), repo.load().netWorth())
         assertFailsWith<IllegalArgumentException> { SetAccountExcluded(repo)("missing", true) }
+    }
+}
+
+/**
+ * F-108 / D-079: the use case loads the ledger and hands back the file's text or the reason there is
+ * none. It writes nothing and reads nothing but the ledger, so what is checked here is that the
+ * range is the range it was given and that a range which cannot be a range fails rather than
+ * producing a file that looks like an empty one.
+ */
+class ExportTransactionsTest {
+    private val date = LocalDate.of(2026, 12, 2)
+    private val now: Instant = Instant.parse("2026-12-02T08:00:00Z")
+
+    @Test
+    fun `it exports the ledger it loads, for the range it is given`() {
+        val (repo, ids) = seededRepo()
+        val (cash, food) = ids
+        AddExpense(repo)(cash.id, food.id, egp(30), date, now)
+
+        val december = ExportTransactions(repo)(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31))
+
+        assertIs<TransactionExport.Written>(december)
+        assertEquals(2, december.rowCount, "an expense is two legs: the account and its category")
+        assertTrue(
+            december.text.startsWith("\uFEFF" + TRANSACTION_CSV_HEADER + "\r\n"),
+            "the file opens with the byte-order mark and the contract's header",
+        )
+
+        // The range decides the file: the same ledger read for November holds no row at all.
+        val november = ExportTransactions(repo)(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30))
+        assertIs<TransactionExport.Written>(november)
+        assertEquals(0, november.rowCount)
+        assertEquals(1, november.text.split("\r\n").dropLast(1).size, "and is the header alone")
+    }
+
+    @Test
+    fun `a range that ends before it starts fails instead of writing an empty file`() {
+        val (repo, _) = seededRepo()
+        assertFailsWith<IllegalArgumentException> {
+            ExportTransactions(repo)(LocalDate.of(2026, 12, 31), LocalDate.of(2026, 12, 1))
+        }
     }
 }
