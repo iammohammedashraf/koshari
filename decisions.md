@@ -795,7 +795,7 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Packet: none.
 - Status: active
 - Transcription note: drafted on branch `docs/d055-merge-breach-record` and not merged. It takes the number after D-054, which is itself drafted on `docs/d054-director-identity` and unmerged; if another entry lands first, this one renumbers. This entry records authority claimed and exercised on 7 December; it does not create that authority.
-- Appended to main: 2026-12-12. The entry landed after the Director corrected its classification on 12 December 2026 at issue 3 comment 7660256612, so what lands is the corrected entry and not the text drafted on `docs/d055-merge-breach-record` at `b969d47`; that draft remains in the branch history. The allocated number did not change: D-054 had landed on main before this, so the number after it was free and nothing ahead of it had to renumber.
+- Appended to main: in the merge of pull request 288, which is the change that carries this entry, so the landing date is that merge's date rather than the date this line was written. The entry was corrected under the Director's ruling of 12 December 2026 at issue 3 comment 7660256612 before it landed, so what lands is the corrected text and not the draft at `b969d47`, which remains in the branch history. The allocated number did not change: D-054 had landed on main before this, so the number after it was free and nothing ahead of it had to renumber.
 
 ## D-019 correction
 - Date: 2026-12-12
