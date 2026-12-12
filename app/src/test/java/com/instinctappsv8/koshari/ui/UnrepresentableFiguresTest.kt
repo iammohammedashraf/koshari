@@ -21,17 +21,20 @@ import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.postAdjustment
 import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postIncome
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.min
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -65,6 +68,7 @@ class UnrepresentableFiguresTest {
         Category("o", "Opening", CategoryKind.OPENING_BALANCE),
         Category("f", "Food", CategoryKind.EXPENSE),
         Category("i", "Salary", CategoryKind.INCOME),
+        Category("adj", "Adjustment", CategoryKind.ADJUSTMENT),
     )
 
     private fun store(): LedgerStore {
@@ -169,9 +173,10 @@ class UnrepresentableFiguresTest {
             "the unavailable figure is not replaced by the limit or by zero",
             !shown("92,233,720,368,547,758") && !shown("0.00"),
         )
-        // D-082: the period controls are still usable while one figure is unavailable.
-        rule.onNodeWithText(ctx.getString(R.string.detail_period_this_year)).assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 60_000) { shown("Cash") }
+        // D-082: the period controls are still usable while one figure is unavailable. Last month
+        // holds no row, so the transaction goes; the figure is read as of today and stays unavailable.
+        rule.onNodeWithText(ctx.getString(R.string.detail_period_last_month)).assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 60_000) { !shown("Cash") }
         assertTrue(shown(ctx.getString(R.string.detail_available_credit_unavailable)))
     }
 
@@ -189,7 +194,7 @@ class UnrepresentableFiguresTest {
         // Dated outside this month and posted between the two incomes: the whole trail closes at
         // 1.98, which is exactly the figure a fallback would show, while this month's fold
         // overflows.
-        l.postExpense(cash.id, "f", piastres(Long.MAX_VALUE - 100), month.plusMonths(1).atDay(1), t)
+        l.postExpense(cash.id, "f", piastres(Long.MAX_VALUE - 100), LocalDate.of(today.year + 1, 1, 1), t)
         l.postIncome(cash.id, "i", piastres(100), first, t)
         showDetail(repoOf(l), cash.id)
 
@@ -201,12 +206,86 @@ class UnrepresentableFiguresTest {
             "the all-event balance is not shown in place of the period's figure",
             !shown("1.98"),
         )
-        // D-082: the period selector is still usable while the closing figure is unavailable. This
-        // year still ends before the offsetting expense, so the figure stays unavailable and the
-        // rows stay; the whole-trail figure that comes back is asserted in AccountHistoryTest.
-        rule.onNodeWithText(ctx.getString(R.string.detail_period_this_year)).assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 60_000) { shown("Salary") }
-        assertTrue(shown(ctx.getString(R.string.detail_closing_balance_unavailable)))
+        // D-082: the period selector is still usable while the closing figure is unavailable. Last
+        // month holds none of these events, so its closing figure is representable and the
+        // unavailable state goes: that is the change the click is proved by, rather than a row that
+        // the month view already drew.
+        rule.onNodeWithText(ctx.getString(R.string.detail_period_last_month)).assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = 60_000) {
+            !shown(ctx.getString(R.string.detail_closing_balance_unavailable))
+        }
+        assertTrue("the month's rows are gone with it", !shown("Salary"))
+    }
+
+    /**
+     * D-082 contains the liability negation and nothing else: a balance read that cannot be computed
+     * for a cash account is still the list's read failure, not one row's missing figure.
+     */
+    @Test
+    fun a_balance_read_that_cannot_be_computed_is_still_the_lists_failure() {
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        val l = ledger(cash)
+        l.postIncome(cash.id, "i", piastres(Long.MAX_VALUE - 2), today.minusDays(2), t)
+        l.postExpense(cash.id, "f", piastres(Long.MAX_VALUE - 100), LocalDate.of(today.year + 1, 1, 1), t)
+        l.postIncome(cash.id, "i", piastres(100), today.minusDays(3), t)
+
+        showAccounts(repoOf(l))
+
+        rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.accounts_read_failed)) }
+        assertTrue(
+            "one account's unreadable balance is not a row-level missing figure",
+            !shown(ctx.getString(R.string.accounts_amount_unavailable)),
+        )
+    }
+
+    /**
+     * D-082: the statement's remaining due answers a different question from available credit, so it
+     * is drawn when the statement has it even though the available figure cannot be represented.
+     * Moving that row back inside the available-credit block fails this.
+     */
+    @Test
+    fun the_statement_figure_survives_an_unavailable_available_credit() {
+        val cash = Account("acc-cash", "Cash", AccountKind.CASH)
+        val visa = card(piastres(Long.MAX_VALUE - 2))
+        val l = ledger(cash, visa)
+        l.postOpeningBalance(cash.id, egp("5000.00"), "o", today.minusDays(60), t)
+        // Owed at the statement's closing, so the statement reports a figure.
+        l.postExpense(visa.id, "f", egp("500.00"), today.minusDays(30), t)
+        // A credit adjustment, not a payment, so the card is in credit while its issued statement
+        // still reports what it reported.
+        l.postAdjustment(visa.id, piastres(5), "adj", today, t, "refund")
+        assertEquals(piastres(5), l.balanceAsOf(visa.id, today))
+
+        val closing = today.minusDays(20)
+        val statement = IssuedStatement(
+            accountId = visa.id,
+            closing = closing,
+            statementDay = 25,
+            dueDay = 10,
+            dueDate = closing.plusDays(10),
+            issuedAtUtcMs = 0L,
+            owedAtClosing = egp("500.00"),
+        )
+        // The issued statement lives in the store, not in the ledger, so the read that supplies it is
+        // the one the page asks.
+        val repo = object : LedgerRepository by store() {
+            override fun load(): Ledger = l
+            override fun latestIssuedStatement(accountId: String): IssuedStatement? =
+                statement.takeIf { accountId == visa.id }
+
+            override fun loadIssuedStatement(accountId: String, closing: LocalDate): IssuedStatement? =
+                statement.takeIf { accountId == visa.id && closing == statement.closing }
+        }
+        showDetail(repo, visa.id)
+
+        rule.waitUntil(timeoutMillis = 60_000) {
+            shown(ctx.getString(R.string.detail_available_credit_unavailable))
+        }
+        assertTrue(
+            "the statement's own figure is drawn beside it",
+            shown(ctx.getString(R.string.detail_statement_due)),
+        )
+        assertTrue("and its value with it", shown("500"))
     }
 
     /**

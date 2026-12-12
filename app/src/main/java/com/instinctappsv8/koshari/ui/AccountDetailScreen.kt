@@ -339,15 +339,18 @@ fun AccountDetailScreen(
                             )
                         }
                         // D-078, D-082: the statement's remaining due answers a different question
-                        // from available credit, so it is drawn whenever the statement has it. One
-                        // figure being unavailable never takes the other one with it.
-                        current.statementRemainingDue?.let { due ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(stringResource(R.string.detail_statement_due), style = MaterialTheme.typography.bodyMedium)
-                                Text(moneyText(due), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                        // from available credit, so on a card that carries a limit it is drawn
+                        // whenever the statement has it, even when the available figure cannot be
+                        // represented. A card without a limit draws neither, as it did before.
+                        if (current.availableCredit != null || current.availableCreditUnavailable) {
+                            current.statementRemainingDue?.let { due ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(stringResource(R.string.detail_statement_due), style = MaterialTheme.typography.bodyMedium)
+                                    Text(moneyText(due), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                                }
                             }
                         }
                         Row(
