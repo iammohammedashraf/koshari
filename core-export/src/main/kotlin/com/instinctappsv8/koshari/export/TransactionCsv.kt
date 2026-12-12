@@ -1,4 +1,4 @@
-package com.instinctappsv8.koshari.domain
+package com.instinctappsv8.koshari.export
 
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.Ledger
