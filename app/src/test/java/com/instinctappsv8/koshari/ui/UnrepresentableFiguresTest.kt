@@ -7,7 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithText
@@ -215,12 +218,19 @@ class UnrepresentableFiguresTest {
         rule.onNodeWithText(ctx.getString(R.string.detail_period_last_month)).assertIsEnabled().performClick()
         // A page that failed to load would also be missing both of those, so the assertions are on
         // what a loaded last-month page shows: its own closing figure, and no screen-level error.
-        rule.waitUntil(timeoutMillis = 60_000) { shown("0.00") }
+        rule.waitUntil(timeoutMillis = 60_000) {
+            !shown(ctx.getString(R.string.detail_closing_balance_unavailable))
+        }
         assertTrue(
             "the last-month page is the page that was read",
             !shown(ctx.getString(R.string.detail_unavailable)),
         )
-        assertTrue(shown(ctx.getString(R.string.detail_closing_balance)))
+        // The figure inside the closing row itself: last month's net movement is zero too, so a
+        // screen-wide search for "0.00" would pass on the wrong row.
+        rule.onAllNodes(
+            hasText(ctx.getString(R.string.detail_closing_balance)) and
+                hasAnySibling(hasText("0.00", substring = true)),
+        ).onFirst().assertExists()
         assertTrue(
             "and its closing figure is the representable one",
             !shown(ctx.getString(R.string.detail_closing_balance_unavailable)),
@@ -302,9 +312,12 @@ class UnrepresentableFiguresTest {
         // The row is the property under test: nested inside the available-credit block it is not
         // drawn at all, and the statement's own figure is the statement's arithmetic, tested with
         // the statement rather than here.
-        // The 0.05 credit posted after closing leaves the statement's remaining due at zero, and
-        // no other row on this page shows a zero, so this is the statement row's own figure.
-        assertTrue("with the statement's own figure", shown("0.00"))
+        // The row's own figure, matched inside the row: the adjustment posts 500.05 against the
+        // card, so the remaining due is zero, and a screen-wide search would also match 500.00.
+        rule.onAllNodes(
+            hasText(ctx.getString(R.string.detail_statement_due)) and
+                hasAnySibling(hasText("0.00", substring = true)),
+        ).onFirst().assertExists()
         assertTrue("and no screen-level failure beside it", !shown(ctx.getString(R.string.detail_unavailable)))
         assertTrue("the page still draws the account's closing figure", shown(ctx.getString(R.string.detail_closing_balance)))
     }
