@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -211,9 +213,18 @@ class UnrepresentableFiguresTest {
         // unavailable state goes: that is the change the click is proved by, rather than a row that
         // the month view already drew.
         rule.onNodeWithText(ctx.getString(R.string.detail_period_last_month)).assertIsEnabled().performClick()
-        rule.waitUntil(timeoutMillis = 60_000) {
-            !shown(ctx.getString(R.string.detail_closing_balance_unavailable))
-        }
+        // A page that failed to load would also be missing both of those, so the assertions are on
+        // what a loaded last-month page shows: its own closing figure, and no screen-level error.
+        rule.waitUntil(timeoutMillis = 60_000) { shown("0.00") }
+        assertTrue(
+            "the last-month page is the page that was read",
+            !shown(ctx.getString(R.string.detail_unavailable)),
+        )
+        assertTrue(shown(ctx.getString(R.string.detail_closing_balance)))
+        assertTrue(
+            "and its closing figure is the representable one",
+            !shown(ctx.getString(R.string.detail_closing_balance_unavailable)),
+        )
         assertTrue("the month's rows are gone with it", !shown("Salary"))
     }
 
@@ -249,14 +260,17 @@ class UnrepresentableFiguresTest {
         val visa = card(piastres(Long.MAX_VALUE - 2))
         val l = ledger(cash, visa)
         l.postOpeningBalance(cash.id, egp("5000.00"), "o", today.minusDays(60), t)
-        // Owed at the statement's closing, so the statement reports a figure.
-        l.postExpense(visa.id, "f", egp("500.00"), today.minusDays(30), t)
+        // The card's own cycle closing: the most recent 25th on or before today.
+        val closing = LocalDate.of(today.year, today.month, 25).let {
+            if (it.isAfter(today)) it.minusMonths(1) else it
+        }
+        // Owed at that closing, so the statement reports a figure.
+        l.postExpense(visa.id, "f", egp("500.00"), closing.minusDays(5), t)
         // A credit adjustment, not a payment, so the card is in credit while its issued statement
         // still reports what it reported.
         l.postAdjustment(visa.id, piastres(5), "adj", today, t, "refund")
         assertEquals(piastres(5), l.balanceAsOf(visa.id, today))
 
-        val closing = today.minusDays(20)
         val statement = IssuedStatement(
             accountId = visa.id,
             closing = closing,
@@ -285,7 +299,14 @@ class UnrepresentableFiguresTest {
             "the statement's own figure is drawn beside it",
             shown(ctx.getString(R.string.detail_statement_due)),
         )
-        assertTrue("and its value with it", shown("500"))
+        // The row is the property under test: nested inside the available-credit block it is not
+        // drawn at all, and the statement's own figure is the statement's arithmetic, tested with
+        // the statement rather than here.
+        // The 0.05 credit posted after closing leaves the statement's remaining due at zero, and
+        // no other row on this page shows a zero, so this is the statement row's own figure.
+        assertTrue("with the statement's own figure", shown("0.00"))
+        assertTrue("and no screen-level failure beside it", !shown(ctx.getString(R.string.detail_unavailable)))
+        assertTrue("the page still draws the account's closing figure", shown(ctx.getString(R.string.detail_closing_balance)))
     }
 
     /**
