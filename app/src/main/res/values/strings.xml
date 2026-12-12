@@ -256,6 +256,8 @@
     <string name="reconcile_err_reason">A reason is needed: a balance cannot change with no cause recorded.</string>
     <string name="reconcile_err_reason_long">The reason is too long.</string>
     <string name="reconcile_err_storage">That could not be saved. Nothing was recorded; try again.</string>
+    <string name="reconcile_balance_unavailable">Balance unavailable for this date</string>
+    <string name="reconcile_no_account_reconcilable">No account can be reconciled for this date.</string>
     <string name="edit_account_title">Edit account</string>
     <string name="edit_account_name">Name</string>
     <string name="edit_account_archive_note">Archiving takes the account out of the list and keeps everything recorded on it. Nothing is deleted.</string>

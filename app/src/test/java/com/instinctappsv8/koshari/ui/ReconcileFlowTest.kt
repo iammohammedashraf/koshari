@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddIncome
 import com.instinctappsv8.koshari.domain.ReconcileAccount
 import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.ledger.AccountKind
@@ -182,5 +183,36 @@ class ReconcileFlowTest {
         assertEquals(egp("600"), ledger.balanceOf(cash.id))
         assertEquals(egp("900"), ledger.balanceAsOf(cash.id, day))
         assertTrue("the cache and its rebuild still agree", ledger.integrityCheck().isEmpty())
+    }
+
+    /**
+     * D-081 case (d): an adjustment whose as-of figure is representable, but whose posting would
+     * push the all-event cached projection past the money type's limit, is refused as a whole. The
+     * checked arithmetic is not bypassed and nothing is written.
+     */
+    @Test
+    fun an_all_event_posting_overflow_is_refused_and_changes_nothing() {
+        val s = store()
+        val cash = AddAccount(s)("Cash", AccountKind.CASH, Money.ofMinor(0, Currency.EGP), "o", LocalDate.of(2027, 1, 1), t)
+        // The cache is one piastre short of the limit; the as-of figure on 1 January is zero.
+        AddIncome(s)(cash.id, "i", Money.ofMinor(Long.MAX_VALUE - 1, Currency.EGP), LocalDate.of(2027, 1, 10), t.plusSeconds(1))
+
+        val before = s.load()
+        val thrown = runCatching {
+            ReconcileAccount(s)(cash.id, Money.ofMinor(2, Currency.EGP), "adj", LocalDate.of(2027, 1, 1), t.plusSeconds(2), "counted the drawer")
+        }
+
+        assertTrue(
+            "the posting must be refused rather than wrapped around the limit",
+            thrown.exceptionOrNull() is ArithmeticException,
+        )
+        val after = s.load()
+        assertEquals("no event is written", before.events.size, after.events.size)
+        assertEquals(
+            "the balance is the one it held before the attempt",
+            before.balanceOf(cash.id),
+            after.balanceOf(cash.id),
+        )
+        assertTrue("the ledger still reconciles with its rebuild", after.integrityCheck().isEmpty())
     }
 }

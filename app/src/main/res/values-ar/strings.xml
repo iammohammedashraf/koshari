@@ -256,6 +256,8 @@
     <string name="reconcile_err_reason">السبب مطلوب: لا يتغير رصيد بلا سبب مسجّل.</string>
     <string name="reconcile_err_reason_long">السبب طويل جداً.</string>
     <string name="reconcile_err_storage">لم يتم الحفظ. لم يُسجَّل شيء، فحاول مرة أخرى.</string>
+    <string name="reconcile_balance_unavailable">الرصيد غير متاح لهذا التاريخ</string>
+    <string name="reconcile_no_account_reconcilable">لا يمكن مطابقة أي حساب في هذا التاريخ.</string>
     <string name="edit_account_title">تعديل الحساب</string>
     <string name="edit_account_name">الاسم</string>
     <string name="edit_account_archive_note">الأرشفة تُخرج الحساب من القائمة وتحفظ كل ما سُجّل عليه. لا يُحذف شيء.</string>

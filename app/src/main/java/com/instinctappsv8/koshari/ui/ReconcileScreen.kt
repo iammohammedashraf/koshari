@@ -81,6 +81,10 @@ fun ReconcileScreen(
     // figures belong to another day: they are not shown and Save stays disabled, because a balance
     // from one day against an adjustment dated another would post a correction nobody saw.
     var balancesDate by remember { mutableStateOf<LocalDate?>(null) }
+    // D-081: the accounts whose as-of figure for this date cannot be represented at all. They stay
+    // visible, they show no number, and they cannot be reconciled for this date; the rest of the
+    // screen keeps working.
+    var unavailable by remember { mutableStateOf<Set<String>>(emptySet()) }
     var loaded by remember { mutableStateOf(false) }
     var accountId by remember { mutableStateOf<String?>(null) }
     var realBalanceText by remember { mutableStateOf("") }
@@ -96,6 +100,7 @@ fun ReconcileScreen(
     // Two failures, kept apart: a read that failed and a write that failed. A date reload answers the
     // first and must not answer the second, or changing the date would hide a save that never landed
     // and re-enable Save without the posting having happened.
+    val unavailableText = stringResource(R.string.reconcile_balance_unavailable)
     var loadFailed by remember { mutableStateOf(false) }
     var writeFailed by remember { mutableStateOf(false) }
 
@@ -113,9 +118,20 @@ fun ReconcileScreen(
             val ledger = withContext(Dispatchers.IO) { repo.load() }
             accounts = ReconcileFlow.selectableAccounts(ledger)
             categories = ReconcileFlow.reasonCategories(ledger)
-            balances = accounts.associate { it.id to ledger.balanceAsOf(it.id, date) }
+            // D-081: one account's unrepresentable figure is that account's state, not the
+            // screen's. Only the numeric failure is contained here; anything else the read throws
+            // is still the screen-level failure it was.
+            val figures = accounts.associate { account ->
+                account.id to try {
+                    ledger.balanceAsOf(account.id, date)
+                } catch (e: ArithmeticException) {
+                    null
+                }
+            }
+            balances = figures.filterValues { it != null }.mapValues { requireNotNull(it.value) }
+            unavailable = figures.filterValues { it == null }.keys
             balancesDate = date
-            accountId = accountId ?: accounts.firstOrNull()?.id
+            accountId = accountId ?: accounts.firstOrNull { it.id !in unavailable }?.id
             categoryId = categoryId ?: categories.firstOrNull()?.id
             loaded = true
             // A reload that answers clears the read failure the previous date hit. The write failure
@@ -206,7 +222,13 @@ fun ReconcileScreen(
                     onClick = { accountId = account.id },
                     label = {
                         val balance = balances[account.id].takeIf { balancesDate == date }
-                        Text(if (balance == null) account.name else account.name + "  " + moneyText(balance))
+                        Text(
+                            when {
+                                account.id in unavailable -> account.name + "  " + unavailableText
+                                balance == null -> account.name
+                                else -> account.name + "  " + moneyText(balance)
+                            },
+                        )
                     },
                 )
             }
@@ -270,9 +292,19 @@ fun ReconcileScreen(
             Text(stringResource(R.string.reconcile_err_storage), style = MaterialTheme.typography.bodyMedium)
         }
 
+        // D-081: when every account's figure for this date is unrepresentable, the screen says so
+        // rather than leaving a disabled Save with no reason beside it.
+        if (accounts.isNotEmpty() && unavailable.size == accounts.size) {
+            Text(
+                stringResource(R.string.reconcile_no_account_reconcilable),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 enabled = loaded && !submitting && !loadFailed && balancesDate == date &&
+                    accountId !in unavailable &&
                     accounts.isNotEmpty() && categories.isNotEmpty(),
                 onClick = { submitting = true; confirmed = false; writeFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
