@@ -119,6 +119,12 @@ class UnrepresentableFiguresTest {
         }
     }
 
+    /**
+     * A zero as the screen writes it: moneyText isolates the digits, so this matches only a zero
+     * and not 10.00 or 500.00, which a plain "0.00" substring would.
+     */
+    private val zeroFigure = "\u20660.00\u2069"
+
     private fun shown(text: String) =
         rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -229,7 +235,7 @@ class UnrepresentableFiguresTest {
         // screen-wide search for "0.00" would pass on the wrong row.
         rule.onAllNodes(
             hasText(ctx.getString(R.string.detail_closing_balance)) and
-                hasAnySibling(hasText("0.00", substring = true)),
+                hasAnySibling(hasText(zeroFigure, substring = true)),
         ).onFirst().assertExists()
         assertTrue(
             "and its closing figure is the representable one",
@@ -316,7 +322,7 @@ class UnrepresentableFiguresTest {
         // card, so the remaining due is zero, and a screen-wide search would also match 500.00.
         rule.onAllNodes(
             hasText(ctx.getString(R.string.detail_statement_due)) and
-                hasAnySibling(hasText("0.00", substring = true)),
+                hasAnySibling(hasText(zeroFigure, substring = true)),
         ).onFirst().assertExists()
         assertTrue("and no screen-level failure beside it", !shown(ctx.getString(R.string.detail_unavailable)))
         assertTrue("the page still draws the account's closing figure", shown(ctx.getString(R.string.detail_closing_balance)))
