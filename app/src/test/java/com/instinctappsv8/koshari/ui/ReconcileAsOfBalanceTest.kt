@@ -83,6 +83,12 @@ class ReconcileAsOfBalanceTest {
         }
     }
 
+    /** A figure that differs from the balance, and a reason: what the form needs before a save. */
+    private fun fillForm() {
+        rule.onNode(hasText("The real figure") and hasSetTextAction()).performTextInput("900")
+        rule.onNode(hasText("Reason") and hasSetTextAction()).performTextInput("Counted the drawer")
+    }
+
     private fun shown(text: String) =
         rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -199,9 +205,8 @@ class ReconcileAsOfBalanceTest {
     }
 
     /**
-     * CodeRabbit 4895825072 (and the trivial row on the same point): a write that failed is not a
-     * read that failed. Clearing both on a date reload hid a save that never landed and re-enabled
-     * Save without the posting having happened.
+     * CodeRabbit 4895825072: a write that failed is not a read that failed. Clearing both on a date
+     * reload hid a save that never landed and re-enabled Save without the posting having happened.
      */
     @Test
     fun a_failed_write_is_not_cleared_by_a_date_change() {
@@ -213,16 +218,10 @@ class ReconcileAsOfBalanceTest {
         }
         show(failing, LocalDate.of(2027, 1, 5))
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("1,000") }
-        rule.onNodeWithText("Save").assertIsEnabled()
-
-        // A save the form refuses never reaches the store, so type a figure that differs from the
-        // balance and let the write itself be the thing that fails.
-        rule.onNode(hasText("The real figure") and hasSetTextAction()).performTextInput("900")
-        rule.onNode(hasText("Reason") and hasSetTextAction()).performTextInput("Counted the drawer")
+        fillForm()
         rule.onNodeWithText("Save").performClick()
         val failure = "That could not be saved"
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown(failure) }
-        rule.onNodeWithText("Save").assertIsNotEnabled()
 
         pickDate(LocalDate.of(2027, 1, 5), LocalDate.of(2027, 1, 20))
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("700") }
@@ -231,6 +230,82 @@ class ReconcileAsOfBalanceTest {
             "a read that answered must not speak for a write that failed",
             shown(failure),
         )
-        rule.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    /**
+     * CodeRabbit 4895989966: with Save disabled after a failed write, the only way out was to cancel
+     * and type the form again. Save is the retry now, and this holds it to that.
+     */
+    @Test
+    fun a_failed_write_can_be_retried_without_closing_the_form() {
+        val store = seededStore()
+        val attempts = AtomicInteger(0)
+        val failOnce = object : LedgerRepository by store {
+            override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
+                if (attempts.incrementAndGet() == 1) throw IllegalStateException("write failed")
+                store.savePosting(ledger, fromSeqExclusive)
+            }
+        }
+        val saved = java.util.concurrent.atomic.AtomicBoolean(false)
+        rule.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    ReconcileScreen(
+                        repo = failOnce,
+                        onSaved = { saved.set(true) },
+                        onCancel = {},
+                        initialDate = LocalDate.of(2027, 1, 5),
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("1,000") }
+        fillForm()
+
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("That could not be saved") }
+
+        // The failure is still up, and the same Save is the way out of it.
+        rule.onNodeWithText("Save").assertIsEnabled()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() }
+        assertTrue("the retry must reach the store", attempts.get() == 2)
+    }
+
+    /**
+     * CodeRabbit 4895989955: the guard that stops the date moving under a save in flight needs a test
+     * that fails when the guard is removed. Submission is held inside its own read, then the date
+     * control must be disabled.
+     */
+    @Test
+    fun the_date_cannot_change_while_a_save_is_in_flight() {
+        val store = seededStore()
+        val loads = AtomicInteger(0)
+        val submitStarted = CountDownLatch(1)
+        val releaseSubmit = CountDownLatch(1)
+        val slowSubmit = object : LedgerRepository by store {
+            override fun load(): Ledger {
+                if (loads.incrementAndGet() >= 2) {
+                    submitStarted.countDown()
+                    releaseSubmit.await(UI_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+                }
+                return store.load()
+            }
+        }
+        show(slowSubmit, LocalDate.of(2027, 1, 5))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("1,000") }
+        fillForm()
+
+        rule.onNodeWithText("Save").performClick()
+        // Pump the test loop until the submission has actually reached its read: a raw latch await
+        // blocks the test thread and the effect never starts.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { submitStarted.count == 0L }
+        rule.waitForIdle()
+
+        rule.onNodeWithText(EntryFlow.dateLabel(LocalDate.of(2027, 1, 5), Locale.ENGLISH, false))
+            .assertIsNotEnabled()
+
+        releaseSubmit.countDown()
+        rule.waitForIdle()
     }
 }

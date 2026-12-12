@@ -202,6 +202,7 @@ fun ReconcileScreen(
             accounts.forEach { account ->
                 FilterChip(
                     selected = account.id == accountId,
+                    enabled = !submitting,
                     onClick = { accountId = account.id },
                     label = {
                         val balance = balances[account.id].takeIf { balancesDate == date }
@@ -214,6 +215,7 @@ fun ReconcileScreen(
         OutlinedTextField(
             value = realBalanceText,
             onValueChange = { realBalanceText = it },
+            enabled = !submitting,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.reconcile_real_balance)) },
             singleLine = true,
@@ -228,6 +230,7 @@ fun ReconcileScreen(
             categories.forEach { category ->
                 FilterChip(
                     selected = category.id == categoryId,
+                    enabled = !submitting,
                     onClick = { categoryId = category.id },
                     label = { Text(category.name) },
                 )
@@ -237,14 +240,16 @@ fun ReconcileScreen(
         OutlinedTextField(
             value = reason,
             onValueChange = { reason = it },
+            enabled = !submitting,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.reconcile_reason)) },
             singleLine = true,
         )
 
         Text(stringResource(R.string.entry_date), style = MaterialTheme.typography.bodyMedium)
-        // A save in flight belongs to the date it was submitted for; changing the date under it would
-        // let a late "the figures agreed" answer describe a day nobody reconciled.
+        // A save in flight belongs to the form it was submitted for: the date, the account, the
+        // category, the figure and the reason are all locked until the answer arrives, so a late
+        // "the figures agreed" cannot end up beside a different day or a different figure.
         TextButton(enabled = !submitting, onClick = { showDatePicker = true }) {
             Text(EntryFlow.dateLabel(date, locale, arabicDigits))
         }
@@ -267,7 +272,7 @@ fun ReconcileScreen(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = loaded && !submitting && !loadFailed && !writeFailed && balancesDate == date &&
+                enabled = loaded && !submitting && !loadFailed && balancesDate == date &&
                     accounts.isNotEmpty() && categories.isNotEmpty(),
                 onClick = { submitting = true; confirmed = false; writeFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
