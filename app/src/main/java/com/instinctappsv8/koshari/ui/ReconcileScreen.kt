@@ -224,7 +224,8 @@ fun ReconcileScreen(
                         val balance = balances[account.id].takeIf { balancesDate == date }
                         Text(
                             when {
-                                account.id in unavailable -> account.name + "  " + unavailableText
+                                balancesDate == date && account.id in unavailable ->
+                                    account.name + "  " + unavailableText
                                 balance == null -> account.name
                                 else -> account.name + "  " + moneyText(balance)
                             },
@@ -294,7 +295,7 @@ fun ReconcileScreen(
 
         // D-081: when every account's figure for this date is unrepresentable, the screen says so
         // rather than leaving a disabled Save with no reason beside it.
-        if (accounts.isNotEmpty() && unavailable.size == accounts.size) {
+        if (balancesDate == date && accounts.isNotEmpty() && unavailable.size == accounts.size) {
             Text(
                 stringResource(R.string.reconcile_no_account_reconcilable),
                 style = MaterialTheme.typography.bodyMedium,
@@ -304,7 +305,7 @@ fun ReconcileScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 enabled = loaded && !submitting && !loadFailed && balancesDate == date &&
-                    accountId !in unavailable &&
+                    accountId?.let { it in balances } == true &&
                     accounts.isNotEmpty() && categories.isNotEmpty(),
                 onClick = { submitting = true; confirmed = false; writeFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }

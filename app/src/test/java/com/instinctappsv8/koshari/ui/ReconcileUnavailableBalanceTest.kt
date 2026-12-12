@@ -6,6 +6,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -109,19 +115,29 @@ class ReconcileUnavailableBalanceTest {
     @Test
     fun only_the_unrepresentable_account_loses_its_balance() {
         val (s, _) = storeWithOneUnrepresentableAccount()
+        val cashId = s.load().accounts.values.first { it.name == "Cash" }.id
         show(s)
 
         rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.reconcile_balance_unavailable)) }
         assertTrue("the representable account keeps its figure", shown("1,000"))
-        assertTrue(
-            "the unrepresentable account shows no number at all",
-            !shown(Long.MAX_VALUE.toString()) && !shown("92,233,720,368,547,758"),
-        )
 
-        // The representable account is selected by default and can be reconciled.
+        // The unavailable row carries its name and the message and nothing else: no zero, no cached
+        // balance, no saturated amount standing in for the figure.
+        val message = ctx.getString(R.string.reconcile_balance_unavailable)
+        rule.onNodeWithText("Overflowing  " + message).assertExists()
+        // 1.98 is the account's all-event balance: the figure a fallback would put on that row.
+        assertTrue("no stand-in figure is shown for it", !shown("1.98"))
+
+        // The representable account is selected by default and can actually be reconciled.
         rule.onNode(hasText("The real figure") and hasSetTextAction()).performTextInput("900")
         rule.onNode(hasText("Reason") and hasSetTextAction()).performTextInput("Counted the drawer")
         rule.onNodeWithText(ctx.getString(R.string.entry_save)).assertIsEnabled()
+        rule.onNodeWithText(ctx.getString(R.string.entry_save)).performClick()
+
+        rule.waitUntil(timeoutMillis = 60_000) { s.load().balanceAsOf(cashId, day) == piastres(90_000) }
+        val ledger = s.load()
+        assertEquals("the counted figure is what the account holds for that day", piastres(90_000), ledger.balanceOf(cashId))
+        assertEquals(piastres(90_000), ledger.balanceAsOf(cashId, day))
     }
 
     /**
@@ -165,5 +181,67 @@ class ReconcileUnavailableBalanceTest {
             !shown(ctx.getString(R.string.reconcile_balance_unavailable)),
         )
         rule.onNodeWithText(ctx.getString(R.string.entry_save)).assertIsNotEnabled()
+    }
+
+    /**
+     * D-081: when no account's figure for the date can be represented, the screen says so and Save
+     * stays shut, rather than leaving Save enabled beside a message that says nothing can be done.
+     */
+    @Test
+    fun no_account_representable_leaves_save_shut() {
+        val s = store()
+        val big = AddAccount(s)("Overflowing", AccountKind.CASH, piastres(0), "o", LocalDate.of(2027, 1, 1), t)
+        AddIncome(s)(big.id, "i", piastres(Long.MAX_VALUE - 2), LocalDate.of(2027, 1, 2), t.plusSeconds(1))
+        AddExpense(s)(big.id, "f", piastres(Long.MAX_VALUE - 100), LocalDate.of(2027, 1, 9), t.plusSeconds(2))
+        ReconcileAccount(s)(big.id, piastres(100), "adj", LocalDate.of(2027, 1, 1), t.plusSeconds(3), "counted the drawer")
+
+        show(s)
+        rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.reconcile_no_account_reconcilable)) }
+        rule.onNodeWithText(ctx.getString(R.string.entry_save)).assertIsNotEnabled()
+    }
+
+    /**
+     * D-081: the unavailable state belongs to the date it was read for. While another date's figures
+     * are being read, the screen must not carry the previous date's message, or the message and the
+     * figure beside it would describe two different days.
+     */
+    @Test
+    fun the_unavailable_state_is_not_carried_across_a_date_change() {
+        val s = store()
+        val big = AddAccount(s)("Overflowing", AccountKind.CASH, piastres(0), "o", LocalDate.of(2027, 1, 1), t)
+        AddIncome(s)(big.id, "i", piastres(Long.MAX_VALUE - 2), LocalDate.of(2027, 1, 2), t.plusSeconds(1))
+        AddExpense(s)(big.id, "f", piastres(Long.MAX_VALUE - 100), LocalDate.of(2027, 1, 9), t.plusSeconds(2))
+        ReconcileAccount(s)(big.id, piastres(100), "adj", LocalDate.of(2027, 1, 1), t.plusSeconds(3), "counted the drawer")
+
+        val loads = AtomicInteger(0)
+        val secondLoadStarted = CountDownLatch(1)
+        val releaseSecondLoad = CountDownLatch(1)
+        val slow = object : LedgerRepository by s {
+            override fun load(): Ledger {
+                if (loads.incrementAndGet() >= 2) {
+                    secondLoadStarted.countDown()
+                    releaseSecondLoad.await(60, TimeUnit.SECONDS)
+                }
+                return s.load()
+            }
+        }
+        show(slow)
+        rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.reconcile_balance_unavailable)) }
+
+        // 10 January: the same account is representable there, but the read has not answered yet.
+        rule.onNodeWithText(EntryFlow.dateLabel(day, Locale.ENGLISH, false)).performClick()
+        rule.onNodeWithText("Sunday, January 10, 2027").performClick()
+        rule.onNode(hasText("Save") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(timeoutMillis = 60_000) { secondLoadStarted.count == 0L }
+        rule.waitForIdle()
+
+        assertTrue(
+            "the previous date's unavailable state must not describe this date",
+            !shown(ctx.getString(R.string.reconcile_balance_unavailable)),
+        )
+        rule.onNodeWithText(ctx.getString(R.string.entry_save)).assertIsNotEnabled()
+
+        releaseSecondLoad.countDown()
+        rule.waitUntil(timeoutMillis = 60_000) { shown("1.98") }
     }
 }
