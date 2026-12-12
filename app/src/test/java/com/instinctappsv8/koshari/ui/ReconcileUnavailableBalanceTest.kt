@@ -31,6 +31,7 @@ import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.ReconcileAccount
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
@@ -138,6 +139,17 @@ class ReconcileUnavailableBalanceTest {
         val ledger = s.load()
         assertEquals("the counted figure is what the account holds for that day", piastres(90_000), ledger.balanceOf(cashId))
         assertEquals(piastres(90_000), ledger.balanceAsOf(cashId, day))
+
+        // And what was written is exactly one adjustment on that day, moving the account by -100.00:
+        // the same balance could be reached by a different event or by several.
+        val adjustments = ledger.events.filter { event ->
+            event.kind == EventKind.ADJUSTMENT &&
+                event.legs.any { it.accountId == cashId } &&
+                event.effectiveDate == day
+        }
+        assertEquals("one adjustment is posted for the day", 1, adjustments.size)
+        val leg = adjustments.single().legs.single { it.accountId == cashId }
+        assertEquals("the adjustment moves the account by the difference counted", piastres(-10_000), leg.amount)
     }
 
     /**
@@ -227,6 +239,8 @@ class ReconcileUnavailableBalanceTest {
         }
         show(slow)
         rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.reconcile_balance_unavailable)) }
+        // The only account is unrepresentable on this date, so the screen says so as well.
+        assertTrue(shown(ctx.getString(R.string.reconcile_no_account_reconcilable)))
 
         // 10 January: the same account is representable there, but the read has not answered yet.
         rule.onNodeWithText(EntryFlow.dateLabel(day, Locale.ENGLISH, false)).performClick()
@@ -238,6 +252,10 @@ class ReconcileUnavailableBalanceTest {
         assertTrue(
             "the previous date's unavailable state must not describe this date",
             !shown(ctx.getString(R.string.reconcile_balance_unavailable)),
+        )
+        assertTrue(
+            "nor the previous date's all-unavailable line",
+            !shown(ctx.getString(R.string.reconcile_no_account_reconcilable)),
         )
         rule.onNodeWithText(ctx.getString(R.string.entry_save)).assertIsNotEnabled()
 
