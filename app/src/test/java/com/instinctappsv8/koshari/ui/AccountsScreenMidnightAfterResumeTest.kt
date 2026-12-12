@@ -69,7 +69,10 @@ class AccountsScreenMidnightAfterResumeTest {
 
         // 23:59 in Cairo on 28 February.
         var clock = Instant.parse("2027-02-28T21:59:00Z")
-        val waits = AtomicInteger(0)
+        // Every wait the screen asks for, in order, so the one the resumed ticker asks for can be
+        // read before it is taken.
+        val waits = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val crossMidnight = CompletableDeferred<Unit>()
 
         rule.setContent {
             MaterialTheme {
@@ -80,11 +83,15 @@ class AccountsScreenMidnightAfterResumeTest {
                         waitForNextDay = { millis ->
                             // The first wait belongs to the ticker the composition started with: it is
                             // parked so the row can be seen at 23:59. The wait the resumed ticker asks
-                            // for is the minute to midnight, and taking it is what crosses the
-                            // boundary, with no second lifecycle event.
-                            when (waits.getAndIncrement()) {
-                                0 -> awaitCancellation()
-                                1 -> clock = clock.plusMillis(millis)
+                            // for is recorded and held open, so the test can read it before taking it
+                            // and then let it cross the boundary with no second lifecycle event.
+                            waits += millis
+                            when (waits.size) {
+                                1 -> awaitCancellation()
+                                2 -> {
+                                    crossMidnight.await()
+                                    clock = clock.plusMillis(millis)
+                                }
                                 else -> awaitCancellation()
                             }
                         },
@@ -96,10 +103,21 @@ class AccountsScreenMidnightAfterResumeTest {
             rule.onAllNodesWithText("3,000", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Resume at 23:59, then let the wait run out. No second lifecycle event after this.
+        // Resume at 23:59. The resumed ticker must ask for the minute to Cairo midnight, not for a
+        // duration carried over from before the resume: a stale wait would still reach the new day
+        // here, so the duration itself has to be checked before it is taken.
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
 
+        rule.waitUntil(timeoutMillis = 10_000) { waits.size >= 2 }
+        assertEquals(
+            "the resumed ticker waits the minute to Cairo midnight, not a stale duration",
+            60_000L,
+            waits[1],
+        )
+
+        // Then let the wait run out. No second lifecycle event after this.
+        crossMidnight.complete(Unit)
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText("2,000", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
