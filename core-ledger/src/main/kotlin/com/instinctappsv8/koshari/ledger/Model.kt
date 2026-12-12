@@ -90,6 +90,12 @@ data class Account(
             Koshari10.requireEgp(it)
             require(it.minor >= 0) { "card limit cannot be negative, got ${it.format()}" }
         }
+        // D-077: a credit limit belongs to a liability kind. The importer already refuses one on
+        // anything else (core-importer Importer.kt:150), and this is the same rule where an account
+        // is built, so the two paths stop disagreeing.
+        require(creditLimit == null || kind == AccountKind.CARD || kind == AccountKind.PAYLATER) {
+            "a credit limit applies to a card or pay-later account, not to a $kind account"
+        }
     }
 
     /** Card and pay-later accounts hold liabilities: their balance is <= 0 (P-04). */

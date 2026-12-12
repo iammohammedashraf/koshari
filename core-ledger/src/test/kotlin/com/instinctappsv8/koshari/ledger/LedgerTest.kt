@@ -742,3 +742,27 @@ class TransferGuardTest {
         }
     }
 }
+
+/**
+ * D-077 conditions and exclusions: of the three guards it names, the statement cycle and the
+ * debit card are enforced and the credit limit was not. A limit belongs to a liability kind,
+ * so a bank or cash account carrying one is refused at construction rather than stored.
+ */
+class AccountCreditLimitKindTest {
+
+    private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)
+
+    // D-077 names this guard as the one of three that does not exist: a credit limit
+    // belongs to a liability kind, so a bank or cash account cannot carry one.
+    @Test fun account_rejects_credit_limit_on_a_non_liability() {
+        assertFailsWith<IllegalArgumentException> {
+            Account("bank", "Bank", AccountKind.BANK, creditLimit = egp("5000"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Account("cash", "Cash", AccountKind.CASH, creditLimit = egp("5000"))
+        }
+        // the liability kinds still take one
+        Account("card", "Card", AccountKind.CARD, creditLimit = egp("5000"))
+        Account("later", "Later", AccountKind.PAYLATER, creditLimit = egp("5000"))
+    }
+}
