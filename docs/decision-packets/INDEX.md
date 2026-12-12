@@ -20,6 +20,8 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | DR-007 | Export formats, the CSV column contract, and customisable navigation in 1.0 | Owner | 2026-12-10 | D-075 | [DR-007/packet.md](DR-007/packet.md) |
 | DR-008 | The CSV column contract for a transaction export | Director | 2026-12-11 | D-079 | [DR-008/packet.md](DR-008/packet.md) |
 
+DR-008 is answered by D-079. Its implementation was authorised separately on 2026-12-12 by D-083, which permits isolated, non-user-facing groundwork only and does not change D-079 or D-075.
+
 ## Archived
 
 | ID | Title | Class | Ruling | Packet |
@@ -43,4 +45,4 @@ Maintained by Instinct in the same PR that changes a packet. Final rulings are i
 | D-023 | Credit-card account hierarchy | Director inbox Entry 010 | 2026-12-04 |
 | D-024 | Final Gemini review attempt and PR 54 rebase boundary | Director inbox Entry 011 | 2026-12-04 |
 
-Next ID: DR-008
+Next ID: DR-009
