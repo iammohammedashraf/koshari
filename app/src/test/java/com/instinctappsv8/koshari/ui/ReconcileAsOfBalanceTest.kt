@@ -7,12 +7,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
@@ -194,5 +196,41 @@ class ReconcileAsOfBalanceTest {
 
         assertTrue("a read that answered must clear the earlier failure", !shown(failure))
         rule.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    /**
+     * CodeRabbit 4895825072 (and the trivial row on the same point): a write that failed is not a
+     * read that failed. Clearing both on a date reload hid a save that never landed and re-enabled
+     * Save without the posting having happened.
+     */
+    @Test
+    fun a_failed_write_is_not_cleared_by_a_date_change() {
+        val store = seededStore()
+        val failing = object : LedgerRepository by store {
+            override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
+                throw IllegalStateException("write failed")
+            }
+        }
+        show(failing, LocalDate.of(2027, 1, 5))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("1,000") }
+        rule.onNodeWithText("Save").assertIsEnabled()
+
+        // A save the form refuses never reaches the store, so type a figure that differs from the
+        // balance and let the write itself be the thing that fails.
+        rule.onNode(hasText("The real figure") and hasSetTextAction()).performTextInput("900")
+        rule.onNode(hasText("Reason") and hasSetTextAction()).performTextInput("Counted the drawer")
+        rule.onNodeWithText("Save").performClick()
+        val failure = "That could not be saved"
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown(failure) }
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+
+        pickDate(LocalDate.of(2027, 1, 5), LocalDate.of(2027, 1, 20))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { shown("700") }
+
+        assertTrue(
+            "a read that answered must not speak for a write that failed",
+            shown(failure),
+        )
+        rule.onNodeWithText("Save").assertIsNotEnabled()
     }
 }

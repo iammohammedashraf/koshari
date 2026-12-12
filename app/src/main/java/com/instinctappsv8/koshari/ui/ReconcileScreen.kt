@@ -93,7 +93,11 @@ fun ReconcileScreen(
     var submitting by remember { mutableStateOf(false) }
     var saveRequested by remember { mutableStateOf(false) }
     var confirmed by remember { mutableStateOf(false) }
-    var storageFailed by remember { mutableStateOf(false) }
+    // Two failures, kept apart: a read that failed and a write that failed. A date reload answers the
+    // first and must not answer the second, or changing the date would hide a save that never landed
+    // and re-enable Save without the posting having happened.
+    var loadFailed by remember { mutableStateOf(false) }
+    var writeFailed by remember { mutableStateOf(false) }
 
     // Item 25: system Back does what Cancel does, and does nothing while a save is in flight.
     // The handler stays ENABLED and swallows the press instead of being disabled: a disabled
@@ -114,13 +118,13 @@ fun ReconcileScreen(
             accountId = accountId ?: accounts.firstOrNull()?.id
             categoryId = categoryId ?: categories.firstOrNull()?.id
             loaded = true
-            // A reload that answers clears the load failure the previous date hit. The write failure
+            // A reload that answers clears the read failure the previous date hit. The write failure
             // is a different state and is left alone.
-            storageFailed = false
+            loadFailed = false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            storageFailed = true
+            loadFailed = true
         }
     }
 
@@ -139,7 +143,7 @@ fun ReconcileScreen(
             throw e
         } catch (e: Exception) {
             // Nothing was posted; the form keeps what was typed and says the write failed.
-            storageFailed = true
+            writeFailed = true
             submitting = false
             saveRequested = false
             return@LaunchedEffect
@@ -239,7 +243,9 @@ fun ReconcileScreen(
         )
 
         Text(stringResource(R.string.entry_date), style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = { showDatePicker = true }) {
+        // A save in flight belongs to the date it was submitted for; changing the date under it would
+        // let a late "the figures agreed" answer describe a day nobody reconciled.
+        TextButton(enabled = !submitting, onClick = { showDatePicker = true }) {
             Text(EntryFlow.dateLabel(date, locale, arabicDigits))
         }
 
@@ -255,15 +261,15 @@ fun ReconcileScreen(
             Text(stringResource(R.string.reconcile_confirmed), style = MaterialTheme.typography.bodyMedium)
         }
 
-        if (storageFailed) {
+        if (loadFailed || writeFailed) {
             Text(stringResource(R.string.reconcile_err_storage), style = MaterialTheme.typography.bodyMedium)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = loaded && !submitting && !storageFailed && balancesDate == date &&
+                enabled = loaded && !submitting && !loadFailed && !writeFailed && balancesDate == date &&
                     accounts.isNotEmpty() && categories.isNotEmpty(),
-                onClick = { submitting = true; confirmed = false; storageFailed = false; saveRequested = true },
+                onClick = { submitting = true; confirmed = false; writeFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
             TextButton(enabled = !submitting, onClick = onCancel) { Text(stringResource(R.string.settle_cancel)) }
         }
