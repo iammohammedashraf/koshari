@@ -298,12 +298,33 @@ fun AccountDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(stringResource(R.string.detail_closing_balance), style = MaterialTheme.typography.bodyMedium)
-                            Text(moneyText(current.closingBalance), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End)
+                            // D-082: an unrepresentable closing balance says so; it is never rendered as zero.
+                            Text(
+                                text = current.closingBalance?.let { moneyText(it) }
+                                    ?: stringResource(R.string.detail_closing_balance_unavailable),
+                                style = MaterialTheme.typography.bodyLarge,
+                                textAlign = TextAlign.End,
+                            )
                         }
                         // D-078: a card's available credit, with the latest statement's remaining
                         // due beside it as information and never as the arithmetic. The note says
                         // which question each figure answers, and that an instalment plan is owed
                         // from the day it posts rather than when its fee is recognised.
+                        // D-082: a card with a limit whose available credit cannot be represented says
+                        // the figure is unavailable; the row is not dropped and no substitute is shown.
+                        if (current.availableCreditUnavailable) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(stringResource(R.string.detail_available_credit), style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    stringResource(R.string.detail_available_credit_unavailable),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    textAlign = TextAlign.End,
+                                )
+                            }
+                        }
                         current.availableCredit?.let { available ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

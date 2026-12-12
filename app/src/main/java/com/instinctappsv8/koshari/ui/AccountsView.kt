@@ -22,8 +22,12 @@ data class AccountRow(
     val id: String,
     val name: String,
     val kind: AccountKind,
-    /** Assets: the balance. Liabilities: what is owed, positive. */
-    val amount: Money,
+    /**
+     * Assets: the balance. Liabilities: what is owed, positive. D-082: null when the figure for the
+     * row cannot be represented, including a liability whose owed amount overflows the negation of
+     * the signed minimum. The row stays visible with no number rather than showing a substitute.
+     */
+    val amount: Money?,
     /** True when a liability holds a credit balance instead of a debt. */
     val inCredit: Boolean,
     val archived: Boolean,
@@ -59,13 +63,21 @@ object AccountsViewBuilder {
     }
 
     private fun row(ledger: Ledger, account: Account, today: LocalDate): AccountRow {
-        val balance = ledger.balanceAsOf(account.id, today)
-        val inCredit = account.isLiability && balance.minor > 0
-        val amount = when {
-            !account.isLiability -> balance
-            balance.minor < 0 -> -balance
-            else -> balance
+        // D-082: the row's own figure is contained here. An unrepresentable figure leaves the row in
+        // the list with no amount; it is never replaced by the cache, a clipped value or zero.
+        val balance: Money? = try {
+            ledger.balanceAsOf(account.id, today)
+        } catch (e: ArithmeticException) {
+            null
         }
+        val amount: Money? = balance?.let { figure ->
+            try {
+                if (!account.isLiability || figure.minor >= 0) figure else -figure
+            } catch (e: ArithmeticException) {
+                null
+            }
+        }
+        val inCredit = account.isLiability && balance != null && balance.minor > 0
         return AccountRow(
             id = account.id,
             name = account.name,
