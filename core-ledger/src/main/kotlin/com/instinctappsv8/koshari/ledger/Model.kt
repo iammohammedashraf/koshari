@@ -41,6 +41,13 @@ data class Account(
     val id: String,
     val name: String,
     val kind: AccountKind,
+    /**
+     * D-077: a limit belongs to a liability kind, and that rule is enforced where an account is
+     * recorded, in `AddAccount`, not here. This constructor is also the hydration path for rows
+     * already on a device (`AccountEntity.toModel`), and a stored row has to load as it was
+     * written: a guard here would fail the whole ledger load for any account saved before the
+     * rule existed. `ConvertersTest` holds that case.
+     */
     val creditLimit: Money? = null,
     /**
      * F-001: archiving replaces deletion. An archived account keeps its history and
