@@ -8,7 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -209,6 +210,11 @@ class AppShellTest {
         rule.onNodeWithText(ctx.getString(R.string.trash_open)).performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the Trash screen's sweep empties the expired trash") {
             ListTrash(store)().isEmpty()
+        }
+        // 206: on the v2 rule the store read finishing is not the frame that draws its result, so the
+        // empty state is waited for rather than assumed to be on screen the instant the store is empty.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS, conditionDescription = "the Trash screen draws its empty state") {
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_empty)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText(ctx.getString(R.string.trash_empty)).assertExists()
     }
