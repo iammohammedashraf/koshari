@@ -65,4 +65,16 @@ class AutoBackupSchedulerTest {
             .apply(AppSettings(autoBackupEnabled = true, autoBackupFolderUri = "content://tree/chosen"))
         assertEquals(listOf(24L * 60), queue.delays)
     }
+    /**
+     * 4905796859: the delay is rounded up. Truncating 1,439.5 minutes to 1,439 fires the run at
+     * 02:59:30 for a 03:00 slot, and the worker then re-arms for the same slot a minute later.
+     */
+    @Test
+    fun `half a minute before the slot queues the whole slot, not a minute short of it`() {
+        val queue = RecordingQueue()
+        scheduler(queue, LocalDateTime.of(2026, 12, 13, 3, 0, 30))
+            .apply(AppSettings(autoBackupEnabled = true, autoBackupFolderUri = "content://tree/chosen"))
+        assertEquals(listOf(24L * 60), queue.delays)
+    }
+
 }

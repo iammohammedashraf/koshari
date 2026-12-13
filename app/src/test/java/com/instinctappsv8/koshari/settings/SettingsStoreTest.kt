@@ -174,4 +174,22 @@ class SettingsStoreTest {
         assertNull(third.settings.value.autoBackupLastFailure)
     }
 
+    /**
+     * 4905796873: recording an outcome must not put a stale snapshot back over a setting the user
+     * changed while the backup ran. The worker holds its own store instance, so this is two instances:
+     * one that changed the theme, and one that was built before that change and then records a result.
+     */
+    @Test
+    fun `recording a backup outcome does not revert a setting changed meanwhile`() {
+        val file = newFile()
+        val worker = store(file)
+        val screen = store(file)
+
+        screen.setTheme(ThemeChoice.DARK)
+        worker.recordAutoBackupSuccess(1_766_000_000_000)
+
+        assertEquals(ThemeChoice.DARK, store(file).settings.value.theme)
+        assertEquals(1_766_000_000_000, store(file).settings.value.autoBackupLastSuccessUtcMs)
+    }
+
 }
