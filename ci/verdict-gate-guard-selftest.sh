@@ -60,7 +60,9 @@ expected_inventory=$(printf '%s\n' \
   ci/verdict-gate-guard.sh \
   ci/verdict-gate-guard-selftest.sh \
   ci/verdict-status.py \
-  ci/verdict-status-selftest.py | sort)
+  ci/verdict-status-selftest.py \
+  ci/coderabbit-disposition-check.py \
+  ci/coderabbit-disposition-check-selftest.py | sort)
 
 # The inventory as the guard's own declaration defines it, one entry per line. The parse is
 # strict: every line inside `files=( ... )` has to be blank, a comment, or exactly one entry,
