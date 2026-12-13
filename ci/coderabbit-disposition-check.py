@@ -174,6 +174,31 @@ def thread_states(pr, tok, owner_repo):
     return out
 
 
+def get_object(path, tok):
+    """GET one JSON object, which is not a history and so is not paginated."""
+    req = urllib.request.Request(API + path, headers={
+        "Authorization": "token " + tok,
+        "Accept": "application/vnd.github+json",
+    })
+    try:
+        with urllib.request.urlopen(req) as resp:
+            body = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        sys.exit(f"GET {path} failed: {e.code} {detail}")
+    if not body.strip():
+        sys.exit(f"GET {path} returned an empty body, so the pull request was not read")
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        sys.exit(f"GET {path} returned {type(data).__name__}, not an object")
+    return data
+
+
+def current_head(pr, tok, owner_repo):
+    data = get_object(f"/repos/{owner_repo}/pulls/{pr}", tok)
+    return ((data.get("head") or {}).get("sha") or "")
+
+
 def run(pr, tok, owner_repo):
     reviews = all_pages(f"/repos/{owner_repo}/pulls/{pr}/reviews", tok,
                         {"per_page": 100})
@@ -203,10 +228,12 @@ def run(pr, tok, owner_repo):
         if (c.get("user") or {}).get("login") != BOT
     ]
 
+    head = current_head(pr, tok, owner_repo)
     threads = thread_states(pr, tok, owner_repo)
 
     undispositioned = []
     resolved_no_words = []
+    stale_unreadable = []
     notes = []
     unreadable = []
     outside = []
@@ -225,12 +252,17 @@ def run(pr, tok, owner_repo):
             n = int(announced.group(1))
             got = len(by_review.get(r.get("id"), []))
             if got < n:
-                unreadable.append({
+                entry = {
                     "review": r.get("id"),
                     "head": (r.get("commit_id") or "")[:7],
                     "announced": n,
                     "returned": got,
-                })
+                    "on_head": (r.get("commit_id") or "") == head,
+                }
+                # A review on a head that has since moved cannot be dispositioned
+                # against the head being reviewed, so it is reported and does not
+                # block; on the current head it is a gap in this head's evidence.
+                (unreadable if entry["on_head"] else stale_unreadable).append(entry)
         od = OUTSIDE.search(body)
         if od:
             outside.append({
@@ -277,6 +309,7 @@ def run(pr, tok, owner_repo):
         "undispositioned": undispositioned,
         "resolved_no_words": resolved_no_words,
         "unreadable": unreadable,
+        "stale_unreadable": stale_unreadable,
         "outside_diff": outside,
         "notes": notes,
     }
@@ -301,6 +334,8 @@ def main():
             print(f"OPEN-NO-WORDS {u['id']} head={u['head']} path={u['path']} line={u['line']}")
         for u in result["unreadable"]:
             print(f"UNREADABLE review={u['review']} head={u['head']} announced={u['announced']} returned={u['returned']}")
+        for u in result["stale_unreadable"]:
+            print(f"NOTE review={u['review']} head={u['head']} announced={u['announced']} returned={u['returned']} (on an earlier head, cannot be dispositioned against this one)")
         for o in result["outside_diff"]:
             print(f"NOTE review={o['review']} head={o['head']} outside_diff={o['count']} (findings outside the diff carry no comment id and cannot be tracked here)")
         for n in result["notes"]:
