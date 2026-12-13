@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,4 +136,42 @@ class SettingsStoreTest {
         assertEquals(23, saved.reminderHour)
         assertEquals(59, saved.reminderMinute)
     }
+    /**
+     * F-131: the scheduled backup's switch, folder, time and the record of the last attempt survive a
+     * restart. The folder is the one value here the app cannot re-derive: the picker's tree URI is the
+     * only handle it has on where to write, and losing it would leave the switch on with nowhere to go.
+     */
+    @Test
+    fun `the scheduled backup settings survive a restart, including a never-backed-up state`() {
+        val file = newFile()
+        val first = store(file)
+        assertFalse(first.settings.value.autoBackupEnabled)
+        assertNull(first.settings.value.autoBackupFolderUri)
+        assertNull(first.settings.value.autoBackupLastSuccessUtcMs)
+
+        first.setAutoBackupEnabled(true)
+        first.setAutoBackupFolder("content://com.android.providers.downloads.documents/tree/primary%3AKoshari")
+        first.setAutoBackupTime(4, 15)
+        first.recordAutoBackupSuccess(1_766_000_000_000)
+        first.recordAutoBackupFailure("WRITE_FAILED")
+
+        val second = store(file)
+        val settings = second.settings.value
+        assertTrue(settings.autoBackupEnabled)
+        assertEquals(
+            "content://com.android.providers.downloads.documents/tree/primary%3AKoshari",
+            settings.autoBackupFolderUri,
+        )
+        assertEquals(4, settings.autoBackupHour)
+        assertEquals(15, settings.autoBackupMinute)
+        assertEquals(1_766_000_000_000, settings.autoBackupLastSuccessUtcMs)
+        assertEquals("WRITE_FAILED", settings.autoBackupLastFailure)
+
+        // A success is the last word: the failure it clears is not shown again.
+        second.recordAutoBackupSuccess(1_766_000_100_000)
+        val third = store(file)
+        assertEquals(1_766_000_100_000, third.settings.value.autoBackupLastSuccessUtcMs)
+        assertNull(third.settings.value.autoBackupLastFailure)
+    }
+
 }

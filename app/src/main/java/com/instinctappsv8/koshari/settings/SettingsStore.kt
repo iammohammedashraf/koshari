@@ -28,10 +28,18 @@ interface SettingsStore {
     /** F-020: the account the last entry used, so the next one starts there. */
     fun setLastUsedAccountId(value: String?)
     fun setHapticsEnabled(value: Boolean)
-    /** F-131: screenshots, screen recording and the recent-apps preview. */
+    /** docs/04-threat-model.md 4.3: screenshots, screen recording and the recent-apps preview. */
     fun setScreenshotProtection(value: Boolean)
     fun setReminderEnabled(value: Boolean)
     fun setReminderTime(hour: Int, minute: Int)
+    /** F-131: the scheduled backup's switch, folder and time. */
+    fun setAutoBackupEnabled(value: Boolean)
+    fun setAutoBackupFolder(uri: String?)
+    fun setAutoBackupTime(hour: Int, minute: Int)
+    /** F-131: a scheduled backup was written. Clears the last failure, because it is no longer the last word. */
+    fun recordAutoBackupSuccess(atUtcMs: Long)
+    /** F-131: a scheduled attempt wrote nothing, with the reason to show. */
+    fun recordAutoBackupFailure(reason: String)
     fun finishOnboarding()
 }
 
@@ -58,13 +66,20 @@ class PrefsSettingsStore(
         reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
         reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 20),
         reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
+        autoBackupEnabled = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false),
+        autoBackupFolderUri = prefs.getString(KEY_AUTO_BACKUP_FOLDER, null),
+        autoBackupHour = prefs.getInt(KEY_AUTO_BACKUP_HOUR, 3),
+        autoBackupMinute = prefs.getInt(KEY_AUTO_BACKUP_MINUTE, 0),
+        autoBackupLastSuccessUtcMs =
+            if (prefs.contains(KEY_AUTO_BACKUP_LAST_SUCCESS)) prefs.getLong(KEY_AUTO_BACKUP_LAST_SUCCESS, 0) else null,
+        autoBackupLastFailure = prefs.getString(KEY_AUTO_BACKUP_LAST_FAILURE, null),
     )
 
     private inline fun <reified T : Enum<T>> enumOf(raw: String?, fallback: T): T =
         raw?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: fallback
 
     private fun write(next: AppSettings) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_THEME, next.theme.name)
             .putString(KEY_LANGUAGE, next.language.name)
             .putString(KEY_DIGITS, next.digits.name)
@@ -77,7 +92,19 @@ class PrefsSettingsStore(
             .putBoolean(KEY_REMINDER_ENABLED, next.reminderEnabled)
             .putInt(KEY_REMINDER_HOUR, next.reminderHour)
             .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
-            .apply()
+            .putBoolean(KEY_AUTO_BACKUP_ENABLED, next.autoBackupEnabled)
+            .putString(KEY_AUTO_BACKUP_FOLDER, next.autoBackupFolderUri)
+            .putInt(KEY_AUTO_BACKUP_HOUR, next.autoBackupHour)
+            .putInt(KEY_AUTO_BACKUP_MINUTE, next.autoBackupMinute)
+            .putString(KEY_AUTO_BACKUP_LAST_FAILURE, next.autoBackupLastFailure)
+        // A null success means "never", which a long cannot say, so the key is removed rather than
+        // written as a zero that would read as a backup from 1970.
+        if (next.autoBackupLastSuccessUtcMs == null) {
+            editor.remove(KEY_AUTO_BACKUP_LAST_SUCCESS)
+        } else {
+            editor.putLong(KEY_AUTO_BACKUP_LAST_SUCCESS, next.autoBackupLastSuccessUtcMs)
+        }
+        editor.apply()
         state.value = next
     }
 
@@ -100,6 +127,26 @@ class PrefsSettingsStore(
         ),
     )
 
+    override fun setAutoBackupEnabled(value: Boolean) = write(state.value.copy(autoBackupEnabled = value))
+
+    override fun setAutoBackupFolder(uri: String?) = write(state.value.copy(autoBackupFolderUri = uri))
+
+    /** Clamped for the same reason the reminder time is: a stored 25:00 is a bug, not an intention. */
+    override fun setAutoBackupTime(hour: Int, minute: Int) = write(
+        state.value.copy(
+            autoBackupHour = hour.coerceIn(0, 23),
+            autoBackupMinute = minute.coerceIn(0, 59),
+        ),
+    )
+
+    override fun recordAutoBackupSuccess(atUtcMs: Long) = write(
+        state.value.copy(autoBackupLastSuccessUtcMs = atUtcMs, autoBackupLastFailure = null),
+    )
+
+    override fun recordAutoBackupFailure(reason: String) = write(
+        state.value.copy(autoBackupLastFailure = reason),
+    )
+
     override fun finishOnboarding() = write(state.value.copy(onboardingDone = true))
 
     companion object {
@@ -116,6 +163,12 @@ class PrefsSettingsStore(
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
         const val KEY_REMINDER_HOUR = "reminder_hour"
         const val KEY_REMINDER_MINUTE = "reminder_minute"
+        const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+        const val KEY_AUTO_BACKUP_FOLDER = "auto_backup_folder"
+        const val KEY_AUTO_BACKUP_HOUR = "auto_backup_hour"
+        const val KEY_AUTO_BACKUP_MINUTE = "auto_backup_minute"
+        const val KEY_AUTO_BACKUP_LAST_SUCCESS = "auto_backup_last_success"
+        const val KEY_AUTO_BACKUP_LAST_FAILURE = "auto_backup_last_failure"
 
         /** The saved language, readable before the store is built (see SettingsLocales). */
         fun savedLanguage(context: Context, fileName: String = FILE): LanguageChoice {
