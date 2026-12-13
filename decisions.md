@@ -805,3 +805,41 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Conditions and exclusions: a note, not a decision. It settles no question, supersedes nothing, and edits no earlier entry.
 - Related: D-019; D-037; D-021
 - Status: active
+
+## D-085
+- Date: 2026-12-12
+- Record of what happened, not a ruling. The subject is the hand review request that step 1 of the review procedure requires, `@coderabbitai review`, which D-035 put there. Each line is a fact a reader can check on the pull request it names.
+  - Pull request 286, gated on head `7c5450c`: its conversation carries no `@coderabbitai` request.
+  - Pull request 287: request 7648329296 at 08:33:21Z on 12 December, and a full-review request 7648384225 at 08:36:16Z. Its verdict names head `0fe18c0`.
+  - Pull request 288: request 7658804279 at 19:58:03Z, 7660280847 at 21:29:26Z and 7660555027 at 21:48:17Z, all on 12 December.
+  - Pull request 289, gated on head `e4ea92c`: its conversation carries no `@coderabbitai` request.
+  - Pull request 290: request 7658897313 at 20:04:11Z on 12 December.
+- The findings of review 6314019622 on pull request 286, raised on head `91f78c9` at 16:21:09Z on 12 December. None had a reply when 286 merged. Each line names the finding, its reply and time, and what the code on main at `6d93ccd` does now.
+  - 4899405982: replied at 4901751654, 2026-12-13T01:55:00Z. Addressed: `AccountDetailView.kt:160-170` catches `ArithmeticException` around `CardCycle.available` only, and `statementRemainingDue` is computed and drawn outside it; `UnrepresentableFiguresTest.the_statement_figure_survives_an_unavailable_available_credit` holds it.
+  - 4899405985: replied at 4901751692, 2026-12-13T01:55:01Z. Addressed: `UnrepresentableFiguresTest.a_balance_read_that_cannot_be_computed_is_still_the_lists_failure` asserts the list's own failure path.
+  - 4899405996: replied at 4901751722, 2026-12-13T01:55:02Z. Addressed: the transfer is dated `today`, so the row is inside the month the page opens on whatever day the test runs (`UnrepresentableFiguresTest.kt:166-169` on main at `6d93ccd`), and the test clicks Last month and waits for the row to go (`:189-190`). The reply of 01:55:02Z said the finding stood, on the reason that the fixture had changed and that case was not in the test; those lines contradict that reason, and the record is corrected here rather than left as it was written.
+  - 4899406001: replied at 4901405449, 2026-12-13T00:13:18Z. Partly addressed. The account-page case binds the label to its sibling figure inside the closing row (`hasText(detail_closing_balance) and hasAnySibling(hasText(zeroFigure))`, `UnrepresentableFiguresTest.kt:236-239`). The card-page case searches the whole screen twice instead, once for the label and once for `3.00` (`:176-181`), so the transfer row could supply `3.00` while the closing figure was wrong, and it does not bind the value to the row.
+  - 4899406012: replied at 4901751754, 2026-12-13T01:55:03Z. Addressed: the assertion excludes `92,233,720,368,547,758` and `0.00` beside the unavailable label.
+  - 4899406020: replied at 4901405523, 2026-12-13T00:13:19Z, later re-attached by GitHub to head `7c5450c`. Partly addressed: period selection is asserted enabled at `UnrepresentableFiguresTest.kt:189` and `:224` and the retained row action at `:152`; the transaction actions are not asserted, and the change that adds that assertion is pull request 292 at head `c89035cfd`, unmerged.
+- Review 6312987559 on pull request 288 announced two inline comments on head `bf79d10`. GitHub returns one thread for it, answered by pull-request comment 7657371624 because the thread reply failed with "Parent comment not found". The second comment cannot be read now, so it is named here as unreadable rather than counted.
+- Review 6314468056 on pull request 289 listed two findings. GitHub returns one thread, and CodeRabbit withdrew both in reply 4900190279.
+- The head each pull request merged at, and the review object that names it, one line per merge. A check that completes is not a review object, so where a line says the last review object names an earlier commit, the merged head carries the check and no review naming it.
+  - Pull request 286 merged at 18:59:12Z on 12 December at head `7c5450c`. Its CodeRabbit check on that head started at 18:22:27Z and completed at 18:26:25Z as success. The last review object before the merge, 6314536692 at 18:05:36Z, names `c4a1beb`.
+  - Pull request 287 merged at 13:02:20Z on 12 December at head `0fe18c0`. Review object 6311910691 names `0fe18c0` and was published at 08:22:52Z.
+  - Pull request 288 merged at 23:18:12Z on 12 December at head `dd530aa`. Its CodeRabbit check on that head started at 21:49:14Z and completed at 21:51:02Z as success. The last review object before the merge, 6315570918 at 21:33:32Z, names `eb412ec`.
+  - Pull request 289 merged at 19:56:49Z on 12 December at head `e4ea92c`. Review object 6314913471 names `e4ea92c` and was published at 19:29:24Z.
+  - Pull request 290 merged at 23:14:30Z on 12 December at head `35d2bfb`. Its CodeRabbit check on that head started at 20:12:02Z and completed at 20:15:41Z as success. The only review object on that pull request, 6315131955 at 20:08:39Z, names `3750757`.
+- Authorizing role: Instinct, recording its own execution. No ruling role is claimed: this entry states facts about how the gate was run, cites the rule that was not followed, D-035 and step 1 of `docs/governance/review-procedure.md`, and gives the comment id and time behind each line.
+- Conditions and exclusions: a record, not a decision. It settles no question, supersedes nothing, approves nothing and reopens nothing. It changes no required check, workflow, permission, branch-protection setting or merge condition, and it authorizes no spend.
+- Related: D-035; D-058; D-084; docs/governance/review-procedure.md; pull requests 286, 287, 288, 289, 290, 292
+- Reference: the pull request conversations and the inline comment threads were read on 12 and 13 December 2026; every comment id above is the id GitHub returns, and every time is the `created_at` it reports. The heads named are the heads the verdicts name: 286's verdict names `7c5450c`, 287's names `0fe18c0` and 289's names `e4ea92c`.
+- Status: active
+
+## D-086
+- Date: 2026-12-13
+- Decision and authorized scope: the change carried by pull request 291 is authorised before its merge, as D-042 condition 3 requires. It adds one paragraph to `docs/governance/review-procedure.md` naming the single record location for a skipped, rate-limited or partial review so that D-058 and D-084 read as one rule, and it adds D-085, a record of Instinct's own execution. It adds no check, no workflow, no configuration and no condition a merge must meet beyond the one D-058 already sets, and it changes nothing about who may merge.
+- Authorizing role: Instinct, the orchestrating agent, deciding under D-042 condition 3. Its message of 12 December 2026 at 18:39 EET queued this reconciliation of `docs/governance/review-procedure.md` against D-084 to run after pull request 289 merged; the conflict of record locations was then raised by CodeRabbit's finding 4899785518 on pull request 289 at 19:52:18 EET, which postdates that message; and its message of 13 December 2026 at 01:18 EET directed this branch from main.
+- Conditions and exclusions: append-only, and no existing entry is edited. This entry authorises the change it travels with and nothing else: no other governance change, no required-check change, no branch-protection or ruleset change, and no spend. The merge still needs the orchestrating agent's word naming the head, and the gate D-002 and D-058 set is unchanged.
+- Related: D-035; D-042; D-058; D-084; D-085; docs/governance/review-procedure.md; pull request 291
+- Reference: the two messages are the orchestrating agent's, cited by channel, time and text because they carry no numeric id to cite, as D-076, D-077, D-078 and D-084 cite the same agent's messages for the same reason. The finding that raised the subject is 4899785518 on pull request 289, answered on its thread at 4900171561 and withdrawn by CodeRabbit in 4900190279.
+- Status: active
