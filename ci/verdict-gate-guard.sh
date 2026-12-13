@@ -42,6 +42,8 @@ files=(
   "ci/verdict-gate-guard-selftest.sh"
   "ci/verdict-status.py"
   "ci/verdict-status-selftest.py"
+  "ci/coderabbit-disposition-check.py"
+  "ci/coderabbit-disposition-check-selftest.py"
 )
 
 event=${GITHUB_EVENT_PATH:-}

@@ -43,7 +43,7 @@ def load_checker():
 
 
 def stub(mod, head=HEAD, threads=None, replies=(), conversation=(), move_to=None,
-         announced_only=False):
+         announced_only=False, payload=None):
     """Replace the API with fixed data, and return nothing: the data is the argument.
 
     `move_to` is a push that lands during collection: the GraphQL thread read sets
@@ -96,8 +96,12 @@ def stub(mod, head=HEAD, threads=None, replies=(), conversation=(), move_to=None
     mod.all_pages = all_pages
     mod.graphql = graphql
     # The real current_head runs, so its refusal to classify against a head it could
-    # not read is exercised rather than bypassed.
-    mod.get_object = lambda path, tok: {"head": {"sha": state["head"]}}
+    # not read is exercised rather than bypassed. `payload` is the pull-request
+    # response verbatim, for the shapes that carry no head at all.
+    def get_object(path, tok):
+        return payload if payload is not None else {"head": {"sha": state["head"]}}
+
+    mod.get_object = get_object
 
 
 def lines_of(result):
@@ -204,7 +208,7 @@ def a_review_that_announces_more_than_it_returns_fails():
 @case
 def a_head_that_cannot_be_read_fails_instead_of_passing():
     mod = load_checker()
-    stub(mod, head="")
+    stub(mod, payload={})
     try:
         mod.run(295, "t", "o/r")
     except SystemExit as exc:
