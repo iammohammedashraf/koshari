@@ -42,7 +42,8 @@ def load_checker():
     return module
 
 
-def stub(mod, head=HEAD, threads=None, replies=(), conversation=(), move_to=None):
+def stub(mod, head=HEAD, threads=None, replies=(), conversation=(), move_to=None,
+         announced_only=False):
     """Replace the API with fixed data, and return nothing: the data is the argument.
 
     `move_to` is a push that lands during collection: the GraphQL thread read sets
@@ -61,6 +62,12 @@ def stub(mod, head=HEAD, threads=None, replies=(), conversation=(), move_to=None
         "in_reply_to_id": None,
     }]
     comments.extend(replies)
+    if announced_only:
+        # A review that announces an inline comment and returns none: the state that
+        # must never be counted clean, on the head being reviewed.
+        reviews = [{"id": 2, "user": {"login": mod.BOT}, "commit_id": HEAD,
+                    "body": "**1 actionable comment inline**"}]
+        comments = []
 
     def all_pages(path, tok, params=None):
         if path.endswith("/reviews"):
@@ -88,7 +95,9 @@ def stub(mod, head=HEAD, threads=None, replies=(), conversation=(), move_to=None
 
     mod.all_pages = all_pages
     mod.graphql = graphql
-    mod.current_head = lambda pr, tok, owner_repo: state["head"]
+    # The real current_head runs, so its refusal to classify against a head it could
+    # not read is exercised rather than bypassed.
+    mod.get_object = lambda path, tok: {"head": {"sha": state["head"]}}
 
 
 def lines_of(result):
@@ -179,6 +188,29 @@ def a_head_that_moves_during_collection_fails():
     assert result["head_moved"] is True, "a push during collection must be seen, not missed"
     assert f"HEAD-MOVED expected={HEAD} live={OTHER}" in text, text
     assert mod.fails(result) is True, "a run whose head moved during collection must fail"
+
+
+@case
+def a_review_that_announces_more_than_it_returns_fails():
+    mod = load_checker()
+    stub(mod, threads={}, announced_only=True)
+    result = mod.run(295, "t", "o/r")
+    assert len(result["unreadable"]) == 1, result["unreadable"]
+    text = "\n".join(mod.render(result))
+    assert "UNREADABLE review=2" in text, text
+    assert mod.fails(result) is True, "an announced comment that was never returned must fail"
+
+
+@case
+def a_head_that_cannot_be_read_fails_instead_of_passing():
+    mod = load_checker()
+    stub(mod, head="")
+    try:
+        mod.run(295, "t", "o/r")
+    except SystemExit as exc:
+        assert "could not be read" in str(exc), exc
+    else:
+        raise AssertionError("an unreadable head must stop the run, not classify against it")
 
 
 def main():

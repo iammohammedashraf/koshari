@@ -205,7 +205,15 @@ def get_object(path, tok):
 
 def current_head(pr, tok, owner_repo):
     data = get_object(f"/repos/{owner_repo}/pulls/{pr}", tok)
-    return ((data.get("head") or {}).get("sha") or "")
+    sha = ((data.get("head") or {}).get("sha") or "").strip()
+    # A head that cannot be read is not a head to classify against. An empty value
+    # matched no review, so every review looked like one on an earlier head and was
+    # reported as a note: the run passed on a head it had not read. A read that
+    # cannot be trusted fails instead.
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        sys.exit("the pull request's head could not be read (got %r), so no review can "
+                 "be placed against it" % sha)
+    return sha
 
 
 def run(pr, tok, owner_repo, expect_head=None):
