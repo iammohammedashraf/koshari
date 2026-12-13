@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Self-test for ci/coderabbit-disposition-check.py.
+
+The check decides whether a verdict may be requested, so its states have to
+discriminate rather than merely print. This proves four things, each from a
+stubbed API so no network and no pull request is involved:
+
+  * an open thread with nothing written is reported as OPEN-NO-WORDS, carries the
+    last author in it, and fails the run;
+  * a thread CodeRabbit resolved itself with nothing written is reported as
+    RESOLVED-NO-WORDS, carries the last author too, and fails the run, because a
+    thread the bot closed is not a decision we made;
+  * a finding answered by a reply on its own thread is neither state, and the run
+    passes;
+  * a head that moved while the run was reading it is HEAD-MOVED and fails, so one
+    run cannot report a scan of one head beside a verdict for its successor.
+
+The last author is printed in both failing states, not one: a reader has to be
+able to see whose word closed a thread, and a state that drops the field asks the
+reader to guess.
+
+Run: python3 ci/coderabbit-disposition-check-selftest.py
+"""
+
+import importlib.util
+import pathlib
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+CHECKER = HERE / "coderabbit-disposition-check.py"
+
+HEAD = "a" * 40
+OTHER = "b" * 40
+OURS = "iammohammedashraf"
+FINDING = 100
+
+
+def load_checker():
+    spec = importlib.util.spec_from_file_location("coderabbit_disposition_check", CHECKER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stub(mod, head=HEAD, threads=None, replies=(), conversation=()):
+    """Replace the API with fixed data, and return nothing: the data is the argument."""
+    threads = {FINDING: (False, mod.BOT)} if threads is None else threads
+    reviews = [{"id": 1, "user": {"login": mod.BOT}, "commit_id": HEAD, "body": ""}]
+    comments = [{
+        "id": FINDING,
+        "user": {"login": mod.BOT},
+        "commit_id": HEAD,
+        "path": "docs/governance/review-procedure.md",
+        "line": 81,
+        "pull_request_review_id": 1,
+        "in_reply_to_id": None,
+    }]
+    comments.extend(replies)
+
+    def all_pages(path, tok, params=None):
+        if path.endswith("/reviews"):
+            return list(reviews)
+        if "/pulls/" in path and path.endswith("/comments"):
+            return list(comments)
+        if "/issues/" in path and path.endswith("/comments"):
+            return list(conversation)
+        raise AssertionError("unexpected API path in the self-test: " + path)
+
+    def graphql(query, variables, tok):
+        return {"repository": {"pullRequest": {"reviewThreads": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "nodes": [
+                {
+                    "isResolved": resolved,
+                    "root": {"nodes": [{"databaseId": cid}]},
+                    "tail": {"nodes": [{"databaseId": cid, "author": {"login": author}}]},
+                }
+                for cid, (resolved, author) in threads.items()
+            ],
+        }}}}
+
+    mod.all_pages = all_pages
+    mod.graphql = graphql
+    mod.current_head = lambda pr, tok, owner_repo: head
+
+
+def lines_of(result):
+    return "\n".join(load_checker().render(result))
+
+
+CASES = []
+
+
+def case(fn):
+    CASES.append(fn)
+    return fn
+
+
+@case
+def open_thread_reports_the_last_author_and_fails():
+    mod = load_checker()
+    stub(mod, threads={FINDING: (False, mod.BOT)})
+    result = mod.run(295, "t", "o/r")
+    assert len(result["undispositioned"]) == 1, result["undispositioned"]
+    text = "\n".join(mod.render(result))
+    line = [l for l in text.splitlines() if l.startswith("OPEN-NO-WORDS")]
+    assert line, text
+    assert f"last_author={mod.BOT}" in line[0], line[0]
+    assert mod.fails(result) is True, "an open thread must fail the run"
+    assert "RESULT: FAIL" in text, text
+
+
+@case
+def resolved_thread_reports_the_last_author_and_fails():
+    mod = load_checker()
+    stub(mod, threads={FINDING: (True, mod.BOT)})
+    result = mod.run(295, "t", "o/r")
+    assert len(result["resolved_no_words"]) == 1, result["resolved_no_words"]
+    text = "\n".join(mod.render(result))
+    line = [l for l in text.splitlines() if l.startswith("RESOLVED-NO-WORDS")]
+    assert line, text
+    assert f"last_author={mod.BOT}" in line[0], line[0]
+    assert mod.fails(result) is True, "a thread the bot closed must fail the run"
+
+
+@case
+def answered_thread_passes():
+    mod = load_checker()
+    stub(mod, threads={FINDING: (False, mod.BOT)},
+         replies=[{"id": 101, "user": {"login": OURS}, "in_reply_to_id": FINDING}])
+    result = mod.run(295, "t", "o/r")
+    text = "\n".join(mod.render(result))
+    assert "OPEN-NO-WORDS" not in text, text
+    assert "RESOLVED-NO-WORDS" not in text, text
+    assert mod.fails(result) is False, "an answered finding must not fail the run"
+    assert "RESULT: PASS" in text, text
+
+
+@case
+def a_moved_head_fails_instead_of_reporting():
+    mod = load_checker()
+    stub(mod, threads={FINDING: (False, mod.BOT)},
+         replies=[{"id": 101, "user": {"login": OURS}, "in_reply_to_id": FINDING}])
+    result = mod.run(295, "t", "o/r", expect_head=OTHER)
+    text = "\n".join(mod.render(result))
+    assert result["head_moved"] is True, result
+    assert f"HEAD-MOVED expected={OTHER} live={HEAD}" in text, text
+    assert mod.fails(result) is True, "a run whose head moved must fail"
+
+
+@case
+def a_bound_head_that_did_not_move_passes():
+    mod = load_checker()
+    stub(mod, threads={FINDING: (False, mod.BOT)},
+         replies=[{"id": 101, "user": {"login": OURS}, "in_reply_to_id": FINDING}])
+    result = mod.run(295, "t", "o/r", expect_head=HEAD)
+    text = "\n".join(mod.render(result))
+    assert result["head_moved"] is False, result
+    assert "HEAD-MOVED" not in text, text
+    assert mod.fails(result) is False, "a bound head that did not move must pass"
+
+
+def main():
+    failed = 0
+    for fn in CASES:
+        try:
+            fn()
+        except AssertionError as exc:
+            failed += 1
+            print(f"FAIL: {fn.__name__}: {exc}")
+        else:
+            print(f"PASS: {fn.__name__}")
+    print(f"{len(CASES) - failed} of {len(CASES)} case(s) passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -28,8 +28,15 @@ as UNREADABLE, never counted clean), and findings the review places outside
 the diff, which carry no comment id at all and therefore cannot be tracked by
 id (reported as a note per review, with the count the review announces).
 
+The run is bound to a head. `--expect-head` names the head the run was
+dispatched for; when the pull request's head has moved by the time the history
+has been read, the run reports HEAD-MOVED and exits non-zero instead of
+reporting a result that belongs to neither head. Without it, a push during
+collection could pair a scan of one head with a verdict for its successor.
+
 Usage:
   python3 ci/coderabbit-disposition-check.py --pr 291
+  python3 ci/coderabbit-disposition-check.py --pr 291 --expect-head <sha>
   python3 ci/coderabbit-disposition-check.py --pr 291 --json
 
 Environment:
@@ -199,7 +206,7 @@ def current_head(pr, tok, owner_repo):
     return ((data.get("head") or {}).get("sha") or "")
 
 
-def run(pr, tok, owner_repo):
+def run(pr, tok, owner_repo, expect_head=None):
     reviews = all_pages(f"/repos/{owner_repo}/pulls/{pr}/reviews", tok,
                         {"per_page": 100})
     comments = all_pages(f"/repos/{owner_repo}/pulls/{pr}/comments", tok,
@@ -229,6 +236,11 @@ def run(pr, tok, owner_repo):
     ]
 
     head = current_head(pr, tok, owner_repo)
+    # The head this run was dispatched for. The check reads review history and the
+    # live head in one pass, and the verdict is read afterwards, so a push during
+    # collection could otherwise report a scan of one head beside a verdict for its
+    # successor. A moved head is a stale run, not a result.
+    head_moved = bool(expect_head) and head != expect_head
     threads = thread_states(pr, tok, owner_repo)
 
     undispositioned = []
@@ -304,6 +316,9 @@ def run(pr, tok, owner_repo):
 
     return {
         "pr": pr,
+        "head": head,
+        "expect_head": expect_head,
+        "head_moved": head_moved,
         "reviews": len(bot_reviews),
         "findings": len(bot_comments),
         "undispositioned": undispositioned,
@@ -315,43 +330,73 @@ def run(pr, tok, owner_repo):
     }
 
 
+def fails(result):
+    """The states that make this run non-zero.
+
+    A moved head is one of them: a run that read one head and would be read beside
+    a verdict for another is not a pass, it is a run that has to happen again.
+    """
+    return bool(result["undispositioned"] or result["resolved_no_words"]
+                or result["unreadable"] or result.get("head_moved"))
+
+
+def render(result):
+    """The report as lines, so a test can read it without capturing stdout."""
+    head_line = f"# head {result['head']}"
+    if result.get("expect_head"):
+        head_line += f" (dispatched for {result['expect_head']})"
+    lines = [
+        f"# coderabbit-disposition-check: PR {result['pr']}",
+        head_line,
+        f"# {result['reviews']} CodeRabbit review(s), {result['findings']} inline comment(s)",
+    ]
+    if result.get("head_moved"):
+        lines.append(
+            f"HEAD-MOVED expected={result['expect_head']} live={result['head']}"
+            " (the head moved while this run was reading it, so the result belongs to"
+            " neither head: run it again on the new head)"
+        )
+    for u in result["resolved_no_words"]:
+        lines.append(f"RESOLVED-NO-WORDS {u['id']} head={u['head']} path={u['path']} line={u['line']} last_author={u['last_author']}")
+    for u in result["undispositioned"]:
+        lines.append(f"OPEN-NO-WORDS {u['id']} head={u['head']} path={u['path']} line={u['line']} last_author={u['last_author']}")
+    for u in result["unreadable"]:
+        lines.append(f"UNREADABLE review={u['review']} head={u['head']} announced={u['announced']} returned={u['returned']}")
+    for u in result["stale_unreadable"]:
+        lines.append(f"NOTE review={u['review']} head={u['head']} announced={u['announced']} returned={u['returned']} (on an earlier head, cannot be dispositioned against this one)")
+    for o in result["outside_diff"]:
+        lines.append(f"NOTE review={o['review']} head={o['head']} outside_diff={o['count']} (findings outside the diff carry no comment id and cannot be tracked here)")
+    for n in result["notes"]:
+        lines.append(f"NOTE {n['id']} head={n['head']} {n['note']}")
+    answered = result["findings"] - len(result["undispositioned"]) - len(result["resolved_no_words"])
+    summary = (f"{answered} answered with a written decision, "
+               f"{len(result['resolved_no_words'])} resolved with nothing written, "
+               f"{len(result['undispositioned'])} open with nothing written, "
+               f"{len(result['unreadable'])} unreadable, "
+               f"{sum(o['count'] for o in result['outside_diff'])} outside the diff")
+    if result.get("head_moved"):
+        summary += ", head moved"
+    lines.append("RESULT: " + ("FAIL" if fails(result) else "PASS") + f" ({summary})")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pr", type=int, required=True)
+    ap.add_argument("--expect-head", default=None,
+                    help="the head this run was dispatched for; the run fails when "
+                         "the pull request's head has moved since")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
-    result = run(args.pr, token(), repo())
+    result = run(args.pr, token(), repo(), args.expect_head)
 
     if args.json:
         print(json.dumps(result, indent=2))
     else:
-        print(f"# coderabbit-disposition-check: PR {args.pr}")
-        print(f"# {result['reviews']} CodeRabbit review(s), {result['findings']} inline comment(s)")
-        for u in result["resolved_no_words"]:
-            print(f"RESOLVED-NO-WORDS {u['id']} head={u['head']} path={u['path']} line={u['line']} last_author={u['last_author']}")
-        for u in result["undispositioned"]:
-            print(f"OPEN-NO-WORDS {u['id']} head={u['head']} path={u['path']} line={u['line']}")
-        for u in result["unreadable"]:
-            print(f"UNREADABLE review={u['review']} head={u['head']} announced={u['announced']} returned={u['returned']}")
-        for u in result["stale_unreadable"]:
-            print(f"NOTE review={u['review']} head={u['head']} announced={u['announced']} returned={u['returned']} (on an earlier head, cannot be dispositioned against this one)")
-        for o in result["outside_diff"]:
-            print(f"NOTE review={o['review']} head={o['head']} outside_diff={o['count']} (findings outside the diff carry no comment id and cannot be tracked here)")
-        for n in result["notes"]:
-            print(f"NOTE {n['id']} head={n['head']} {n['note']}")
-
-    failed = bool(result["undispositioned"] or result["resolved_no_words"]
-                  or result["unreadable"])
-    if not args.json:
-        answered = result["findings"] - len(result["undispositioned"]) - len(result["resolved_no_words"])
-        print("RESULT: " + ("FAIL" if failed else "PASS")
-              + f" ({answered} answered with a written decision, "
-                f"{len(result['resolved_no_words'])} resolved with nothing written, "
-                f"{len(result['undispositioned'])} open with nothing written, "
-                f"{len(result['unreadable'])} unreadable, "
-                f"{sum(o['count'] for o in result['outside_diff'])} outside the diff)")
-    return 1 if failed else 0
+        for line in render(result):
+            print(line)
+    return 1 if fails(result) else 0
 
 
 if __name__ == "__main__":
