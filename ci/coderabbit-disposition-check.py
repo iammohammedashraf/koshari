@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Fail when a CodeRabbit finding on a pull request has no disposition.
+
+The question this answers is narrow and it is answered from the API, never
+from a message or a memory: on this pull request, is there any CodeRabbit
+inline comment that carries neither a reply on its own thread nor a written
+disposition naming its id?
+
+The output separates three states: answered with a written decision, resolved
+with nothing written (which is what a thread CodeRabbit resolved on its own
+looks like), and open with nothing written. The command exits non-zero on the
+last two. The API does not record who resolved a thread, so the last author in
+it is printed beside the state.
+
+A finding is answered when either
+
+  * a reply exists whose in_reply_to_id is the finding's comment id, or
+  * the finding's comment id appears as a whole token in a conversation
+    comment on the pull request written by an author other than CodeRabbit.
+
+Both are read from the pull request. A thread reply by CodeRabbit itself is
+not a decision of ours: it is noted, and the finding still falls to the thread
+state below, because the last word on the thread was the bot's.
+
+What this check cannot see, and says so in its output rather than passing
+over: a review that announces inline comments it does not return (reported
+as UNREADABLE, never counted clean), and findings the review places outside
+the diff, which carry no comment id at all and therefore cannot be tracked by
+id (reported as a note per review, with the count the review announces).
+
+Usage:
+  python3 ci/coderabbit-disposition-check.py --pr 291
+  python3 ci/coderabbit-disposition-check.py --pr 291 --json
+
+Environment:
+  GITHUB_TOKEN         a token that can read the pull request
+  GITHUB_REPOSITORY    owner/repo
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BOT = "coderabbitai[bot]"
+API = "https://api.github.com"
+
+# "**3 actionable comments inline**" in a review body.
+ANNOUNCED = re.compile(r"\*\*(\d+)\s+actionable comments? inline\*\*", re.I)
+# "### Outside the diff (5)" in a review body.
+OUTSIDE = re.compile(r"###\s+Outside the diff\s*\((\d+)\)", re.I)
+
+
+def token():
+    tok = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not tok:
+        sys.exit("GITHUB_TOKEN is not set")
+    return tok
+
+
+def repo():
+    r = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if not r or "/" not in r:
+        sys.exit("GITHUB_REPOSITORY must be owner/repo")
+    return r
+
+
+def get(path, tok, params=None):
+    """GET one page of an API path. Returns (items, next_page_or_None)."""
+    url = API + path
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={
+        "Authorization": "token " + tok,
+        "Accept": "application/vnd.github+json",
+    })
+    try:
+        with urllib.request.urlopen(req) as resp:
+            body = resp.read().decode("utf-8")
+            link = resp.headers.get("Link", "")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        sys.exit(f"GET {path} failed: {e.code} {detail}")
+    if not body.strip():
+        # An empty body is not an empty history. Treating it as one would let the
+        # check pass without having read anything.
+        sys.exit(f"GET {path} returned an empty body, so the history was not read")
+    items = json.loads(body)
+    if not isinstance(items, list):
+        sys.exit(f"GET {path} returned {type(items).__name__}, not a list, so the history was not read")
+    nxt = None
+    for part in link.split(","):
+        if 'rel="next"' in part:
+            m = re.search(r"[?&]page=(\d+)", part)
+            if m:
+                nxt = int(m.group(1))
+    return items, nxt
+
+
+def all_pages(path, tok, params=None):
+    items, page = get(path, tok, params)
+    out = list(items)
+    while page is not None:
+        p = dict(params or {})
+        p["page"] = page
+        items, page = get(path, tok, p)
+        out.extend(items)
+    return out
+
+
+def graphql(query, variables, tok):
+    body = json.dumps({"query": query, "variables": variables}).encode()
+    req = urllib.request.Request(API + "/graphql", data=body, headers={
+        "Authorization": "bearer " + tok,
+        "Content-Type": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(req) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        sys.exit(f"GraphQL failed: {e.code} {detail}")
+    if "errors" in payload:
+        sys.exit("GraphQL returned errors: " + json.dumps(payload["errors"])[:300])
+    return payload["data"]
+
+
+THREADS = """
+query($owner: String!, $name: String!, $n: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $n) {
+      reviewThreads(first: 100) {
+        nodes {
+          isResolved
+          comments(first: 20) { nodes { databaseId author { login } } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def thread_states(pr, tok, owner_repo):
+    """Map each inline comment id to (isResolved, last comment author)."""
+    owner, name = owner_repo.split("/", 1)
+    data = graphql(THREADS, {"owner": owner, "name": name, "n": pr}, tok)
+    nodes = data["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+    out = {}
+    for t in nodes:
+        authors = [((c.get("author") or {}).get("login")) for c in t["comments"]["nodes"]]
+        for c in t["comments"]["nodes"]:
+            if c.get("databaseId"):
+                out[c["databaseId"]] = (t["isResolved"], authors[-1] if authors else None)
+    return out
+
+
+def run(pr, tok, owner_repo):
+    reviews = all_pages(f"/repos/{owner_repo}/pulls/{pr}/reviews", tok,
+                        {"per_page": 100})
+    comments = all_pages(f"/repos/{owner_repo}/pulls/{pr}/comments", tok,
+                         {"per_page": 100})
+    conversation = all_pages(f"/repos/{owner_repo}/issues/{pr}/comments", tok,
+                             {"per_page": 100})
+
+    bot_reviews = [r for r in reviews if (r.get("user") or {}).get("login") == BOT]
+    # A CodeRabbit comment that is itself a reply is the bot's answer inside a
+    # thread, not a new finding. Findings are the comments it opens.
+    bot_comments = [c for c in comments
+                    if (c.get("user") or {}).get("login") == BOT
+                    and not c.get("in_reply_to_id")]
+
+    # Replies: any comment whose in_reply_to_id names a finding.
+    replies = {}
+    for c in comments:
+        parent = c.get("in_reply_to_id")
+        if parent:
+            replies.setdefault(parent, []).append(c)
+
+    # Disposition comments: conversation comments not written by the bot, as
+    # plain text, searched for each finding id as a whole token.
+    disposition_text = [
+        (c.get("body") or "") for c in conversation
+        if (c.get("user") or {}).get("login") != BOT
+    ]
+
+    threads = thread_states(pr, tok, owner_repo)
+
+    undispositioned = []
+    resolved_no_words = []
+    notes = []
+    unreadable = []
+    outside = []
+
+    # Every comment the review posted, replies included: the announced count is
+    # how many comments the review published, not how many of them open a thread.
+    by_review = {}
+    for c in comments:
+        if (c.get("user") or {}).get("login") == BOT:
+            by_review.setdefault(c.get("pull_request_review_id"), []).append(c)
+
+    for r in bot_reviews:
+        body = r.get("body") or ""
+        announced = ANNOUNCED.search(body)
+        if announced:
+            n = int(announced.group(1))
+            got = len(by_review.get(r.get("id"), []))
+            if got < n:
+                unreadable.append({
+                    "review": r.get("id"),
+                    "head": (r.get("commit_id") or "")[:7],
+                    "announced": n,
+                    "returned": got,
+                })
+        od = OUTSIDE.search(body)
+        if od:
+            outside.append({
+                "review": r.get("id"),
+                "head": (r.get("commit_id") or "")[:7],
+                "count": int(od.group(1)),
+            })
+
+    for c in bot_comments:
+        cid = c.get("id")
+        thread = replies.get(cid, [])
+        ours = [t for t in thread
+                if (t.get("user") or {}).get("login") != BOT]
+        named = any(re.search(r"\b%d\b" % cid, text) for text in disposition_text)
+        if not ours and not named:
+            resolved, last_author = threads.get(cid, (False, None))
+            row = {
+                "id": cid,
+                "head": (c.get("commit_id") or "")[:7],
+                "path": c.get("path"),
+                "line": c.get("line") if c.get("line") is not None else c.get("original_line"),
+                "review": c.get("pull_request_review_id"),
+                "last_author": last_author,
+            }
+            # A thread the bot resolved is not a decision we made. The API does not
+            # record who resolved a thread, so the last author in it is reported
+            # beside the state and the reader can see whose word closed it.
+            if resolved:
+                resolved_no_words.append(row)
+            else:
+                undispositioned.append(row)
+        elif thread:
+            # A reply exists, but only CodeRabbit wrote it. That is not a decision
+            # we made, so the finding falls through to the thread state below with
+            # a note saying whose reply it was.
+            notes.append({
+                "id": cid,
+                "note": "the only reply on the thread is CodeRabbit's own",
+                "head": (c.get("commit_id") or "")[:7],
+            })
+
+    return {
+        "pr": pr,
+        "reviews": len(bot_reviews),
+        "findings": len(bot_comments),
+        "undispositioned": undispositioned,
+        "resolved_no_words": resolved_no_words,
+        "unreadable": unreadable,
+        "outside_diff": outside,
+        "notes": notes,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pr", type=int, required=True)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    result = run(args.pr, token(), repo())
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"# coderabbit-disposition-check: PR {args.pr}")
+        print(f"# {result['reviews']} CodeRabbit review(s), {result['findings']} inline comment(s)")
+        for u in result["resolved_no_words"]:
+            print(f"RESOLVED-NO-WORDS {u['id']} head={u['head']} path={u['path']} line={u['line']} last_author={u['last_author']}")
+        for u in result["undispositioned"]:
+            print(f"OPEN-NO-WORDS {u['id']} head={u['head']} path={u['path']} line={u['line']}")
+        for u in result["unreadable"]:
+            print(f"UNREADABLE review={u['review']} head={u['head']} announced={u['announced']} returned={u['returned']}")
+        for o in result["outside_diff"]:
+            print(f"NOTE review={o['review']} head={o['head']} outside_diff={o['count']} (findings outside the diff carry no comment id and cannot be tracked here)")
+        for n in result["notes"]:
+            print(f"NOTE {n['id']} head={n['head']} {n['note']}")
+
+    failed = bool(result["undispositioned"] or result["resolved_no_words"]
+                  or result["unreadable"])
+    if not args.json:
+        answered = result["findings"] - len(result["undispositioned"]) - len(result["resolved_no_words"])
+        print("RESULT: " + ("FAIL" if failed else "PASS")
+              + f" ({answered} answered with a written decision, "
+                f"{len(result['resolved_no_words'])} resolved with nothing written, "
+                f"{len(result['undispositioned'])} open with nothing written, "
+                f"{len(result['unreadable'])} unreadable, "
+                f"{sum(o['count'] for o in result['outside_diff'])} outside the diff)")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

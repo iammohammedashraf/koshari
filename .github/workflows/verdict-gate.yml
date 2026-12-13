@@ -59,6 +59,16 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           persist-credentials: false
+      # Before the verdict is looked for, ask the other half of the same question:
+      # every CodeRabbit finding on this pull request has to carry a disposition. The
+      # check reads the API, not a record, so it cannot pass from memory. It reports and
+      # does not block: this workflow is not in the required-check set, which is why the
+      # review procedure makes it a step a verdict is not requested before, rather than
+      # a check that stops a merge on its own.
+      - name: Every CodeRabbit finding on this pull request must carry a disposition
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/coderabbit-disposition-check.py --pr "${{ github.event.pull_request.number }}"
       - name: Require an approval that names this head
         env:
           GITHUB_TOKEN: ${{ github.token }}
