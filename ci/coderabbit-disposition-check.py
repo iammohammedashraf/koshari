@@ -130,13 +130,14 @@ def graphql(query, variables, tok):
 
 
 THREADS = """
-query($owner: String!, $name: String!, $n: Int!) {
+query($owner: String!, $name: String!, $n: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $n) {
-      reviewThreads(first: 100) {
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           isResolved
-          comments(first: 20) { nodes { databaseId author { login } } }
+          comments(last: 20) { nodes { databaseId author { login } } }
         }
       }
     }
@@ -146,16 +147,27 @@ query($owner: String!, $name: String!, $n: Int!) {
 
 
 def thread_states(pr, tok, owner_repo):
-    """Map each inline comment id to (isResolved, last comment author)."""
+    """Map each inline comment id to (isResolved, last comment author).
+
+    Threads are paginated: a pull request with more than 100 threads would
+    otherwise report every finding past the first page as open. Each thread is
+    read from its last comments, because the last author is what the state is
+    reported beside.
+    """
     owner, name = owner_repo.split("/", 1)
-    data = graphql(THREADS, {"owner": owner, "name": name, "n": pr}, tok)
-    nodes = data["repository"]["pullRequest"]["reviewThreads"]["nodes"]
     out = {}
-    for t in nodes:
-        authors = [((c.get("author") or {}).get("login")) for c in t["comments"]["nodes"]]
-        for c in t["comments"]["nodes"]:
-            if c.get("databaseId"):
-                out[c["databaseId"]] = (t["isResolved"], authors[-1] if authors else None)
+    after = None
+    while True:
+        data = graphql(THREADS, {"owner": owner, "name": name, "n": pr, "after": after}, tok)
+        conn = data["repository"]["pullRequest"]["reviewThreads"]
+        for t in conn["nodes"]:
+            authors = [((c.get("author") or {}).get("login")) for c in t["comments"]["nodes"]]
+            for c in t["comments"]["nodes"]:
+                if c.get("databaseId"):
+                    out[c["databaseId"]] = (t["isResolved"], authors[-1] if authors else None)
+        if not conn["pageInfo"]["hasNextPage"]:
+            break
+        after = conn["pageInfo"]["endCursor"]
     return out
 
 
@@ -230,6 +242,13 @@ def run(pr, tok, owner_repo):
         ours = [t for t in thread
                 if (t.get("user") or {}).get("login") != BOT]
         named = any(re.search(r"\b%d\b" % cid, text) for text in disposition_text)
+        if thread and not ours:
+            # The thread has a reply, but none of them ours: say whose it was.
+            notes.append({
+                "id": cid,
+                "note": "the only reply on the thread is CodeRabbit's own",
+                "head": (c.get("commit_id") or "")[:7],
+            })
         if not ours and not named:
             resolved, last_author = threads.get(cid, (False, None))
             row = {
@@ -247,15 +266,6 @@ def run(pr, tok, owner_repo):
                 resolved_no_words.append(row)
             else:
                 undispositioned.append(row)
-        elif thread:
-            # A reply exists, but only CodeRabbit wrote it. That is not a decision
-            # we made, so the finding falls through to the thread state below with
-            # a note saying whose reply it was.
-            notes.append({
-                "id": cid,
-                "note": "the only reply on the thread is CodeRabbit's own",
-                "head": (c.get("commit_id") or "")[:7],
-            })
 
     return {
         "pr": pr,
