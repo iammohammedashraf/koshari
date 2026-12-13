@@ -173,6 +173,10 @@ class UnrepresentableFiguresTest {
             shown(ctx.getString(R.string.detail_available_credit_unavailable))
         }
         assertTrue("the transactions are still drawn", shown("Cash"))
+        // D-082 case (2): the row keeps its action while a figure is unavailable. A screen that
+        // disabled the transaction actions whenever a figure could not be computed would leave the
+        // text assertions above passing, so the action itself is what is asserted here.
+        rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete))).onFirst().assertIsEnabled()
         // The healthy closing figure is still drawn as a figure, not replaced by unavailable text.
         assertTrue("the closing figure's label is drawn", shown(ctx.getString(R.string.detail_closing_balance)))
         assertTrue("and its value is drawn", shown("3.00"))
@@ -213,6 +217,8 @@ class UnrepresentableFiguresTest {
             shown(ctx.getString(R.string.detail_closing_balance_unavailable))
         }
         assertTrue("the month's rows are still drawn", shown("Salary"))
+        // D-082 case (1): the same, on the account page, before the period click removes the row.
+        rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete))).onFirst().assertIsEnabled()
         assertTrue(
             "the all-event balance is not shown in place of the period's figure",
             !shown("1.98"),
