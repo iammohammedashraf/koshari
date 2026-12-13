@@ -182,12 +182,14 @@ class UnrepresentableFiguresTest {
         rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete)))[0].assertIsEnabled()
         // The healthy closing figure is still drawn as a figure, not replaced by unavailable text.
         assertTrue("the closing figure's label is drawn", shown(ctx.getString(R.string.detail_closing_balance)))
-        // The value inside the closing row itself. The screen-wide search below would also match the
-        // transfer row, which carries the same 3.00, so the row is matched with its own figure the way
-        // the account-page case at :236-239 does.
+        // The value inside the closing row itself. The transfer row carries the same 3.00, so the
+        // closing row is matched with its own figure the way the account-page case does, and the
+        // figure is matched with the isolate characters `amountText` puts around it
+        // (MoneyText.kt:40-42), as `zeroFigure` is: a closing figure of 13.00 is drawn as
+        // "\u206613.00\u2069" and does not contain "\u20663.00\u2069", so it cannot satisfy this.
         rule.onAllNodes(
             hasText(ctx.getString(R.string.detail_closing_balance)) and
-                hasAnySibling(hasText("3.00", substring = true)),
+                hasAnySibling(hasText("\u20663.00\u2069", substring = true)),
         ).onFirst().assertExists()
         assertTrue(
             "the closing figure is not turned into an unavailable one",
