@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.hasAnySibling
@@ -173,9 +174,23 @@ class UnrepresentableFiguresTest {
             shown(ctx.getString(R.string.detail_available_credit_unavailable))
         }
         assertTrue("the transactions are still drawn", shown("Cash"))
+        // D-082 case (2): the row keeps its action while a figure is unavailable. A screen that
+        // disabled the transaction actions whenever a figure could not be computed would leave the
+        // text assertions above passing, so the action itself is asserted, on the only row this
+        // fixture puts in the period: one row, one action.
+        rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete))).assertCountEquals(1)
+        rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete)))[0].assertIsEnabled()
         // The healthy closing figure is still drawn as a figure, not replaced by unavailable text.
         assertTrue("the closing figure's label is drawn", shown(ctx.getString(R.string.detail_closing_balance)))
-        assertTrue("and its value is drawn", shown("3.00"))
+        // The value inside the closing row itself. The transfer row carries the same 3.00, so the
+        // closing row is matched with its own figure the way the account-page case does, and the
+        // figure is matched with the isolate characters `amountText` puts around it
+        // (MoneyText.kt:40-42), as `zeroFigure` is: a closing figure of 13.00 is drawn as
+        // "\u206613.00\u2069" and does not contain "\u20663.00\u2069", so it cannot satisfy this.
+        rule.onAllNodes(
+            hasText(ctx.getString(R.string.detail_closing_balance)) and
+                hasAnySibling(hasText("\u20663.00\u2069", substring = true)),
+        ).onFirst().assertExists()
         assertTrue(
             "the closing figure is not turned into an unavailable one",
             !shown(ctx.getString(R.string.detail_closing_balance_unavailable)),
@@ -213,6 +228,12 @@ class UnrepresentableFiguresTest {
             shown(ctx.getString(R.string.detail_closing_balance_unavailable))
         }
         assertTrue("the month's rows are still drawn", shown("Salary"))
+        // D-082 case (1): the same, on the account page, before the period click removes the rows.
+        // This fixture posts two incomes inside the month, so both rows' actions are asserted: an
+        // assertion on the first match alone would pass if either row lost its action.
+        rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete))).assertCountEquals(2)
+        rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete)))[0].assertIsEnabled()
+        rule.onAllNodes(hasText(ctx.getString(R.string.detail_delete)))[1].assertIsEnabled()
         assertTrue(
             "the all-event balance is not shown in place of the period's figure",
             !shown("1.98"),
