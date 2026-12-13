@@ -843,3 +843,12 @@ Each entry: Decision ID, date, decision and authorized scope, authorizing role, 
 - Related: D-035; D-042; D-058; D-084; D-085; docs/governance/review-procedure.md; pull request 291
 - Reference: the two messages are the orchestrating agent's, cited by channel, time and text because they carry no numeric id to cite, as D-076, D-077, D-078 and D-084 cite the same agent's messages for the same reason. The finding that raised the subject is 4899785518 on pull request 289, answered on its thread at 4900171561 and withdrawn by CodeRabbit in 4900190279.
 - Status: active
+
+## D-089
+- Date: 2026-12-13
+- Decision and authorized scope: the change carried by this pull request is authorised before its merge, as D-042 condition 3 requires. It adds one row to `docs/governance/verdict-gate-changes.md` recording PR #295 as an approved change to the verdict gate's definition. The row has to land on `main` before the pull request it exempts, because `ci/verdict-gate-guard.sh` reads that record from the base branch and refuses a pull request that writes its own exemption. Nothing else changes: no check is added to the required set, `verdict-present` stays outside that set, and no branch-protection or ruleset setting is touched.
+- Authorizing role: Instinct, the orchestrating agent, deciding under D-042 condition 3. The Owner's instruction that the check be built and wired in was given on 13 December 2026 and relayed by Main at 12:28 EET; this entry records the exemption that instruction requires, and D-087 in PR #295 records the change it exempts.
+- Conditions and exclusions: append-only, and no existing entry is edited. It authorises the exemption row it travels with and nothing else. It creates no check, no gate condition and no merge condition, and it authorises no spend. PR #295 still needs its own word naming its head, its own verdict, its own approval and its own green checks.
+- Related: D-042; D-087; docs/governance/verdict-gate-changes.md; ci/verdict-gate-guard.sh; pull request 295
+- Reference: the row this entry authorises is the last row of the table in `docs/governance/verdict-gate-changes.md`; the guard that requires it is `ci/verdict-gate-guard.sh`, which reads the record from `origin/$base` and names PR #295 in the row it accepts.
+- Status: active
