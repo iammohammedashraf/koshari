@@ -42,8 +42,13 @@ def load_checker():
     return module
 
 
-def stub(mod, head=HEAD, threads=None, replies=(), conversation=()):
-    """Replace the API with fixed data, and return nothing: the data is the argument."""
+def stub(mod, head=HEAD, threads=None, replies=(), conversation=(), move_to=None):
+    """Replace the API with fixed data, and return nothing: the data is the argument.
+
+    `move_to` is a push that lands during collection: the GraphQL thread read sets
+    the live head to it, which is the shape the early head read could not see.
+    """
+    state = {"head": head}
     threads = {FINDING: (False, mod.BOT)} if threads is None else threads
     reviews = [{"id": 1, "user": {"login": mod.BOT}, "commit_id": HEAD, "body": ""}]
     comments = [{
@@ -67,6 +72,8 @@ def stub(mod, head=HEAD, threads=None, replies=(), conversation=()):
         raise AssertionError("unexpected API path in the self-test: " + path)
 
     def graphql(query, variables, tok):
+        if move_to is not None:
+            state["head"] = move_to
         return {"repository": {"pullRequest": {"reviewThreads": {
             "pageInfo": {"hasNextPage": False, "endCursor": None},
             "nodes": [
@@ -81,7 +88,7 @@ def stub(mod, head=HEAD, threads=None, replies=(), conversation=()):
 
     mod.all_pages = all_pages
     mod.graphql = graphql
-    mod.current_head = lambda pr, tok, owner_repo: head
+    mod.current_head = lambda pr, tok, owner_repo: state["head"]
 
 
 def lines_of(result):
@@ -158,6 +165,20 @@ def a_bound_head_that_did_not_move_passes():
     assert result["head_moved"] is False, result
     assert "HEAD-MOVED" not in text, text
     assert mod.fails(result) is False, "a bound head that did not move must pass"
+
+
+@case
+def a_head_that_moves_during_collection_fails():
+    mod = load_checker()
+    stub(mod, threads={FINDING: (False, mod.BOT)},
+         replies=[{"id": 101, "user": {"login": OURS}, "in_reply_to_id": FINDING}],
+         move_to=OTHER)
+    result = mod.run(295, "t", "o/r", expect_head=HEAD)
+    text = "\n".join(mod.render(result))
+    assert result["head"] == OTHER, f"the live head read last must be the moved one, got {result['head']}"
+    assert result["head_moved"] is True, "a push during collection must be seen, not missed"
+    assert f"HEAD-MOVED expected={HEAD} live={OTHER}" in text, text
+    assert mod.fails(result) is True, "a run whose head moved during collection must fail"
 
 
 def main():

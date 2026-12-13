@@ -29,10 +29,12 @@ the diff, which carry no comment id at all and therefore cannot be tracked by
 id (reported as a note per review, with the count the review announces).
 
 The run is bound to a head. `--expect-head` names the head the run was
-dispatched for; when the pull request's head has moved by the time the history
-has been read, the run reports HEAD-MOVED and exits non-zero instead of
-reporting a result that belongs to neither head. Without it, a push during
-collection could pair a scan of one head with a verdict for its successor.
+dispatched for; the live head is read after every collection call, and when the
+two differ the run reports HEAD-MOVED and exits non-zero instead of reporting a
+result for a head it no longer describes. That binds this check. It does not
+bind the verdict, which is read afterwards by ci/gemini-verdict-check.py --gate:
+a push after this read is a run whose result belongs to the head it was
+triggered for, and the new head gets its own run from its own push.
 
 Usage:
   python3 ci/coderabbit-disposition-check.py --pr 291
@@ -235,13 +237,17 @@ def run(pr, tok, owner_repo, expect_head=None):
         if (c.get("user") or {}).get("login") != BOT
     ]
 
-    head = current_head(pr, tok, owner_repo)
-    # The head this run was dispatched for. The check reads review history and the
-    # live head in one pass, and the verdict is read afterwards, so a push during
-    # collection could otherwise report a scan of one head beside a verdict for its
-    # successor. A moved head is a stale run, not a result.
-    head_moved = bool(expect_head) and head != expect_head
     threads = thread_states(pr, tok, owner_repo)
+
+    # The head is read last, after every collection call, so a push during collection
+    # is seen rather than missed: reading it first left the flag false for a head that
+    # moved while the threads were being read, and the run then passed for a head it
+    # no longer described. This binds the check to the head it read last. It does not
+    # bind the verdict, which is read afterwards by ci/gemini-verdict-check.py --gate:
+    # a push after this read is a run whose result belongs to the head it was
+    # triggered for, and the new head gets its own run from its own push.
+    head = current_head(pr, tok, owner_repo)
+    head_moved = bool(expect_head) and head != expect_head
 
     undispositioned = []
     resolved_no_words = []
