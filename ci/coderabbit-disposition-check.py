@@ -137,7 +137,8 @@ query($owner: String!, $name: String!, $n: Int!, $after: String) {
         pageInfo { hasNextPage endCursor }
         nodes {
           isResolved
-          comments(last: 20) { nodes { databaseId author { login } } }
+          root: comments(first: 1) { nodes { databaseId } }
+          tail: comments(last: 1) { nodes { databaseId author { login } } }
         }
       }
     }
@@ -150,9 +151,10 @@ def thread_states(pr, tok, owner_repo):
     """Map each inline comment id to (isResolved, last comment author).
 
     Threads are paginated: a pull request with more than 100 threads would
-    otherwise report every finding past the first page as open. Each thread is
-    read from its last comments, because the last author is what the state is
-    reported beside.
+    otherwise report every finding past the first page as open. Each thread's
+    root comment is read separately from its last one, because a thread longer
+    than a page of comments would otherwise lose the finding that opened it and
+    be reported open while it is resolved.
     """
     owner, name = owner_repo.split("/", 1)
     out = {}
@@ -161,10 +163,11 @@ def thread_states(pr, tok, owner_repo):
         data = graphql(THREADS, {"owner": owner, "name": name, "n": pr, "after": after}, tok)
         conn = data["repository"]["pullRequest"]["reviewThreads"]
         for t in conn["nodes"]:
-            authors = [((c.get("author") or {}).get("login")) for c in t["comments"]["nodes"]]
-            for c in t["comments"]["nodes"]:
+            tail = t["tail"]["nodes"]
+            last_author = ((tail[-1].get("author") or {}).get("login")) if tail else None
+            for c in t["root"]["nodes"]:
                 if c.get("databaseId"):
-                    out[c["databaseId"]] = (t["isResolved"], authors[-1] if authors else None)
+                    out[c["databaseId"]] = (t["isResolved"], last_author)
         if not conn["pageInfo"]["hasNextPage"]:
             break
         after = conn["pageInfo"]["endCursor"]
