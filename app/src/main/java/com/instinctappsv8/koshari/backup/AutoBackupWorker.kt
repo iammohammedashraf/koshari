@@ -35,13 +35,22 @@ class AutoBackupWorker(
             return Result.success()
         }
 
-        val outcome = ScheduledBackup(applicationContext).withContainer(appVersion()) { container ->
-            AutoBackupRunner(
-                targets = { folder ->
-                    DocumentTreeAutoBackupTarget(applicationContext.contentResolver, Uri.parse(folder))
-                },
-                buildContainer = { container },
-            ).run(settings)
+        // Opening the database or building the container can throw before the runner ever runs, and the
+        // runner's own catch cannot see that. Caught here so the failure is recorded and the next run is
+        // still queued: one bad run must not stop scheduled backups for good.
+        val outcome = try {
+            ScheduledBackup(applicationContext).withContainer(appVersion()) { container ->
+                AutoBackupRunner(
+                    targets = { folder ->
+                        DocumentTreeAutoBackupTarget(applicationContext.contentResolver, Uri.parse(folder))
+                    },
+                    buildContainer = { container },
+                ).run(settings)
+            }
+        } catch (e: Exception) {
+            store.recordAutoBackupFailure(AutoBackupOutcome.Failure.BUILD_REFUSED.name)
+            AutoBackupScheduler(WorkManagerAutoBackupQueue(applicationContext)).apply(store.settings.value)
+            return Result.success()
         }
 
         when (outcome) {

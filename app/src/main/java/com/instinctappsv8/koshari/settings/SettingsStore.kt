@@ -139,13 +139,26 @@ class PrefsSettingsStore(
         ),
     )
 
-    override fun recordAutoBackupSuccess(atUtcMs: Long) = write(
-        state.value.copy(autoBackupLastSuccessUtcMs = atUtcMs, autoBackupLastFailure = null),
-    )
+    /**
+     * F-131: the outcome keys only, written straight to the file.
+     *
+     * The worker records its result off the main thread while the user may be changing a setting, and
+     * `write(state.value.copy(...))` would put this instance's cached snapshot back over that change:
+     * a theme or language chosen during the run would silently revert. Only the two outcome keys are
+     * written here, and the state is re-read so it reflects whatever else landed meanwhile.
+     */
+    override fun recordAutoBackupSuccess(atUtcMs: Long) {
+        prefs.edit()
+            .putLong(KEY_AUTO_BACKUP_LAST_SUCCESS, atUtcMs)
+            .remove(KEY_AUTO_BACKUP_LAST_FAILURE)
+            .apply()
+        state.value = read()
+    }
 
-    override fun recordAutoBackupFailure(reason: String) = write(
-        state.value.copy(autoBackupLastFailure = reason),
-    )
+    override fun recordAutoBackupFailure(reason: String) {
+        prefs.edit().putString(KEY_AUTO_BACKUP_LAST_FAILURE, reason).apply()
+        state.value = read()
+    }
 
     override fun finishOnboarding() = write(state.value.copy(onboardingDone = true))
 

@@ -38,7 +38,10 @@ class AutoBackupScheduler(
         }
         val current = now()
         val next = nextAutoBackupAt(current, settings.autoBackupHour, settings.autoBackupMinute)
-        val minutes = Duration.between(current, next).toMinutes().coerceAtLeast(1)
+        // Rounded up, never truncated: 1,439.5 minutes remaining truncated to 1,439 fires the run at
+        // 02:59:30 for a 03:00 slot, and the worker then re-arms for the same slot a minute later.
+        val remaining = Duration.between(current, next).toMillis()
+        val minutes = ((remaining + 59_999L) / 60_000L).coerceAtLeast(1)
         queue.enqueue(minutes)
     }
 }
