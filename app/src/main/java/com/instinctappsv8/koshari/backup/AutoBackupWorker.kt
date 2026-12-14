@@ -42,7 +42,9 @@ class AutoBackupWorker(
             ScheduledBackup(applicationContext).withContainer(appVersion()) { container ->
                 AutoBackupRunner(
                     targets = { folder ->
-                        DocumentTreeAutoBackupTarget(applicationContext.contentResolver, Uri.parse(folder))
+                        DocumentTreeAutoBackupTarget(
+                            ContentResolverDocumentStore(applicationContext.contentResolver, Uri.parse(folder)),
+                        )
                     },
                     buildContainer = { container },
                 ).run(settings)

@@ -4,62 +4,43 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /**
- * F-131: the chosen local folder, as the runner needs it.
+ * F-131: the folder operations the backup needs, so the target's rules can be tested without a
+ * document provider.
  *
- * The folder is a document tree the user picked through the system picker, so the app never asks for
- * a broad storage permission and never guesses a path. Writing the same day's file again opens the
- * existing document instead of creating a second one: a provider is free to rename a duplicate
- * ("name (1).json"), and a folder that grows a copy per run is not the one-file-per-day the name
- * promises.
- *
- * Thin on purpose. Every decision lives in [AutoBackupRunner]; this class only turns a document tree
- * into a write.
+ * The rules that matter here are the ones a provider test would take a fake provider to reach: reuse
+ * the day's document instead of creating a second one, stage the bytes so a failed write cannot
+ * destroy the copy that is already there, and treat a folder that cannot be listed as a failure
+ * rather than as an empty folder. Those live in [DocumentTreeAutoBackupTarget] and are tested against
+ * a fake of this interface.
  */
-class DocumentTreeAutoBackupTarget(
+interface DocumentStore {
+    /** The document with this display name, or null. Throws when the folder cannot be listed. */
+    fun find(name: String): Uri?
+
+    /** Creates a document with this display name and returns it. */
+    fun create(name: String): Uri
+
+    /** Opens a document for writing, truncating it. */
+    fun openWrite(uri: Uri): OutputStream
+
+    /** Opens a document for reading. */
+    fun openRead(uri: Uri): InputStream
+
+    /** Removes a document. Best effort: a staging file left behind is untidy, not a lost backup. */
+    fun delete(uri: Uri)
+}
+
+/** The real store: a document tree the user picked, through the permission the picker granted. */
+class ContentResolverDocumentStore(
     private val resolver: ContentResolver,
     private val treeUri: Uri,
-) : AutoBackupTarget {
+) : DocumentStore {
 
-    override fun write(fileName: String, bytes: ByteArray) {
-        // Staged first, so today's file is only touched once the new bytes are complete: a write that
-        // fails (full storage, permission revoked) must not leave an empty or partial file where a good
-        // backup used to be. The replacement below is a copy, because SAF exposes no atomic rename that
-        // every provider honours; the window it leaves is a local copy of bytes already on disk rather
-        // than a fresh generation, which is the failure the staging exists to remove.
-        val staged = existingDocument("$fileName$STAGING_SUFFIX") ?: createDocument("$fileName$STAGING_SUFFIX")
-        try {
-            val stream = resolver.openOutputStream(staged, "wt")
-                ?: throw IOException("the chosen folder did not open a staging file for writing")
-            stream.use {
-                it.write(bytes)
-                it.flush()
-            }
-            replaceWith(staged, fileName)
-        } finally {
-            // Best effort: a staging file left behind is untidy, but it is never the backup the app reads.
-            runCatching { DocumentsContract.deleteDocument(resolver, staged) }
-        }
-    }
-
-    /** Copies the finished staging file over today's backup, creating it when this is the first run. */
-    private fun replaceWith(staged: Uri, fileName: String) {
-        val target = existingDocument(fileName) ?: createDocument(fileName)
-        val source = resolver.openInputStream(staged)
-            ?: throw IOException("the staged backup could not be read back")
-        source.use { input ->
-            val output = resolver.openOutputStream(target, "wt")
-                ?: throw IOException("the chosen folder did not open the backup file for writing")
-            output.use { destination ->
-                input.copyTo(destination)
-                destination.flush()
-            }
-        }
-    }
-
-    /** The document with this name in the chosen folder, or null when the folder has none. */
-    private fun existingDocument(fileName: String): Uri? {
+    override fun find(name: String): Uri? {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(
             treeUri,
             DocumentsContract.getTreeDocumentId(treeUri),
@@ -75,7 +56,7 @@ class DocumentTreeAutoBackupTarget(
         ) ?: throw IOException("the chosen folder could not be listed, so its contents are unknown")
         listing.use { cursor ->
             while (cursor.moveToNext()) {
-                if (cursor.getString(1) == fileName) {
+                if (cursor.getString(1) == name) {
                     return DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(0))
                 }
             }
@@ -83,17 +64,74 @@ class DocumentTreeAutoBackupTarget(
         return null
     }
 
-    private fun createDocument(fileName: String): Uri {
+    override fun create(name: String): Uri {
         val parent = DocumentsContract.buildDocumentUriUsingTree(
             treeUri,
             DocumentsContract.getTreeDocumentId(treeUri),
         )
-        return DocumentsContract.createDocument(resolver, parent, MIME_TYPE, fileName)
+        return DocumentsContract.createDocument(resolver, parent, MIME_TYPE, name)
             ?: throw IOException("the chosen folder did not accept a new backup file")
+    }
+
+    override fun openWrite(uri: Uri): OutputStream =
+        resolver.openOutputStream(uri, "wt")
+            ?: throw IOException("the chosen folder did not open a file for writing")
+
+    override fun openRead(uri: Uri): InputStream =
+        resolver.openInputStream(uri)
+            ?: throw IOException("the staged backup could not be read back")
+
+    override fun delete(uri: Uri) {
+        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
     }
 
     companion object {
         const val MIME_TYPE = "application/json"
+    }
+}
+
+/**
+ * F-131: the chosen local folder, as the runner needs it.
+ *
+ * The folder is a document tree the user picked through the system picker, so the app never asks for
+ * a broad storage permission and never guesses a path. Writing the same day's file again opens the
+ * existing document instead of creating a second one: a provider is free to rename a duplicate
+ * ("name (1).json"), and a folder that grows a copy per run is not the one-file-per-day the name
+ * promises.
+ *
+ * The write is staged. Today's file is touched only once the new bytes are complete, so a write that
+ * fails (full storage, permission revoked) cannot leave an empty or partial file where a good backup
+ * used to be. The replacement is a copy because SAF exposes no atomic rename that every provider
+ * honours; the window it leaves is a local copy of bytes already on disk rather than a fresh
+ * generation, and it is tracked as issue 298 rather than papered over.
+ */
+class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBackupTarget {
+
+    override fun write(fileName: String, bytes: ByteArray) {
+        val staged = store.find("$fileName$STAGING_SUFFIX") ?: store.create("$fileName$STAGING_SUFFIX")
+        try {
+            store.openWrite(staged).use {
+                it.write(bytes)
+                it.flush()
+            }
+            replaceWith(staged, fileName)
+        } finally {
+            store.delete(staged)
+        }
+    }
+
+    /** Copies the finished staging file over today's backup, creating it when this is the first run. */
+    private fun replaceWith(staged: Uri, fileName: String) {
+        val target = store.find(fileName) ?: store.create(fileName)
+        store.openRead(staged).use { input ->
+            store.openWrite(target).use { destination ->
+                input.copyTo(destination)
+                destination.flush()
+            }
+        }
+    }
+
+    companion object {
         const val STAGING_SUFFIX = ".part"
     }
 }
