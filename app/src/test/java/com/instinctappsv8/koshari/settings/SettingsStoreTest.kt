@@ -206,6 +206,13 @@ class SettingsStoreTest {
         val worker = store(file)
 
         worker.recordAutoBackupSuccess(1_766_000_000_000)
+
+        assertEquals(
+            "an open screen must see the outcome without being written to itself",
+            1_766_000_000_000,
+            screen.settings.value.autoBackupLastSuccessUtcMs,
+        )
+
         screen.setTheme(ThemeChoice.DARK)
 
         assertEquals(ThemeChoice.DARK, screen.settings.value.theme)

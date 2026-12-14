@@ -53,6 +53,18 @@ class PrefsSettingsStore(
     private val state = MutableStateFlow(read())
     override val settings: StateFlow<AppSettings> = state.asStateFlow()
 
+    init {
+        // A store must see what another instance wrote, without waiting to be written to itself. The
+        // worker records its outcome from a process that may already have a screen store open, and a
+        // screen that only refreshed on its own writes would keep showing an age that no longer
+        // exists. The reference is weak because the preferences object holds this listener for the
+        // life of the process, and a store per backup run must not accumulate there.
+        val self = java.lang.ref.WeakReference(this)
+        prefs.registerOnSharedPreferenceChangeListener { _, _ ->
+            self.get()?.let { it.state.value = it.read() }
+        }
+    }
+
     private fun read(): AppSettings = AppSettings(
         theme = enumOf(prefs.getString(KEY_THEME, null), ThemeChoice.SYSTEM),
         language = enumOf(prefs.getString(KEY_LANGUAGE, null), LanguageChoice.SYSTEM),
