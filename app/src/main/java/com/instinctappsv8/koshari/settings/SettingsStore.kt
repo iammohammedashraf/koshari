@@ -53,16 +53,20 @@ class PrefsSettingsStore(
     private val state = MutableStateFlow(read())
     override val settings: StateFlow<AppSettings> = state.asStateFlow()
 
+    /**
+     * Held in a field on purpose: `SharedPreferences` does not keep a strong reference to a listener,
+     * so one created and registered without being kept can be collected and silently stop firing.
+     * The field is what makes an open screen keep receiving what another instance writes.
+     */
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        state.value = read()
+    }
+
     init {
         // A store must see what another instance wrote, without waiting to be written to itself. The
         // worker records its outcome from a process that may already have a screen store open, and a
-        // screen that only refreshed on its own writes would keep showing an age that no longer
-        // exists. The reference is weak because the preferences object holds this listener for the
-        // life of the process, and a store per backup run must not accumulate there.
-        val self = java.lang.ref.WeakReference(this)
-        prefs.registerOnSharedPreferenceChangeListener { _, _ ->
-            self.get()?.let { it.state.value = it.read() }
-        }
+        // screen that only refreshed on its own writes would keep showing an age that no longer exists.
+        prefs.registerOnSharedPreferenceChangeListener(listener)
     }
 
     private fun read(): AppSettings = AppSettings(

@@ -18,36 +18,56 @@ class TransitionInProgressException :
  * nobody there to type a passphrase, and a backup that can only be read with a key held on the phone
  * that was lost is not a backup.
  */
+/**
+ * The files, as the backup needs them: recovery first, then the export, with no restore able to start
+ * in between.
+ *
+ * Two methods because the two answers are different. [recover] says whether the files are safe to
+ * open at all, and [hold] runs the export under the same lock, so a restore that starts while the
+ * backup is running waits rather than swapping the file being read.
+ */
+interface FilesGate {
+    fun recover(): Boolean
+    fun <T> hold(body: () -> T): T
+}
+
+/** The real files: [BackupService] owns the transition lock. */
+class ServiceFilesGate(private val service: BackupService) : FilesGate {
+    override fun recover(): Boolean = service.recoverInterruptedRestore()
+    override fun <T> hold(body: () -> T): T = service.withFilesHeld(body)
+}
+
 class ScheduledBackup(
     private val context: Context,
     /**
-     * The recovery MainActivity runs before it opens the database, injected so the order is testable.
+     * The recovery MainActivity runs before it opens the database, and the lock the export runs under,
+     * injected so both are testable without a restore in flight.
      *
      * A scheduled backup that opens the ledger before an interrupted restore is finished exports the
      * wrong data, and WorkManager can start this worker in a cold process where MainActivity never ran.
-     *
-     * It answers whether the files are safe to open now: false while a restore or an undo holds them.
      */
-    private val recover: () -> Boolean = { BackupService(context).recoverInterruptedRestore() },
+    private val gate: FilesGate = ServiceFilesGate(BackupService(context)),
 ) {
 
     fun <T> withContainer(appVersion: String, body: (String) -> T): T {
         // False means a restore or an undo holds the files right now. Exporting then would read a
         // ledger that is mid-swap, so nothing is opened and the caller is told why.
-        if (!recover()) throw TransitionInProgressException()
-        val db = openKoshariDatabase(context)
-        return try {
-            body(
-                KoshariBackup.export(
-                    db = db,
-                    appVersion = appVersion,
-                    createdAtUtcMs = System.currentTimeMillis(),
-                    passphrase = null,
-                    groups = KoshariBackup.Group.ALL,
-                ),
-            )
-        } finally {
-            db.close()
+        if (!gate.recover()) throw TransitionInProgressException()
+        return gate.hold {
+            val db = openKoshariDatabase(context)
+            try {
+                body(
+                    KoshariBackup.export(
+                        db = db,
+                        appVersion = appVersion,
+                        createdAtUtcMs = System.currentTimeMillis(),
+                        passphrase = null,
+                        groups = KoshariBackup.Group.ALL,
+                    ),
+                )
+            } finally {
+                db.close()
+            }
         }
     }
 }

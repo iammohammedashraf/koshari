@@ -626,6 +626,34 @@ class BackupService(private val context: Context) {
         // the caller must not read the files either: false says so.
         if (!transitionLock.tryLock()) return false
         try {
+            recoverUnderLock()
+        } finally {
+            transitionLock.unlock()
+        }
+        return true
+    }
+
+    /**
+     * Runs [body] with the files held: recovery first, then the body, all of it under the transition
+     * lock.
+     *
+     * Checking for a transition and then letting go is not enough. A restore or an undo could start
+     * between the check and the export, or during it, and a container read from a file being swapped
+     * is a backup of nothing. Holding the lock across the export is what makes "not during a
+     * restore" true rather than likely.
+     */
+    fun <T> withFilesHeld(body: () -> T): T {
+        if (!transitionLock.tryLock()) throw TransitionInProgressException()
+        try {
+            recoverUnderLock()
+            return body()
+        } finally {
+            transitionLock.unlock()
+        }
+    }
+
+    /** The recovery work itself, which only ever runs with [transitionLock] held. */
+    private fun recoverUnderLock() {
             // A probe copy a killed process left is a copy of the previous ledger with no record
             // pointing at it, so it goes on every start, whatever the record says.
             deleteProbeScratch()
@@ -823,7 +851,7 @@ class BackupService(private val context: Context) {
                             // The retry rescued the dump into the live ledger, or converted it: either
                             // way the ledger is ready and there is no decision left to record here.
                             noteTransition()
-                            return true
+                            return
                         }
                         if (!isUsableLedger(dbFile) || !isUsableLedger(previousFile)) {
                             // The record was cleared so the retry could run, and the retry did not
@@ -838,7 +866,7 @@ class BackupService(private val context: Context) {
                                 "the legacy undo could not be converted, so the app did not start without it",
                             )
                         }
-                        return true
+                        return
                     }
                     dump.deleteRecursively()
                     if (dump.exists()) {
@@ -937,10 +965,6 @@ class BackupService(private val context: Context) {
                     }
                 }
             }
-        } finally {
-            transitionLock.unlock()
-        }
-        return true
     }
 
     /**

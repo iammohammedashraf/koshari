@@ -109,6 +109,16 @@ class ContentResolverDocumentStore(
 class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBackupTarget {
 
     override fun write(fileName: String, bytes: ByteArray) {
+        // A rollback copy left by an earlier attempt is the last complete backup there is: the run
+        // that left it could not put it back. It goes back before this attempt stages anything, so
+        // the copy this attempt takes is of a complete backup and not of the truncated file.
+        val leftover = store.find("$fileName$ROLLBACK_SUFFIX")
+        if (leftover != null) {
+            val day = store.find(fileName) ?: store.create(fileName)
+            copyInto(leftover, day)
+            store.delete(leftover)
+        }
+
         val staged = store.find("$fileName$STAGING_SUFFIX") ?: store.create("$fileName$STAGING_SUFFIX")
         try {
             store.openWrite(staged).use {

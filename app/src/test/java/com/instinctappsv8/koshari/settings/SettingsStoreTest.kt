@@ -228,4 +228,29 @@ class SettingsStoreTest {
         )
     }
 
+    /**
+     * The listener is held by the store, not by the preferences object, which does not keep a strong
+     * reference to it. A listener created and registered without being kept can be collected and stop
+     * firing, which looks exactly like working code until the screen goes quiet. This case collects
+     * garbage before the worker writes, so a listener that was not held would already be gone.
+     */
+    @Test
+    fun `an open screen still sees the outcome after garbage collection`() {
+        val file = newFile()
+        val screen = store(file)
+        val worker = store(file)
+
+        repeat(3) {
+            System.gc()
+            Thread.sleep(20)
+        }
+
+        worker.recordAutoBackupSuccess(1_766_000_000_000)
+
+        assertEquals(
+            1_766_000_000_000,
+            screen.settings.value.autoBackupLastSuccessUtcMs,
+        )
+    }
+
 }

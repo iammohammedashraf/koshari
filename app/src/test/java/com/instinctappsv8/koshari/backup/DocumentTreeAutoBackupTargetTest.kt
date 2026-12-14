@@ -177,6 +177,34 @@ class DocumentTreeAutoBackupTargetTest {
     }
 
     @Test
+    fun `a complete backup survives a second attempt that fails again`() {
+        val store = FakeStore()
+        val target = DocumentTreeAutoBackupTarget(store)
+        target.write("koshari-backup-2026-12-13.json", "good".toByteArray())
+
+        // The first attempt fails both ways, which leaves the complete backup only in the rollback
+        // copy and a truncated file under the day's name.
+        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
+        store.partialWriteFailuresRemaining = 2
+        runCatching { target.write("koshari-backup-2026-12-13.json", "replacement-one".toByteArray()) }
+
+        // The second attempt fails too. It must not take its rollback copy from the truncated file,
+        // which would overwrite the only complete backup there is.
+        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
+        store.partialWriteFailuresRemaining = 1
+        runCatching { target.write("koshari-backup-2026-12-13.json", "replacement-two".toByteArray()) }
+
+        // The second attempt begins by putting the rollback copy back, and that write fails too, so
+        // the day's file is still truncated. What must not happen is the copy being taken again from
+        // that truncated file: the rollback copy is the only complete backup left.
+        assertEquals(
+            "the complete backup must still be in the folder after a second failed attempt",
+            "good",
+            store.documents["koshari-backup-2026-12-13.json.previous"]!!.toString(Charsets.UTF_8),
+        )
+    }
+
+    @Test
     fun `a folder that cannot be listed fails instead of creating a second document`() {
         val store = FakeStore().apply { listingFails = true }
         val target = DocumentTreeAutoBackupTarget(store)
