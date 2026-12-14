@@ -58,7 +58,8 @@ data class AppSettings(
     /** Haptics on by default: a tap that answers is the expected feel of a phone app. */
     val hapticsEnabled: Boolean = true,
     /**
-     * F-131: screenshot and screen-recording protection, on for a fresh install.
+     * docs/04-threat-model.md 4.3 (screenshots and recents): screen-recording and recent-apps
+     * protection, on for a fresh install.
      *
      * On by default because a ledger on a phone is seen by whoever is standing next to the user, and
      * the recent-apps preview shows the last screen to anyone who picks the phone up. It stays a
@@ -73,6 +74,31 @@ data class AppSettings(
      */
     val reminderHour: Int = 20,
     val reminderMinute: Int = 0,
+    /**
+     * F-131: the scheduled backup is off until the user asks for it, for the same reason the daily
+     * reminder is: an app that writes into a folder uninvited is an app you stop trusting.
+     */
+    val autoBackupEnabled: Boolean = false,
+    /**
+     * The folder the user chose, as the system picker's tree URI, or null until one is chosen.
+     *
+     * Stored as the picker returned it rather than as a path: the app never guesses a filesystem
+     * location, and the permission that comes with the pick is what lets the write happen later.
+     */
+    val autoBackupFolderUri: String? = null,
+    /** 03:00, while the phone is idle and the day's writing is finished. */
+    val autoBackupHour: Int = 3,
+    val autoBackupMinute: Int = 0,
+    /**
+     * When the last scheduled backup was written, in UTC millis; null means never.
+     *
+     * A recorded fact rather than a preference, kept here because this is the store that is readable
+     * before the database opens: the threat model requires the age of the last good backup to be
+     * shown, and a number nobody can see is a silent failure.
+     */
+    val autoBackupLastSuccessUtcMs: Long? = null,
+    /** Why the last attempt wrote nothing, by [AutoBackupOutcome.Failure] name, or null. */
+    val autoBackupLastFailure: String? = null,
 )
 
 /** Whether the dark colour scheme applies, given the choice and what the system currently says. */

@@ -264,6 +264,28 @@ object KoshariBackup {
      * Throws [BackupException] on any violation; on a mid-restore failure the
      * transaction rolls back and [db] is left untouched.
      */
+    /**
+     * True when [jsonText] is a whole container: it parses, it carries a payload in clear, and the
+     * payload's own hash matches the one the container records.
+     *
+     * Checking that the text starts with `{` and ends with `}` is not enough, and that is what this
+     * exists for: a container truncated after a nested object's closing brace still looks closed from
+     * the outside. A caller deciding whether to trust a file as a backup needs the hash, because the
+     * hash is the only thing in the file that says the bytes are all there.
+     *
+     * An encrypted container answers false here: its payload cannot be checked without the passphrase,
+     * and the scheduled backup writes in clear, so nothing that reaches this is encrypted.
+     */
+    fun isCompleteContainer(jsonText: String): Boolean = try {
+        val container = json.decodeFromString(Container.serializer(), jsonText)
+        val payload = container.payload ?: return false
+        if (container.encryption != null) return false
+        val payloadText = json.encodeToString(JsonObject.serializer(), payload)
+        sha256Hex(payloadText.toByteArray(Charsets.UTF_8)) == container.payloadSha256
+    } catch (e: Exception) {
+        false
+    }
+
     fun restore(jsonText: String, passphrase: CharArray?, db: KoshariDatabase) {
         val container = try {
             json.decodeFromString(Container.serializer(), jsonText)

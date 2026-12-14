@@ -28,10 +28,18 @@ interface SettingsStore {
     /** F-020: the account the last entry used, so the next one starts there. */
     fun setLastUsedAccountId(value: String?)
     fun setHapticsEnabled(value: Boolean)
-    /** F-131: screenshots, screen recording and the recent-apps preview. */
+    /** docs/04-threat-model.md 4.3: screenshots, screen recording and the recent-apps preview. */
     fun setScreenshotProtection(value: Boolean)
     fun setReminderEnabled(value: Boolean)
     fun setReminderTime(hour: Int, minute: Int)
+    /** F-131: the scheduled backup's switch, folder and time. */
+    fun setAutoBackupEnabled(value: Boolean)
+    fun setAutoBackupFolder(uri: String?)
+    fun setAutoBackupTime(hour: Int, minute: Int)
+    /** F-131: a scheduled backup was written. Clears the last failure, because it is no longer the last word. */
+    fun recordAutoBackupSuccess(atUtcMs: Long)
+    /** F-131: a scheduled attempt wrote nothing, with the reason to show. */
+    fun recordAutoBackupFailure(reason: String)
     fun finishOnboarding()
 }
 
@@ -44,6 +52,22 @@ class PrefsSettingsStore(
         context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
     private val state = MutableStateFlow(read())
     override val settings: StateFlow<AppSettings> = state.asStateFlow()
+
+    /**
+     * Held in a field on purpose: `SharedPreferences` does not keep a strong reference to a listener,
+     * so one created and registered without being kept can be collected and silently stop firing.
+     * The field is what makes an open screen keep receiving what another instance writes.
+     */
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        state.value = read()
+    }
+
+    init {
+        // A store must see what another instance wrote, without waiting to be written to itself. The
+        // worker records its outcome from a process that may already have a screen store open, and a
+        // screen that only refreshed on its own writes would keep showing an age that no longer exists.
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
 
     private fun read(): AppSettings = AppSettings(
         theme = enumOf(prefs.getString(KEY_THEME, null), ThemeChoice.SYSTEM),
@@ -58,49 +82,93 @@ class PrefsSettingsStore(
         reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
         reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 20),
         reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 0),
+        autoBackupEnabled = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false),
+        autoBackupFolderUri = prefs.getString(KEY_AUTO_BACKUP_FOLDER, null),
+        autoBackupHour = prefs.getInt(KEY_AUTO_BACKUP_HOUR, 3),
+        autoBackupMinute = prefs.getInt(KEY_AUTO_BACKUP_MINUTE, 0),
+        autoBackupLastSuccessUtcMs =
+            if (prefs.contains(KEY_AUTO_BACKUP_LAST_SUCCESS)) prefs.getLong(KEY_AUTO_BACKUP_LAST_SUCCESS, 0) else null,
+        autoBackupLastFailure = prefs.getString(KEY_AUTO_BACKUP_LAST_FAILURE, null),
     )
 
     private inline fun <reified T : Enum<T>> enumOf(raw: String?, fallback: T): T =
         raw?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: fallback
 
-    private fun write(next: AppSettings) {
-        prefs.edit()
-            .putString(KEY_THEME, next.theme.name)
-            .putString(KEY_LANGUAGE, next.language.name)
-            .putString(KEY_DIGITS, next.digits.name)
-            .putString(KEY_WEEK_START, next.weekStart.name)
-            .putBoolean(KEY_HIDE_BALANCE, next.hideBalance)
-            .putString(KEY_LAST_ACCOUNT, next.lastUsedAccountId)
-            .putBoolean(KEY_ONBOARDING_DONE, next.onboardingDone)
-            .putBoolean(KEY_HAPTICS_ENABLED, next.hapticsEnabled)
-            .putBoolean(KEY_SCREENSHOT_PROTECTION, next.screenshotProtection)
-            .putBoolean(KEY_REMINDER_ENABLED, next.reminderEnabled)
-            .putInt(KEY_REMINDER_HOUR, next.reminderHour)
-            .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
-            .apply()
-        state.value = next
+    /**
+     * One setting, written as its own key.
+     *
+     * Not `write(state.value.copy(...))`. That shape rewrites every key from this instance's cached
+     * snapshot, so a store created before the worker recorded a backup would put its stale outcome
+     * back on the next change the user made: a theme tapped while the run was in flight would silently
+     * drop the record of it, and the screen would keep showing an age that no longer existed. Each
+     * setter below touches only its own key and re-reads, so whatever else landed meanwhile survives.
+     */
+    private fun update(edit: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(edit).apply()
+        state.value = read()
     }
 
-    override fun setTheme(value: ThemeChoice) = write(state.value.copy(theme = value))
-    override fun setLanguage(value: LanguageChoice) = write(state.value.copy(language = value))
-    override fun setDigits(value: Digits) = write(state.value.copy(digits = value))
-    override fun setWeekStart(value: WeekStart) = write(state.value.copy(weekStart = value))
-    override fun setHideBalance(value: Boolean) = write(state.value.copy(hideBalance = value))
-    override fun setLastUsedAccountId(value: String?) = write(state.value.copy(lastUsedAccountId = value))
-    override fun setHapticsEnabled(value: Boolean) = write(state.value.copy(hapticsEnabled = value))
+    override fun setTheme(value: ThemeChoice) = update { putString(KEY_THEME, value.name) }
+
+    override fun setLanguage(value: LanguageChoice) = update { putString(KEY_LANGUAGE, value.name) }
+
+    override fun setDigits(value: Digits) = update { putString(KEY_DIGITS, value.name) }
+
+    override fun setWeekStart(value: WeekStart) = update { putString(KEY_WEEK_START, value.name) }
+
+    override fun setHideBalance(value: Boolean) = update { putBoolean(KEY_HIDE_BALANCE, value) }
+
+    override fun setLastUsedAccountId(value: String?) = update {
+        if (value == null) remove(KEY_LAST_ACCOUNT) else putString(KEY_LAST_ACCOUNT, value)
+    }
+
+    override fun setHapticsEnabled(value: Boolean) = update { putBoolean(KEY_HAPTICS_ENABLED, value) }
+
     override fun setScreenshotProtection(value: Boolean) =
-        write(state.value.copy(screenshotProtection = value))
-    override fun setReminderEnabled(value: Boolean) = write(state.value.copy(reminderEnabled = value))
+        update { putBoolean(KEY_SCREENSHOT_PROTECTION, value) }
+
+    override fun setReminderEnabled(value: Boolean) = update { putBoolean(KEY_REMINDER_ENABLED, value) }
 
     /** The time is clamped rather than rejected: a stored 25:00 is a bug, not a user intention. */
-    override fun setReminderTime(hour: Int, minute: Int) = write(
-        state.value.copy(
-            reminderHour = hour.coerceIn(0, 23),
-            reminderMinute = minute.coerceIn(0, 59),
-        ),
-    )
+    override fun setReminderTime(hour: Int, minute: Int) = update {
+        putInt(KEY_REMINDER_HOUR, hour.coerceIn(0, 23))
+        putInt(KEY_REMINDER_MINUTE, minute.coerceIn(0, 59))
+    }
 
-    override fun finishOnboarding() = write(state.value.copy(onboardingDone = true))
+    override fun setAutoBackupEnabled(value: Boolean) = update { putBoolean(KEY_AUTO_BACKUP_ENABLED, value) }
+
+    override fun setAutoBackupFolder(uri: String?) = update {
+        if (uri == null) remove(KEY_AUTO_BACKUP_FOLDER) else putString(KEY_AUTO_BACKUP_FOLDER, uri)
+    }
+
+    /** Clamped for the same reason the reminder time is: a stored 25:00 is a bug, not an intention. */
+    override fun setAutoBackupTime(hour: Int, minute: Int) = update {
+        putInt(KEY_AUTO_BACKUP_HOUR, hour.coerceIn(0, 23))
+        putInt(KEY_AUTO_BACKUP_MINUTE, minute.coerceIn(0, 59))
+    }
+
+    /**
+     * F-131: the outcome keys only, written straight to the file.
+     *
+     * The worker records its result off the main thread while the user may be changing a setting, and
+     * `write(state.value.copy(...))` would put this instance's cached snapshot back over that change:
+     * a theme or language chosen during the run would silently revert. Only the two outcome keys are
+     * written here, and the state is re-read so it reflects whatever else landed meanwhile.
+     */
+    override fun recordAutoBackupSuccess(atUtcMs: Long) {
+        prefs.edit()
+            .putLong(KEY_AUTO_BACKUP_LAST_SUCCESS, atUtcMs)
+            .remove(KEY_AUTO_BACKUP_LAST_FAILURE)
+            .apply()
+        state.value = read()
+    }
+
+    override fun recordAutoBackupFailure(reason: String) {
+        prefs.edit().putString(KEY_AUTO_BACKUP_LAST_FAILURE, reason).apply()
+        state.value = read()
+    }
+
+    override fun finishOnboarding() = update { putBoolean(KEY_ONBOARDING_DONE, true) }
 
     companion object {
         const val FILE = "koshari_settings"
@@ -116,6 +184,12 @@ class PrefsSettingsStore(
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
         const val KEY_REMINDER_HOUR = "reminder_hour"
         const val KEY_REMINDER_MINUTE = "reminder_minute"
+        const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+        const val KEY_AUTO_BACKUP_FOLDER = "auto_backup_folder"
+        const val KEY_AUTO_BACKUP_HOUR = "auto_backup_hour"
+        const val KEY_AUTO_BACKUP_MINUTE = "auto_backup_minute"
+        const val KEY_AUTO_BACKUP_LAST_SUCCESS = "auto_backup_last_success"
+        const val KEY_AUTO_BACKUP_LAST_FAILURE = "auto_backup_last_failure"
 
         /** The saved language, readable before the store is built (see SettingsLocales). */
         fun savedLanguage(context: Context, fileName: String = FILE): LanguageChoice {

@@ -620,11 +620,40 @@ class BackupService(private val context: Context) {
      * restore looks like from here, so recovery does nothing and lets that call finish. Neither
      * deletes on a guess.
      */
-    fun recoverInterruptedRestore() {
+    fun recoverInterruptedRestore(): Boolean {
         // A restore, an undo or a confirmation in this process owns the files from its first staged
-        // write to its completed rename. If one is in flight, there is nothing here to recover.
-        if (!transitionLock.tryLock()) return
+        // write to its completed rename. If one is in flight, there is nothing here to recover, and
+        // the caller must not read the files either: false says so.
+        if (!transitionLock.tryLock()) return false
         try {
+            recoverUnderLock()
+        } finally {
+            transitionLock.unlock()
+        }
+        return true
+    }
+
+    /**
+     * Runs [body] with the files held: recovery first, then the body, all of it under the transition
+     * lock.
+     *
+     * Checking for a transition and then letting go is not enough. A restore or an undo could start
+     * between the check and the export, or during it, and a container read from a file being swapped
+     * is a backup of nothing. Holding the lock across the export is what makes "not during a
+     * restore" true rather than likely.
+     */
+    fun <T> withFilesHeld(body: () -> T): T {
+        if (!transitionLock.tryLock()) throw TransitionInProgressException()
+        try {
+            recoverUnderLock()
+            return body()
+        } finally {
+            transitionLock.unlock()
+        }
+    }
+
+    /** The recovery work itself, which only ever runs with [transitionLock] held. */
+    private fun recoverUnderLock() {
             // A probe copy a killed process left is a copy of the previous ledger with no record
             // pointing at it, so it goes on every start, whatever the record says.
             deleteProbeScratch()
@@ -936,9 +965,6 @@ class BackupService(private val context: Context) {
                     }
                 }
             }
-        } finally {
-            transitionLock.unlock()
-        }
     }
 
     /**
