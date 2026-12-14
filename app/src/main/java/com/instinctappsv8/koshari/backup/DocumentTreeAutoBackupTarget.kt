@@ -109,15 +109,7 @@ class ContentResolverDocumentStore(
 class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBackupTarget {
 
     override fun write(fileName: String, bytes: ByteArray) {
-        // A rollback copy left by an earlier attempt is the last complete backup there is: the run
-        // that left it could not put it back. It goes back before this attempt stages anything, so
-        // the copy this attempt takes is of a complete backup and not of the truncated file.
-        val leftover = store.find("$fileName$ROLLBACK_SUFFIX")
-        if (leftover != null) {
-            val day = store.find(fileName) ?: store.create(fileName)
-            copyInto(leftover, day)
-            store.delete(leftover)
-        }
+        settleLeftoverRollback(fileName)
 
         val staged = store.find("$fileName$STAGING_SUFFIX") ?: store.create("$fileName$STAGING_SUFFIX")
         try {
@@ -147,7 +139,14 @@ class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBacku
         }
 
         val rollback = store.find("$fileName$ROLLBACK_SUFFIX") ?: store.create("$fileName$ROLLBACK_SUFFIX")
-        copyInto(existing, rollback)
+        try {
+            copyInto(existing, rollback)
+        } catch (e: IOException) {
+            // A copy that failed part way is not a backup, and leaving it behind would make a later
+            // attempt treat it as one.
+            runCatching { store.delete(rollback) }
+            throw e
+        }
         try {
             copyInto(staged, existing)
         } catch (e: IOException) {
@@ -158,6 +157,36 @@ class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBacku
             throw e
         }
         store.delete(rollback)
+    }
+
+    /**
+     * Deals with a rollback copy an earlier attempt left behind.
+     *
+     * Its presence does not say what it holds. It can be the last complete backup, left because the
+     * replacement and the put-back both failed, or it can be a copy whose own creation failed part
+     * way, or a copy of the backup before this one, left because deleting it failed after a
+     * successful replacement. Putting any of those back over a complete day's file would replace a
+     * good backup with an older or a partial one, so it goes back only when it is a complete
+     * container and the day's file is not. Either way it is then removed, so it cannot be read as a
+     * backup twice.
+     */
+    private fun settleLeftoverRollback(fileName: String) {
+        val leftover = store.find("$fileName$ROLLBACK_SUFFIX") ?: return
+        val day = store.find(fileName)
+        val dayBytes = day?.let { readAll(it) }
+        val leftoverBytes = readAll(leftover)
+        if (isCompleteBackup(leftoverBytes) && (dayBytes == null || !isCompleteBackup(dayBytes))) {
+            copyInto(leftover, day ?: store.create(fileName))
+        }
+        runCatching { store.delete(leftover) }
+    }
+
+    private fun readAll(uri: Uri): ByteArray = store.openRead(uri).use { it.readBytes() }
+
+    /** A backup container is JSON, so a file that does not close is a write that stopped part way. */
+    private fun isCompleteBackup(bytes: ByteArray): Boolean {
+        val text = String(bytes, Charsets.UTF_8).trim()
+        return text.startsWith("{") && text.endsWith("}")
     }
 
     private fun copyInto(from: Uri, to: Uri) {

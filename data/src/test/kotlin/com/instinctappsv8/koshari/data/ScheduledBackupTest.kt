@@ -117,26 +117,36 @@ class ScheduledBackupTest {
 
     /**
      * The gap a check-then-release leaves: a restore could start after recovery and while the export
-     * is reading. The export therefore runs inside the lock, which is asserted from another thread,
-     * because the lock is reentrant and this thread would simply take it again.
+     * is reading. The observation is taken inside the export, not after it returns, because a lock
+     * released for the length of the read and taken again before the callback would pass any test
+     * that looked afterwards. The check is made from another thread, because the lock is reentrant
+     * and the exporting thread would simply take it again.
      */
     @Test
     fun `the export runs while the files are held, so a restore cannot start during it`() {
         val service = BackupService(ctx)
         var recoverableDuringExport: Boolean? = null
+        var exported = ""
         val other = Executors.newSingleThreadExecutor()
         val worker = Executors.newSingleThreadExecutor()
         try {
             worker.submit {
-                ScheduledBackup(ctx, ServiceFilesGate(service)).withContainer("0.1.0-phase1") {
-                    recoverableDuringExport = other.submit<Boolean> { service.recoverInterruptedRestore() }.get()
-                }
+                ScheduledBackup(
+                    context = ctx,
+                    gate = ServiceFilesGate(service),
+                    export = { _, _ ->
+                        recoverableDuringExport =
+                            other.submit<Boolean> { service.recoverInterruptedRestore() }.get()
+                        """{"marker":"exported"}"""
+                    },
+                ).withContainer("0.1.0-phase1") { container -> exported = container }
             }.get()
         } finally {
             other.shutdown()
             worker.shutdown()
         }
 
+        assertEquals("the container is what the export produced", """{"marker":"exported"}""", exported)
         assertFalse(
             "another thread must not be able to recover while the export is reading",
             recoverableDuringExport!!,

@@ -47,6 +47,20 @@ class ScheduledBackup(
      * wrong data, and WorkManager can start this worker in a cold process where MainActivity never ran.
      */
     private val gate: FilesGate = ServiceFilesGate(BackupService(context)),
+    /**
+     * The export itself, injected so a test can observe what is true while it runs rather than after
+     * it has returned. The claim is that the files are held for the length of the read, and only an
+     * observation from inside the read can test that.
+     */
+    private val export: (KoshariDatabase, String) -> String = { db, appVersion ->
+        KoshariBackup.export(
+            db = db,
+            appVersion = appVersion,
+            createdAtUtcMs = System.currentTimeMillis(),
+            passphrase = null,
+            groups = KoshariBackup.Group.ALL,
+        )
+    },
 ) {
 
     fun <T> withContainer(appVersion: String, body: (String) -> T): T {
@@ -56,15 +70,7 @@ class ScheduledBackup(
         return gate.hold {
             val db = openKoshariDatabase(context)
             try {
-                body(
-                    KoshariBackup.export(
-                        db = db,
-                        appVersion = appVersion,
-                        createdAtUtcMs = System.currentTimeMillis(),
-                        passphrase = null,
-                        groups = KoshariBackup.Group.ALL,
-                    ),
-                )
+                body(export(db, appVersion))
             } finally {
                 db.close()
             }
