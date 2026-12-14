@@ -152,10 +152,15 @@ class CategoriesScreenTest {
         awaitText("Food")
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 3 }
 
-        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_next_month)).performClick()
+        // The same reason the icon chip uses its own action: a coordinate click on a control that
+        // sits near the edge of the harness's viewport can miss, and this asserts behaviour rather
+        // than where a finger lands.
+        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_next_month))
+            .performSemanticsAction(SemanticsActions.OnClick)
 
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("0"))) >= 4 }
-        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_previous_month)).performClick()
+        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_previous_month))
+            .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 3 }
     }
 
