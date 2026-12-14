@@ -34,8 +34,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.AddCategory
@@ -52,6 +58,15 @@ import com.instinctappsv8.koshari.domain.effectiveColour
 import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.ReportPeriod
+import com.instinctappsv8.koshari.ledger.categoryTotalsWithRollup
+import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,8 +97,15 @@ fun CategoriesScreen(
     repo: LedgerRepository,
     onClose: () -> Unit,
     keyboardInsets: WindowInsets = WindowInsets.ime,
+    /** Injected so a test can sit at a chosen month instead of the wall clock. */
+    today: () -> LocalDate = { localDate(Instant.now()) },
 ) {
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
+    // F-040 (Owner, 17:06): the figure beside the tree is for one period, and it opens on the
+    // current month. The control is the same one insights uses - arrows either side of the month
+    // name - rather than a second period pattern in the same app.
+    var month by remember { mutableStateOf(YearMonth.from(today())) }
+    var totals by remember { mutableStateOf<Map<String, Money>>(emptyMap()) }
     var kind by remember { mutableStateOf(CategoryKind.EXPENSE) }
     var editing by remember { mutableStateOf<EditorTarget?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -99,10 +121,18 @@ fun CategoriesScreen(
     var draftHexBad by remember { mutableStateOf(false) }
 
     suspend fun readCategories() {
-        categories = withContext(Dispatchers.IO) { repo.load().categories.values.toList() }
+        val read = withContext(Dispatchers.IO) {
+            val ledger = repo.load()
+            ledger.categories.values.toList() to
+                ledger.categoryTotalsWithRollup(ReportPeriod.ofMonth(month))
+        }
+        categories = read.first
+        totals = read.second
     }
 
-    LaunchedEffect(Unit) {
+    // The figure belongs to the month on screen, so a change of month is a fresh read rather than
+    // the same numbers under a new heading.
+    LaunchedEffect(month) {
         try {
             readCategories()
             loaded = true
@@ -175,6 +205,33 @@ fun CategoriesScreen(
             )
         }
 
+        val configuration = LocalConfiguration.current
+        val locale = configuration.locales[0]
+        val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, locale.language)
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val previousLabel = stringResource(R.string.insights_previous_month)
+        val nextLabel = stringResource(R.string.insights_next_month)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = { month = month.minusMonths(1) },
+                modifier = Modifier.semantics { contentDescription = previousLabel },
+            ) { Text(if (rtl) "\u203A" else "\u2039", style = MaterialTheme.typography.titleLarge) }
+            Text(
+                monthLabel(month, locale, arabicDigits),
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            TextButton(
+                onClick = { month = month.plusMonths(1) },
+                modifier = Modifier.semantics { contentDescription = nextLabel },
+            ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
+        }
+
         if (failed) {
             Text(
                 text = stringResource(R.string.category_action_failed),
@@ -198,6 +255,10 @@ fun CategoriesScreen(
                 category = category,
                 depth = depth,
                 colour = categories.effectiveColour(category),
+                // A container's figure is everything under it, a leaf's is its own postings; both
+                // come from the same roll-up, and a month with nothing in it reads as zero rather
+                // than as a blank that looks like a failed read.
+                figure = totals[category.id] ?: Money.zero(Currency.EGP),
                 subCount = categories.count { it.parentId == category.id },
                 canMoveUp = shown.childrenOf(category.parentId).firstOrNull()?.id != category.id,
                 canMoveDown = shown.childrenOf(category.parentId).lastOrNull()?.id != category.id,
@@ -397,6 +458,7 @@ private fun CategoryRow(
     category: Category,
     depth: Int,
     colour: String,
+    figure: Money,
     subCount: Int,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -429,6 +491,10 @@ private fun CategoryRow(
                 text = category.name,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (category.parentId == null) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            Text(
+                text = moneyText(figure),
+                style = MaterialTheme.typography.bodySmall,
             )
             if (subCount > 0) {
                 Text(
