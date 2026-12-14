@@ -210,6 +210,16 @@ class ScheduledBackupTest {
 
         assertTrue("a whole container is complete", KoshariBackup.isCompleteContainer(whole))
 
+        // A valid container whose payload no longer matches the hash it carries: the checksum is the
+        // only thing that says the bytes are the ones the file describes, and removing the comparison
+        // must fail this case.
+        val hashInFile = Regex(""""payloadSha256":"([0-9a-f]{64})"""").find(whole)!!.groupValues[1]
+        val changedPayload = whole.replace(""""payloadSha256":"$hashInFile"""", """"payloadSha256":"${"0".repeat(64)}"""")
+        assertFalse(
+            "a container whose hash does not describe its payload is not a complete backup",
+            KoshariBackup.isCompleteContainer(changedPayload),
+        )
+
         val truncated = whole.trimEnd().substringBeforeLast("}")
         assertTrue(
             "the truncated text still ends with a brace, which is why the closing brace is not the test",

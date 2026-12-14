@@ -87,17 +87,26 @@ class DocumentTreeAutoBackupTargetTest {
         }
     }
 
-    private fun backupOf(marker: String) = "{\"n\":\"$marker\"}".toByteArray()
+    private fun sha256(text: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     /**
-     * The completeness rule the real target uses is the container's payload hash, which needs a real
-     * container. These cases are about the rules around it, so they inject a rule that says a fixture
-     * is whole when it closes. The real rule has its own test in the data module, against a real
-     * container truncated after a nested brace.
+     * A real container: the shape the export writes, with its payload hash. The target asks the real
+     * validator about these, so the cases below exercise the rule that decides whether a file may be
+     * restored, not a stand-in for it.
      */
-    private fun target(store: DocumentStore) = DocumentTreeAutoBackupTarget(store) { text ->
-        text.trim().startsWith("{") && text.trim().endsWith("}")
+    private fun containerOf(marker: String): String {
+        val payload = """{"marker":"$marker"}"""
+        return """{"format":1,"dbVersion":4,"appVersion":"test","createdAtUtcMs":1,""" +
+            """"payloadSha256":"${sha256(payload)}","payload":$payload}"""
     }
+
+    private fun backupOf(marker: String) = containerOf(marker).toByteArray()
+
+    /** The same container cut after the payload's closing brace: it still ends with `}`, and is not whole. */
+    private fun truncatedOf(marker: String) = containerOf(marker).substringBeforeLast("}").toByteArray()
 
     private fun text(bytes: ByteArray?) = bytes?.toString(Charsets.UTF_8)
 
@@ -106,7 +115,7 @@ class DocumentTreeAutoBackupTargetTest {
     @Test
     fun `a second write the same day reuses the day's document`() {
         val store = FakeStore()
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
 
         target.write("koshari-backup-2026-12-13.json", backupOf("first"))
         target.write("koshari-backup-2026-12-13.json", backupOf("second"))
@@ -122,7 +131,7 @@ class DocumentTreeAutoBackupTargetTest {
     @Test
     fun `a failed staging write leaves the day's good backup as it was`() {
         val store = FakeStore()
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
         target.write("koshari-backup-2026-12-13.json", backupOf("good"))
 
         store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
@@ -135,7 +144,7 @@ class DocumentTreeAutoBackupTargetTest {
     @Test
     fun `a copy that fails part way puts the previous backup back`() {
         val store = FakeStore()
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
         target.write("koshari-backup-2026-12-13.json", backupOf("good"))
 
         // The staging write succeeds; the copy into the day's file stops after three bytes, which is
@@ -158,7 +167,7 @@ class DocumentTreeAutoBackupTargetTest {
     @Test
     fun `when the previous backup cannot be put back, the copy of it stays in the folder`() {
         val store = FakeStore()
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
         target.write("koshari-backup-2026-12-13.json", backupOf("good"))
 
         store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
@@ -175,7 +184,7 @@ class DocumentTreeAutoBackupTargetTest {
     @Test
     fun `a complete backup survives a second attempt that fails again`() {
         val store = FakeStore()
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
         target.write("koshari-backup-2026-12-13.json", backupOf("good"))
 
         store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
@@ -199,7 +208,7 @@ class DocumentTreeAutoBackupTargetTest {
     @Test
     fun `a partial rollback copy is never put back over a complete backup`() {
         val store = FakeStore()
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
         target.write("koshari-backup-2026-12-13.json", backupOf("good"))
 
         // A copy of the day's file that stopped after three bytes: it exists because its own creation
@@ -218,7 +227,7 @@ class DocumentTreeAutoBackupTargetTest {
     @Test
     fun `a stale rollback copy does not replace a newer backup`() {
         val store = FakeStore()
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
         target.write("koshari-backup-2026-12-13.json", backupOf("older"))
 
         // What a failed delete leaves behind after a successful replacement: the backup before the
@@ -236,9 +245,51 @@ class DocumentTreeAutoBackupTargetTest {
     }
 
     @Test
+    fun `a daily file cut after a nested brace does not lose the complete rollback copy`() {
+        val store = FakeStore()
+        val target = DocumentTreeAutoBackupTarget(store)
+        target.write("koshari-backup-2026-12-13.json", backupOf("good"))
+
+        // The day's file is a real container cut after its payload's brace: valid-looking, still
+        // ending with `}`, and not a backup. The rollback copy is the complete one.
+        store.documents["koshari-backup-2026-12-13.json"] = truncatedOf("truncated")
+        store.documents["koshari-backup-2026-12-13.json.previous"] = backupOf("good")
+
+        // The next staging write fails, so nothing replaces either of them.
+        store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
+        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) })
+
+        assertEquals(
+            "the complete backup must be put back, not deleted in favour of a truncated file",
+            text(backupOf("good")),
+            text(store.documents["koshari-backup-2026-12-13.json"]),
+        )
+    }
+
+    @Test
+    fun `a container with a changed payload and its original hash is not a backup`() {
+        val store = FakeStore()
+        val target = DocumentTreeAutoBackupTarget(store)
+
+        // Valid JSON, valid shape, and the bytes are not what the container says they are.
+        val tampered = containerOf("good").replace(""""marker":"good"""", """"marker":"changed"""")
+        store.documents["koshari-backup-2026-12-13.json"] = tampered.toByteArray()
+        store.documents["koshari-backup-2026-12-13.json.previous"] = backupOf("good")
+
+        store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
+        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) })
+
+        assertEquals(
+            "a container whose payload does not match its hash must not stand in for a backup",
+            text(backupOf("good")),
+            text(store.documents["koshari-backup-2026-12-13.json"]),
+        )
+    }
+
+    @Test
     fun `a folder that cannot be listed fails instead of creating a second document`() {
         val store = FakeStore().apply { listingFails = true }
-        val target = target(store)
+        val target = DocumentTreeAutoBackupTarget(store)
 
         assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("bytes")) })
         assertTrue("nothing may be created when the folder cannot be read", store.documents.isEmpty())
