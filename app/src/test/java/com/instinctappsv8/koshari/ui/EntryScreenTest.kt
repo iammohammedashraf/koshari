@@ -555,10 +555,14 @@ class EntryScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() == 1 }
         val expenses = store.load().events.filter { it.kind == EventKind.EXPENSE }
         assertEquals(2, expenses.size)
-        assertTrue(
-            "the checked draft was not the one posted: " + expenses.map { EntryFlow.duplicateAmount(it).toString() },
-            expenses.any { EntryFlow.duplicateAmount(it) == egp("120.00") } &&
-                expenses.none { EntryFlow.duplicateAmount(it) == egp("999.00") },
+        // Both rows must be the checked draft. The old assertion was any { 120 } && none { 999 } over a
+        // fixture that already held one 120.00, so a new 130.00 row passed it: the fixture satisfied
+        // any { 120 } and nothing was 999.00 to fail none { 999 }.
+        assertEquals(
+            "both expenses must be the checked 120.00 draft, not the abandoned one: " +
+                expenses.map { EntryFlow.duplicateAmount(it).toString() },
+            listOf(egp("120.00"), egp("120.00")),
+            expenses.map { EntryFlow.duplicateAmount(it) },
         )
     }
 }

@@ -138,11 +138,9 @@ class MotionPressTest {
             rule.waitForIdle()
             seen += scale
         }
-        // No interpolated frame: every value observed is either fully released or fully pressed.
-        assertTrue(
-            "expected only 1.0 and ${Motion.PressScale}, saw $seen",
-            seen.all { it == 1f || it == Motion.PressScale },
-        )
+        // The first frame after the press must already be pressed: "all values are either 1.0 or
+        // 0.97" is satisfied by [1, 1, 1, 0.97], which is the interpolation this test exists to rule out.
+        assertEquals("the first frame after the press must already be pressed, saw $seen", Motion.PressScale, seen.first(), 0.0001f)
         assertEquals(Motion.PressScale, scale, 0.0001f)
     }
 
