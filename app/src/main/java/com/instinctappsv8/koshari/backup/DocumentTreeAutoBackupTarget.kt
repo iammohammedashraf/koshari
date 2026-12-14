@@ -3,6 +3,7 @@ package com.instinctappsv8.koshari.backup
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.instinctappsv8.koshari.data.KoshariBackup
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -106,7 +107,14 @@ class ContentResolverDocumentStore(
  * so the rollback is what makes a failed replacement recoverable rather than fatal; closing the last
  * window properly is tracked as issue 298.
  */
-class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBackupTarget {
+class DocumentTreeAutoBackupTarget(
+    private val store: DocumentStore,
+    /**
+     * Whether a document holds a whole backup. The real answer is the container's own payload hash;
+     * it is a seam so a test can drive the rules around it without building a container per case.
+     */
+    private val isComplete: (String) -> Boolean = KoshariBackup::isCompleteContainer,
+) : AutoBackupTarget {
 
     override fun write(fileName: String, bytes: ByteArray) {
         settleLeftoverRollback(fileName)
@@ -183,11 +191,12 @@ class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBacku
 
     private fun readAll(uri: Uri): ByteArray = store.openRead(uri).use { it.readBytes() }
 
-    /** A backup container is JSON, so a file that does not close is a write that stopped part way. */
-    private fun isCompleteBackup(bytes: ByteArray): Boolean {
-        val text = String(bytes, Charsets.UTF_8).trim()
-        return text.startsWith("{") && text.endsWith("}")
-    }
+    /**
+     * A file is a backup when the container says so, not when it merely closes: a write that stopped
+     * after a nested object's brace still ends with `}`, and treating that as a backup is how a
+     * truncated file gets restored over a good one.
+     */
+    private fun isCompleteBackup(bytes: ByteArray): Boolean = isComplete(String(bytes, Charsets.UTF_8))
 
     private fun copyInto(from: Uri, to: Uri) {
         store.openRead(from).use { input ->

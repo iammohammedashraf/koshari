@@ -11,7 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * F-131, finding 4905796894: the interrupted-restore recovery runs before the ledger is read, and the
@@ -150,6 +152,72 @@ class ScheduledBackupTest {
         assertFalse(
             "another thread must not be able to recover while the export is reading",
             recoverableDuringExport!!,
+        )
+    }
+
+    /**
+     * The other ordering, with the real lock rather than a gate that answers false: a restore is
+     * already running when the backup starts. The backup must refuse before it exports anything.
+     */
+    @Test
+    fun `a backup that starts while another thread holds the files refuses before it exports`() {
+        val service = BackupService(ctx)
+        var exported = false
+        val holder = Executors.newSingleThreadExecutor()
+        val holding = CountDownLatch(1)
+        val mayRelease = CountDownLatch(1)
+        val holdingRun = holder.submit {
+            service.withFilesHeld {
+                holding.countDown()
+                mayRelease.await(20, TimeUnit.SECONDS)
+            }
+        }
+        assertTrue("the holding thread took the files", holding.await(20, TimeUnit.SECONDS))
+
+        try {
+            org.junit.Assert.assertThrows(TransitionInProgressException::class.java) {
+                ScheduledBackup(
+                    context = ctx,
+                    gate = ServiceFilesGate(service),
+                    export = { _, _ -> exported = true; """{"marker":"exported"}""" },
+                ).withContainer("0.1.0-phase1") { }
+            }
+        } finally {
+            mayRelease.countDown()
+            holdingRun.get(20, TimeUnit.SECONDS)
+            holder.shutdown()
+        }
+
+        assertFalse("a backup must not export while a restore holds the files", exported)
+    }
+
+    /**
+     * The completeness rule the target relies on before it deletes a rollback copy. A container cut
+     * after a nested object's closing brace still starts with `{` and ends with `}`, which is the
+     * trap: only the payload hash says whether the bytes are all there.
+     */
+    @Test
+    fun `a container truncated after a nested brace is not a complete backup`() {
+        var whole = ""
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            worker.submit {
+                ScheduledBackup(ctx).withContainer("0.1.0-phase1") { container -> whole = container }
+            }.get()
+        } finally {
+            worker.shutdown()
+        }
+
+        assertTrue("a whole container is complete", KoshariBackup.isCompleteContainer(whole))
+
+        val truncated = whole.trimEnd().substringBeforeLast("}")
+        assertTrue(
+            "the truncated text still ends with a brace, which is why the closing brace is not the test",
+            truncated.trimEnd().endsWith("}"),
+        )
+        assertFalse(
+            "a container cut after a nested brace is not a complete backup",
+            KoshariBackup.isCompleteContainer(truncated),
         )
     }
 }
