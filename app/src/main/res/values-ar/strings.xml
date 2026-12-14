@@ -459,4 +459,5 @@
     <string name="entry_error_category_is_container">هذه الفئة تحتوي على فئات فرعية، فتُسجَّل الحركة في إحداها.</string>
     <string name="category_icon">الأيقونة</string>
     <string name="category_icon_none">بدون</string>
+    <string name="category_drag_handle">إعادة الترتيب</string>
 </resources>

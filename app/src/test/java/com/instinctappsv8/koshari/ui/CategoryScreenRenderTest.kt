@@ -81,7 +81,7 @@ class CategoryScreenRenderTest {
         rule.setContent {
             KoshariTheme(AppSettings(theme = theme)) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    CategoriesScreen(repo = store, onClose = {}, today = { LocalDate.of(2026, 12, 15) })
+                    CategoriesScreen(repo = store, onClose = {})
                 }
             }
         }

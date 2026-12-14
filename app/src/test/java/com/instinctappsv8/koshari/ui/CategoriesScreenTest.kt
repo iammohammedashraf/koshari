@@ -2,18 +2,17 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -46,11 +45,11 @@ import org.robolectric.annotation.Config
 /**
  * F-040: what the category screen actually draws.
  *
- * The domain tests prove the tree rules and the roll-up arithmetic; this checks the part a person
- * reads. That a folder, its parent and its sub are all on screen, that a container's figure is what
- * sits under it for the month on screen while a leaf's is its own, that a month with nothing in it
- * reads as zero rather than as a blank that looks like a failed read, that the month moves, and that
- * a category created on the screen arrives in the tree.
+ * The domain tests prove the tree rules; this checks the part a person reads. That a folder, its
+ * parent and its sub are all on screen, that the screen carries no money at all (Owner, 18:46: the
+ * figures belong to the summary screen), that the drag handle moves a row through its own
+ * accessibility actions so the same result is reachable without a drag, that a category created on
+ * the screen arrives in the tree, and that the picker draws every shipped icon.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -66,7 +65,7 @@ class CategoriesScreenTest {
 
     private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
 
-    /** An amount as the screen draws it: the app's own pattern, with the setting's digits. */
+    /** An amount as the app draws it, so "no money on this screen" is asserted in the real form. */
     private fun shown(money: Money): String =
         amountText(money.format(), arabicDigits, ctx.getString(R.string.amount_with_currency))
 
@@ -89,7 +88,7 @@ class CategoriesScreenTest {
         return store
     }
 
-    /** 30 in December on the sub, 100 on the leaf. */
+    /** The same tree with money in it, so the screen can be checked for not drawing any. */
     private fun spent(): LedgerStore {
         val store = tree()
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("20000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900))
@@ -98,11 +97,11 @@ class CategoriesScreenTest {
         return store
     }
 
-    private fun show(store: LedgerRepository, day: LocalDate = LocalDate.of(2026, 12, 15)) {
+    private fun show(store: LedgerRepository) {
         rule.setContent {
             MaterialTheme {
                 Surface {
-                    CategoriesScreen(repo = store, onClose = {}, today = { day })
+                    CategoriesScreen(repo = store, onClose = {})
                 }
             }
         }
@@ -114,11 +113,8 @@ class CategoriesScreenTest {
         }
     }
 
-    private fun countOf(text: String): Int =
-        rule.onAllNodesWithText(text).fetchSemanticsNodes().size
-
     @Test
-    fun `the tree draws the folder, its parent and its sub, each with the month's figure`() {
+    fun `the tree draws the folder, its parent and its sub, and no money at all`() {
         show(spent())
         awaitText("Food")
 
@@ -127,41 +123,39 @@ class CategoriesScreenTest {
         rule.onNodeWithText("Cafe").assertIsDisplayed()
         rule.onNodeWithText("Groceries").assertExists()
 
-        // The container's figure is what sits under it: Food, Eating out and Cafe all read 30.
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 3 }
-        // The leaf outside that subtree reads its own 100.
-        rule.onNodeWithText(shown(egp("100"))).assertExists()
+        // F-040 (Owner, 18:46): no figure and no period control on this screen.
+        assertTrue(
+            "the category screen must not draw a figure",
+            rule.onAllNodesWithText(shown(egp("30"))).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "the category screen must not draw a figure",
+            rule.onAllNodesWithText(shown(egp("100"))).fetchSemanticsNodes().isEmpty(),
+        )
+        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_next_month)).assertDoesNotExist()
     }
 
     @Test
-    fun `a month with nothing in it reads as zero rather than as a blank`() {
-        // January 2027 has no postings at all.
-        show(spent(), day = LocalDate.of(2027, 1, 15))
+    fun `the drag handle moves a row within its sibling group through its own actions`() {
+        val store = tree()
+        show(store)
         awaitText("Food")
 
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("0"))) >= 4 }
-        rule.onAllNodesWithText(shown(egp("30"))).fetchSemanticsNodes().let {
-            // Nothing from December leaks into January's column.
-            assert(it.isEmpty()) { "December's figure must not be drawn under January" }
+        // Food and Groceries are the two expense roots, Food first. The row carries the handle's
+        // move up and move down as custom actions, which is the accessible route to what a drag
+        // does, and the first row is Food.
+        val firstRow = rule.onAllNodesWithContentDescription(ctx.getString(R.string.category_drag_handle))
+            .onFirst()
+            .fetchSemanticsNode()
+        val moveDown = firstRow.config[SemanticsActions.CustomActions]
+            .first { it.label == ctx.getString(R.string.category_move_down) }
+        moveDown.action()
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            store.load().categories.getValue("f").sortOrder == 1
         }
-    }
-
-    @Test
-    fun `the month control moves the figure, because the figure belongs to the month`() {
-        show(spent())
-        awaitText("Food")
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 3 }
-
-        // The same reason the icon chip uses its own action: a coordinate click on a control that
-        // sits near the edge of the harness's viewport can miss, and this asserts behaviour rather
-        // than where a finger lands.
-        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_next_month))
-            .performSemanticsAction(SemanticsActions.OnClick)
-
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("0"))) >= 4 }
-        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_previous_month))
-            .performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 3 }
+        assertEquals(1, store.load().categories.getValue("f").sortOrder)
+        assertEquals(0, store.load().categories.getValue("g").sortOrder)
     }
 
     @Test
@@ -178,6 +172,19 @@ class CategoriesScreenTest {
     }
 
     @Test
+    fun `a parent that is not a root is offered as a destination`() {
+        show(tree())
+        awaitText("Food")
+
+        rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
+        // "Eating out" sits under Food: a sub under it is a valid destination, so it must be
+        // offered rather than only the roots. Two nodes carry the name now - the row and the chip.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().size == 2
+        }
+    }
+
+    @Test
     fun `every shipped icon name has art behind it`() {
         // A name in the set without a drawable would draw nothing and look like a broken row.
         CategoryIcons.NAMES.forEach { name ->
@@ -191,49 +198,8 @@ class CategoriesScreenTest {
         awaitText("Food")
 
         rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
-        // Every name in the set is drawn as a choice, so a name can never be selectable-but-invisible.
-        // The store side of choosing one is SetCategoryAppearance's own test, where it is deterministic
-        // rather than dependent on a click landing inside a scrolling editor.
         CategoryIcons.NAMES.forEach { name ->
             rule.onNodeWithContentDescription(name).assertExists()
         }
-    }
-
-    @Test
-    fun `a parent that is not a root is offered as a destination`() {
-        show(tree())
-        awaitText("Food")
-
-        rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
-        // "Eating out" sits under Food: a sub under it is a valid fifth-level-bounded destination,
-        // so it must be offered rather than only the roots. Two nodes carry the name now - the tree
-        // row and the parent chip - which is exactly what the fix adds.
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().size == 2
-        }
-    }
-
-    @Test
-    fun `a failed read for another month leaves no figure under its heading`() {
-        val store = spent()
-        var failNext = false
-        // The failure this guards against is a read that never lands: December's figures must not
-        // stay under a January heading because January's read threw.
-        val flaky = object : LedgerRepository by store {
-            override fun load(): com.instinctappsv8.koshari.ledger.Ledger {
-                if (failNext) throw IllegalStateException("the read failed")
-                return store.load()
-            }
-        }
-        show(flaky)
-        awaitText("Food")
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 3 }
-
-        failNext = true
-        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_next_month)).performClick()
-
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 0 }
-        // The heading moved and nothing from December followed it.
-        rule.onNodeWithText(ctx.getString(R.string.category_action_failed)).assertExists()
     }
 }

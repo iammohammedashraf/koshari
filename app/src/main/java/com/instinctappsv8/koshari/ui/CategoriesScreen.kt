@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,24 +29,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.AddCategory
@@ -64,17 +68,9 @@ import com.instinctappsv8.koshari.domain.inTreeOrder
 import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
-import com.instinctappsv8.koshari.ledger.ReportPeriod
-import com.instinctappsv8.koshari.ledger.categoryTotalsWithRollup
-import com.instinctappsv8.koshari.ledger.localDate
-import com.instinctappsv8.koshari.money.Currency
-import com.instinctappsv8.koshari.money.Money
-import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
-import java.time.Instant
-import java.time.LocalDate
-import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -103,19 +99,14 @@ fun CategoriesScreen(
     repo: LedgerRepository,
     onClose: () -> Unit,
     keyboardInsets: WindowInsets = WindowInsets.ime,
-    /** Injected so a test can sit at a chosen month instead of the wall clock. */
-    today: () -> LocalDate = { localDate(Instant.now()) },
 ) {
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
-    // F-040 (Owner, 17:06): the figure beside the tree is for one period, and it opens on the
-    // current month. The control is the same one insights uses - arrows either side of the month
-    // name - rather than a second period pattern in the same app.
-    var month by remember { mutableStateOf(YearMonth.from(today())) }
-    var totals by remember { mutableStateOf<Map<String, Money>>(emptyMap()) }
-    // The month those totals belong to. A figure is only drawn when it belongs to the month on
-    // screen, so a failed read for January can never leave December's amounts under a January
-    // heading (CodeRabbit 4915993836).
-    var totalsMonth by remember { mutableStateOf<YearMonth?>(null) }
+    // F-040 (Owner, 18:46): the category screen carries no money. The figures it used to draw are
+    // the summary screen's, where a period already exists; this screen is the tree and what a
+    // category is. The drag below is the only thing that moves a row.
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val rowHeights = remember { mutableStateMapOf<String, Float>() }
     var kind by remember { mutableStateOf(CategoryKind.EXPENSE) }
     var editing by remember { mutableStateOf<EditorTarget?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -132,20 +123,10 @@ fun CategoriesScreen(
     var draftIcon by remember { mutableStateOf<String?>(null) }
 
     suspend fun readCategories() {
-        val reading = month
-        val read = withContext(Dispatchers.IO) {
-            val ledger = repo.load()
-            ledger.categories.values.toList() to
-                ledger.categoryTotalsWithRollup(ReportPeriod.ofMonth(reading))
-        }
-        categories = read.first
-        totals = read.second
-        totalsMonth = reading
+        categories = withContext(Dispatchers.IO) { repo.load().categories.values.toList() }
     }
 
-    // The figure belongs to the month on screen, so a change of month is a fresh read rather than
-    // the same numbers under a new heading.
-    LaunchedEffect(month) {
+    LaunchedEffect(Unit) {
         try {
             readCategories()
             loaded = true
@@ -219,33 +200,6 @@ fun CategoriesScreen(
             )
         }
 
-        val configuration = LocalConfiguration.current
-        val locale = configuration.locales[0]
-        val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, locale.language)
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val previousLabel = stringResource(R.string.insights_previous_month)
-        val nextLabel = stringResource(R.string.insights_next_month)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                onClick = { month = month.minusMonths(1) },
-                modifier = Modifier.semantics { contentDescription = previousLabel },
-            ) { Text(if (rtl) "\u203A" else "\u2039", style = MaterialTheme.typography.titleLarge) }
-            Text(
-                monthLabel(month, locale, arabicDigits),
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            TextButton(
-                onClick = { month = month.plusMonths(1) },
-                modifier = Modifier.semantics { contentDescription = nextLabel },
-            ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
-        }
-
         if (failed) {
             Text(
                 text = stringResource(R.string.category_action_failed),
@@ -265,32 +219,48 @@ fun CategoriesScreen(
         val depths = treeDepths(categories)
         shown.treeDepthFirst().forEach { category ->
             val depth = depths[category.id] ?: 0
+            val siblings = shown.childrenOf(category.parentId).map { it.id }
             CategoryRow(
                 category = category,
                 depth = depth,
                 colour = categories.effectiveColour(category),
                 icon = category.icon,
-                // A container's figure is everything under it, a leaf's is its own postings; both
-                // come from the same roll-up, and a month with nothing in it reads as zero rather
-                // than as a blank that looks like a failed read.
-                // Null until the month on screen has been read, so no figure is ever shown under
-                // a heading it does not belong to.
-                figure = if (totalsMonth == month) {
-                    totals[category.id] ?: Money.zero(Currency.EGP)
-                } else {
-                    null
-                },
                 subCount = categories.count { it.parentId == category.id },
-                canMoveUp = shown.childrenOf(category.parentId).firstOrNull()?.id != category.id,
-                canMoveDown = shown.childrenOf(category.parentId).lastOrNull()?.id != category.id,
+                dragging = draggingId == category.id,
+                dragOffset = if (draggingId == category.id) dragOffset else 0f,
+                onMeasured = { height -> rowHeights[category.id] = height },
                 onOpen = { openEditor(category) },
+                onDragStart = {
+                    draggingId = category.id
+                    dragOffset = 0f
+                },
+                onDrag = { delta -> dragOffset += delta },
+                onDragEnd = {
+                    val height = rowHeights[category.id] ?: 0f
+                    val steps = if (height > 0f) (dragOffset / height).roundToInt() else 0
+                    val at = siblings.indexOf(category.id)
+                    val to = if (at >= 0) (at + steps).coerceIn(0, siblings.lastIndex) else at
+                    draggingId = null
+                    dragOffset = 0f
+                    if (at >= 0 && to != at) {
+                        // The whole sibling group is rewritten in its new order, so the domain's
+                        // refusal of a partial group and the five-level ceiling still decide
+                        // whether this lands: a drag cannot half-apply a move.
+                        val reordered = siblings.toMutableList()
+                        reordered.removeAt(at)
+                        reordered.add(to, category.id)
+                        act { ReorderCategories(repo)(category.parentId, reordered) }
+                    }
+                },
                 onMove = { up ->
-                    val siblings = shown.childrenOf(category.parentId).map { it.id }.toMutableList()
+                    // A drag is invisible to a screen reader, so the handle carries move up and
+                    // move down as custom actions: the same result, not a second control.
                     val at = siblings.indexOf(category.id)
                     val to = if (up) at - 1 else at + 1
                     if (at >= 0 && to in siblings.indices) {
-                        siblings[at] = siblings[to].also { siblings[to] = siblings[at] }
-                        act { ReorderCategories(repo)(category.parentId, siblings) }
+                        val reordered = siblings.toMutableList()
+                        reordered[at] = reordered[to].also { reordered[to] = reordered[at] }
+                        act { ReorderCategories(repo)(category.parentId, reordered) }
                     }
                 },
             )
@@ -539,16 +509,29 @@ private fun CategoryRow(
     depth: Int,
     colour: String,
     icon: String?,
-    figure: Money?,
     subCount: Int,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
+    dragging: Boolean,
+    dragOffset: Float,
+    onMeasured: (Float) -> Unit,
     onOpen: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
     onMove: (up: Boolean) -> Unit,
 ) {
+    val moveUpLabel = stringResource(R.string.category_move_up)
+    val moveDownLabel = stringResource(R.string.category_move_down)
+    val handleLabel = stringResource(R.string.category_drag_handle)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { onMeasured(it.size.height.toFloat()) }
+            // The row lifts while it is dragged, so the thing under the finger is visibly the
+            // thing moving rather than a list that jumps when the drag ends.
+            .graphicsLayer {
+                translationY = dragOffset
+                shadowElevation = if (dragging) 12.dp.toPx() else 0f
+            }
             .clickable(onClick = onOpen)
             .padding(start = (depth * 16).dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Top,
@@ -584,12 +567,6 @@ private fun CategoryRow(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (category.parentId == null) FontWeight.SemiBold else FontWeight.Normal,
             )
-            figure?.let {
-                Text(
-                    text = moneyText(it),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
             if (subCount > 0) {
                 Text(
                     text = pluralStringResource(R.plurals.category_sub_count, subCount, subCount),
@@ -597,11 +574,32 @@ private fun CategoryRow(
                 )
             }
         }
-        TextButton(onClick = { onMove(true) }, enabled = canMoveUp) {
-            Text(stringResource(R.string.category_move_up))
-        }
-        TextButton(onClick = { onMove(false) }, enabled = canMoveDown) {
-            Text(stringResource(R.string.category_move_down))
+        // The handle: drag to move within the sibling group, and two custom actions so the same
+        // result is reachable without a drag.
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .semantics {
+                    contentDescription = handleLabel
+                    customActions = listOf(
+                        CustomAccessibilityAction(moveUpLabel) { onMove(true); true },
+                        CustomAccessibilityAction(moveDownLabel) { onMove(false); true },
+                    )
+                }
+                .pointerInput(category.id) {
+                    detectDragGestures(
+                        onDragStart = { onDragStart() },
+                        onDragEnd = { onDragEnd() },
+                        onDragCancel = { onDragEnd() },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            onDrag(amount.y)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("\u2261", style = MaterialTheme.typography.titleMedium)
         }
     }
 }

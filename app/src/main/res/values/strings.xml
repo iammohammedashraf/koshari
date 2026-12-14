@@ -459,4 +459,5 @@
     <string name="entry_error_category_is_container">This category holds sub-categories, so the entry goes in one of those instead.</string>
     <string name="category_icon">Icon</string>
     <string name="category_icon_none">None</string>
+    <string name="category_drag_handle">Reorder</string>
 </resources>
