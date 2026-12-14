@@ -208,4 +208,24 @@ class CategoriesScreenTest {
             rule.onNodeWithContentDescription(name).assertExists()
         }
     }
+
+    @Test
+    fun `a drop lands on the sibling under it when a subtree sits between two roots`() {
+        // Food (with two children) then Groceries then Transport. Rows are 88px, so the displayed
+        // tops are Food 0, its children 88 and 176, Groceries 264, Transport 352.
+        val tops = listOf(0f, 264f, 352f)
+        // Dragging Food down past its subtree and over Groceries: a distance of three rows, which
+        // the old arithmetic read as three sibling moves and saved Transport-first.
+        val landed = dropTargetIndex(
+            siblingTops = tops,
+            draggedTop = 0f,
+            draggedHeight = 88f,
+            dragOffset = 3 * 88f,
+        )
+        assertEquals("Food belongs after Groceries, not after Transport", 1, landed)
+
+        // A small drag keeps it where it is, and a drag past the end clamps to the last slot.
+        assertEquals(0, dropTargetIndex(tops, draggedTop = 0f, draggedHeight = 88f, dragOffset = 10f))
+        assertEquals(2, dropTargetIndex(tops, draggedTop = 0f, draggedHeight = 88f, dragOffset = 900f))
+    }
 }

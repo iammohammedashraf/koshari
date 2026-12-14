@@ -45,6 +45,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -107,6 +108,8 @@ fun CategoriesScreen(
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
+    val rowTops = remember { mutableStateMapOf<String, Float>() }
+    var dragStartTop by remember { mutableStateOf(0f) }
     var kind by remember { mutableStateOf(CategoryKind.EXPENSE) }
     var editing by remember { mutableStateOf<EditorTarget?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -228,11 +231,15 @@ fun CategoriesScreen(
                 subCount = categories.count { it.parentId == category.id },
                 dragging = draggingId == category.id,
                 dragOffset = if (draggingId == category.id) dragOffset else 0f,
-                onMeasured = { height -> rowHeights[category.id] = height },
+                onMeasured = { height, top ->
+                    rowHeights[category.id] = height
+                    rowTops[category.id] = top
+                },
                 onOpen = { openEditor(category) },
                 onDragStart = {
                     draggingId = category.id
                     dragOffset = 0f
+                    dragStartTop = rowTops[category.id] ?: 0f
                 },
                 onDrag = { delta -> dragOffset += delta },
                 onDragCancel = {
@@ -241,10 +248,21 @@ fun CategoriesScreen(
                     dragOffset = 0f
                 },
                 onDragEnd = {
-                    val height = rowHeights[category.id] ?: 0f
-                    val steps = if (height > 0f) (dragOffset / height).roundToInt() else 0
+                    // The drop is resolved against where the sibling rows actually are, not by
+                    // dividing the distance by a row height: with a subtree between two roots the
+                    // rows crossed are not the sibling moves made, and the arithmetic lands one
+                    // place wrong exactly when the tree is interesting (CodeRabbit 4916914421).
                     val at = siblings.indexOf(category.id)
-                    val to = if (at >= 0) (at + steps).coerceIn(0, siblings.lastIndex) else at
+                    val to = if (at >= 0) {
+                        dropTargetIndex(
+                            siblingTops = siblings.map { rowTops[it] ?: 0f },
+                            draggedTop = dragStartTop,
+                            draggedHeight = rowHeights[category.id] ?: 0f,
+                            dragOffset = dragOffset,
+                        )
+                    } else {
+                        at
+                    }
                     draggingId = null
                     dragOffset = 0f
                     if (at >= 0 && to != at) {
@@ -476,6 +494,28 @@ internal fun categoryIconRes(name: String): Int = when (name) {
     else -> error("no drawable for icon $name")
 }
 
+/**
+ * Where a dragged row lands among its siblings, from where the rows are rather than how far the
+ * finger moved.
+ *
+ * [siblingTops] are the sibling rows' tops in display order, so a subtree sitting between two roots
+ * occupies space in that list as the gap between their tops. The dragged row's centre decides: the
+ * destination is the last sibling whose top is above that centre. Dividing the distance by a row
+ * height instead counts rows crossed, which is only the same thing when every row is the same
+ * height and nothing sits between the rows being swapped.
+ */
+internal fun dropTargetIndex(
+    siblingTops: List<Float>,
+    draggedTop: Float,
+    draggedHeight: Float,
+    dragOffset: Float,
+): Int {
+    if (siblingTops.isEmpty()) return 0
+    val centre = draggedTop + draggedHeight / 2f + dragOffset
+    val landed = siblingTops.indexOfLast { it <= centre }
+    return landed.coerceIn(0, siblingTops.lastIndex)
+}
+
 /** Which category the editor is open on: null id means a new one. */
 private data class EditorTarget(val id: String?)
 
@@ -518,7 +558,7 @@ private fun CategoryRow(
     subCount: Int,
     dragging: Boolean,
     dragOffset: Float,
-    onMeasured: (Float) -> Unit,
+    onMeasured: (Float, Float) -> Unit,
     onOpen: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -533,7 +573,7 @@ private fun CategoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onGloballyPositioned { onMeasured(it.size.height.toFloat()) }
+            .onGloballyPositioned { onMeasured(it.size.height.toFloat(), it.positionInParent().y) }
             // The row lifts while it is dragged, so the thing under the finger is visibly the
             // thing moving rather than a list that jumps when the drag ends.
             .graphicsLayer {
