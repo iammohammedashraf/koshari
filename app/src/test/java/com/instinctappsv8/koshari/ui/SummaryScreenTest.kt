@@ -113,6 +113,9 @@ class SummaryScreenTest {
         }
         // The sub carries its own subtree, not the parent's figure: 30 + 145.50.
         rule.onNodeWithText("175.50", substring = true).performScrollTo().assertIsDisplayed()
+        // Nested, the share is read against the parent it opened under: Eating out is 175.50 of
+        // Food's 1455.75, and it does not repeat the month's percentage above it.
+        rule.onNodeWithText("12% of Food", substring = true).performScrollTo().assertIsDisplayed()
         // Groceries is a leaf and is drawn at the same level as Eating out.
         rule.onNodeWithText("Groceries").performScrollTo().assertIsDisplayed()
     }

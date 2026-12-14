@@ -66,7 +66,7 @@ class SummaryScreenRenderTest {
                 Category("p", "Eating out", CategoryKind.EXPENSE, parentId = "f", sortOrder = 0),
                 Category("c", "Cafe", CategoryKind.EXPENSE, parentId = "p", colour = "#8E2E5A", sortOrder = 0),
                 Category("d", "Delivery", CategoryKind.EXPENSE, parentId = "p", sortOrder = 1),
-                Category("g", "Groceries", CategoryKind.EXPENSE, colour = "#2E6B30", icon = "basket", sortOrder = 1),
+                Category("g", "Groceries", CategoryKind.EXPENSE, parentId = "f", colour = "#2E6B30", icon = "basket", sortOrder = 1),
                 Category("t", "Transport", CategoryKind.EXPENSE, colour = "#1B5E9E", icon = "bus", sortOrder = 2),
                 Category("h", "Home", CategoryKind.EXPENSE, colour = "#7A5C3E", icon = "home", sortOrder = 3),
                 Category("s", "Salary", CategoryKind.INCOME, colour = "#0F6E6E", icon = "wallet", sortOrder = 4),

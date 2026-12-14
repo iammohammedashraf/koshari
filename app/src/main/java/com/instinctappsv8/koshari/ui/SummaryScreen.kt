@@ -202,6 +202,8 @@ fun SummaryScreen(
                             node = child,
                             colour = colourOf(categories.effectiveColourOrKind(child.categoryId)),
                             name = categories.nameOf(child.categoryId),
+                            parentName = categories.nameOf(root.categoryId),
+                            parentAmount = root.amount,
                             expanded = openSub == child.categoryId,
                             onToggle = {
                                 openSub = if (openSub == child.categoryId) null else child.categoryId
@@ -301,6 +303,7 @@ private fun CategoryCard(
         Box(modifier = Modifier.size(14.dp).background(colour, CircleShape))
         Column(modifier = Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            // A root's share is read against the month, which is what the donut divides too.
             Text(
                 pluralStringResource(
                     R.plurals.summary_share_and_count,
@@ -323,6 +326,8 @@ private fun SubCard(
     node: CategorySummaryNode,
     colour: Color,
     name: String,
+    parentName: String,
+    parentAmount: Money,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -347,11 +352,14 @@ private fun SubCard(
         Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Column(horizontalAlignment = Alignment.End) {
             Text(moneyText(node.amount), style = MaterialTheme.typography.bodyMedium)
+            // Nested, the share is read against the parent it opened under, not against the
+            // month: a sub repeating its parent's percentage looks like nothing opened.
             Text(
                 pluralStringResource(
-                    R.plurals.summary_share_and_count,
+                    R.plurals.summary_sub_share_and_count,
                     node.postingCount,
-                    shareText(node.share),
+                    parentShareText(node.amount, parentAmount),
+                    parentName,
                     node.postingCount,
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -383,6 +391,12 @@ private fun TransactionRow(event: LedgerEvent, start: androidx.compose.ui.unit.D
 
 /** A share as a whole-number percentage, which is what a card can carry at phone width. */
 private fun shareText(share: Double): Int = (share * 100).roundToInt()
+
+/** A sub's share of the card it sits under, and zero rather than a division when that card is. */
+private fun parentShareText(amount: Money, parentAmount: Money): Int {
+    if (parentAmount.isZero()) return 0
+    return (amount.minor.toDouble() / parentAmount.minor.toDouble() * 100).roundToInt()
+}
 
 private fun colourOf(hex: String): Color = Color(android.graphics.Color.parseColor(hex))
 

@@ -468,6 +468,13 @@
     <string name="summary_no_note">بدون ملاحظة</string>
     <string name="summary_expanded">مفتوحة</string>
     <string name="summary_collapsed">مغلقة</string>
+    <plurals name="summary_sub_share_and_count">
+        <item quantity="one">%1$d%% من %2$s، حركة واحدة</item>
+        <item quantity="two">%1$d%% من %2$s، حركتان</item>
+        <item quantity="few">%1$d%% من %2$s، %3$d حركات</item>
+        <item quantity="many">%1$d%% من %2$s، %3$d حركة</item>
+        <item quantity="other">%1$d%% من %2$s، %3$d حركة</item>
+    </plurals>
     <plurals name="summary_share_and_count">
         <item quantity="one">%1$d%% من الشهر، حركة واحدة</item>
         <item quantity="two">%1$d%% من الشهر، حركتان</item>
