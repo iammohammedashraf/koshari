@@ -1,0 +1,120 @@
+package com.instinctappsv8.koshari.ledger
+
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+
+/**
+ * One row of the summary: a category's own postings, its whole subtree, and how much of the
+ * period's spending that subtree is.
+ *
+ * [amount] is a display figure and is the roll-up (F-040, Owner 16:50): a container's figure is
+ * everything under it at any depth. [ownAmount] is what posted directly to it. They are separate
+ * fields rather than one, so a caller that wants "what the user spent in this category" cannot
+ * accidentally add a container's roll-up to its children's and count a posting twice.
+ */
+data class CategorySummaryNode(
+    val categoryId: String,
+    val parentId: String?,
+    val kind: CategoryKind,
+    val amount: Money,
+    val ownAmount: Money,
+    /** How many postings sit under this category, at any depth. */
+    val postingCount: Int,
+    /** This subtree's share of the period's spending, 0..1, or 0 when the period has none. */
+    val share: Double,
+)
+
+/** The period's categories as a tree of summary nodes, roots first, each level in tree order. */
+data class CategorySummary(
+    val period: ReportPeriod,
+    val nodes: List<CategorySummaryNode>,
+    val spending: Money,
+    val income: Money,
+) {
+    fun node(categoryId: String): CategorySummaryNode? = nodes.firstOrNull { it.categoryId == categoryId }
+    fun childrenOf(parentId: String?): List<CategorySummaryNode> =
+        nodes.filter { it.parentId == parentId }.sortedWith(compareBy({ it.amount.minor * -1 }, { it.categoryId }))
+}
+
+private fun zeroEgp(): Money = Money.zero(Currency.EGP)
+
+/**
+ * The period's spending by category, as a tree a summary screen can draw: a donut for the period,
+ * cards for its categories, and each card opening in place to its subs.
+ *
+ * Every posting is counted once per category it is reported under: it adds its amount to the
+ * category it posted to and to each of that category's ancestors, and it is counted once in each.
+ * A container's figure is therefore its whole subtree and never the sum of its children plus its
+ * own postings again. The share is that figure against the period's spending, which is the same
+ * number `spendingReport` totals, so the shares of the roots add up to the whole.
+ */
+fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
+    val amounts = mutableMapOf<String, Money>()
+    val own = mutableMapOf<String, Money>()
+    val counts = mutableMapOf<String, Int>()
+
+    for (event in events) {
+        if (event.effectiveDate !in period) continue
+        for (leg in event.legs) {
+            val posted = leg.categoryId?.let { categories[it] } ?: continue
+            if (posted.kind != CategoryKind.EXPENSE || !posted.countsAsSpending) continue
+            own[posted.id] = (own[posted.id] ?: zeroEgp()) + leg.amount
+            // Up the chain, once per category, with a bound so a parent cycle cannot loop.
+            val seen = mutableSetOf<String>()
+            var current: Category? = posted
+            while (current != null && seen.add(current.id)) {
+                amounts[current.id] = (amounts[current.id] ?: zeroEgp()) + leg.amount
+                counts[current.id] = (counts[current.id] ?: 0) + 1
+                current = current.parentId?.let { categories[it] }
+            }
+        }
+    }
+
+    val report = spendingReport(period)
+    val total = report.spending
+    val nodes = categories.values
+        .filter { it.kind == CategoryKind.EXPENSE && it.countsAsSpending }
+        .map { category ->
+            val amount = amounts[category.id] ?: zeroEgp()
+            CategorySummaryNode(
+                categoryId = category.id,
+                parentId = category.parentId,
+                kind = category.kind,
+                amount = amount,
+                ownAmount = own[category.id] ?: zeroEgp(),
+                postingCount = counts[category.id] ?: 0,
+                share = if (total.isZero()) 0.0 else amount.minor.toDouble() / total.minor.toDouble(),
+            )
+        }
+        .sortedWith(compareByDescending<CategorySummaryNode> { it.amount.minor }.thenBy { it.categoryId })
+
+    return CategorySummary(period = period, nodes = nodes, spending = total, income = report.income)
+}
+
+/**
+ * The postings behind each category's figure, for a card that opens to the transactions it counts.
+ *
+ * Each event is filed under the category it posted to and under every ancestor of that category,
+ * once in each, which is the same walk [categorySummary] counts: a container that opens to its
+ * postings shows the whole subtree and not a second, different set of rows from the figure above it.
+ */
+fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<LedgerEvent>> {
+    val byCategory = mutableMapOf<String, MutableList<LedgerEvent>>()
+    for (event in events) {
+        if (event.effectiveDate !in period) continue
+        val filed = mutableSetOf<String>()
+        for (leg in event.legs) {
+            val posted = leg.categoryId?.let { categories[it] } ?: continue
+            if (posted.kind != CategoryKind.EXPENSE || !posted.countsAsSpending) continue
+            val seen = mutableSetOf<String>()
+            var current: Category? = posted
+            while (current != null && seen.add(current.id)) {
+                if (filed.add(current.id)) {
+                    byCategory.getOrPut(current.id) { mutableListOf() } += event
+                }
+                current = current.parentId?.let { categories[it] }
+            }
+        }
+    }
+    return byCategory
+}

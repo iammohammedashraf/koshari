@@ -460,4 +460,17 @@
     <string name="category_icon">Icon</string>
     <string name="category_icon_none">None</string>
     <string name="category_drag_handle">Reorder</string>
+    <string name="summary_title">Summary</string>
+    <string name="summary_failed">That month could not be read.</string>
+    <string name="summary_spending">Spent this month: %1$s</string>
+    <string name="summary_empty">Nothing was recorded in this month.</string>
+    <string name="summary_no_transactions">No transactions in this category this month.</string>
+    <string name="summary_no_note">No note</string>
+    <string name="summary_expanded">Expanded</string>
+    <string name="summary_collapsed">Collapsed</string>
+    <plurals name="summary_share_and_count">
+        <item quantity="one">%1$d%% of the month, %2$d transaction</item>
+        <item quantity="other">%1$d%% of the month, %2$d transactions</item>
+    </plurals>
+    <string name="summary_open">Summary</string>
 </resources>

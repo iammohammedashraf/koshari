@@ -1,0 +1,183 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * F-102: what the summary screen actually draws and what a screen reader is told.
+ *
+ * The ledger test proves each posting is counted once; this checks the part a person reads. That a
+ * container's card is its whole subtree while its sub's card is its own, that opening a card shows
+ * its subs and opening a sub shows the postings behind it, that the card is a real expandable node
+ * whose state is announced rather than a picture that changes, and that a month with nothing in it
+ * says so instead of drawing a figure.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class SummaryScreenTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val now: Instant = Instant.parse("2026-12-15T09:00:00Z")
+    private val today = LocalDate.of(2026, 12, 15)
+
+    private fun egp(s: String) = Money.ofMajor(s, Currency.EGP)
+
+    private fun store(): LedgerStore {
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE, colour = "#C05621", sortOrder = 0),
+                Category("p", "Eating out", CategoryKind.EXPENSE, parentId = "f", sortOrder = 0),
+                Category("c", "Cafe", CategoryKind.EXPENSE, parentId = "p", colour = "#8E2E5A", sortOrder = 0),
+                Category("d", "Delivery", CategoryKind.EXPENSE, parentId = "p", sortOrder = 1),
+                Category("g", "Groceries", CategoryKind.EXPENSE, parentId = "f", sortOrder = 1),
+                Category("t", "Transport", CategoryKind.EXPENSE, colour = "#1B5E9E", sortOrder = 2),
+                Category("s", "Salary", CategoryKind.INCOME, colour = "#0F6E6E", sortOrder = 3),
+            ),
+        )
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("20000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900))
+        AddExpense(store)(cash.id, "c", egp("30"), LocalDate.of(2026, 12, 5), now.minusSeconds(600), "Coffee")
+        AddExpense(store)(cash.id, "d", egp("145.50"), LocalDate.of(2026, 12, 6), now.minusSeconds(500), "Dinner")
+        AddExpense(store)(cash.id, "g", egp("1280.25"), LocalDate.of(2026, 12, 7), now.minusSeconds(400), "Weekly shop")
+        AddExpense(store)(cash.id, "t", egp("75"), LocalDate.of(2026, 12, 8), now.minusSeconds(300), "Metro")
+        return store
+    }
+
+    private fun open(store: LedgerStore = store()) {
+        rule.setContent {
+            Surface { SummaryScreen(repo = store, onClose = {}, today = { today }) }
+        }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+    }
+
+    private fun stateOf(name: String): String {
+        val node = rule.onNodeWithContentDescription(name).fetchSemanticsNode()
+        val states = node.config.getOrElse(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+        ) { "" }
+        return states
+    }
+
+    @Test
+    fun `a container's card is its whole subtree and its sub's card is its own`() {
+        open()
+        // Food is Food's own 0 + Eating out (30 + 145.50) + Groceries 1280.25 = 1455.75, and the
+        // three postings under it are counted once each.
+        rule.onNodeWithContentDescription("Food").assertIsDisplayed()
+        rule.onNodeWithText("1,455.75", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("3 transactions", substring = true).assertIsDisplayed()
+
+        rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The sub carries its own subtree, not the parent's figure: 30 + 145.50.
+        rule.onNodeWithText("175.50", substring = true).performScrollTo().assertIsDisplayed()
+        // Groceries is a leaf and is drawn at the same level as Eating out.
+        rule.onNodeWithText("Groceries").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the card is an expandable node whose state is announced`() {
+        open()
+        assertEquals("Collapsed", stateOf("Food"))
+        rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals("Expanded", stateOf("Food"))
+        rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals("Collapsed", stateOf("Food"))
+    }
+
+    @Test
+    fun `opening a sub shows the postings behind it`() {
+        open()
+        rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Eating out").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Coffee").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Coffee").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Dinner").performScrollTo().assertIsDisplayed()
+        // A posting under another branch is not in this one.
+        rule.onAllNodesWithText("Weekly shop").fetchSemanticsNodes().let {
+            assertEquals(0, it.size)
+        }
+    }
+
+    @Test
+    fun `a month with nothing in it says so and draws no figure`() {
+        open()
+        // December is the open month; step forward to January, which holds nothing.
+        rule.onNodeWithContentDescription("Next month").performClick()
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Nothing was recorded in this month.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Nothing was recorded in this month.").assertIsDisplayed()
+        rule.onAllNodesWithText("1,455.75", substring = true).fetchSemanticsNodes().let {
+            assertEquals(0, it.size)
+        }
+    }
+
+    @Test
+    fun `income is not part of the spending the donut draws`() {
+        val store = store()
+        val ledger = store.load()
+        val cash = ledger.accounts.values.first().id
+        com.instinctappsv8.koshari.domain.AddIncome(store)(
+            cash, "s", egp("9000"), LocalDate.of(2026, 12, 10), now.minusSeconds(100), "December pay",
+        )
+        open(store)
+        // Spending stays 1455.75 + 75, and the income is nowhere in it. The figure is drawn twice
+        // on purpose, in the ring's centre and in the line under it, so both nodes are expected.
+        assertTrue(
+            rule.onAllNodesWithText("1,530.75", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            rule.onAllNodesWithText("9,000", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+}

@@ -54,6 +54,8 @@ fun SettingsScreen(
     onOpenBudgets: (() -> Unit)? = null,
     /** F-040: the category tree, reached from settings so no new tab is added. */
     onOpenCategories: (() -> Unit)? = null,
+    /** F-102: the period summary. */
+    onOpenSummary: (() -> Unit)? = null,
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -101,6 +103,13 @@ fun SettingsScreen(
         if (onOpenCategories != null) {
             Button(onClick = onOpenCategories, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.categories_open))
+            }
+        }
+
+        // F-102: the summary, beside the two that feed it.
+        if (onOpenSummary != null) {
+            Button(onClick = onOpenSummary, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.summary_open))
             }
         }
 

@@ -97,6 +97,8 @@ fun KoshariApp(
     var showBudgets by remember { mutableStateOf(false) }
     // F-040: the category tree, reached from settings for the same reason budgets are.
     var showCategories by remember { mutableStateOf(false) }
+    // F-102: the period summary.
+    var showSummary by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var showReconcile by remember { mutableStateOf(false) }
     var showPeople by remember { mutableStateOf(false) }
@@ -256,6 +258,11 @@ fun KoshariApp(
         return
     }
 
+    if (showSummary) {
+        SummaryScreen(repo = repo, onClose = { showSummary = false })
+        return
+    }
+
     if (showTrash) {
         TrashScreen(
             repo = repo,
@@ -277,6 +284,7 @@ fun KoshariApp(
             onOpenTrash = { showTrash = true },
             onOpenBudgets = { showBudgets = true },
             onOpenCategories = { showCategories = true },
+            onOpenSummary = { showSummary = true },
         )
         return
     }

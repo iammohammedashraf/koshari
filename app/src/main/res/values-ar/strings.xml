@@ -460,4 +460,20 @@
     <string name="category_icon">الأيقونة</string>
     <string name="category_icon_none">بدون</string>
     <string name="category_drag_handle">إعادة الترتيب</string>
+    <string name="summary_title">الملخص</string>
+    <string name="summary_failed">لم يتم قراءة هذا الشهر.</string>
+    <string name="summary_spending">المصروف هذا الشهر: %1$s</string>
+    <string name="summary_empty">لا توجد حركات في هذا الشهر.</string>
+    <string name="summary_no_transactions">لا توجد حركات في هذه الفئة هذا الشهر.</string>
+    <string name="summary_no_note">بدون ملاحظة</string>
+    <string name="summary_expanded">مفتوحة</string>
+    <string name="summary_collapsed">مغلقة</string>
+    <plurals name="summary_share_and_count">
+        <item quantity="one">%1$d%% من الشهر، حركة واحدة</item>
+        <item quantity="two">%1$d%% من الشهر، حركتان</item>
+        <item quantity="few">%1$d%% من الشهر، %2$d حركات</item>
+        <item quantity="many">%1$d%% من الشهر، %2$d حركة</item>
+        <item quantity="other">%1$d%% من الشهر، %2$d حركة</item>
+    </plurals>
+    <string name="summary_open">الملخص</string>
 </resources>

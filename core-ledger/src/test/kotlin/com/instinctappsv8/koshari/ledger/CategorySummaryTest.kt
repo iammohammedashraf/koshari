@@ -1,0 +1,134 @@
+package com.instinctappsv8.koshari.ledger
+
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * F-102: the summary's arithmetic, and the property that makes it safe to draw.
+ *
+ * A container's card shows its whole subtree, and a sub's card shows its own. Both are read from
+ * one pass in which each posting is counted once per category it is reported under, so the roots'
+ * shares add up to the period's spending exactly and nothing is counted twice on the way up.
+ */
+class CategorySummaryTest {
+
+    private val opening = Category("open", "Opening", CategoryKind.OPENING_BALANCE)
+    private val folder = Category("folder", "Food", CategoryKind.EXPENSE)
+    private val parent = Category("parent", "Eating out", CategoryKind.EXPENSE, parentId = "folder")
+    private val sub = Category("sub", "Cafe", CategoryKind.EXPENSE, parentId = "parent")
+    private val leaf = Category("leaf", "Groceries", CategoryKind.EXPENSE)
+    private val salary = Category("salary", "Salary", CategoryKind.INCOME)
+    private val cash = Account("cash", "Cash", AccountKind.CASH)
+    private var tick = 0L
+    private fun t(): Instant = Instant.parse("2026-12-01T10:00:00Z").plusSeconds(++tick * 60)
+    private fun egp(m: String): Money = Money.ofMajor(m, Currency.EGP)
+
+    private fun ledger(): Ledger {
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            listOf(opening, folder, parent, sub, leaf, salary).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
+        return l
+    }
+
+    private val december = ReportPeriod.ofMonth(YearMonth.of(2026, 12))
+
+    @Test
+    fun `a container's card is its whole subtree and its own postings are kept apart`() {
+        val l = ledger()
+        l.postExpense(cash.id, sub.id, egp("30.00"), LocalDate.of(2026, 12, 2), t())
+        l.postExpense(cash.id, parent.id, egp("20.00"), LocalDate.of(2026, 12, 3), t())
+        l.postExpense(cash.id, leaf.id, egp("100.00"), LocalDate.of(2026, 12, 4), t())
+
+        val summary = l.categorySummary(december)
+        val folderNode = summary.node("folder")!!
+        assertEquals(egp("50.00"), folderNode.amount, "the folder is everything under it")
+        assertEquals(egp("0.00"), folderNode.ownAmount, "nothing posted to the folder itself")
+        assertEquals(2, folderNode.postingCount, "two postings under it, at any depth")
+
+        val parentNode = summary.node("parent")!!
+        assertEquals(egp("50.00"), parentNode.amount)
+        assertEquals(egp("20.00"), parentNode.ownAmount)
+        assertEquals(2, parentNode.postingCount)
+
+        val subNode = summary.node("sub")!!
+        assertEquals(egp("30.00"), subNode.amount)
+        assertEquals(1, subNode.postingCount)
+    }
+
+    @Test
+    fun `the roots' shares add up to the period's spending, with nothing counted twice`() {
+        val l = ledger()
+        l.postExpense(cash.id, sub.id, egp("30.00"), LocalDate.of(2026, 12, 2), t())
+        l.postExpense(cash.id, parent.id, egp("20.00"), LocalDate.of(2026, 12, 3), t())
+        l.postExpense(cash.id, leaf.id, egp("100.00"), LocalDate.of(2026, 12, 4), t())
+
+        val summary = l.categorySummary(december)
+        assertEquals(egp("150.00"), summary.spending)
+        val roots = summary.nodes.filter { it.parentId == null }
+        assertEquals(egp("150.00"), roots.fold(Money.zero(Currency.EGP)) { acc, n -> acc + n.amount })
+        assertEquals(1.0, roots.sumOf { it.share }, 1e-9)
+        // And a container's share is not its own plus its children's again.
+        assertEquals(50.0 / 150.0, summary.node("folder")!!.share, 1e-9)
+    }
+
+    @Test
+    fun `income is reported beside spending and never inside it`() {
+        val l = ledger()
+        l.postExpense(cash.id, leaf.id, egp("100.00"), LocalDate.of(2026, 12, 4), t())
+        l.postIncome(cash.id, salary.id, egp("5000.00"), LocalDate.of(2026, 12, 1), t())
+
+        val summary = l.categorySummary(december)
+        assertEquals(egp("100.00"), summary.spending)
+        assertEquals(egp("5000.00"), summary.income)
+        assertTrue(summary.nodes.none { it.categoryId == "salary" }, "income is not a spending card")
+    }
+
+    @Test
+    fun `a period with nothing in it reports zero and no division`() {
+        val summary = ledger().categorySummary(ReportPeriod.ofMonth(YearMonth.of(2027, 3)))
+        assertEquals(egp("0.00"), summary.spending)
+        assertTrue(summary.nodes.all { it.share == 0.0 && it.amount.isZero() })
+    }
+
+    @Test
+    fun `the postings behind a card are the same set the card's figure counts`() {
+        val l = ledger()
+        l.postExpense(cash.id, sub.id, egp("30.00"), LocalDate.of(2026, 12, 2), t())
+        l.postExpense(cash.id, parent.id, egp("20.00"), LocalDate.of(2026, 12, 3), t())
+        l.postExpense(cash.id, leaf.id, egp("100.00"), LocalDate.of(2026, 12, 4), t())
+
+        val postings = l.summaryPostings(december)
+        // A container opens to its whole subtree, which is the set of rows its count named.
+        assertEquals(2, postings["folder"]!!.size)
+        assertEquals(2, postings["parent"]!!.size)
+        assertEquals(1, postings["sub"]!!.size)
+        assertEquals(1, postings["leaf"]!!.size)
+        // Filed once per category on the way up: no event appears twice under the same card.
+        assertEquals(postings["folder"]!!.distinctBy { it.id }.size, postings["folder"]!!.size)
+        // And the count on the card is the number of rows the card opens to.
+        val summary = l.categorySummary(december)
+        for (node in summary.nodes) {
+            assertEquals(
+                node.postingCount,
+                postings[node.categoryId]?.size ?: 0,
+                "the card for ${node.categoryId} opens to the rows it counted",
+            )
+        }
+    }
+
+    @Test
+    fun `a period's postings leave out what fell outside it`() {
+        val l = ledger()
+        l.postExpense(cash.id, sub.id, egp("30.00"), LocalDate.of(2026, 12, 2), t())
+        l.postExpense(cash.id, sub.id, egp("45.00"), LocalDate.of(2026, 11, 29), t())
+        assertEquals(1, l.summaryPostings(december)["folder"]!!.size)
+    }
+}
