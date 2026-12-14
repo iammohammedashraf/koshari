@@ -27,40 +27,24 @@ class AutoBackupWorker(
 ) : Worker(appContext, params) {
 
     override fun doWork(): Result {
-        val store = PrefsSettingsStore(applicationContext)
-        val settings = store.settings.value
-        if (!settings.autoBackupEnabled || settings.autoBackupFolderUri == null) {
-            // Nothing queued should outlive a switch that is off, so the chain stops here.
-            AutoBackupScheduler(WorkManagerAutoBackupQueue(applicationContext)).apply(settings)
-            return Result.success()
-        }
-
-        // Opening the database or building the container can throw before the runner ever runs, and the
-        // runner's own catch cannot see that. Caught here so the failure is recorded and the next run is
-        // still queued: one bad run must not stop scheduled backups for good.
-        val outcome = try {
-            ScheduledBackup(applicationContext).withContainer(appVersion()) { container ->
-                AutoBackupRunner(
-                    targets = { folder ->
-                        DocumentTreeAutoBackupTarget(
-                            ContentResolverDocumentStore(applicationContext.contentResolver, Uri.parse(folder)),
-                        )
-                    },
-                    buildContainer = { container },
-                ).run(settings)
-            }
-        } catch (e: Exception) {
-            store.recordAutoBackupFailure(AutoBackupOutcome.Failure.BUILD_REFUSED.name)
-            AutoBackupScheduler(WorkManagerAutoBackupQueue(applicationContext)).apply(store.settings.value)
-            return Result.success()
-        }
-
-        when (outcome) {
-            is AutoBackupOutcome.Wrote -> store.recordAutoBackupSuccess(outcome.atUtcMs)
-            is AutoBackupOutcome.Failed -> store.recordAutoBackupFailure(outcome.reason.name)
-            is AutoBackupOutcome.Skipped -> Unit
-        }
-        AutoBackupScheduler(WorkManagerAutoBackupQueue(applicationContext)).apply(store.settings.value)
+        AutoBackupRun(
+            ledger = SettingsAutoBackupLedger(PrefsSettingsStore(applicationContext)),
+            backup = { settings ->
+                ScheduledBackup(applicationContext).withContainer(appVersion()) { container ->
+                    AutoBackupRunner(
+                        targets = { folder ->
+                            DocumentTreeAutoBackupTarget(
+                                ContentResolverDocumentStore(applicationContext.contentResolver, Uri.parse(folder)),
+                            )
+                        },
+                        buildContainer = { container },
+                    ).run(settings)
+                }
+            },
+            reschedule = { settings ->
+                AutoBackupScheduler(WorkManagerAutoBackupQueue(applicationContext)).apply(settings)
+            },
+        ).execute()
         return Result.success()
     }
 
