@@ -1,6 +1,13 @@
 package com.instinctappsv8.koshari.backup
 
+import android.content.Context
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.data.KoshariBackup
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.data.openKoshariDatabase
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +31,11 @@ import java.io.OutputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class DocumentTreeAutoBackupTargetTest {
+
+    companion object {
+        /** The exported container the fixtures are derived from, built once for the class. */
+        private var cached: String? = null
+    }
 
     /** A folder in memory: name to bytes, with the failures a real one has. */
     private class FakeStore : DocumentStore {
@@ -93,14 +105,56 @@ class DocumentTreeAutoBackupTargetTest {
             .joinToString("") { "%02x".format(it) }
 
     /**
-     * A real container: the shape the export writes, with its payload hash. The target asks the real
-     * validator about these, so the cases below exercise the rule that decides whether a file may be
-     * restored, not a stand-in for it.
+     * A container the export actually wrote, from a database with one category in it.
+     *
+     * These cases ask the real validator, so the fixture has to be something restore would accept:
+     * a hand-written payload with one field in it is not a backup, whatever its hash says. The
+     * category is named Marker so a case can put a different name in and re-hash.
+     */
+    private fun exportedContainer(): String = cached ?: build().also { cached = it }
+
+    private fun build(): String {
+        // Room refuses a query on the main thread, so the export runs where the worker runs it.
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        return try {
+            worker.submit<String> {
+                val db = openKoshariDatabase(ApplicationProvider.getApplicationContext<Context>())
+                try {
+                    LedgerStore(db).saveCategories(
+                        listOf(Category("cat-marker", "Marker", CategoryKind.EXPENSE)),
+                    )
+                    KoshariBackup.export(
+                        db = db,
+                        appVersion = "0.1.0-phase1",
+                        createdAtUtcMs = 1_766_000_000_000,
+                        passphrase = null,
+                        groups = KoshariBackup.Group.ALL,
+                    )
+                } finally {
+                    db.close()
+                }
+            }.get()
+        } finally {
+            worker.shutdown()
+        }
+    }
+
+    /**
+     * The same container with the category renamed and its hash recomputed for the new payload, so
+     * each case has a distinct container that restore would still accept.
      */
     private fun containerOf(marker: String): String {
-        val payload = """{"marker":"$marker"}"""
-        return """{"format":1,"dbVersion":4,"appVersion":"test","createdAtUtcMs":1,""" +
-            """"payloadSha256":"${sha256(payload)}","payload":$payload}"""
+        val base = exportedContainer()
+        val payloadKey = "\"payload\":"
+        val payloadStart = base.indexOf(payloadKey) + payloadKey.length
+        val payload = base.substring(payloadStart, base.lastIndexOf("}"))
+        val renamed = payload.replace("Marker", marker)
+        val hashKey = "\"payloadSha256\":\""
+        val hashStart = base.indexOf(hashKey) + hashKey.length
+        // Everything up to the payload is rebuilt with the new hash, then the new payload closes
+        // the container.
+        val beforePayload = base.substring(0, hashStart) + sha256(renamed) + base.substring(hashStart + 64, payloadStart)
+        return beforePayload + renamed + "}"
     }
 
     private fun backupOf(marker: String) = containerOf(marker).toByteArray()
@@ -272,7 +326,11 @@ class DocumentTreeAutoBackupTargetTest {
         val target = DocumentTreeAutoBackupTarget(store)
 
         // Valid JSON, valid shape, and the bytes are not what the container says they are.
-        val tampered = containerOf("good").replace(""""marker":"good"""", """"marker":"changed"""")
+        val tampered = containerOf("good").replace(""""name":"good"""", """"name":"changed"""")
+        assertTrue(
+            "the tampering must actually change the payload, or the case proves nothing",
+            tampered != containerOf("good"),
+        )
         store.documents["koshari-backup-2026-12-13.json"] = tampered.toByteArray()
         store.documents["koshari-backup-2026-12-13.json.previous"] = backupOf("good")
 
