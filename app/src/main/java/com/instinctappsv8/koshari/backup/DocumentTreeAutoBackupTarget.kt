@@ -99,11 +99,12 @@ class ContentResolverDocumentStore(
  * ("name (1).json"), and a folder that grows a copy per run is not the one-file-per-day the name
  * promises.
  *
- * The write is staged. Today's file is touched only once the new bytes are complete, so a write that
- * fails (full storage, permission revoked) cannot leave an empty or partial file where a good backup
- * used to be. The replacement is a copy because SAF exposes no atomic rename that every provider
- * honours; the window it leaves is a local copy of bytes already on disk rather than a fresh
- * generation, and it is tracked as issue 298 rather than papered over.
+ * The write is staged, and the replacement keeps a copy of what it is about to overwrite. Today's
+ * file is touched only once the new bytes are complete, and if the copy into it fails part way, the
+ * previous bytes are put back from that copy, so a failure leaves a complete earlier backup rather
+ * than a truncated one. The copy is not atomic, because SAF exposes no rename every provider honours,
+ * so the rollback is what makes a failed replacement recoverable rather than fatal; closing the last
+ * window properly is tracked as issue 298.
  */
 class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBackupTarget {
 
@@ -120,11 +121,38 @@ class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBacku
         }
     }
 
-    /** Copies the finished staging file over today's backup, creating it when this is the first run. */
+    /**
+     * Copies the finished staging file over today's backup, creating it when this is the first run.
+     *
+     * The copy into the day's file opens it truncating, so a failure part way through would leave the
+     * day's backup partial. The previous bytes are therefore copied aside first, under
+     * [ROLLBACK_SUFFIX], and put back when the replacement fails. If putting them back also fails,
+     * that copy stays in the folder rather than being deleted with the only complete bytes inside it.
+     */
     private fun replaceWith(staged: Uri, fileName: String) {
-        val target = store.find(fileName) ?: store.create(fileName)
-        store.openRead(staged).use { input ->
-            store.openWrite(target).use { destination ->
+        val existing = store.find(fileName)
+        if (existing == null) {
+            copyInto(staged, store.create(fileName))
+            return
+        }
+
+        val rollback = store.find("$fileName$ROLLBACK_SUFFIX") ?: store.create("$fileName$ROLLBACK_SUFFIX")
+        copyInto(existing, rollback)
+        try {
+            copyInto(staged, existing)
+        } catch (e: IOException) {
+            // Put the previous backup back. If that also fails, the copy is left in the folder: it
+            // holds the only complete bytes there are, and deleting it with the failure would turn a
+            // recoverable folder into a lost backup.
+            if (runCatching { copyInto(rollback, existing) }.isSuccess) store.delete(rollback)
+            throw e
+        }
+        store.delete(rollback)
+    }
+
+    private fun copyInto(from: Uri, to: Uri) {
+        store.openRead(from).use { input ->
+            store.openWrite(to).use { destination ->
                 input.copyTo(destination)
                 destination.flush()
             }
@@ -133,5 +161,8 @@ class DocumentTreeAutoBackupTarget(private val store: DocumentStore) : AutoBacku
 
     companion object {
         const val STAGING_SUFFIX = ".part"
+
+        /** Holds the day's previous bytes for the length of a replacement, so a failure can put them back. */
+        const val ROLLBACK_SUFFIX = ".previous"
     }
 }

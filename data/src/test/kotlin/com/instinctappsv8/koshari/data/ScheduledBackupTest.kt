@@ -26,7 +26,7 @@ class ScheduledBackupTest {
         val order = mutableListOf<String>()
         val backup = ScheduledBackup(
             context = ApplicationProvider.getApplicationContext<Context>(),
-            recover = { order += "recover" },
+            recover = { order += "recover"; true },
         )
 
         // Room refuses a transaction on the main thread, and the worker never runs there, so the test
@@ -44,5 +44,38 @@ class ScheduledBackupTest {
         }
 
         assertEquals(listOf("recover", "read"), order)
+    }
+
+    @Test
+    fun `a restore in progress refuses the backup instead of reading a ledger mid-swap`() {
+        val read = mutableListOf<String>()
+        val backup = ScheduledBackup(
+            context = ApplicationProvider.getApplicationContext<Context>(),
+            // The transition lock is held by a restore in this process, which is what recovery
+            // reports as false rather than recovering over it.
+            recover = { false },
+        )
+
+        val thrown = org.junit.Assert.assertThrows(TransitionInProgressException::class.java) {
+            backup.withContainer("0.1.0-phase1") { container -> read += container }
+        }
+
+        assertTrue(thrown.message.orEmpty().contains("restore or an undo is in progress"))
+        assertTrue("nothing may be read while a restore owns the files", read.isEmpty())
+    }
+
+    @Test
+    fun `an unreadable journal refuses the backup instead of reading a ledger it cannot vouch for`() {
+        val read = mutableListOf<String>()
+        val backup = ScheduledBackup(
+            context = ApplicationProvider.getApplicationContext<Context>(),
+            recover = { throw KoshariBackup.BackupException("the record of the restore could not be read") },
+        )
+
+        org.junit.Assert.assertThrows(KoshariBackup.BackupException::class.java) {
+            backup.withContainer("0.1.0-phase1") { container -> read += container }
+        }
+
+        assertTrue("nothing may be read when the journal cannot be read", read.isEmpty())
     }
 }

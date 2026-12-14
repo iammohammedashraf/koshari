@@ -31,6 +31,9 @@ class DocumentTreeAutoBackupTargetTest {
         val created = mutableListOf<String>()
         var listingFails = false
         var writeFailsFor: String? = null
+        /** Fails after this many bytes reach [partialWriteFailsFor], leaving it truncated as a real one would. */
+        var partialWriteFailsFor: String? = null
+        var partialWriteFailuresRemaining = 1
         var onWrite: ((String) -> Unit)? = null
 
         private fun uriOf(name: String) = Uri.parse("content://fake/$name")
@@ -51,9 +54,25 @@ class DocumentTreeAutoBackupTargetTest {
             onWrite?.invoke(name)
             if (name == writeFailsFor) throw IOException("the folder refused the write")
             val buffer = ByteArrayOutputStream()
+            val failsPartWay = name == partialWriteFailsFor
             return object : OutputStream() {
-                override fun write(b: Int) = buffer.write(b)
-                override fun write(b: ByteArray, off: Int, len: Int) = buffer.write(b, off, len)
+                private var written = 0
+                override fun write(b: Int) {
+                    if (failsPartWay && written >= 3) {
+                        // The document is left holding what got through before the folder stopped
+                        // taking bytes, which is the truncated state the finding is about. It fails
+                        // once: the point is a replacement that failed, not a folder that is gone.
+                        documents[name] = buffer.toByteArray()
+                        partialWriteFailuresRemaining--
+                        if (partialWriteFailuresRemaining <= 0) partialWriteFailsFor = null
+                        throw IOException("the folder stopped taking bytes")
+                    }
+                    buffer.write(b)
+                    written++
+                }
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    for (i in off until off + len) write(b[i].toInt())
+                }
                 override fun close() {
                     documents[name] = buffer.toByteArray()
                 }
@@ -101,6 +120,60 @@ class DocumentTreeAutoBackupTargetTest {
         assertTrue("the failed write must surface as a failure", failed)
         assertEquals("good", store.documents["koshari-backup-2026-12-13.json"]!!.toString(Charsets.UTF_8))
         assertEquals(setOf("koshari-backup-2026-12-13.json"), store.documents.keys)
+    }
+
+    @Test
+    fun `a copy that fails part way puts the previous backup back`() {
+        val store = FakeStore()
+        val target = DocumentTreeAutoBackupTarget(store)
+        target.write("koshari-backup-2026-12-13.json", "good".toByteArray())
+
+        // The staging write succeeds; the copy into the day's file stops after three bytes, which is
+        // the case the finding named: a replacement that leaves a truncated file behind.
+        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
+        var failed = false
+        try {
+            target.write("koshari-backup-2026-12-13.json", "replacement".toByteArray())
+        } catch (e: IOException) {
+            failed = true
+        }
+
+        assertTrue("a partial replacement must surface as a failure", failed)
+        assertEquals(
+            "the day's backup must be the previous one, whole",
+            "good",
+            store.documents["koshari-backup-2026-12-13.json"]!!.toString(Charsets.UTF_8),
+        )
+        assertEquals(
+            "nothing but the day's backup may be left behind",
+            setOf("koshari-backup-2026-12-13.json"),
+            store.documents.keys,
+        )
+    }
+
+    @Test
+    fun `when the previous backup cannot be put back, the copy of it stays in the folder`() {
+        val store = FakeStore()
+        val target = DocumentTreeAutoBackupTarget(store)
+        target.write("koshari-backup-2026-12-13.json", "good".toByteArray())
+
+        // Both the replacement and the rollback fail, which is the folder going away mid-write
+        // rather than a single bad copy.
+        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
+        store.partialWriteFailuresRemaining = 2
+        var failed = false
+        try {
+            target.write("koshari-backup-2026-12-13.json", "replacement".toByteArray())
+        } catch (e: IOException) {
+            failed = true
+        }
+
+        assertTrue("a replacement that cannot be undone must surface as a failure", failed)
+        assertEquals(
+            "the copy of the previous backup must survive the failure that could not be undone",
+            "good",
+            store.documents["koshari-backup-2026-12-13.json.previous"]!!.toString(Charsets.UTF_8),
+        )
     }
 
     @Test

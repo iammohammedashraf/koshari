@@ -192,4 +192,33 @@ class SettingsStoreTest {
         assertEquals(1_766_000_000_000, store(file).settings.value.autoBackupLastSuccessUtcMs)
     }
 
+    /**
+     * The other order: the run records its outcome first, and the user changes a setting afterwards
+     * through a screen that was built before the run. The screen's write must touch its own key only,
+     * or it puts its cached snapshot back over the record and the screen shows an age that no longer
+     * exists. The screen also has to see the record once it re-reads, which is what it does after
+     * every write.
+     */
+    @Test
+    fun `a setting changed after a recorded outcome keeps the outcome`() {
+        val file = newFile()
+        val screen = store(file)
+        val worker = store(file)
+
+        worker.recordAutoBackupSuccess(1_766_000_000_000)
+        screen.setTheme(ThemeChoice.DARK)
+
+        assertEquals(ThemeChoice.DARK, screen.settings.value.theme)
+        assertEquals(
+            "the screen must see the outcome the worker recorded before it wrote",
+            1_766_000_000_000,
+            screen.settings.value.autoBackupLastSuccessUtcMs,
+        )
+        assertEquals(
+            "a fresh store must still have the outcome after the screen's write",
+            1_766_000_000_000,
+            store(file).settings.value.autoBackupLastSuccessUtcMs,
+        )
+    }
+
 }

@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.backup
 
+import com.instinctappsv8.koshari.data.TransitionInProgressException
 import com.instinctappsv8.koshari.settings.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,6 +70,22 @@ class AutoBackupRunTest {
 
         assertEquals(listOf(AutoBackupOutcome.Failure.WRITE_FAILED.name), ledger.failures)
         assertEquals(1, rescheduled.size)
+    }
+
+    @Test
+    fun `a restore in progress records nothing and still queues the next run`() {
+        val ledger = FakeLedger(enabled())
+        val rescheduled = mutableListOf<AppSettings>()
+
+        AutoBackupRun(
+            ledger = ledger,
+            backup = { throw TransitionInProgressException() },
+            reschedule = { rescheduled += it },
+        ).execute()
+
+        assertTrue("a restore is not a failure to show", ledger.failures.isEmpty())
+        assertTrue("a restore wrote nothing, so nothing was recorded", ledger.successes.isEmpty())
+        assertEquals("the chain must survive a restore", 1, rescheduled.size)
     }
 
     @Test

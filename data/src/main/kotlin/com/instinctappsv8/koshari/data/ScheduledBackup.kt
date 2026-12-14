@@ -2,6 +2,10 @@ package com.instinctappsv8.koshari.data
 
 import android.content.Context
 
+/** Thrown when a restore or an undo owns the files, so no backup was taken and none should be. */
+class TransitionInProgressException :
+    IllegalStateException("a restore or an undo is in progress, so no backup was taken")
+
 /**
  * F-131: one complete backup container, built from a database this class opens and closes.
  *
@@ -21,12 +25,16 @@ class ScheduledBackup(
      *
      * A scheduled backup that opens the ledger before an interrupted restore is finished exports the
      * wrong data, and WorkManager can start this worker in a cold process where MainActivity never ran.
+     *
+     * It answers whether the files are safe to open now: false while a restore or an undo holds them.
      */
-    private val recover: () -> Unit = { BackupService(context).recoverInterruptedRestore() },
+    private val recover: () -> Boolean = { BackupService(context).recoverInterruptedRestore() },
 ) {
 
     fun <T> withContainer(appVersion: String, body: (String) -> T): T {
-        recover()
+        // False means a restore or an undo holds the files right now. Exporting then would read a
+        // ledger that is mid-swap, so nothing is opened and the caller is told why.
+        if (!recover()) throw TransitionInProgressException()
         val db = openKoshariDatabase(context)
         return try {
             body(

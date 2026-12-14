@@ -620,10 +620,11 @@ class BackupService(private val context: Context) {
      * restore looks like from here, so recovery does nothing and lets that call finish. Neither
      * deletes on a guess.
      */
-    fun recoverInterruptedRestore() {
+    fun recoverInterruptedRestore(): Boolean {
         // A restore, an undo or a confirmation in this process owns the files from its first staged
-        // write to its completed rename. If one is in flight, there is nothing here to recover.
-        if (!transitionLock.tryLock()) return
+        // write to its completed rename. If one is in flight, there is nothing here to recover, and
+        // the caller must not read the files either: false says so.
+        if (!transitionLock.tryLock()) return false
         try {
             // A probe copy a killed process left is a copy of the previous ledger with no record
             // pointing at it, so it goes on every start, whatever the record says.
@@ -822,7 +823,7 @@ class BackupService(private val context: Context) {
                             // The retry rescued the dump into the live ledger, or converted it: either
                             // way the ledger is ready and there is no decision left to record here.
                             noteTransition()
-                            return
+                            return true
                         }
                         if (!isUsableLedger(dbFile) || !isUsableLedger(previousFile)) {
                             // The record was cleared so the retry could run, and the retry did not
@@ -837,7 +838,7 @@ class BackupService(private val context: Context) {
                                 "the legacy undo could not be converted, so the app did not start without it",
                             )
                         }
-                        return
+                        return true
                     }
                     dump.deleteRecursively()
                     if (dump.exists()) {
@@ -939,6 +940,7 @@ class BackupService(private val context: Context) {
         } finally {
             transitionLock.unlock()
         }
+        return true
     }
 
     /**

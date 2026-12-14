@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.backup
 
+import com.instinctappsv8.koshari.data.TransitionInProgressException
 import com.instinctappsv8.koshari.settings.AppSettings
 import com.instinctappsv8.koshari.settings.SettingsStore
 
@@ -45,6 +46,11 @@ class AutoBackupRun(
 
         val outcome = try {
             backup(settings)
+        } catch (e: TransitionInProgressException) {
+            // A restore or an undo owns the files, so no backup was taken and none should have been.
+            // That is not a failure to show: nothing was written and nothing is wrong.
+            reschedule(ledger.settings())
+            return
         } catch (e: Exception) {
             // Recorded, and the next run queued from the settings as they are now: the failure may
             // have been the folder, and the user may have changed it in the meantime.

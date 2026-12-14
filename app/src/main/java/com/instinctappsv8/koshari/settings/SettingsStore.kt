@@ -78,66 +78,58 @@ class PrefsSettingsStore(
     private inline fun <reified T : Enum<T>> enumOf(raw: String?, fallback: T): T =
         raw?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: fallback
 
-    private fun write(next: AppSettings) {
-        val editor = prefs.edit()
-            .putString(KEY_THEME, next.theme.name)
-            .putString(KEY_LANGUAGE, next.language.name)
-            .putString(KEY_DIGITS, next.digits.name)
-            .putString(KEY_WEEK_START, next.weekStart.name)
-            .putBoolean(KEY_HIDE_BALANCE, next.hideBalance)
-            .putString(KEY_LAST_ACCOUNT, next.lastUsedAccountId)
-            .putBoolean(KEY_ONBOARDING_DONE, next.onboardingDone)
-            .putBoolean(KEY_HAPTICS_ENABLED, next.hapticsEnabled)
-            .putBoolean(KEY_SCREENSHOT_PROTECTION, next.screenshotProtection)
-            .putBoolean(KEY_REMINDER_ENABLED, next.reminderEnabled)
-            .putInt(KEY_REMINDER_HOUR, next.reminderHour)
-            .putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
-            .putBoolean(KEY_AUTO_BACKUP_ENABLED, next.autoBackupEnabled)
-            .putString(KEY_AUTO_BACKUP_FOLDER, next.autoBackupFolderUri)
-            .putInt(KEY_AUTO_BACKUP_HOUR, next.autoBackupHour)
-            .putInt(KEY_AUTO_BACKUP_MINUTE, next.autoBackupMinute)
-            .putString(KEY_AUTO_BACKUP_LAST_FAILURE, next.autoBackupLastFailure)
-        // A null success means "never", which a long cannot say, so the key is removed rather than
-        // written as a zero that would read as a backup from 1970.
-        if (next.autoBackupLastSuccessUtcMs == null) {
-            editor.remove(KEY_AUTO_BACKUP_LAST_SUCCESS)
-        } else {
-            editor.putLong(KEY_AUTO_BACKUP_LAST_SUCCESS, next.autoBackupLastSuccessUtcMs)
-        }
-        editor.apply()
-        state.value = next
+    /**
+     * One setting, written as its own key.
+     *
+     * Not `write(state.value.copy(...))`. That shape rewrites every key from this instance's cached
+     * snapshot, so a store created before the worker recorded a backup would put its stale outcome
+     * back on the next change the user made: a theme tapped while the run was in flight would silently
+     * drop the record of it, and the screen would keep showing an age that no longer existed. Each
+     * setter below touches only its own key and re-reads, so whatever else landed meanwhile survives.
+     */
+    private fun update(edit: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(edit).apply()
+        state.value = read()
     }
 
-    override fun setTheme(value: ThemeChoice) = write(state.value.copy(theme = value))
-    override fun setLanguage(value: LanguageChoice) = write(state.value.copy(language = value))
-    override fun setDigits(value: Digits) = write(state.value.copy(digits = value))
-    override fun setWeekStart(value: WeekStart) = write(state.value.copy(weekStart = value))
-    override fun setHideBalance(value: Boolean) = write(state.value.copy(hideBalance = value))
-    override fun setLastUsedAccountId(value: String?) = write(state.value.copy(lastUsedAccountId = value))
-    override fun setHapticsEnabled(value: Boolean) = write(state.value.copy(hapticsEnabled = value))
+    override fun setTheme(value: ThemeChoice) = update { putString(KEY_THEME, value.name) }
+
+    override fun setLanguage(value: LanguageChoice) = update { putString(KEY_LANGUAGE, value.name) }
+
+    override fun setDigits(value: Digits) = update { putString(KEY_DIGITS, value.name) }
+
+    override fun setWeekStart(value: WeekStart) = update { putString(KEY_WEEK_START, value.name) }
+
+    override fun setHideBalance(value: Boolean) = update { putBoolean(KEY_HIDE_BALANCE, value) }
+
+    override fun setLastUsedAccountId(value: String?) = update {
+        if (value == null) remove(KEY_LAST_ACCOUNT) else putString(KEY_LAST_ACCOUNT, value)
+    }
+
+    override fun setHapticsEnabled(value: Boolean) = update { putBoolean(KEY_HAPTICS_ENABLED, value) }
+
     override fun setScreenshotProtection(value: Boolean) =
-        write(state.value.copy(screenshotProtection = value))
-    override fun setReminderEnabled(value: Boolean) = write(state.value.copy(reminderEnabled = value))
+        update { putBoolean(KEY_SCREENSHOT_PROTECTION, value) }
+
+    override fun setReminderEnabled(value: Boolean) = update { putBoolean(KEY_REMINDER_ENABLED, value) }
 
     /** The time is clamped rather than rejected: a stored 25:00 is a bug, not a user intention. */
-    override fun setReminderTime(hour: Int, minute: Int) = write(
-        state.value.copy(
-            reminderHour = hour.coerceIn(0, 23),
-            reminderMinute = minute.coerceIn(0, 59),
-        ),
-    )
+    override fun setReminderTime(hour: Int, minute: Int) = update {
+        putInt(KEY_REMINDER_HOUR, hour.coerceIn(0, 23))
+        putInt(KEY_REMINDER_MINUTE, minute.coerceIn(0, 59))
+    }
 
-    override fun setAutoBackupEnabled(value: Boolean) = write(state.value.copy(autoBackupEnabled = value))
+    override fun setAutoBackupEnabled(value: Boolean) = update { putBoolean(KEY_AUTO_BACKUP_ENABLED, value) }
 
-    override fun setAutoBackupFolder(uri: String?) = write(state.value.copy(autoBackupFolderUri = uri))
+    override fun setAutoBackupFolder(uri: String?) = update {
+        if (uri == null) remove(KEY_AUTO_BACKUP_FOLDER) else putString(KEY_AUTO_BACKUP_FOLDER, uri)
+    }
 
     /** Clamped for the same reason the reminder time is: a stored 25:00 is a bug, not an intention. */
-    override fun setAutoBackupTime(hour: Int, minute: Int) = write(
-        state.value.copy(
-            autoBackupHour = hour.coerceIn(0, 23),
-            autoBackupMinute = minute.coerceIn(0, 59),
-        ),
-    )
+    override fun setAutoBackupTime(hour: Int, minute: Int) = update {
+        putInt(KEY_AUTO_BACKUP_HOUR, hour.coerceIn(0, 23))
+        putInt(KEY_AUTO_BACKUP_MINUTE, minute.coerceIn(0, 59))
+    }
 
     /**
      * F-131: the outcome keys only, written straight to the file.
@@ -160,7 +152,7 @@ class PrefsSettingsStore(
         state.value = read()
     }
 
-    override fun finishOnboarding() = write(state.value.copy(onboardingDone = true))
+    override fun finishOnboarding() = update { putBoolean(KEY_ONBOARDING_DONE, true) }
 
     companion object {
         const val FILE = "koshari_settings"
