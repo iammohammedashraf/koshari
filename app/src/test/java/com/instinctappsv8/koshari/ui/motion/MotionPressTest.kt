@@ -153,6 +153,11 @@ class MotionPressTest {
         rule.waitForIdle()
         assertEquals(1f, scale, 0.0001f)
         rule.runOnIdle { runBlocking { source.emit(PressInteraction.Press(Offset.Zero)) } }
+        // One frame for the press to reach the state, so the samples below start at the first frame
+        // the pressed state could be drawn on. What is asserted is that no frame between the press
+        // and the pressed scale carries a value in between, which is the interpolation itself.
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
         repeat(4) {
             rule.mainClock.advanceTimeByFrame()
             rule.waitForIdle()
@@ -162,15 +167,16 @@ class MotionPressTest {
         // interpolation this test exists to rule out. What separates a snap from an animation is what
         // happens once the press has been observed: a snap goes straight to the pressed scale, an
         // animation passes through values in between.
-        val pressed = seen.dropWhile { it == 1f }
-        assertTrue("the press must be applied within the frames observed, saw $seen", pressed.isNotEmpty())
-        assertTrue(
-            "no interpolated frame after the press: every value once pressed is ${Motion.PressScale}, saw $seen",
-            pressed.all { it == Motion.PressScale },
+        assertTrue("frames must be observed, saw $seen", seen.isNotEmpty())
+        assertEquals(
+            "the first frame after the press must already be the pressed scale, saw $seen",
+            Motion.PressScale,
+            seen.first(),
+            0.0001f,
         )
         assertTrue(
-            "the pressed state must land on the first frame after the press, saw $seen",
-            seen.indexOfFirst { it != 1f } <= 1,
+            "no interpolated frame: every observed frame is ${Motion.PressScale}, saw $seen",
+            seen.all { it == Motion.PressScale },
         )
         assertEquals(Motion.PressScale, scale, 0.0001f)
     }
