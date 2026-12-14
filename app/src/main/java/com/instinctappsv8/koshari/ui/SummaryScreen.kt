@@ -246,18 +246,31 @@ fun SummaryScreen(
     }
 }
 
+/**
+ * The arc each root gets, in degrees, against the positive roots only. A category left negative by
+ * a deletion in the month takes no arc rather than pushing the others past a full circle; an empty
+ * or wholly negative period gives no arcs at all, which is drawn as the grey ring.
+ */
+internal fun donutSweeps(roots: List<CategorySummaryNode>): List<Pair<String, Float>> {
+    val total = roots.sumOf { if (it.amount.minor > 0L) it.amount.minor else 0L }
+    if (total <= 0L) return emptyList()
+    return roots
+        .filter { it.amount.minor > 0L }
+        .map { it.categoryId to (it.amount.minor.toDouble() / total.toDouble() * 360.0).toFloat() }
+}
+
 /** The period as one ring: a root's slice is its share, and the whole is the period's spending. */
 @Composable
 private fun Donut(roots: List<CategorySummaryNode>, colours: List<Category>, centre: String) {
     // A deletion in the month can leave a category negative. Arcs are drawn against the positive
     // roots only: a negative slice would otherwise push the others past a full circle.
-    val total = roots.sumOf { if (it.amount.minor > 0L) it.amount.minor else 0L }
+    val sweeps = donutSweeps(roots)
     val size = 200.dp
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(size)) {
             val stroke = Stroke(width = 36.dp.toPx(), cap = StrokeCap.Butt)
             var start = -90f
-            if (total <= 0L) {
+            if (sweeps.isEmpty()) {
                 drawArc(
                     color = Color(0xFF9E9E9E),
                     startAngle = 0f,
@@ -266,18 +279,15 @@ private fun Donut(roots: List<CategorySummaryNode>, colours: List<Category>, cen
                     style = stroke,
                 )
             } else {
-                roots.forEach { node ->
-                    val sweep = (node.amount.minor.toDouble() / total.toDouble() * 360.0).toFloat()
-                    if (sweep > 0f) {
-                        drawArc(
-                            color = colourOf(colours.effectiveColourOrKind(node.categoryId)),
-                            startAngle = start,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            style = stroke,
-                        )
-                        start += sweep
-                    }
+                sweeps.forEach { (categoryId, sweep) ->
+                    drawArc(
+                        color = colourOf(colours.effectiveColourOrKind(categoryId)),
+                        startAngle = start,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        style = stroke,
+                    )
+                    start += sweep
                 }
             }
         }

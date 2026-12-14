@@ -171,4 +171,38 @@ class CategorySummaryTest {
             )
         }
     }
+
+    @Test
+    fun `a split across two sibling subs files one row under each and the whole under the parent`() {
+        // Two children of the same parent, not a category and its ancestor: the paths diverge, so
+        // an attribution bug confined to one branch cannot hide behind the other.
+        val sibling = Category("sibling", "Delivery", CategoryKind.EXPENSE, parentId = "parent")
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            listOf(opening, folder, parent, sub, sibling, leaf, salary).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
+        l.post(
+            LedgerEvent(
+                id = "split-2",
+                effectiveDate = LocalDate.of(2026, 12, 3),
+                createdAt = t(),
+                kind = EventKind.EXPENSE,
+                groupId = "g-split-2",
+                legs = listOf(
+                    LedgerLeg(id = "m1", accountId = cash.id, amount = egp("-50.00")),
+                    LedgerLeg(id = "m2", categoryId = sub.id, amount = egp("30.00")),
+                    LedgerLeg(id = "m3", categoryId = sibling.id, amount = egp("20.00")),
+                ),
+            ),
+        )
+
+        val postings = l.summaryPostings(december)
+        assertEquals(1, postings["parent"]!!.size)
+        assertEquals(egp("50.00"), postings["parent"]!!.single().amount)
+        assertEquals(egp("30.00"), postings["sub"]!!.single().amount)
+        assertEquals(egp("20.00"), postings["sibling"]!!.single().amount)
+        assertEquals(1, postings["folder"]!!.size)
+        assertEquals(egp("50.00"), postings["folder"]!!.single().amount)
+    }
 }

@@ -218,4 +218,63 @@ class SummaryScreenTest {
             assertEquals(0, it.size)
         }
     }
+
+    @Test
+    fun `a negative category takes no arc and cannot push the others past a full circle`() {
+        // 150, 50 and -100: the positive roots are 270 and 90 degrees, and the negative one is not
+        // drawn. The old denominator (100) gave 540 and 180, which still "looked" like a ring.
+        val roots = listOf(
+            com.instinctappsv8.koshari.ledger.CategorySummaryNode(
+                "a", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
+                egp("150"), egp("150"), 1, 0.0,
+            ),
+            com.instinctappsv8.koshari.ledger.CategorySummaryNode(
+                "b", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
+                egp("50"), egp("50"), 1, 0.0,
+            ),
+            com.instinctappsv8.koshari.ledger.CategorySummaryNode(
+                "c", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
+                egp("-100"), egp("-100"), 1, 0.0,
+            ),
+        )
+        val sweeps = donutSweeps(roots)
+        assertEquals("the negative category is not drawn", 2, sweeps.size)
+        assertEquals("a", sweeps[0].first)
+        assertEquals(270.0, sweeps[0].second.toDouble(), 0.01)
+        assertEquals("b", sweeps[1].first)
+        assertEquals(90.0, sweeps[1].second.toDouble(), 0.01)
+        assertTrue(sweeps.sumOf { it.second.toDouble() } <= 360.0 + 0.01)
+    }
+
+    @Test
+    fun `a transaction date follows the digit setting`() {
+        val store = store()
+        rule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalSettings provides com.instinctappsv8.koshari.settings.AppSettings(
+                    digits = com.instinctappsv8.koshari.settings.Digits.ARABIC_INDIC,
+                ),
+            ) {
+                Surface { SummaryScreen(repo = store, onClose = {}, today = { today }) }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Eating out").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Coffee").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The stored ISO form would read 2026-12-05; the setting asks for Arabic-Indic digits.
+        rule.onAllNodesWithText("2026-12-05").fetchSemanticsNodes().let {
+            assertEquals("the date is not the stored ISO form", 0, it.size)
+        }
+        rule.onAllNodesWithText("\u0662\u0660\u0662\u0666", substring = true).fetchSemanticsNodes().let {
+            assertTrue("the date carries Arabic-Indic digits", it.isNotEmpty())
+        }
+    }
 }
