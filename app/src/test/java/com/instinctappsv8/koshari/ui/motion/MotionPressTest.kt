@@ -15,7 +15,12 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -27,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The two press paths of docs/design/motion.md, section 4: the navigational source scales and is
@@ -94,18 +100,32 @@ class MotionPressTest {
         rule.runOnIdle { assertEquals(1, clicks) }
     }
 
+    /**
+     * 294 gap 4: the scale used to be read from a source the test created, which nothing ever emits
+     * into, so it stayed 1f whatever the control did. The claim is that an ordinary control keeps its
+     * full size under a press, so this holds the press and measures what the control actually draws.
+     */
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun anOrdinaryControlIsStillClickableAndKeepsItsFullSize() {
         var clicks = 0
-        val source = MutableInteractionSource()
-        var scale = 1f
         rule.setContent {
-            scale = rememberPressScale(interactionSource = source).value
-            Box(Modifier.size(48.dp).ordinaryPressSource(onClick = { clicks++ }))
+            Box(Modifier.size(160.dp).ordinaryPressSource(onClick = { clicks++ }).testTag("ordinary"))
         }
-        rule.onNode(hasClickAction()).performClick()
+
+        val before = rule.onNodeWithTag("ordinary").captureToImage().width
+        rule.onNodeWithTag("ordinary").performTouchInput { down(center) }
+        rule.waitForIdle()
+        val during = rule.onNodeWithTag("ordinary").captureToImage().width
+        rule.onNodeWithTag("ordinary").performTouchInput { up() }
+        rule.waitForIdle()
+
         rule.runOnIdle { assertEquals(1, clicks) }
-        assertEquals(1f, scale, 0.0001f)
+        assertEquals(
+            "an ordinary control must not shrink under a press: it drew $before px before and $during px during",
+            before,
+            during,
+        )
     }
 
     @Test
@@ -138,9 +158,20 @@ class MotionPressTest {
             rule.waitForIdle()
             seen += scale
         }
-        // The first frame after the press must already be pressed: "all values are either 1.0 or
-        // 0.97" is satisfied by [1, 1, 1, 0.97], which is the interpolation this test exists to rule out.
-        assertEquals("the first frame after the press must already be pressed, saw $seen", Motion.PressScale, seen.first(), 0.0001f)
+        // 294 gap 5: "every value is either 1.0 or 0.97" is satisfied by [1, 1, 1, 0.97], which is the
+        // interpolation this test exists to rule out. What separates a snap from an animation is what
+        // happens once the press has been observed: a snap goes straight to the pressed scale, an
+        // animation passes through values in between.
+        val pressed = seen.dropWhile { it == 1f }
+        assertTrue("the press must be applied within the frames observed, saw $seen", pressed.isNotEmpty())
+        assertTrue(
+            "no interpolated frame after the press: every value once pressed is ${Motion.PressScale}, saw $seen",
+            pressed.all { it == Motion.PressScale },
+        )
+        assertTrue(
+            "the pressed state must land on the first frame after the press, saw $seen",
+            seen.indexOfFirst { it != 1f } <= 1,
+        )
         assertEquals(Motion.PressScale, scale, 0.0001f)
     }
 

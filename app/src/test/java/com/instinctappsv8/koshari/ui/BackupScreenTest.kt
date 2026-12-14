@@ -99,11 +99,45 @@ class BackupScreenTest {
         rule.onNodeWithText(debts).performClick().assertIsOn()
     }
 
+    /**
+     * 294 gap 1: the read that decides this happens off the main thread, so "no Undo row" on its own
+     * passes while the read is still pending and would pass even if the screen then offered an undo
+     * with nothing to restore. The row is asserted both ways here, and the second assertion can only
+     * be reached after the first has proved the read completed.
+     */
     @Test
     fun `undo is offered only when there is a restore to undo`() {
-        show()
+        val service = BackupService(ctx)
+        val source = openKoshariDatabase(ctx)
+        val backup = java.io.ByteArrayOutputStream()
+        io { service.exportTo(source, backup, appVersion = "0.1.0-phase1") }
+        source.close()
+        io {
+            service.restoreFrom(
+                openKoshariDatabase(ctx),
+                java.io.ByteArrayInputStream(backup.toByteArray()),
+                null,
+            )
+        }
+
         val undo = ctx.getString(R.string.backup_undo)
-        org.junit.Assert.assertEquals(0, rule.onAllNodesWithText(undo).fetchSemanticsNodes().size)
+        try {
+            show()
+            // Offered while the restore is still a decision, which is what says the screen has read
+            // the record rather than not yet asked.
+            rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+                rule.onAllNodesWithText(undo).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            rule.onNodeWithText(undo).performScrollTo().performClick()
+
+            // And gone once there is nothing left to undo, which the same read has to see.
+            rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+                rule.onAllNodesWithText(undo).fetchSemanticsNodes().isEmpty()
+            }
+        } finally {
+            io { runCatching { service.confirmRestore() } }
+        }
     }
 
     @Test
