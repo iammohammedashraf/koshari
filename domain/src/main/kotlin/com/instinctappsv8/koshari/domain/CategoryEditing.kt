@@ -83,9 +83,14 @@ object CategoryColours {
  * at an icon that does not exist and render blank.
  */
 object CategoryIcons {
+    /**
+     * Eleven names, not sixteen: the first cut was drawn, rendered at the size the tree draws a row
+     * and looked at, and five of them read as mush or as each other at that size. A small set that
+     * reads beats a large one that has to be guessed at.
+     */
     val NAMES: List<String> = listOf(
-        "basket", "restaurant", "bus", "receipt", "home", "phone", "health", "book",
-        "shirt", "gift", "film", "wallet", "briefcase", "handshake", "piggy", "star",
+        "basket", "receipt", "bus", "home", "phone", "health",
+        "book", "wallet", "gift", "star", "briefcase",
     )
 
     fun isShipped(icon: String): Boolean = icon in NAMES

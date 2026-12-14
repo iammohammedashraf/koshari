@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -46,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.AddCategory
 import com.instinctappsv8.koshari.domain.CategoryColours
+import com.instinctappsv8.koshari.domain.CategoryIcons
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.MoveCategory
 import com.instinctappsv8.koshari.domain.RenameCategory
@@ -119,6 +123,7 @@ fun CategoriesScreen(
     var draftColour by remember { mutableStateOf<String?>(null) }
     var draftHex by remember { mutableStateOf("") }
     var draftHexBad by remember { mutableStateOf(false) }
+    var draftIcon by remember { mutableStateOf<String?>(null) }
 
     suspend fun readCategories() {
         val read = withContext(Dispatchers.IO) {
@@ -170,6 +175,7 @@ fun CategoriesScreen(
         draftColour = category?.colour
         draftHex = category?.colour.orEmpty()
         draftHexBad = false
+        draftIcon = category?.icon
     }
 
     Column(
@@ -255,6 +261,7 @@ fun CategoriesScreen(
                 category = category,
                 depth = depth,
                 colour = categories.effectiveColour(category),
+                icon = category.icon,
                 // A container's figure is everything under it, a leaf's is its own postings; both
                 // come from the same roll-up, and a month with nothing in it reads as zero rather
                 // than as a blank that looks like a failed read.
@@ -388,17 +395,54 @@ fun CategoriesScreen(
                 )
             }
 
+            Text(
+                text = stringResource(R.string.category_icon),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // No icon is a real choice: the kind's default is drawn instead.
+                FilterChip(
+                    selected = draftIcon == null,
+                    onClick = { draftIcon = null },
+                    label = { Text(stringResource(R.string.category_icon_none)) },
+                )
+                CategoryIcons.NAMES.forEach { iconName ->
+                    // A chip, not a bare picture: the control is what carries the click and the
+                    // description, so it is reachable and assertable like every other chip here.
+                    FilterChip(
+                        selected = draftIcon == iconName,
+                        onClick = { draftIcon = iconName },
+                        label = {
+                            Image(
+                                painter = painterResource(categoryIconRes(iconName)),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        modifier = Modifier.semantics { contentDescription = iconName },
+                    )
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         val name = draftName
                         val parent = draftParent
                         val colour = draftColour
+                        val icon = draftIcon
                         val editingId = editing?.id
                         act {
                             if (editingId == null) {
                                 val created = AddCategory(repo)(name, kind, parent)
-                                if (colour != null) SetCategoryAppearance(repo)(created.id, colour, null)
+                                if (colour != null || icon != null) {
+                                    SetCategoryAppearance(repo)(created.id, colour, icon)
+                                }
                             } else {
                                 RenameCategory(repo)(editingId, name)
                                 // F-040 (Owner, 16:46): moving a category is part of the tree, so
@@ -406,7 +450,7 @@ fun CategoriesScreen(
                                 if (parent != categories.firstOrNull { it.id == editingId }?.parentId) {
                                     MoveCategory(repo)(editingId, parent)
                                 }
-                                SetCategoryAppearance(repo)(editingId, colour, null)
+                                SetCategoryAppearance(repo)(editingId, colour, icon)
                             }
                         }
                     },
@@ -418,6 +462,25 @@ fun CategoriesScreen(
             }
         }
     }
+}
+
+/**
+ * The drawable for a shipped icon name. The set is fixed and small, and a test walks
+ * [CategoryIcons.NAMES] asserting every one of them resolves, so a name can never ship without art.
+ */
+internal fun categoryIconRes(name: String): Int = when (name) {
+    "basket" -> R.drawable.category_icon_basket
+    "receipt" -> R.drawable.category_icon_receipt
+    "bus" -> R.drawable.category_icon_bus
+    "home" -> R.drawable.category_icon_home
+    "phone" -> R.drawable.category_icon_phone
+    "health" -> R.drawable.category_icon_health
+    "book" -> R.drawable.category_icon_book
+    "wallet" -> R.drawable.category_icon_wallet
+    "gift" -> R.drawable.category_icon_gift
+    "star" -> R.drawable.category_icon_star
+    "briefcase" -> R.drawable.category_icon_briefcase
+    else -> error("no drawable for icon $name")
 }
 
 /** Which category the editor is open on: null id means a new one. */
@@ -458,6 +521,7 @@ private fun CategoryRow(
     category: Category,
     depth: Int,
     colour: String,
+    icon: String?,
     figure: Money,
     subCount: Int,
     canMoveUp: Boolean,
@@ -486,6 +550,16 @@ private fun CategoryRow(
                     },
                 ),
         )
+        // F-040: the icon is the category's own and is never inherited, so a sub-category without
+        // one shows the kind's default rather than its parent's glyph.
+        icon?.let { name ->
+            Image(
+                painter = painterResource(categoryIconRes(name)),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = category.name,

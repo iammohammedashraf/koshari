@@ -454,4 +454,6 @@
     <string name="category_sub_count">%1$d فئة فرعية</string>
     <string name="category_action_failed">لم يتم حفظ هذا التغيير.</string>
     <string name="entry_error_category_is_container">هذه الفئة تحتوي على فئات فرعية، فتُسجَّل الحركة في إحداها.</string>
+    <string name="category_icon">الأيقونة</string>
+    <string name="category_icon_none">بدون</string>
 </resources>

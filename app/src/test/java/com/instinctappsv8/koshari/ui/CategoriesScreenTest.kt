@@ -3,6 +3,7 @@ package com.instinctappsv8.koshari.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +22,7 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.CategoryIcons
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
@@ -30,6 +34,8 @@ import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -164,5 +170,39 @@ class CategoriesScreenTest {
 
         awaitText("Snacks")
         rule.onNodeWithText("Snacks").assertExists()
+    }
+
+    @Test
+    fun `every shipped icon name has art behind it`() {
+        // A name in the set without a drawable would draw nothing and look like a broken row.
+        CategoryIcons.NAMES.forEach { name ->
+            assertTrue("no drawable for $name", categoryIconRes(name) != 0)
+        }
+    }
+
+    @Test
+    fun `an icon chosen on the screen is stored on the category`() {
+        val store = tree()
+        show(store)
+        awaitText("Food")
+
+        // The same path the create test takes, because that one is proven: open the editor, name it,
+        // choose an icon, save.
+        rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Snacks")
+        // The chip sits below the fold in this harness, where a coordinate click can miss it, so
+        // the click goes through the node's own action rather than a tap at a position.
+        rule.onNodeWithContentDescription("basket")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        // If this fails the click never reached the chip, and the save is not the suspect.
+        rule.onNodeWithContentDescription("basket").assertIsSelected()
+        rule.onNodeWithText(ctx.getString(R.string.entry_category_save)).performScrollTo().performClick()
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            store.load().categories.values.any { it.name == "Snacks" }
+        }
+        val snacks = store.load().categories.values.single { it.name == "Snacks" }
+        assertEquals("basket", snacks.icon)
+        assertEquals(CategoryKind.EXPENSE, snacks.kind)
     }
 }
