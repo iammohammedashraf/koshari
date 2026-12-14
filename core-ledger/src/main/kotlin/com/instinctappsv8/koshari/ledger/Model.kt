@@ -117,6 +117,12 @@ data class Category(
      * transfers never do (they carry no expense category leg at all).
      */
     val countsAsSpending: Boolean = kind == CategoryKind.EXPENSE,
+    /** F-040: `#RRGGBB` from the shipped palette, or null for the kind's default tint. */
+    val colour: String? = null,
+    /** F-040: a name from the shipped icon set, or null for the kind's default icon. */
+    val icon: String? = null,
+    /** F-040: order within one level of the tree; siblings break ties by name. */
+    val sortOrder: Int = 0,
 )
 
 enum class EventKind {

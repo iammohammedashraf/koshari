@@ -294,9 +294,23 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
     }
 }
 
+/**
+ * F-040: a category can carry its own colour, icon and order. The three columns are nullable or
+ * defaulted, so every existing row keeps reading exactly as it did: null colour and icon mean
+ * "the kind's default", and 0 means "seed order, ties by name". No row is rewritten and no
+ * figure changes; the tree the user already has stays the tree they see.
+ */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `category` ADD COLUMN `colour` TEXT")
+        db.execSQL("ALTER TABLE `category` ADD COLUMN `icon` TEXT")
+        db.execSQL("ALTER TABLE `category` ADD COLUMN `sort_order` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 val KOSHARI_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
     MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
-    MIGRATION_14_15,
+    MIGRATION_14_15, MIGRATION_15_16,
 )

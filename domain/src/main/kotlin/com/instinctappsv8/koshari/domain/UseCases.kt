@@ -308,15 +308,30 @@ class AddCategory(private val repo: LedgerRepository) {
         if (parentId != null) {
             // F-040/P-15: a sub-category needs an existing parent of the same
             // kind, or the tree and its rollups corrupt.
-            val parent = repo.load().categories[parentId]
+            val ledger = repo.load()
+            val parent = ledger.categories[parentId]
                 ?: throw IllegalArgumentException("unknown parent category $parentId")
             require(parent.kind == kind) {
                 "sub-category kind $kind must match parent kind ${parent.kind}"
             }
+            // F-040 (Owner, 16:46): the tree is at most three levels - folder, parent, sub - and
+            // the third is optional. A category can only be given a child if it is itself a folder
+            // or a parent, so nothing is ever added below a sub.
+            require(categoryDepth(ledger.categories.values, parentId) < MAX_CATEGORY_LEVELS - 1) {
+                "a category cannot be added below a sub-category"
+            }
         }
+        // F-040: a new category lands at the end of its sibling group, so adding one never
+        // reorders the tree the user already arranged.
+        val nextOrder = repo.load().categories.values
+            .filter { it.parentId == parentId }
+            .maxOfOrNull { it.sortOrder }
+            ?.plus(1)
+            ?: 0
         val category = Category(
             id = newId(), name = name.trim(), kind = kind,
             parentId = parentId, countsAsSpending = countsAsSpending,
+            sortOrder = nextOrder,
         )
         repo.saveCategories(listOf(category))
         return category

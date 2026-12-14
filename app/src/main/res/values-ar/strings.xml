@@ -437,4 +437,20 @@
     <string name="all_transactions_truncated">يتم عرض أول %1$d من %2$d. ضيّق عوامل التصفية لرؤية الباقي.</string>
     <string name="all_transactions_empty">لا توجد معاملات بعد</string>
     <string name="all_transactions_unavailable">تعذّر قراءة المعاملات</string>
+    <string name="categories_open">الفئات</string>
+    <string name="categories_title">الفئات</string>
+    <string name="categories_empty">لا توجد فئات بعد.</string>
+    <string name="category_new">فئة جديدة</string>
+    <string name="category_edit_title">تعديل الفئة</string>
+    <string name="category_name">الاسم</string>
+    <string name="category_parent">الفئة الأم</string>
+    <string name="category_parent_none">بدون فئة أم</string>
+    <string name="category_colour">اللون</string>
+    <string name="category_hex">قيمة اللون، مثال #1B5E9E</string>
+    <string name="category_hex_invalid">أدخل اللون كستة أرقام ست عشرية بعد #، أو أفرغ الحقل.</string>
+    <string name="category_cancel">إلغاء</string>
+    <string name="category_move_up">أعلى</string>
+    <string name="category_move_down">أسفل</string>
+    <string name="category_sub_count">%1$d فئة فرعية</string>
+    <string name="category_action_failed">لم يتم حفظ هذا التغيير.</string>
 </resources>

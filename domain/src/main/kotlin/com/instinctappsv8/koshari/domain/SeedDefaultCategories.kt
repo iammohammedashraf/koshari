@@ -23,10 +23,12 @@ import com.instinctappsv8.koshari.ledger.newId
 class SeedDefaultCategories(private val repo: LedgerRepository) {
     operator fun invoke(nameFor: (DefaultCategory) -> String): List<Category> =
         repo.seedCategoriesIfEmpty {
-            DefaultCategory.entries.map { default ->
+            DefaultCategory.entries.mapIndexed { index, default ->
                 val name = nameFor(default).trim()
                 require(name.isNotEmpty()) { "the name for $default must not be blank" }
-                Category(id = newId(), name = name, kind = default.kind)
+                // F-040: the seed order is the order this list already had, so a fresh ledger
+                // opens with the categories where the user expects them.
+                Category(id = newId(), name = name, kind = default.kind, sortOrder = index)
             }
         }
 }

@@ -95,6 +95,8 @@ fun KoshariApp(
     var showBackup by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }
     var showBudgets by remember { mutableStateOf(false) }
+    // F-040: the category tree, reached from settings for the same reason budgets are.
+    var showCategories by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var showReconcile by remember { mutableStateOf(false) }
     var showPeople by remember { mutableStateOf(false) }
@@ -249,6 +251,11 @@ fun KoshariApp(
         return
     }
 
+    if (showCategories) {
+        CategoriesScreen(repo = repo, onClose = { showCategories = false })
+        return
+    }
+
     if (showTrash) {
         TrashScreen(
             repo = repo,
@@ -269,6 +276,7 @@ fun KoshariApp(
             },
             onOpenTrash = { showTrash = true },
             onOpenBudgets = { showBudgets = true },
+            onOpenCategories = { showCategories = true },
         )
         return
     }

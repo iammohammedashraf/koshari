@@ -5,6 +5,7 @@ import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.AddIncome
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.domain.inTreeOrder
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
@@ -115,7 +116,9 @@ object EntryFlow {
             EntryKind.EXPENSE -> CategoryKind.EXPENSE
             EntryKind.INCOME -> CategoryKind.INCOME
         }
-        return ledger.categories.values.filter { it.kind == wanted }.sortedBy { it.name.lowercase() }
+        // F-040: the picker reads the order the user arranged in the category screen, so the tree
+        // they built is the list they choose from.
+        return ledger.categories.values.filter { it.kind == wanted }.inTreeOrder()
     }
 
     /**

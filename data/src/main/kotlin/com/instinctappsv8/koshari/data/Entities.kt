@@ -63,6 +63,23 @@ data class CategoryEntity(
      * different names for the same system category.
      */
     @ColumnInfo(name = "system_key") val systemKey: String? = null,
+    /**
+     * F-040: the category's own colour, as a `#RRGGBB` string from the shipped palette, or null
+     * when the user has not picked one. Null is not "no colour": the screen falls back to the
+     * kind's default tint, so an untouched ledger looks the same as it did before this column.
+     */
+    @ColumnInfo(name = "colour") val colour: String? = null,
+    /**
+     * F-040: the category's icon, named from the shipped icon set, or null for the kind's
+     * default. The name, not a codepoint: the set is ours and the row must survive a redraw.
+     */
+    @ColumnInfo(name = "icon") val icon: String? = null,
+    /**
+     * F-040: the user's order within one level of the tree. Siblings are ordered by
+     * (sort_order, name) so two rows seeded at the same value still read deterministically;
+     * a reorder rewrites the whole sibling group, never a single row.
+     */
+    @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
 ) {
     companion object {
         /** The system key of the canonical opening-balance category (D-028). */
