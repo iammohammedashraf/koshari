@@ -235,6 +235,11 @@ fun CategoriesScreen(
                     dragOffset = 0f
                 },
                 onDrag = { delta -> dragOffset += delta },
+                onDragCancel = {
+                    // A cancelled drag is not a drop: clear the lift and write nothing.
+                    draggingId = null
+                    dragOffset = 0f
+                },
                 onDragEnd = {
                     val height = rowHeights[category.id] ?: 0f
                     val steps = if (height > 0f) (dragOffset / height).roundToInt() else 0
@@ -252,6 +257,7 @@ fun CategoriesScreen(
                         act { ReorderCategories(repo)(category.parentId, reordered) }
                     }
                 },
+                siblingsKey = siblings,
                 onMove = { up ->
                     // A drag is invisible to a screen reader, so the handle carries move up and
                     // move down as custom actions: the same result, not a second control.
@@ -517,7 +523,9 @@ private fun CategoryRow(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onMove: (up: Boolean) -> Unit,
+    siblingsKey: List<String>,
 ) {
     val moveUpLabel = stringResource(R.string.category_move_up)
     val moveDownLabel = stringResource(R.string.category_move_down)
@@ -586,11 +594,14 @@ private fun CategoryRow(
                         CustomAccessibilityAction(moveDownLabel) { onMove(false); true },
                     )
                 }
-                .pointerInput(category.id) {
+                // Keyed on the sibling group as well as the row: an initialized gesture handler
+                // otherwise keeps the list it was created with, and a reorder elsewhere would
+                // leave it writing against a stale order (CodeRabbit 4916914444).
+                .pointerInput(category.id, siblingsKey) {
                     detectDragGestures(
                         onDragStart = { onDragStart() },
                         onDragEnd = { onDragEnd() },
-                        onDragCancel = { onDragEnd() },
+                        onDragCancel = { onDragCancel() },
                         onDrag = { change, amount ->
                             change.consume()
                             onDrag(amount.y)

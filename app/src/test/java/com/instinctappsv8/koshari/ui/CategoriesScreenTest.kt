@@ -132,6 +132,12 @@ class CategoriesScreenTest {
             "the category screen must not draw a figure",
             rule.onAllNodesWithText(shown(egp("100"))).fetchSemanticsNodes().isEmpty(),
         )
+        // And no zero-valued figure either: removing the control but still drawing "0" on every
+        // row would pass the two assertions above (CodeRabbit 4916914472).
+        assertTrue(
+            "the category screen must not draw a zero figure either",
+            rule.onAllNodesWithText(shown(egp("0"))).fetchSemanticsNodes().isEmpty(),
+        )
         rule.onNodeWithContentDescription(ctx.getString(R.string.insights_next_month)).assertDoesNotExist()
     }
 
