@@ -104,6 +104,44 @@ fun Ledger.spendingReport(period: ReportPeriod): SpendingReport {
 }
 
 /**
+ * F-040 (Owner, 16:50): a container's figure is the sum of everything under it, at any depth.
+ *
+ * This is a display figure, and it is deliberately not folded into [spendingReport]: that report's
+ * slices add up to its total, and adding rolled-up parents to it would count every posting under a
+ * container twice. Here each posting is counted exactly once per category it is reported under: a
+ * leg adds its amount to the category it posted to and to each of that category's ancestors, so a
+ * container's figure is the whole subtree and no leg is ever added to the same category twice.
+ */
+fun Ledger.categoryTotalsWithRollup(period: ReportPeriod): Map<String, Money> {
+    val totals = LinkedHashMap<String, Money>()
+    for (event in events) {
+        if (event.effectiveDate !in period) continue
+        for (leg in event.legs) {
+            val posted = leg.categoryId?.let { categories[it] } ?: continue
+            val counted = mutableSetOf<String>()
+            var current: Category? = posted
+            // A cycle in the parent chain would otherwise add the same leg twice to one category.
+            while (current != null && counted.add(current.id)) {
+                totals[current.id] = (totals[current.id] ?: zeroEgp()) + leg.amount
+                current = current.parentId?.let { categories[it] }
+            }
+        }
+    }
+    return totals
+}
+
+/**
+ * F-040: the categories that are containers, meaning they have at least one child.
+ *
+ * The rule is on having children rather than on depth (Owner, 16:50): a category with children is a
+ * container and cannot accept an entry, and a category with no children can. A top-level category
+ * with nothing under it is therefore an ordinary category the user can post to, which is what keeps
+ * an existing ledger usable the moment this ships.
+ */
+fun Collection<Category>.containerIds(): Set<String> =
+    mapNotNull { it.parentId }.toSet()
+
+/**
  * One entry per month from [first] to [last], both included, with empty months
  * present rather than skipped: a trend line with holes in it misstates the
  * months in which nothing was recorded.
