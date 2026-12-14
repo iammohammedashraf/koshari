@@ -247,6 +247,7 @@ class SummaryScreenTest {
     }
 
     @Test
+    @Config(sdk = [29], qualifiers = "en")
     fun `a transaction date follows the digit setting`() {
         val store = store()
         rule.setContent {
@@ -269,12 +270,13 @@ class SummaryScreenTest {
         rule.waitUntil(timeoutMillis = 20_000) {
             rule.onAllNodesWithText("Coffee").fetchSemanticsNodes().isNotEmpty()
         }
-        // The stored ISO form would read 2026-12-05; the setting asks for Arabic-Indic digits.
-        rule.onAllNodesWithText("2026-12-05").fetchSemanticsNodes().let {
-            assertEquals("the date is not the stored ISO form", 0, it.size)
-        }
-        rule.onAllNodesWithText("\u0662\u0660\u0662\u0666", substring = true).fetchSemanticsNodes().let {
-            assertTrue("the date carries Arabic-Indic digits", it.isNotEmpty())
-        }
+        // The row's own date, not a digit anywhere on the screen: the month header already carries
+        // shaped digits, so a screen-wide search would pass even if the row ignored the setting.
+        rule.onNodeWithText("Dec \u0665, \u0662\u0660\u0662\u0666").performScrollTo().assertIsDisplayed()
+        assertEquals(
+            "the row does not fall back to Western digits",
+            0,
+            rule.onAllNodesWithText("Dec 5, 2026").fetchSemanticsNodes().size,
+        )
     }
 }
