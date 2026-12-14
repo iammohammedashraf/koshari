@@ -153,25 +153,31 @@ class DebtEntryFlowTest {
         }
     }
 
+    /**
+     * 294 gap 3: the fixture used to seed only Cash, which is also the account the screen loads by
+     * default, so the assertion held whether or not the choice was restored. A second account sorts
+     * after Cash, so choosing it can only survive the recreation if the choice was actually kept.
+     */
     @Test
     fun theChosenAccountSurvivesAnActivityRecreation() {
         val s = seeded()
         AddAccount(s)("Cash", AccountKind.CASH, egp("0"), "", day, t)
+        AddAccount(s)("Vodafone Cash", AccountKind.WALLET, egp("0"), "", day, t)
         val restorer = StateRestorationTester(rule)
         restorer.setContent { MaterialTheme { Surface { DebtEntryScreen(repo = s, onSaved = {}, onCancel = {}) } } }
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("Vodafone Cash").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Cash").performClick()
+        rule.onNodeWithText("Vodafone Cash").performClick()
 
         restorer.emulateSavedInstanceStateRestore()
 
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodesWithText("Cash").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("Vodafone Cash").fetchSemanticsNodes().isNotEmpty()
         }
-        // The load defaults the account to the first selectable one; the choice made before the
-        // recreation has to win over that default, or a rotation moves the entry onto another account.
-        rule.onNodeWithText("Cash").assertIsSelected()
+        // The load defaults the account to the first selectable one, which is Cash; the choice made
+        // before the recreation has to win over that default, or a rotation moves the entry.
+        rule.onNodeWithText("Vodafone Cash").assertIsSelected()
     }
 
     @Test
