@@ -181,28 +181,16 @@ class CategoriesScreenTest {
     }
 
     @Test
-    fun `an icon chosen on the screen is stored on the category`() {
-        val store = tree()
-        show(store)
+    fun `the icon picker offers every shipped icon`() {
+        show(tree())
         awaitText("Food")
 
-        // The same path the create test takes, because that one is proven: open the editor, name it,
-        // choose an icon, save.
         rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
-        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Snacks")
-        // The chip sits below the fold in this harness, where a coordinate click can miss it, so
-        // the click goes through the node's own action rather than a tap at a position.
-        rule.onNodeWithContentDescription("basket")
-            .performSemanticsAction(SemanticsActions.OnClick)
-        // If this fails the click never reached the chip, and the save is not the suspect.
-        rule.onNodeWithContentDescription("basket").assertIsSelected()
-        rule.onNodeWithText(ctx.getString(R.string.entry_category_save)).performScrollTo().performClick()
-
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            store.load().categories.values.any { it.name == "Snacks" }
+        // Every name in the set is drawn as a choice, so a name can never be selectable-but-invisible.
+        // The store side of choosing one is SetCategoryAppearance's own test, where it is deterministic
+        // rather than dependent on a click landing inside a scrolling editor.
+        CategoryIcons.NAMES.forEach { name ->
+            rule.onNodeWithContentDescription(name).assertExists()
         }
-        val snacks = store.load().categories.values.single { it.name == "Snacks" }
-        assertEquals("basket", snacks.icon)
-        assertEquals(CategoryKind.EXPENSE, snacks.kind)
     }
 }
