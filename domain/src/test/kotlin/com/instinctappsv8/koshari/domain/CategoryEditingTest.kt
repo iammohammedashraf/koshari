@@ -262,16 +262,31 @@ class CategoryEditingTest {
     }
 
     @Test
-    fun `a fourth level is refused, so nothing can be added below a sub`() {
+    fun `a sixth level is refused, so nothing can be added below the fifth`() {
         val repo = repo(
             category("folder"),
             category("parent", parentId = "folder"),
             category("sub", parentId = "parent"),
+            category("subsub", parentId = "sub"),
+            category("subsubsub", parentId = "subsub"),
         )
         assertFailsWith<IllegalArgumentException> {
-            AddCategory(repo)("too deep", CategoryKind.EXPENSE, parentId = "sub")
+            AddCategory(repo)("too deep", CategoryKind.EXPENSE, parentId = "subsubsub")
         }
-        assertEquals(3, repo.categories.size)
+        assertEquals(5, repo.categories.size)
+    }
+
+    @Test
+    fun `five levels are allowed, and each one is a level deeper than its parent`() {
+        val repo = repo(
+            category("folder"),
+            category("parent", parentId = "folder"),
+            category("sub", parentId = "parent"),
+            category("subsub", parentId = "sub"),
+            category("subsubsub", parentId = "subsub"),
+        )
+        assertEquals(listOf(0, 1, 2, 3, 4), listOf("folder", "parent", "sub", "subsub", "subsubsub")
+            .map { categoryDepth(repo.categories.values, it) })
     }
 
     @Test
@@ -297,14 +312,16 @@ class CategoryEditingTest {
     }
 
     @Test
-    fun `a move that would make a fourth level is refused and nothing changes`() {
+    fun `a move that would make a sixth level is refused and nothing changes`() {
         val repo = repo(
             category("folder"),
             category("parent", parentId = "folder"),
             category("sub", parentId = "parent"),
+            category("subsub", parentId = "sub"),
+            category("subsubsub", parentId = "subsub"),
             category("loose"),
         )
-        assertFailsWith<IllegalArgumentException> { MoveCategory(repo)("loose", "sub") }
+        assertFailsWith<IllegalArgumentException> { MoveCategory(repo)("loose", "subsubsub") }
         assertNull(repo.categories.getValue("loose").parentId)
     }
 
@@ -330,15 +347,19 @@ class CategoryEditingTest {
     }
 
     @Test
-    fun `a category with children cannot be moved under a sub, because its own subtree would not fit`() {
+    fun `a category whose subtree would not fit is refused rather than clamped`() {
         val repo = repo(
             category("folder"),
             category("parent", parentId = "folder"),
             category("sub", parentId = "parent"),
+            category("subsub", parentId = "sub"),
+            category("subsubsub", parentId = "subsub"),
             category("holder"),
             category("holderChild", parentId = "holder"),
+            category("holderGrandchild", parentId = "holderChild"),
         )
-        // holder sits at level 0 and holderChild at level 1; under sub they would be 2 and 3.
-        assertFailsWith<IllegalArgumentException> { MoveCategory(repo)("holder", "sub") }
+        // Under subsubsub, holder would sit at level 5 and its grandchild at level 7.
+        assertFailsWith<IllegalArgumentException> { MoveCategory(repo)("holder", "subsubsub") }
+        assertNull(repo.categories.getValue("holder").parentId)
     }
 }

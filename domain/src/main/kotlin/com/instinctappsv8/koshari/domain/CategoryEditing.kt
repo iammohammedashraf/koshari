@@ -177,13 +177,14 @@ fun Collection<Category>.childrenOf(parentId: String?): List<Category> =
 const val MAX_TREE_DEPTH = 16
 
 /**
- * F-040 (Owner, 16:46): the tree has three levels and no more - a folder, a parent under it, and a
- * sub under that. The third is optional; a fourth is not allowed, which is what stops a folder
- * being placed under a folder as much as it stops a sub being given children.
+ * F-040 (Owner, 16:48): the tree has five levels and no more - a folder, a parent under it, then
+ * sub-categories as deep as the user wants them up to that ceiling. Everything below the parent is
+ * optional and exists only if the user creates it; a sixth level is refused, which is what also
+ * stops a folder being placed under a folder.
  */
-const val MAX_CATEGORY_LEVELS = 3
+const val MAX_CATEGORY_LEVELS = 5
 
-/** How deep [id] sits: 0 for a folder at the top level, 1 for a parent, 2 for a sub. */
+/** How deep [id] sits: 0 for a folder at the top level, 1 for a parent, 2 and down for subs. */
 fun categoryDepth(categories: Collection<Category>, id: String): Int {
     val byId = categories.associateBy { it.id }
     var depth = 0
@@ -261,7 +262,7 @@ class MoveCategory(private val repo: LedgerRepository) {
                 "a category cannot move under a category of another kind"
             }
             require(categoryDepth(categories.values, newParentId) < MAX_CATEGORY_LEVELS - 1) {
-                "a category cannot be moved under a sub-category"
+                "that move would put a category at a sixth level"
             }
             // Walking up from the new parent must never reach the category being moved, or the
             // tree would close into a cycle and disappear from every read.
@@ -279,7 +280,7 @@ class MoveCategory(private val repo: LedgerRepository) {
         val subtreeHeight = subtreeHeight(categories.values, categoryId)
         val newDepth = newParentId?.let { categoryDepth(categories.values, it) + 1 } ?: 0
         require(newDepth + subtreeHeight < MAX_CATEGORY_LEVELS) {
-            "that move would put a category at a fourth level"
+            "that move would put a category below the fifth level"
         }
 
         val nextOrder = categories.values

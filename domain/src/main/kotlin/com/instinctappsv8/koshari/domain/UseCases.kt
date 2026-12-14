@@ -314,11 +314,10 @@ class AddCategory(private val repo: LedgerRepository) {
             require(parent.kind == kind) {
                 "sub-category kind $kind must match parent kind ${parent.kind}"
             }
-            // F-040 (Owner, 16:46): the tree is at most three levels - folder, parent, sub - and
-            // the third is optional. A category can only be given a child if it is itself a folder
-            // or a parent, so nothing is ever added below a sub.
+            // F-040 (Owner, 16:48): the tree is at most five levels - folder, parent, then subs -
+            // and everything below the parent is optional. A sixth level is refused.
             require(categoryDepth(ledger.categories.values, parentId) < MAX_CATEGORY_LEVELS - 1) {
-                "a category cannot be added below a sub-category"
+                "that would put a category at a sixth level"
             }
         }
         // F-040: a new category lands at the end of its sibling group, so adding one never
