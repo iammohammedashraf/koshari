@@ -193,4 +193,18 @@ class CategoriesScreenTest {
             rule.onNodeWithContentDescription(name).assertExists()
         }
     }
+
+    @Test
+    fun `a parent that is not a root is offered as a destination`() {
+        show(tree())
+        awaitText("Food")
+
+        rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
+        // "Eating out" sits under Food: a sub under it is a valid fifth-level-bounded destination,
+        // so it must be offered rather than only the roots. Two nodes carry the name now - the tree
+        // row and the parent chip - which is exactly what the fix adds.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().size == 2
+        }
+    }
 }

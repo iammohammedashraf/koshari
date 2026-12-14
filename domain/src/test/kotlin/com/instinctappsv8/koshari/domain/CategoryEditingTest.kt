@@ -362,4 +362,20 @@ class CategoryEditingTest {
         assertFailsWith<IllegalArgumentException> { MoveCategory(repo)("holder", "subsubsub") }
         assertNull(repo.categories.getValue("holder").parentId)
     }
+
+    @Test
+    fun `a reorder of the expense roots works with income roots in the same top level`() {
+        // The top level mixes kinds, and the screen reorders the kind it is showing.
+        val repo = repo(
+            category("food", kind = CategoryKind.EXPENSE, sortOrder = 0),
+            category("travel", kind = CategoryKind.EXPENSE, sortOrder = 1),
+            category("salary", kind = CategoryKind.INCOME, sortOrder = 0),
+        )
+        val reordered = ReorderCategories(repo)(null, listOf("travel", "food"))
+        assertEquals(listOf("travel", "food"), reordered.map { it.id })
+        assertEquals(0, repo.categories.getValue("travel").sortOrder)
+        assertEquals(1, repo.categories.getValue("food").sortOrder)
+        // The income root is not part of that group and keeps its own order.
+        assertEquals(0, repo.categories.getValue("salary").sortOrder)
+    }
 }

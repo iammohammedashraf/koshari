@@ -60,6 +60,7 @@ import com.instinctappsv8.koshari.domain.SetCategoryAppearance
 import com.instinctappsv8.koshari.domain.categoryDepth
 import com.instinctappsv8.koshari.domain.childrenOf
 import com.instinctappsv8.koshari.domain.effectiveColour
+import com.instinctappsv8.koshari.domain.inTreeOrder
 import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -111,6 +112,10 @@ fun CategoriesScreen(
     // name - rather than a second period pattern in the same app.
     var month by remember { mutableStateOf(YearMonth.from(today())) }
     var totals by remember { mutableStateOf<Map<String, Money>>(emptyMap()) }
+    // The month those totals belong to. A figure is only drawn when it belongs to the month on
+    // screen, so a failed read for January can never leave December's amounts under a January
+    // heading (CodeRabbit 4915993836).
+    var totalsMonth by remember { mutableStateOf<YearMonth?>(null) }
     var kind by remember { mutableStateOf(CategoryKind.EXPENSE) }
     var editing by remember { mutableStateOf<EditorTarget?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -127,13 +132,15 @@ fun CategoriesScreen(
     var draftIcon by remember { mutableStateOf<String?>(null) }
 
     suspend fun readCategories() {
+        val reading = month
         val read = withContext(Dispatchers.IO) {
             val ledger = repo.load()
             ledger.categories.values.toList() to
-                ledger.categoryTotalsWithRollup(ReportPeriod.ofMonth(month))
+                ledger.categoryTotalsWithRollup(ReportPeriod.ofMonth(reading))
         }
         categories = read.first
         totals = read.second
+        totalsMonth = reading
     }
 
     // The figure belongs to the month on screen, so a change of month is a fresh read rather than
@@ -266,7 +273,13 @@ fun CategoriesScreen(
                 // A container's figure is everything under it, a leaf's is its own postings; both
                 // come from the same roll-up, and a month with nothing in it reads as zero rather
                 // than as a blank that looks like a failed read.
-                figure = totals[category.id] ?: Money.zero(Currency.EGP),
+                // Null until the month on screen has been read, so no figure is ever shown under
+                // a heading it does not belong to.
+                figure = if (totalsMonth == month) {
+                    totals[category.id] ?: Money.zero(Currency.EGP)
+                } else {
+                    null
+                },
                 subCount = categories.count { it.parentId == category.id },
                 canMoveUp = shown.childrenOf(category.parentId).firstOrNull()?.id != category.id,
                 canMoveDown = shown.childrenOf(category.parentId).lastOrNull()?.id != category.id,
@@ -318,7 +331,10 @@ fun CategoriesScreen(
                 .filter { candidate ->
                     id == null || (candidate.id != id && !isDescendantOf(categories, candidate.id, id))
                 }
-                .childrenOf(null)
+                // Every eligible category, not only the roots: a sub under a parent is a valid
+                // destination and the depth filter above is what keeps it inside the five levels
+                // (CodeRabbit 4915993861).
+                .inTreeOrder()
             Text(
                 text = stringResource(R.string.category_parent),
                 style = MaterialTheme.typography.labelLarge,
@@ -523,7 +539,7 @@ private fun CategoryRow(
     depth: Int,
     colour: String,
     icon: String?,
-    figure: Money,
+    figure: Money?,
     subCount: Int,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -568,10 +584,12 @@ private fun CategoryRow(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (category.parentId == null) FontWeight.SemiBold else FontWeight.Normal,
             )
-            Text(
-                text = moneyText(figure),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            figure?.let {
+                Text(
+                    text = moneyText(it),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (subCount > 0) {
                 Text(
                     text = pluralStringResource(R.plurals.category_sub_count, subCount, subCount),

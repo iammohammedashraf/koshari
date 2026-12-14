@@ -151,7 +151,12 @@ class ReorderCategories(private val repo: LedgerRepository) {
             "a reorder must not name the same category twice"
         }
         val categories = repo.load().categories
-        val siblings = categories.values.filter { it.parentId == parentId }
+        // F-040: a sibling group is one parent and one kind. The top level mixes expense and income
+        // roots, and the screen reorders the kind it is showing, so the group has to be read the
+        // same way or a reorder of the expense roots is refused for leaving the income ones out.
+        val kind = categories[orderedIds.first()]?.kind
+            ?: throw IllegalArgumentException("unknown category ${orderedIds.first()}")
+        val siblings = categories.values.filter { it.parentId == parentId && it.kind == kind }
         require(siblings.map { it.id }.toSet() == orderedIds.toSet()) {
             "a reorder must name exactly the categories under parent $parentId"
         }
