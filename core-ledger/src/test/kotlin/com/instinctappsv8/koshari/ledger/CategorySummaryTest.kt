@@ -112,7 +112,7 @@ class CategorySummaryTest {
         assertEquals(1, postings["sub"]!!.size)
         assertEquals(1, postings["leaf"]!!.size)
         // Filed once per category on the way up: no event appears twice under the same card.
-        assertEquals(postings["folder"]!!.distinctBy { it.id }.size, postings["folder"]!!.size)
+        assertEquals(postings["folder"]!!.distinctBy { it.event.id }.size, postings["folder"]!!.size)
         // And the count on the card is the number of rows the card opens to.
         val summary = l.categorySummary(december)
         for (node in summary.nodes) {
@@ -130,5 +130,45 @@ class CategorySummaryTest {
         l.postExpense(cash.id, sub.id, egp("30.00"), LocalDate.of(2026, 12, 2), t())
         l.postExpense(cash.id, sub.id, egp("45.00"), LocalDate.of(2026, 11, 29), t())
         assertEquals(1, l.summaryPostings(december)["folder"]!!.size)
+    }
+
+    @Test
+    fun `a split across two subs is one row under their parent and one under each sub`() {
+        val l = ledger()
+        // One event, one transaction: 30 to Cafe and 20 to Groceries, out of the same account.
+        l.post(
+            LedgerEvent(
+                id = "split-1",
+                effectiveDate = LocalDate.of(2026, 12, 2),
+                createdAt = t(),
+                kind = EventKind.EXPENSE,
+                groupId = "g-split-1",
+                legs = listOf(
+                    LedgerLeg(id = "l1", accountId = cash.id, amount = egp("-50.00")),
+                    LedgerLeg(id = "l2", categoryId = sub.id, amount = egp("30.00")),
+                    LedgerLeg(id = "l3", categoryId = parent.id, amount = egp("20.00")),
+                ),
+            ),
+        )
+
+        val postings = l.summaryPostings(december)
+        // Under the parent the whole event is one row of 50, not two rows of 30 and 20.
+        assertEquals(1, postings["folder"]!!.size)
+        assertEquals(egp("50.00"), postings["folder"]!!.first().amount)
+        // Under a sub, its own part; under the container, the whole of the event's part there.
+        assertEquals(egp("30.00"), postings["sub"]!!.single().amount)
+        assertEquals(egp("50.00"), postings["parent"]!!.single().amount)
+
+        // And the count a card shows is the number of rows it opens to, split or not.
+        val summary = l.categorySummary(december)
+        assertEquals(1, summary.node("folder")!!.postingCount)
+        assertEquals(egp("50.00"), summary.node("folder")!!.amount)
+        for (node in summary.nodes) {
+            assertEquals(
+                node.postingCount,
+                postings[node.categoryId]?.size ?: 0,
+                "the card for ${node.categoryId} opens to the rows it counted",
+            )
+        }
     }
 }

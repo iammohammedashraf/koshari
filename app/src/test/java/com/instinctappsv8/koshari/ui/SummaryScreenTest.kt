@@ -183,4 +183,39 @@ class SummaryScreenTest {
             rule.onAllNodesWithText("9,000", substring = true).fetchSemanticsNodes().isEmpty(),
         )
     }
+
+    @Test
+    fun `a top-level leaf opens to its own postings`() {
+        open()
+        // Transport is a root with no subs: its card still has one posting to show, and it must be
+        // able to show it rather than carrying a count with nothing behind it.
+        assertEquals("Collapsed", stateOf("Transport"))
+        rule.onNodeWithContentDescription("Transport").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Metro").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Metro").performScrollTo().assertIsDisplayed()
+        assertEquals("Expanded", stateOf("Transport"))
+    }
+
+    @Test
+    fun `a read that fails says so instead of drawing a figure`() {
+        // A database that is closed under the screen: load() throws, which is the failure branch.
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        db.close()
+        rule.setContent {
+            Surface { SummaryScreen(repo = store, onClose = {}, today = { today }) }
+        }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("That month could not be read.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("That month could not be read.").assertIsDisplayed()
+        // No figure is invented when the read failed.
+        rule.onAllNodesWithText("EGP", substring = true).fetchSemanticsNodes().let {
+            assertEquals(0, it.size)
+        }
+    }
 }

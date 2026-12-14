@@ -47,6 +47,7 @@ import com.instinctappsv8.koshari.domain.defaultColour
 import com.instinctappsv8.koshari.domain.effectiveColour
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategorySummary
+import com.instinctappsv8.koshari.ledger.CategoryPosting
 import com.instinctappsv8.koshari.ledger.CategorySummaryNode
 import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.ledger.ReportPeriod
@@ -86,7 +87,7 @@ fun SummaryScreen(
     var month by remember { mutableStateOf(YearMonth.from(today())) }
     var summary by remember { mutableStateOf<CategorySummary?>(null) }
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
-    var transactions by remember { mutableStateOf<Map<String, List<LedgerEvent>>>(emptyMap()) }
+    var transactions by remember { mutableStateOf<Map<String, List<CategoryPosting>>>(emptyMap()) }
     var expanded by remember { mutableStateOf<String?>(null) }
     var openSub by remember { mutableStateOf<String?>(null) }
     var loadedMonth by remember { mutableStateOf<YearMonth?>(null) }
@@ -190,14 +191,29 @@ fun SummaryScreen(
                     colour = colourOf(categories.effectiveColourOrKind(root.categoryId)),
                     name = categories.nameOf(root.categoryId),
                     expanded = expanded == root.categoryId,
-                    hasChildren = current.nodes.any { it.parentId == root.categoryId },
+                    hasChildren = current.nodes.any { it.parentId == root.categoryId } ||
+                        transactions[root.categoryId].orEmpty().isNotEmpty(),
                     onToggle = {
                         expanded = if (expanded == root.categoryId) null else root.categoryId
                         openSub = null
                     },
                 )
                 if (expanded == root.categoryId) {
-                    current.nodes.filter { it.parentId == root.categoryId }.forEach { child ->
+                    val subs = current.nodes.filter { it.parentId == root.categoryId }
+                    if (subs.isEmpty()) {
+                        // A top-level leaf opens to its own postings rather than doing nothing.
+                        val rows = transactions[root.categoryId].orEmpty()
+                        if (rows.isEmpty()) {
+                            Text(
+                                stringResource(R.string.summary_no_transactions),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(start = 48.dp),
+                            )
+                        } else {
+                            rows.forEach { posting -> TransactionRow(posting, locale, arabicDigits, start = 48.dp) }
+                        }
+                    }
+                    subs.forEach { child ->
                         SubCard(
                             node = child,
                             colour = colourOf(categories.effectiveColourOrKind(child.categoryId)),
@@ -218,8 +234,8 @@ fun SummaryScreen(
                                     modifier = Modifier.padding(start = 48.dp),
                                 )
                             } else {
-                                rows.forEach { event ->
-                                    TransactionRow(event, start = 48.dp)
+                                rows.forEach { posting ->
+                                    TransactionRow(posting, locale, arabicDigits, start = 48.dp)
                                 }
                             }
                         }
@@ -233,7 +249,9 @@ fun SummaryScreen(
 /** The period as one ring: a root's slice is its share, and the whole is the period's spending. */
 @Composable
 private fun Donut(roots: List<CategorySummaryNode>, colours: List<Category>, centre: String) {
-    val total = roots.sumOf { it.amount.minor }
+    // A deletion in the month can leave a category negative. Arcs are drawn against the positive
+    // roots only: a negative slice would otherwise push the others past a full circle.
+    val total = roots.sumOf { if (it.amount.minor > 0L) it.amount.minor else 0L }
     val size = 200.dp
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(size)) {
@@ -369,17 +387,24 @@ private fun SubCard(
 }
 
 @Composable
-private fun TransactionRow(event: LedgerEvent, start: androidx.compose.ui.unit.Dp) {
-    val amount = event.legs.firstNotNullOfOrNull { leg ->
-        if (leg.categoryId != null) leg.amount else null
-    } ?: Money.zero(Currency.EGP)
+private fun TransactionRow(
+    posting: CategoryPosting,
+    locale: java.util.Locale,
+    arabicDigits: Boolean,
+    start: androidx.compose.ui.unit.Dp,
+) {
+    val event = posting.event
+    // The amount is the part of this event that belongs to the card it was opened under, not the
+    // first category leg on the event: a split expense would otherwise show one category's share
+    // under another.
+    val amount = posting.amount
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = start, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(event.effectiveDate.toString(), style = MaterialTheme.typography.bodySmall)
+        Text(EntryFlow.dateLabel(event.effectiveDate, locale, arabicDigits), style = MaterialTheme.typography.bodySmall)
         Text(
             event.note ?: stringResource(R.string.summary_no_note),
             modifier = Modifier.weight(1f),

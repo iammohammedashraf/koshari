@@ -51,7 +51,9 @@ private fun zeroEgp(): Money = Money.zero(Currency.EGP)
 fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
     val amounts = mutableMapOf<String, Money>()
     val own = mutableMapOf<String, Money>()
-    val counts = mutableMapOf<String, Int>()
+    // A split event counts once per category, not once per leg: a card that says "2 transactions"
+    // must open to two rows, and a split across two subs of one parent is one transaction there.
+    val counted = mutableMapOf<String, MutableSet<String>>()
 
     for (event in events) {
         if (event.effectiveDate !in period) continue
@@ -64,7 +66,7 @@ fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
             var current: Category? = posted
             while (current != null && seen.add(current.id)) {
                 amounts[current.id] = (amounts[current.id] ?: zeroEgp()) + leg.amount
-                counts[current.id] = (counts[current.id] ?: 0) + 1
+                counted.getOrPut(current.id) { mutableSetOf() }.add(event.id)
                 current = current.parentId?.let { categories[it] }
             }
         }
@@ -82,7 +84,7 @@ fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
                 kind = category.kind,
                 amount = amount,
                 ownAmount = own[category.id] ?: zeroEgp(),
-                postingCount = counts[category.id] ?: 0,
+                postingCount = counted[category.id]?.size ?: 0,
                 share = if (total.isZero()) 0.0 else amount.minor.toDouble() / total.minor.toDouble(),
             )
         }
@@ -98,19 +100,27 @@ fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
  * once in each, which is the same walk [categorySummary] counts: a container that opens to its
  * postings shows the whole subtree and not a second, different set of rows from the figure above it.
  */
-fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<LedgerEvent>> {
-    val byCategory = mutableMapOf<String, MutableList<LedgerEvent>>()
+fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<CategoryPosting>> {
+    val byCategory = mutableMapOf<String, MutableList<CategoryPosting>>()
     for (event in events) {
         if (event.effectiveDate !in period) continue
-        val filed = mutableSetOf<String>()
+        // One row per event and category, carrying the part of the event that belongs to that
+        // category's subtree: a split across two subs is one row under their parent for the whole
+        // amount, and one row under each sub for its own part.
+        val rowIndex = mutableMapOf<String, Int>()
         for (leg in event.legs) {
             val posted = leg.categoryId?.let { categories[it] } ?: continue
             if (posted.kind != CategoryKind.EXPENSE || !posted.countsAsSpending) continue
             val seen = mutableSetOf<String>()
             var current: Category? = posted
             while (current != null && seen.add(current.id)) {
-                if (filed.add(current.id)) {
-                    byCategory.getOrPut(current.id) { mutableListOf() } += event
+                val rows = byCategory.getOrPut(current.id) { mutableListOf() }
+                val at = rowIndex[current.id]
+                if (at == null) {
+                    rowIndex[current.id] = rows.size
+                    rows += CategoryPosting(event, leg.amount)
+                } else {
+                    rows[at] = CategoryPosting(event, rows[at].amount + leg.amount)
                 }
                 current = current.parentId?.let { categories[it] }
             }
@@ -118,3 +128,6 @@ fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<LedgerEvent>>
     }
     return byCategory
 }
+
+/** One posting as a card opens to it: the event, and the part of it that belongs to that card. */
+data class CategoryPosting(val event: LedgerEvent, val amount: Money)
