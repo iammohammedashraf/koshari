@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -534,12 +535,13 @@ private fun CategoryRow(
             .fillMaxWidth()
             .clickable(onClick = onOpen)
             .padding(start = (depth * 16).dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val needsOutline = CategoryColours.needsOutlineOnLightSurface(colour)
         Box(
             modifier = Modifier
+                .padding(top = 4.dp)
                 .size(18.dp)
                 .background(colourOf(colour), CircleShape)
                 .then(
@@ -557,7 +559,7 @@ private fun CategoryRow(
                 painter = painterResource(categoryIconRes(name)),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.padding(top = 5.dp).size(18.dp),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -572,7 +574,7 @@ private fun CategoryRow(
             )
             if (subCount > 0) {
                 Text(
-                    text = stringResource(R.string.category_sub_count, subCount),
+                    text = pluralStringResource(R.plurals.category_sub_count, subCount, subCount),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

@@ -451,7 +451,10 @@
     <string name="category_cancel">إلغاء</string>
     <string name="category_move_up">أعلى</string>
     <string name="category_move_down">أسفل</string>
-    <string name="category_sub_count">%1$d فئة فرعية</string>
+    <plurals name="category_sub_count">
+        <item quantity="one">فئة فرعية واحدة</item>
+        <item quantity="other">%1$d فئات فرعية</item>
+    </plurals>
     <string name="category_action_failed">لم يتم حفظ هذا التغيير.</string>
     <string name="entry_error_category_is_container">هذه الفئة تحتوي على فئات فرعية، فتُسجَّل الحركة في إحداها.</string>
     <string name="category_icon">الأيقونة</string>

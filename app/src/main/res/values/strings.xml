@@ -451,7 +451,10 @@
     <string name="category_cancel">Cancel</string>
     <string name="category_move_up">Up</string>
     <string name="category_move_down">Down</string>
-    <string name="category_sub_count">%1$d sub-categories</string>
+    <plurals name="category_sub_count">
+        <item quantity="one">%1$d sub-category</item>
+        <item quantity="other">%1$d sub-categories</item>
+    </plurals>
     <string name="category_action_failed">That change was not saved.</string>
     <string name="entry_error_category_is_container">This category holds sub-categories, so the entry goes in one of those instead.</string>
     <string name="category_icon">Icon</string>
