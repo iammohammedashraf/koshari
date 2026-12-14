@@ -5,6 +5,8 @@ import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.AddIncome
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.domain.inTreeOrder
+import com.instinctappsv8.koshari.ledger.containerIds
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
@@ -30,6 +32,9 @@ enum class EntryError {
     ACCOUNT_ARCHIVED,
     CATEGORY_MISSING,
     CATEGORY_WRONG_KIND,
+
+    /** F-040: a category with children is a container, and a container holds no entries. */
+    CATEGORY_IS_CONTAINER,
     NOTE_TOO_LONG,
 }
 
@@ -115,7 +120,13 @@ object EntryFlow {
             EntryKind.EXPENSE -> CategoryKind.EXPENSE
             EntryKind.INCOME -> CategoryKind.INCOME
         }
-        return ledger.categories.values.filter { it.kind == wanted }.sortedBy { it.name.lowercase() }
+        // F-040: the picker reads the order the user arranged in the category screen, so the tree
+        // they built is the list they choose from.
+        // F-040: a container holds no entries, so it is not offered as one either.
+        val containers = ledger.categories.values.containerIds()
+        return ledger.categories.values
+            .filter { it.kind == wanted && it.id !in containers }
+            .inTreeOrder()
     }
 
     /**
@@ -147,6 +158,11 @@ object EntryFlow {
                 EntryKind.INCOME -> CategoryKind.INCOME
             }
             if (category.kind != wanted) errors += EntryError.CATEGORY_WRONG_KIND
+            // F-040 (Owner, 16:50): a category with children is a container and accepts no entry,
+            // whatever depth it sits at; a category with no children accepts one.
+            if (category.id in ledger.categories.values.containerIds()) {
+                errors += EntryError.CATEGORY_IS_CONTAINER
+            }
         }
 
         if (form.note.trim().length > NOTE_MAX_LENGTH) errors += EntryError.NOTE_TOO_LONG

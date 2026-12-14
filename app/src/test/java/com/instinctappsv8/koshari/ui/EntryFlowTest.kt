@@ -10,6 +10,7 @@ import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.ReportPeriod
+import com.instinctappsv8.koshari.ledger.categoryTotalsWithRollup
 import com.instinctappsv8.koshari.ledger.spendingReport
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
@@ -347,5 +348,31 @@ class EntryFlowTest {
         assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, amount = "45.01")).isEmpty())
         assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, kind = EntryKind.INCOME, amount = "45.00")).isEmpty())
         assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, accountId = "missing", amount = "45.00")).isEmpty())
+    }
+
+    @Test fun `a category with children is a container and refuses an entry, a leaf accepts one`() {
+        val fx = fixture()
+        // F-040 (Owner, 16:50): the rule is on having children, not on depth.
+        fx.store.saveCategories(listOf(Category("cafe", "Cafe", CategoryKind.EXPENSE, parentId = "f")))
+
+        val intoContainer = EntryFlow.validate(form(fx, categoryId = "f"), fx.store.load())
+        assertTrue(
+            "a container must refuse the entry",
+            intoContainer.contains(EntryError.CATEGORY_IS_CONTAINER),
+        )
+        // The container is not offered as a choice either, so the refusal is not the only guard.
+        val offered = EntryFlow.selectableCategories(fx.store.load(), EntryKind.EXPENSE).map { it.id }
+        assertTrue("a container must not be offered", "f" !in offered)
+        assertTrue("its leaf child is offered", "cafe" in offered)
+
+        val intoLeaf = EntryFlow.validate(form(fx, categoryId = "cafe"), fx.store.load())
+        assertTrue("a leaf accepts the entry", intoLeaf.isEmpty())
+
+        // And it posts: the rule is a gate on the form, not a hole in the ledger.
+        val outcome = EntryFlow.submit(fx.store, form(fx, categoryId = "cafe", amount = "30.00"), at)
+        assertTrue(outcome is EntryOutcome.Posted)
+        val totals = fx.store.load().categoryTotalsWithRollup(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12)))
+        assertEquals("the folder's figure is what sits under it", egp("30.00"), totals["f"])
+        assertEquals(egp("30.00"), totals["cafe"])
     }
 }

@@ -370,5 +370,7 @@ fun entryErrorText(error: EntryError): Int = when (error) {
     EntryError.ACCOUNT_ARCHIVED -> R.string.entry_error_account_archived
     EntryError.CATEGORY_MISSING -> R.string.entry_error_category_missing
     EntryError.CATEGORY_WRONG_KIND -> R.string.entry_error_category_wrong_kind
+    // F-040: a category with children is a container and holds no entries.
+    EntryError.CATEGORY_IS_CONTAINER -> R.string.entry_error_category_is_container
     EntryError.NOTE_TOO_LONG -> R.string.entry_error_note_too_long
 }

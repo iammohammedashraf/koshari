@@ -35,6 +35,7 @@ import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.BudgetMonthStatus
 import com.instinctappsv8.koshari.domain.ListBudgetStatuses
+import com.instinctappsv8.koshari.domain.inTreeOrder
 import com.instinctappsv8.koshari.domain.RemoveBudget
 import com.instinctappsv8.koshari.domain.SetBudget
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -105,10 +106,11 @@ fun BudgetsScreen(
                 val ledger = repo.load()
                 // A budget is for an expense category: P-15 counts spending, so a limit on income or
                 // on an opening balance would be a limit on something the app never spends from.
+                // F-040: offered in the order the user arranged in the category screen.
                 val expenses = ledger.categories.values
                     .filter { it.kind == CategoryKind.EXPENSE && it.countsAsSpending }
+                    .inTreeOrder()
                     .map { it.id to it.name }
-                    .sortedBy { it.second }
                 Triple(ListBudgetStatuses(repo)(reading), expenses, repo.loadBudgets())
             }
             loadedMonth = reading

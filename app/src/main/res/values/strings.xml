@@ -437,4 +437,27 @@
     <string name="all_transactions_truncated">Showing the first %1$d of %2$d. Narrow the filters to see the rest.</string>
     <string name="all_transactions_empty">No transactions yet</string>
     <string name="all_transactions_unavailable">Transactions could not be read</string>
+    <string name="categories_open">Categories</string>
+    <string name="categories_title">Categories</string>
+    <string name="categories_empty">No categories yet.</string>
+    <string name="category_new">New category</string>
+    <string name="category_edit_title">Edit category</string>
+    <string name="category_name">Name</string>
+    <string name="category_parent">Parent category</string>
+    <string name="category_parent_none">No parent</string>
+    <string name="category_colour">Colour</string>
+    <string name="category_hex">Hex value, e.g. #1B5E9E</string>
+    <string name="category_hex_invalid">Enter a colour as six hex digits after #, or clear the field.</string>
+    <string name="category_cancel">Cancel</string>
+    <string name="category_move_up">Up</string>
+    <string name="category_move_down">Down</string>
+    <plurals name="category_sub_count">
+        <item quantity="one">%1$d sub-category</item>
+        <item quantity="other">%1$d sub-categories</item>
+    </plurals>
+    <string name="category_action_failed">That change was not saved.</string>
+    <string name="entry_error_category_is_container">This category holds sub-categories, so the entry goes in one of those instead.</string>
+    <string name="category_icon">Icon</string>
+    <string name="category_icon_none">None</string>
+    <string name="category_drag_handle">Reorder</string>
 </resources>

@@ -148,12 +148,14 @@ class OpeningCategoryTransactionTest {
             KoshariDatabase::class.java,
         ).allowMainThreadQueries().build()
         db.openHelper.writableDatabase.execSQL(
-            "INSERT INTO category (id, name, kind, parent_id, counts_as_spending, system_key) " +
-                "VALUES ('ccc', 'Opening balance', 'OPENING_BALANCE', NULL, 1, NULL)",
+            // F-040: the row is written the way an older database holds it, with the three columns
+            // 16 adds left at their defaults rather than omitted, since sort_order is NOT NULL.
+            "INSERT INTO category (id, name, kind, parent_id, counts_as_spending, system_key, colour, icon, sort_order) " +
+                "VALUES ('ccc', 'Opening balance', 'OPENING_BALANCE', NULL, 1, NULL, NULL, NULL, 0)",
         )
         db.openHelper.writableDatabase.execSQL(
-            "INSERT INTO category (id, name, kind, parent_id, counts_as_spending, system_key) " +
-                "VALUES ('aaa', 'Opening balance', 'OPENING_BALANCE', NULL, 1, NULL)",
+            "INSERT INTO category (id, name, kind, parent_id, counts_as_spending, system_key, colour, icon, sort_order) " +
+                "VALUES ('aaa', 'Opening balance', 'OPENING_BALANCE', NULL, 1, NULL, NULL, NULL, 0)",
         )
         val s = LedgerStore(db)
         val outcome = submit(s, opening = "500")

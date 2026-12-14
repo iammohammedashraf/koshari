@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
  * caller watermark and commits only the new tail, and a failed save leaves
  * the store untouched. Records calls so tests can prove failure atomicity.
  */
-private class FakeLedgerRepository : LedgerRepository {
+internal class FakeLedgerRepository : LedgerRepository {
     val accounts = mutableMapOf<String, Account>()
     val categories = mutableMapOf<String, Category>()
     private val events = mutableListOf<LedgerEvent>()

@@ -52,6 +52,8 @@ fun SettingsScreen(
     onOpenBackup: (() -> Unit)? = null,
     onOpenTrash: (() -> Unit)? = null,
     onOpenBudgets: (() -> Unit)? = null,
+    /** F-040: the category tree, reached from settings so no new tab is added. */
+    onOpenCategories: (() -> Unit)? = null,
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -91,6 +93,14 @@ fun SettingsScreen(
         if (onOpenBudgets != null) {
             Button(onClick = onOpenBudgets, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.budgets_open))
+            }
+        }
+
+        // F-040: categories, beside budgets, because a budget is set on a category and the user
+        // who is about to set one may need to create it first.
+        if (onOpenCategories != null) {
+            Button(onClick = onOpenCategories, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.categories_open))
             }
         }
 

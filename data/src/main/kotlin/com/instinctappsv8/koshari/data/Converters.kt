@@ -94,6 +94,9 @@ fun Category.toEntity(): CategoryEntity = CategoryEntity(
     } else {
         null
     },
+    colour = colour,
+    icon = icon,
+    sortOrder = sortOrder,
 )
 
 fun CategoryEntity.toModel(): Category = Category(
@@ -102,6 +105,9 @@ fun CategoryEntity.toModel(): Category = Category(
     kind = CategoryKind.valueOf(kind),
     parentId = parentId,
     countsAsSpending = countsAsSpending,
+    colour = colour,
+    icon = icon,
+    sortOrder = sortOrder,
 )
 
 /** Events and legs are stored apart; [seq] preserves the append-only order. */
