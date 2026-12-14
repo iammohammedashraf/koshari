@@ -207,4 +207,28 @@ class CategoriesScreenTest {
             rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().size == 2
         }
     }
+
+    @Test
+    fun `a failed read for another month leaves no figure under its heading`() {
+        val store = spent()
+        var failNext = false
+        // The failure this guards against is a read that never lands: December's figures must not
+        // stay under a January heading because January's read threw.
+        val flaky = object : LedgerRepository by store {
+            override fun load(): com.instinctappsv8.koshari.ledger.Ledger {
+                if (failNext) throw IllegalStateException("the read failed")
+                return store.load()
+            }
+        }
+        show(flaky)
+        awaitText("Food")
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 3 }
+
+        failNext = true
+        rule.onNodeWithContentDescription(ctx.getString(R.string.insights_next_month)).performClick()
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { countOf(shown(egp("30"))) == 0 }
+        // The heading moved and nothing from December followed it.
+        rule.onNodeWithText(ctx.getString(R.string.category_action_failed)).assertExists()
+    }
 }
