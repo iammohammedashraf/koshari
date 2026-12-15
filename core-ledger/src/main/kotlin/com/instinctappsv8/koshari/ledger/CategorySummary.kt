@@ -1,0 +1,173 @@
+package com.instinctappsv8.koshari.ledger
+
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+
+/**
+ * One row of the summary: a category's own postings, its whole subtree, and how much of the
+ * period's spending that subtree is.
+ *
+ * [amount] is a display figure and is the roll-up (F-040, Owner 16:50): a container's figure is
+ * everything under it at any depth. [ownAmount] is what posted directly to it. They are separate
+ * fields rather than one, so a caller that wants "what the user spent in this category" cannot
+ * accidentally add a container's roll-up to its children's and count a posting twice.
+ */
+data class CategorySummaryNode(
+    val categoryId: String,
+    val parentId: String?,
+    val kind: CategoryKind,
+    val amount: Money,
+    val ownAmount: Money,
+    /** How many postings sit under this category, at any depth. */
+    val postingCount: Int,
+    /** This subtree's share of the period's spending, 0..1, or 0 when the period has none. */
+    val share: Double,
+)
+
+/** The period's categories as a tree of summary nodes, roots first, each level in tree order. */
+data class CategorySummary(
+    val period: ReportPeriod,
+    val nodes: List<CategorySummaryNode>,
+    val spending: Money,
+    val income: Money,
+) {
+    fun node(categoryId: String): CategorySummaryNode? = nodes.firstOrNull { it.categoryId == categoryId }
+    fun childrenOf(parentId: String?): List<CategorySummaryNode> =
+        nodes.filter { it.parentId == parentId }.sortedWith(compareBy({ it.amount.minor * -1 }, { it.categoryId }))
+}
+
+private fun zeroEgp(): Money = Money.zero(Currency.EGP)
+
+/**
+ * The period's spending by category, as a tree a summary screen can draw: a donut for the period,
+ * cards for its categories, and each card opening in place to its subs.
+ *
+ * Every posting is counted once per category it is reported under: it adds its amount to the
+ * category it posted to and to each of that category's ancestors, and it is counted once in each.
+ * A container's figure is therefore its whole subtree and never the sum of its children plus its
+ * own postings again. The share is that figure against the period's spending, which is the same
+ * number `spendingReport` totals, so the shares of the roots add up to the whole.
+ */
+fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
+    val amounts = mutableMapOf<String, Money>()
+    val own = mutableMapOf<String, Money>()
+    // A split event counts once per category, not once per leg: a card that says "2 transactions"
+    // must open to two rows, and a split across two subs of one parent is one transaction there.
+    val counted = mutableMapOf<String, MutableSet<String>>()
+
+    for (event in events) {
+        if (event.effectiveDate !in period) continue
+        for (leg in event.legs) {
+            val posted = leg.categoryId?.let { categories[it] } ?: continue
+            if (posted.kind != CategoryKind.EXPENSE || !posted.countsAsSpending) continue
+            own[posted.id] = (own[posted.id] ?: zeroEgp()) + leg.amount
+            // Up the chain, once per category, with a bound so a parent cycle cannot loop.
+            val seen = mutableSetOf<String>()
+            var current: Category? = posted
+            while (current != null && seen.add(current.id)) {
+                amounts[current.id] = (amounts[current.id] ?: zeroEgp()) + leg.amount
+                counted.getOrPut(current.id) { mutableSetOf() }.add(event.id)
+                current = current.parentId?.let { categories[it] }
+            }
+        }
+    }
+
+    val report = spendingReport(period)
+    val total = report.spending
+    // A category that does not count as spending itself can still be the parent of one that does
+    // (AddCategory allows it). Dropping it would leave its child's spending with no card to open
+    // from and no arc to draw, so the ancestors of a spending category stay in the tree as
+    // containers, carrying their subtree's figure and no own postings.
+    val needed = mutableSetOf<String>()
+    for (category in categories.values) {
+        if (category.kind != CategoryKind.EXPENSE || !category.countsAsSpending) continue
+        var current: Category? = category
+        val seen = mutableSetOf<String>()
+        while (current != null && seen.add(current.id)) {
+            needed += current.id
+            current = current.parentId?.let { categories[it] }
+        }
+    }
+    val nodes = categories.values
+        .filter { it.id in needed }
+        .map { category ->
+            val amount = amounts[category.id] ?: zeroEgp()
+            CategorySummaryNode(
+                categoryId = category.id,
+                parentId = category.parentId,
+                kind = category.kind,
+                amount = amount,
+                ownAmount = own[category.id] ?: zeroEgp(),
+                postingCount = counted[category.id]?.size ?: 0,
+                share = if (total.isZero()) 0.0 else amount.minor.toDouble() / total.minor.toDouble(),
+            )
+        }
+        .sortedWith(compareByDescending<CategorySummaryNode> { it.amount.minor }.thenBy { it.categoryId })
+
+    return CategorySummary(period = period, nodes = nodes, spending = total, income = report.income)
+}
+
+/**
+ * The postings behind each category's figure, for a card that opens to the transactions it counts.
+ *
+ * Each event is filed under the category it posted to and under every ancestor of that category,
+ * once in each, which is the same walk [categorySummary] counts: a container that opens to its
+ * postings shows the whole subtree and not a second, different set of rows from the figure above it.
+ */
+fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<CategoryPosting>> {
+    val byCategory = mutableMapOf<String, MutableList<CategoryPosting>>()
+    for (event in events) {
+        if (event.effectiveDate !in period) continue
+        // One row per event and category, carrying the part of the event that belongs to that
+        // category's subtree: a split across two subs is one row under their parent for the whole
+        // amount, and one row under each sub for its own part.
+        val rowIndex = mutableMapOf<String, Int>()
+        for (leg in event.legs) {
+            val posted = leg.categoryId?.let { categories[it] } ?: continue
+            if (posted.kind != CategoryKind.EXPENSE || !posted.countsAsSpending) continue
+            val seen = mutableSetOf<String>()
+            var current: Category? = posted
+            while (current != null && seen.add(current.id)) {
+                val rows = byCategory.getOrPut(current.id) { mutableListOf() }
+                val at = rowIndex[current.id]
+                val isDirect = current.id == posted.id
+                if (at == null) {
+                    rowIndex[current.id] = rows.size
+                    rows += CategoryPosting(
+                        event = event,
+                        amount = leg.amount,
+                        ownAmount = if (isDirect) leg.amount else zeroEgp(),
+                        direct = isDirect,
+                    )
+                } else {
+                    val existing = rows[at]
+                    rows[at] = CategoryPosting(
+                        event = event,
+                        amount = existing.amount + leg.amount,
+                        // A split that posts 20 to the parent and 30 to its child is one row of 20
+                        // under the parent, not of 50: the subtree amount is what the card counts,
+                        // the own amount is what the row shows.
+                        ownAmount = if (isDirect) existing.ownAmount + leg.amount else existing.ownAmount,
+                        direct = existing.direct || isDirect,
+                    )
+                }
+                current = current.parentId?.let { categories[it] }
+            }
+        }
+    }
+    return byCategory
+}
+
+/**
+ * One posting as a card opens to it: the event, the part of it that belongs to that card, and
+ * whether the event posted to that category directly. A card shows the direct rows and its children
+ * as cards, so a category that has both is not left hiding one behind the other.
+ */
+data class CategoryPosting(
+    val event: LedgerEvent,
+    /** The part of the event inside this category's subtree. */
+    val amount: Money,
+    /** The part of the event posted to this category itself, which is the row it draws. */
+    val ownAmount: Money,
+    val direct: Boolean = false,
+)
