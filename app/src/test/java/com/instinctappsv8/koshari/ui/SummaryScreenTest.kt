@@ -4,6 +4,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +23,7 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.DeleteTransaction
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -78,6 +84,46 @@ class SummaryScreenTest {
         AddExpense(store)(cash.id, "g", egp("1280.25"), LocalDate.of(2026, 12, 7), now.minusSeconds(400), "Weekly shop")
         AddExpense(store)(cash.id, "t", egp("75"), LocalDate.of(2026, 12, 8), now.minusSeconds(300), "Metro")
         return store
+    }
+
+    /** December nets to -150: a 100 food expense, and a trashed 250 transport expense from November. */
+    private fun negativePeriodStore(): LedgerStore {
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE, colour = "#C05621", sortOrder = 0),
+                Category("t", "Transport", CategoryKind.EXPENSE, colour = "#1B5E9E", sortOrder = 1),
+            ),
+        )
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("20000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900))
+        AddExpense(store)(cash.id, "f", egp("100"), LocalDate.of(2026, 12, 1), now.minusSeconds(600), "Lunch")
+        val old = AddExpense(store)(cash.id, "t", egp("250"), LocalDate.of(2026, 11, 20), now.minusSeconds(500), "Metro")
+        DeleteTransaction(store)(old.id, LocalDate.of(2026, 12, 5), now, "deleted")
+        return store
+    }
+
+    /**
+     * The card itself, not the builder: the percentage a person reads has to be the bounded one.
+     * With the old ratio the Food card read -67% here, because December nets to -150.
+     */
+    @Test
+    fun `a card in a period that nets below zero reads no share`() {
+        open(negativePeriodStore())
+        rule.onNodeWithContentDescription("Food").assertIsDisplayed()
+        // The Food card's own label, matched exactly: "0% of the month" is a substring of
+        // "100% of the month", so an unscoped substring check would pass on a wrong figure.
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("0% of the month, 1 transaction").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNode(
+            hasContentDescription("Food") and hasText("0% of the month, 1 transaction"),
+        ).assertIsDisplayed()
+        rule.onAllNodesWithText("67", substring = true).assertCountEquals(0)
     }
 
     private fun open(store: LedgerStore = store()) {
@@ -232,15 +278,15 @@ class SummaryScreenTest {
         val roots = listOf(
             com.instinctappsv8.koshari.ledger.CategorySummaryNode(
                 "a", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
-                egp("150"), egp("150"), 1, 0.0,
+                egp("150"), egp("150"), 1, 0.0, 100,
             ),
             com.instinctappsv8.koshari.ledger.CategorySummaryNode(
                 "b", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
-                egp("50"), egp("50"), 1, 0.0,
+                egp("50"), egp("50"), 1, 0.0, 0,
             ),
             com.instinctappsv8.koshari.ledger.CategorySummaryNode(
                 "c", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
-                egp("-100"), egp("-100"), 1, 0.0,
+                egp("-100"), egp("-100"), 1, 0.0, 0,
             ),
         )
         val sweeps = donutSweeps(roots)

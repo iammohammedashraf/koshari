@@ -155,7 +155,7 @@ internal fun CategoryCard(
                 pluralStringResource(
                     R.plurals.summary_share_and_count,
                     node.postingCount,
-                    shareText(node.share),
+                    node.sharePercent,
                     periodLabel,
                     node.postingCount,
                 ),
@@ -246,8 +246,6 @@ internal fun TransactionRow(
 }
 
 /** A share as a whole-number percentage, which is what a card can carry at phone width. */
-
-internal fun shareText(share: Double): Int = (share * 100).roundToInt()
 
 /** A sub's share of the card it sits under, and zero rather than a division when that card is. */
 internal fun parentShareText(amount: Money, parentAmount: Money): Int {

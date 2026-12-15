@@ -4,6 +4,7 @@ import com.instinctappsv8.koshari.ledger.CategoryPosting
 import com.instinctappsv8.koshari.ledger.CategorySummary
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.categorySummary
+import com.instinctappsv8.koshari.ledger.sharePercentOf
 import com.instinctappsv8.koshari.ledger.summaryPostings
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.monthlyTrend
@@ -67,7 +68,7 @@ object InsightsViewBuilder {
         val report = ledger.spendingReport(ReportPeriod.ofMonth(month))
         val slices = report.slices.mapNotNull { slice ->
             val category = ledger.categories[slice.categoryId] ?: return@mapNotNull null
-            InsightSlice(category.id, category.name, slice.amount, sharePercent(slice.amount, report.spending))
+            InsightSlice(category.id, category.name, slice.amount, sharePercentOf(slice.amount, report.spending))
         }
         val first = month.minusMonths((TREND_MONTHS - 1).toLong())
         val totals = ledger.monthlyTrend(first, month)
@@ -96,14 +97,6 @@ object InsightsViewBuilder {
             drillDown = drillDown,
             canGoForward = month.isBefore(today),
         )
-    }
-
-    /** Half up, in whole percent, from minor units: no floating point touches an amount. */
-    internal fun sharePercent(amount: Money, total: Money): Int {
-        if (total.minor <= 0L) return 0
-        val raw = amount.minor * 100
-        val rounded = if (raw >= 0) (raw + total.minor / 2) / total.minor else (raw - total.minor / 2) / total.minor
-        return rounded.toInt().coerceIn(-100, 100)
     }
 
     internal fun bars(values: List<Pair<YearMonth, Money>>): List<InsightMonth> {
@@ -173,7 +166,7 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
     val stats = ledger.spendingStats(counted)
     val slices = report.slices.mapNotNull { slice ->
         val category = ledger.categories[slice.categoryId] ?: return@mapNotNull null
-        InsightSlice(category.id, category.name, slice.amount, sharePercent(slice.amount, report.spending))
+        InsightSlice(category.id, category.name, slice.amount, sharePercentOf(slice.amount, report.spending))
     }
     val tree = ledger.categorySummary(period)
     return YearInsights(
@@ -197,7 +190,7 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
                     categoryId = node.categoryId,
                     name = category.name,
                     amount = node.amount,
-                    sharePercent = sharePercent(node.amount, report.spending),
+                    sharePercent = sharePercentOf(node.amount, report.spending),
                 )
             },
     )
