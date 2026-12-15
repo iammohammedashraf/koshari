@@ -169,8 +169,13 @@ class AccountsScreenMidnightAfterResumeTest {
                 }
             }
         }
+        // The list reads the ledger off the main thread, so the chips are drawn before it answers and
+        // the list's own empty line is inserted above them when it does: the chip moves 72px down.
+        // A tap computed in the earlier composition is dispatched at a position the chip no longer
+        // holds and lands on the list instead, so the form never opens. Wait for the state the chip is
+        // meant to be tapped in, which is the same rule the account-list test follows (issue 299).
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(rule.activity.getString(com.instinctappsv8.koshari.R.string.add_account_action))
+            rule.onAllNodesWithText(rule.activity.getString(com.instinctappsv8.koshari.R.string.accounts_empty))
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
