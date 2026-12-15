@@ -52,7 +52,8 @@ fun sharePercentOf(amount: Money, total: Money): Int {
     // happen before anything narrows.
     val hundredfold = java.math.BigInteger.valueOf(amount.minor).multiply(java.math.BigInteger.valueOf(100))
     val divisor = java.math.BigInteger.valueOf(total.minor)
-    val half = divisor.divide(java.math.BigInteger.TWO)
+    // BigInteger.TWO is a Java 9 field and is not on Android below API 31; valueOf(2L) is the same value.
+    val half = divisor.divide(java.math.BigInteger.valueOf(2L))
     val rounded = if (amount.minor >= 0) {
         hundredfold.add(half).divide(divisor)
     } else {

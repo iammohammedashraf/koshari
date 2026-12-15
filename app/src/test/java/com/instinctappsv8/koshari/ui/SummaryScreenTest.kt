@@ -6,6 +6,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -112,10 +115,14 @@ class SummaryScreenTest {
     fun `a card in a period that nets below zero reads no share`() {
         open(negativePeriodStore())
         rule.onNodeWithContentDescription("Food").assertIsDisplayed()
+        // The Food card's own label, matched exactly: "0% of the month" is a substring of
+        // "100% of the month", so an unscoped substring check would pass on a wrong figure.
         rule.waitUntil(timeoutMillis = 20_000) {
-            rule.onAllNodesWithText("0% of the month", substring = true).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("0% of the month, 1 transaction").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onAllNodesWithText("0% of the month", substring = true).onFirst().assertIsDisplayed()
+        rule.onNode(
+            hasContentDescription("Food") and hasText("0% of the month, 1 transaction"),
+        ).assertIsDisplayed()
         rule.onAllNodesWithText("67", substring = true).assertCountEquals(0)
     }
 
