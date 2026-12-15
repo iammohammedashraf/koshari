@@ -9,12 +9,15 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -32,6 +35,7 @@ import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -191,4 +195,40 @@ class InsightsScreenTest {
             averageLabel = "متوسط الشهر",
             monthsLabel = "حسب الشهر",
         )
+
+    @Test
+    fun `the year's categories are the rolled-up tree and a container opens to its subs`() {
+        // A folder with a sub, so the year view has something to roll up: the folder's card must
+        // carry the whole subtree and open in place, exactly as the month's summary does.
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("folder", "Household", CategoryKind.EXPENSE),
+                Category("sub", "Repairs", CategoryKind.EXPENSE, parentId = "folder"),
+            ),
+        )
+        val t = Instant.parse("2026-12-01T08:00:00Z")
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("5000"), "o", LocalDate.of(2026, 6, 1), t)
+        AddExpense(store)(cash.id, "sub", egp("120.00"), LocalDate.of(2026, 11, 10), t)
+        AddExpense(store)(cash.id, "folder", egp("80.00"), LocalDate.of(2026, 12, 2), t)
+
+        showYear(store, homeName = "Household")
+        // The folder's card carries 200, its own 80 and the sub's 120 together. Scoped to the card:
+        // the year's total is also 200 and appears above it.
+        val card = rule.onNodeWithContentDescription("Household").fetchSemanticsNode()
+        assertTrue(
+            "the Household card carries its subtree",
+            card.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+                .any { it.text.contains("200.00") },
+        )
+        rule.onNodeWithContentDescription("Household").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Repairs").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Repairs").performScrollTo().assertIsDisplayed()
+    }
 }

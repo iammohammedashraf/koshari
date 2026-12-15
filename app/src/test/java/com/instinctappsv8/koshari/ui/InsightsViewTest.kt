@@ -165,4 +165,52 @@ class InsightsViewTest {
         assertEquals("2026", yearLabel(2026, arabicDigits = false))
         assertEquals("٢٠٢٦", yearLabel(2026, arabicDigits = true))
     }
+
+    @Test fun `the year's categories are the same rolled-up tree the month draws`() {
+        // A folder with a sub: the folder's card is its whole subtree, the sub's is its own, and the
+        // roots' shares add up to the year's spending, exactly as the month's summary asserts.
+        val folder = Category("cat-folder", "Food and drink", CategoryKind.EXPENSE)
+        val cafe = Category("cat-cafe", "Cafe", CategoryKind.EXPENSE, parentId = "cat-folder")
+        val l = Ledger(
+            listOf(cash, bank).associateBy { it.id },
+            listOf(opening, folder, cafe, fuel, salary).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, LocalDate.of(2026, 6, 1), t())
+        l.postExpense(cash.id, cafe.id, egp("120.00"), LocalDate.of(2026, 11, 10), t())
+        l.postExpense(cash.id, folder.id, egp("80.00"), LocalDate.of(2026, 11, 11), t())
+        l.postExpense(cash.id, fuel.id, egp("200.00"), LocalDate.of(2026, 12, 2), t())
+
+        val view = InsightsViewBuilder.buildYear(l, 2026, YearMonth.of(2026, 12))
+        val folderNode = view.tree.node("cat-folder")!!
+        assertEquals("the folder is everything under it", egp("200.00"), folderNode.amount)
+        assertEquals("and keeps its own postings apart", egp("80.00"), folderNode.ownAmount)
+        assertEquals(egp("120.00"), view.tree.node("cat-cafe")!!.amount)
+        val roots = view.tree.nodes.filter { it.parentId == null }
+        assertEquals(
+            "the roots' shares add up to the year's spending",
+            view.spending,
+            roots.fold(egp("0.00")) { acc, node -> acc + node.amount },
+        )
+        // And the postings a card opens to are the same set its count names.
+        assertEquals(folderNode.postingCount, view.postings["cat-folder"]!!.size)
+        // The pie's sectors are the tree's roots, so a container is one sector of its subtree
+        // rather than a sector beside its children's.
+        assertEquals("two roots, not three categories", 2, view.pieSlices.size)
+        assertEquals(egp("200.00"), view.pieSlices.first { it.categoryId == "cat-folder" }.amount)
+        assertEquals(egp("200.00"), view.pieSlices.first { it.categoryId == "cat-fuel" }.amount)
+    }
+
+    @Test fun `a year in progress puts the same months in its tree as in its totals`() {
+        val l = fixture()
+        // A month after the cutoff, so a tree that counted the whole year would be caught.
+        l.postExpense(cash.id, fuel.id, egp("70.00"), LocalDate.of(2027, 8, 9), t())
+        // June 2027 is today: the year counts January to June, and December 2026 is not in it.
+        val view = InsightsViewBuilder.buildYear(l, 2027, YearMonth.of(2027, 6))
+        assertEquals(6, view.monthsCounted)
+        assertEquals(egp("0.00"), view.tree.spending)
+        assertTrue(
+            "nothing from a later month is counted",
+            view.tree.nodes.all { it.postingCount == 0 },
+        )
+    }
 }
