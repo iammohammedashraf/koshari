@@ -455,7 +455,7 @@ private fun TransactionRow(
     // The amount is the part of this event that belongs to the card it was opened under, not the
     // first category leg on the event: a split expense would otherwise show one category's share
     // under another.
-    val amount = posting.amount
+    val amount = posting.ownAmount
     Row(
         modifier = Modifier
             .fillMaxWidth()

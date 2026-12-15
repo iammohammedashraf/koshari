@@ -133,12 +133,22 @@ fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<CategoryPosti
                 val isDirect = current.id == posted.id
                 if (at == null) {
                     rowIndex[current.id] = rows.size
-                    rows += CategoryPosting(event, leg.amount, direct = isDirect)
+                    rows += CategoryPosting(
+                        event = event,
+                        amount = leg.amount,
+                        ownAmount = if (isDirect) leg.amount else zeroEgp(),
+                        direct = isDirect,
+                    )
                 } else {
+                    val existing = rows[at]
                     rows[at] = CategoryPosting(
-                        event,
-                        rows[at].amount + leg.amount,
-                        direct = rows[at].direct || isDirect,
+                        event = event,
+                        amount = existing.amount + leg.amount,
+                        // A split that posts 20 to the parent and 30 to its child is one row of 20
+                        // under the parent, not of 50: the subtree amount is what the card counts,
+                        // the own amount is what the row shows.
+                        ownAmount = if (isDirect) existing.ownAmount + leg.amount else existing.ownAmount,
+                        direct = existing.direct || isDirect,
                     )
                 }
                 current = current.parentId?.let { categories[it] }
@@ -153,4 +163,11 @@ fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<CategoryPosti
  * whether the event posted to that category directly. A card shows the direct rows and its children
  * as cards, so a category that has both is not left hiding one behind the other.
  */
-data class CategoryPosting(val event: LedgerEvent, val amount: Money, val direct: Boolean = false)
+data class CategoryPosting(
+    val event: LedgerEvent,
+    /** The part of the event inside this category's subtree. */
+    val amount: Money,
+    /** The part of the event posted to this category itself, which is the row it draws. */
+    val ownAmount: Money,
+    val direct: Boolean = false,
+)

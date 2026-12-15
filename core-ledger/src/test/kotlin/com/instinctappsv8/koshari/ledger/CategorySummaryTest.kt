@@ -226,4 +226,34 @@ class CategorySummaryTest {
         assertEquals(1, parent.postingCount, "the count is the subtree's postings, as on any card")
         assertEquals(egp("30.00"), summary.node("inside")!!.amount)
     }
+
+    @Test
+    fun `a row under a category shows what posted to it, not the whole subtree`() {
+        // One event: 20 to the parent and 30 to its child. The parent's card counts 50, but the
+        // row it draws is the 20 that posted to the parent itself.
+        val l = ledger()
+        l.post(
+            LedgerEvent(
+                id = "split-3",
+                effectiveDate = LocalDate.of(2026, 12, 4),
+                createdAt = t(),
+                kind = EventKind.EXPENSE,
+                groupId = "g-split-3",
+                legs = listOf(
+                    LedgerLeg(id = "n1", accountId = cash.id, amount = egp("-50.00")),
+                    LedgerLeg(id = "n2", categoryId = parent.id, amount = egp("20.00")),
+                    LedgerLeg(id = "n3", categoryId = sub.id, amount = egp("30.00")),
+                ),
+            ),
+        )
+        val postings = l.summaryPostings(december)
+        val parentRow = postings["parent"]!!.single()
+        assertEquals(egp("20.00"), parentRow.ownAmount, "the row is what posted to the parent")
+        assertEquals(egp("50.00"), parentRow.amount, "the subtree amount still covers both")
+        assertTrue(parentRow.direct, "the parent was posted to directly")
+        // The child's own row is its 30, and it is not a direct posting to the parent.
+        assertEquals(egp("30.00"), postings["sub"]!!.single().ownAmount)
+        assertEquals(egp("50.00"), postings["folder"]!!.single().amount)
+        assertTrue(!postings["folder"]!!.single().direct, "nothing posted to the folder itself")
+    }
 }
