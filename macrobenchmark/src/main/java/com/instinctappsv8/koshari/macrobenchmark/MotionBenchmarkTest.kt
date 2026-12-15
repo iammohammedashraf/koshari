@@ -28,6 +28,10 @@ import org.junit.runner.RunWith
  * worse, and they never support a release smoothness claim. And the selectors are the English labels
  * because the job pins the app locale to en-US; a locale change fails this loudly rather than
  * silently measuring a journey that never left the first screen.
+ *
+ * The taps themselves live in Journey.kt, shared with the baseline-profile rule, and they do not
+ * return until the tap has been sent: the checks below are only worth their names if the taps they
+ * follow actually happened.
  */
 @RunWith(AndroidJUnit4::class)
 class MotionBenchmarkTest {
@@ -72,57 +76,5 @@ class MotionBenchmarkTest {
         check(device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) {
             "the account list did not come back after the round trip"
         }
-    }
-
-    /**
-     * Walks the first-run gate the way a user does. The probe for the account list comes first, so an
-     * install that is already past the gate does not sit out the full wait for a button that is not
-     * there.
-     */
-    private fun androidx.benchmark.macro.MacrobenchmarkScope.passOnboarding() {
-        startActivityAndWait()
-        if (!device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 3_000) &&
-            device.wait(Until.hasObject(By.text(ONBOARDING_START)), 10_000)
-        ) {
-            clickText(ONBOARDING_START)
-            device.waitForIdle()
-            // The click is only half the work: the gate's record has to reach disk before the harness
-            // kills the process, so the wait is for the screen the gate opens rather than a pause.
-            check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
-                "the first-run gate did not open onto the account list"
-            }
-        }
-        pressHome()
-    }
-
-    private fun androidx.benchmark.macro.MacrobenchmarkScope.tap(label: String) {
-        check(device.wait(Until.hasObject(By.text(label)), 10_000)) { "no \"$label\" control on screen" }
-        clickText(label)
-        device.waitForIdle()
-    }
-
-    /**
-     * A click that survives a tree swap. Compose replaces the whole hierarchy when the gate opens or
-     * the destination changes, and a tap dispatched into a node that is replaced mid-gesture fails
-     * with StaleObjectException even though the tap landed. Retrying is safe because the caller waits
-     * for the screen it expects either way; without this the run died on the first-run gate's button.
-     */
-    private fun androidx.benchmark.macro.MacrobenchmarkScope.clickText(label: String) {
-        repeat(2) {
-            try {
-                device.findObject(By.text(label))?.click()
-                return
-            } catch (_: androidx.test.uiautomator.StaleObjectException) {
-                device.waitForIdle()
-            }
-        }
-    }
-
-    private companion object {
-        const val PACKAGE = "com.instinctappsv8.koshari"
-        const val ACCOUNTS_TAB = "Accounts"
-        const val STATEMENTS_TAB = "Statements"
-        const val SEEDED_ACCOUNT = "Cash"
-        const val ONBOARDING_START = "Start"
     }
 }
