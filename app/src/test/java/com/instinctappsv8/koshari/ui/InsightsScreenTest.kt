@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onFirst
@@ -84,6 +85,50 @@ class InsightsScreenTest {
         AddExpense(store)(cash.id, "h", egp("480.00"), LocalDate.of(2026, 12, 2), t)
         AddExpense(store)(cash.id, "f", egp("60.00"), LocalDate.of(2026, 12, 3), t)
         return store
+    }
+
+    /** A second ledger, as a restore would leave behind: one 777.00 Home expense in December. */
+    private fun restoredStore(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+                Category("h", "Home", CategoryKind.EXPENSE),
+            ),
+        )
+        val t = Instant.parse("2026-12-01T08:00:00Z")
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("9000"), "o", LocalDate.of(2026, 6, 1), t)
+        AddExpense(store)(cash.id, "h", egp("777.00"), LocalDate.of(2026, 12, 2), t)
+        return store
+    }
+
+    /**
+     * A restore replaces the store under the running app, so a screen already open has to re-read.
+     * The summary had the same defect; this is the sibling case, and it is the restore path.
+     */
+    @Test
+    fun `an open insights screen shows the restored ledger when the store is replaced`() {
+        val first = store()
+        val restored = restoredStore()
+        val repo = androidx.compose.runtime.mutableStateOf<com.instinctappsv8.koshari.domain.LedgerRepository>(first)
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(repo.value, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("540.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+
+        repo.value = restored
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("777.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("777.00", substring = true).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText("540.00", substring = true).assertCountEquals(0)
     }
 
     private fun show(store: LedgerStore, homeName: String = "Home") {

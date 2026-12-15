@@ -90,7 +90,11 @@ fun InsightsScreen(
     var yearCategories by remember { mutableStateOf<List<com.instinctappsv8.koshari.ledger.Category>>(emptyList()) }
     var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(month, selected, yearMode, year) {
+    // The store is a key as well as the selections: a restore replaces the store under the running
+    // app (MainActivity adopts the replacement after a backup transition), and a screen that kept its
+    // earlier read would show the previous ledger's figures on the path where a stale figure costs
+    // the most. The summary was fixed the same way in this branch.
+    LaunchedEffect(month, selected, yearMode, year, repo) {
         if (yearMode) {
             val read = withContext(Dispatchers.IO) {
                 val ledger = repo.load()
