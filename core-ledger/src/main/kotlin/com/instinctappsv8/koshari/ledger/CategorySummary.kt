@@ -74,8 +74,22 @@ fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
 
     val report = spendingReport(period)
     val total = report.spending
+    // A category that does not count as spending itself can still be the parent of one that does
+    // (AddCategory allows it). Dropping it would leave its child's spending with no card to open
+    // from and no arc to draw, so the ancestors of a spending category stay in the tree as
+    // containers, carrying their subtree's figure and no own postings.
+    val needed = mutableSetOf<String>()
+    for (category in categories.values) {
+        if (category.kind != CategoryKind.EXPENSE || !category.countsAsSpending) continue
+        var current: Category? = category
+        val seen = mutableSetOf<String>()
+        while (current != null && seen.add(current.id)) {
+            needed += current.id
+            current = current.parentId?.let { categories[it] }
+        }
+    }
     val nodes = categories.values
-        .filter { it.kind == CategoryKind.EXPENSE && it.countsAsSpending }
+        .filter { it.id in needed }
         .map { category ->
             val amount = amounts[category.id] ?: zeroEgp()
             CategorySummaryNode(

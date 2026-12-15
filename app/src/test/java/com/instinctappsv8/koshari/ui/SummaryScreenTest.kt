@@ -133,22 +133,28 @@ class SummaryScreenTest {
     }
 
     @Test
-    fun `opening a sub shows the postings behind it`() {
+    fun `opening a sub shows its children, and a leaf shows the postings`() {
         open()
+        // Food > Eating out > Cafe. Three levels deep, so a sub opens to its child card and only
+        // the leaf opens to the rows behind it.
         rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 20_000) {
             rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithContentDescription("Eating out").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Cafe").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Cafe's share is read against the card it sits under, not against the month: 30 of the
+        // 175.50 that Eating out carries.
+        rule.onNodeWithText("17% of Eating out", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Cafe").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
             rule.onAllNodesWithText("Coffee").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Coffee").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Dinner").performScrollTo().assertIsDisplayed()
         // A posting under another branch is not in this one.
-        rule.onAllNodesWithText("Weekly shop").fetchSemanticsNodes().let {
-            assertEquals(0, it.size)
-        }
+        assertEquals(0, rule.onAllNodesWithText("Weekly shop").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -268,6 +274,10 @@ class SummaryScreenTest {
         }
         rule.onNodeWithContentDescription("Eating out").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Cafe").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Cafe").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
             rule.onAllNodesWithText("Coffee").fetchSemanticsNodes().isNotEmpty()
         }
         // The row's own date, not a digit anywhere on the screen: the month header already carries
@@ -277,6 +287,83 @@ class SummaryScreenTest {
             "the row does not fall back to Western digits",
             0,
             rule.onAllNodesWithText("Dec 5, 2026").fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun `a failed read does not leave the earlier month's figure on screen`() {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("1000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900),
+        )
+        AddExpense(store)(cash.id, "f", egp("20"), LocalDate.of(2026, 12, 4), now.minusSeconds(600), "Lunch")
+        rule.setContent {
+            Surface { SummaryScreen(repo = store, onClose = {}, today = { today }) }
+        }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        // December loads, then every later read fails. Returning to December must not put the
+        // figure it loaded earlier beside the failure line: what is on screen is the failed read,
+        // not a figure the screen can no longer stand behind.
+        db.close()
+        rule.onNodeWithContentDescription("Next month").performClick()
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("That month could not be read.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("That month could not be read.").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(
+            "no figure from the earlier read is left beside the failure",
+            0,
+            rule.onAllNodesWithText("EGP", substring = true).fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun `a month whose spending nets to zero is not called empty`() {
+        // One category, one expense and its reversal in the same month: every figure nets to zero,
+        // but the postings exist and the card counts them. Calling that month empty would
+        // contradict the two transactions the same screen is showing.
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("1000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900),
+        )
+        val lunch = AddExpense(store)(cash.id, "f", egp("30"), LocalDate.of(2026, 12, 5), now.minusSeconds(600), "Lunch")
+        com.instinctappsv8.koshari.domain.ReverseTransaction(store)(
+            lunch.id, LocalDate.of(2026, 12, 6), now.minusSeconds(500), "duplicate",
+        )
+        open(store)
+        // The figure is zero, and the card still counts the postings it can open to.
+        assertTrue(
+            "the month's spending nets to zero",
+            rule.onAllNodesWithText("0.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertEquals(
+            "a net-zero month is not an empty month",
+            0,
+            rule.onAllNodesWithText("Nothing was recorded in this month.").fetchSemanticsNodes().size,
         )
     }
 }

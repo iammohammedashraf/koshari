@@ -88,14 +88,19 @@ fun SummaryScreen(
     var summary by remember { mutableStateOf<CategorySummary?>(null) }
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var transactions by remember { mutableStateOf<Map<String, List<CategoryPosting>>>(emptyMap()) }
-    var expanded by remember { mutableStateOf<String?>(null) }
-    var openSub by remember { mutableStateOf<String?>(null) }
+    // Any card at any depth can be open: the tree is up to five levels deep (F-040), so one slot
+    // per level would stop the third level from ever opening.
+    var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
     var loadedMonth by remember { mutableStateOf<YearMonth?>(null) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(month) {
         val reading = month
+        // A figure from an earlier read must not sit beside a later failure: the month being read
+        // is not the month on screen until the read lands.
+        loadedMonth = null
+        failed = false
         try {
             val read = withContext(Dispatchers.IO) {
                 val ledger = repo.load()
@@ -114,9 +119,15 @@ fun SummaryScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            summary = null
+            transactions = emptyMap()
+            loadedMonth = null
             failed = true
         }
     }
+
+    // Android Back leaves this screen for the one it was opened from, as the Close button does.
+    androidx.activity.compose.BackHandler { onClose() }
 
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0]
@@ -147,7 +158,7 @@ fun SummaryScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
-                onClick = { month = month.minusMonths(1); expanded = null; openSub = null },
+                onClick = { month = month.minusMonths(1); expanded = emptySet() },
                 modifier = Modifier.semantics { contentDescription = previousLabel },
             ) { Text(if (rtl) "\u203A" else "\u2039", style = MaterialTheme.typography.titleLarge) }
             Text(
@@ -157,7 +168,7 @@ fun SummaryScreen(
                 style = MaterialTheme.typography.titleMedium,
             )
             TextButton(
-                onClick = { month = month.plusMonths(1); expanded = null; openSub = null },
+                onClick = { month = month.plusMonths(1); expanded = emptySet() },
                 modifier = Modifier.semantics { contentDescription = nextLabel },
             ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
         }
@@ -181,66 +192,26 @@ fun SummaryScreen(
                 stringResource(R.string.summary_spending, moneyText(current.spending)),
                 style = MaterialTheme.typography.titleMedium,
             )
-            if (current.nodes.all { it.amount.isZero() }) {
+            // A month whose spending nets to zero because an expense was reversed is not an empty
+            // month: the cards still count the postings and open to them.
+            if (current.nodes.all { it.postingCount == 0 }) {
                 Text(stringResource(R.string.summary_empty), style = MaterialTheme.typography.bodyMedium)
             }
             HorizontalDivider()
             current.nodes.filter { it.parentId == null }.forEach { root ->
-                CategoryCard(
+                SummaryNode(
                     node = root,
-                    colour = colourOf(categories.effectiveColourOrKind(root.categoryId)),
-                    name = categories.nameOf(root.categoryId),
-                    expanded = expanded == root.categoryId,
-                    hasChildren = current.nodes.any { it.parentId == root.categoryId } ||
-                        transactions[root.categoryId].orEmpty().isNotEmpty(),
-                    onToggle = {
-                        expanded = if (expanded == root.categoryId) null else root.categoryId
-                        openSub = null
+                    depth = 0,
+                    summary = current,
+                    categories = categories,
+                    transactions = transactions,
+                    expanded = expanded,
+                    onToggle = { id ->
+                        expanded = if (id in expanded) expanded - id else expanded + id
                     },
+                    locale = locale,
+                    arabicDigits = arabicDigits,
                 )
-                if (expanded == root.categoryId) {
-                    val subs = current.nodes.filter { it.parentId == root.categoryId }
-                    if (subs.isEmpty()) {
-                        // A top-level leaf opens to its own postings rather than doing nothing.
-                        val rows = transactions[root.categoryId].orEmpty()
-                        if (rows.isEmpty()) {
-                            Text(
-                                stringResource(R.string.summary_no_transactions),
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(start = 48.dp),
-                            )
-                        } else {
-                            rows.forEach { posting -> TransactionRow(posting, locale, arabicDigits, start = 48.dp) }
-                        }
-                    }
-                    subs.forEach { child ->
-                        SubCard(
-                            node = child,
-                            colour = colourOf(categories.effectiveColourOrKind(child.categoryId)),
-                            name = categories.nameOf(child.categoryId),
-                            parentName = categories.nameOf(root.categoryId),
-                            parentAmount = root.amount,
-                            expanded = openSub == child.categoryId,
-                            onToggle = {
-                                openSub = if (openSub == child.categoryId) null else child.categoryId
-                            },
-                        )
-                        if (openSub == child.categoryId) {
-                            val rows = transactions[child.categoryId].orEmpty()
-                            if (rows.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.summary_no_transactions),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(start = 48.dp),
-                                )
-                            } else {
-                                rows.forEach { posting ->
-                                    TransactionRow(posting, locale, arabicDigits, start = 48.dp)
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -257,6 +228,79 @@ internal fun donutSweeps(roots: List<CategorySummaryNode>): List<Pair<String, Fl
     return roots
         .filter { it.amount.minor > 0L }
         .map { it.categoryId to (it.amount.minor.toDouble() / total.toDouble() * 360.0).toFloat() }
+}
+
+/**
+ * One card and, when it is open, what sits under it: its children as cards, or its own postings
+ * when it has none. Recursive, so a category at any depth of the five-level tree opens to the same
+ * thing, and a container's share is read against the card it sits under rather than against the
+ * month.
+ */
+@Composable
+private fun SummaryNode(
+    node: CategorySummaryNode,
+    depth: Int,
+    summary: CategorySummary,
+    categories: List<Category>,
+    transactions: Map<String, List<CategoryPosting>>,
+    expanded: Set<String>,
+    onToggle: (String) -> Unit,
+    locale: java.util.Locale,
+    arabicDigits: Boolean,
+) {
+    val children = summary.childrenOf(node.categoryId)
+    val rows = transactions[node.categoryId].orEmpty()
+    val open = node.categoryId in expanded
+    val indent = 26.dp * depth
+    if (depth == 0) {
+        CategoryCard(
+            node = node,
+            colour = colourOf(categories.effectiveColourOrKind(node.categoryId)),
+            name = categories.nameOf(node.categoryId),
+            expanded = open,
+            hasChildren = children.isNotEmpty() || rows.isNotEmpty(),
+            onToggle = { onToggle(node.categoryId) },
+        )
+    } else {
+        SubCard(
+            node = node,
+            colour = colourOf(categories.effectiveColourOrKind(node.categoryId)),
+            name = categories.nameOf(node.categoryId),
+            parentName = node.parentId?.let { categories.nameOf(it) }.orEmpty(),
+            parentAmount = node.parentId?.let { summary.node(it)?.amount } ?: node.amount,
+            expanded = open,
+            onToggle = { onToggle(node.categoryId) },
+            indent = indent,
+        )
+    }
+    if (!open) return
+    if (children.isEmpty()) {
+        if (rows.isEmpty()) {
+            Text(
+                stringResource(R.string.summary_no_transactions),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = indent + 22.dp),
+            )
+        } else {
+            rows.forEach { posting ->
+                TransactionRow(posting, locale, arabicDigits, start = indent + 22.dp)
+            }
+        }
+        return
+    }
+    children.forEach { child ->
+        SummaryNode(
+            node = child,
+            depth = depth + 1,
+            summary = summary,
+            categories = categories,
+            transactions = transactions,
+            expanded = expanded,
+            onToggle = onToggle,
+            locale = locale,
+            arabicDigits = arabicDigits,
+        )
+    }
 }
 
 /** The period as one ring: a root's slice is its share, and the whole is the period's spending. */
@@ -358,6 +402,7 @@ private fun SubCard(
     parentAmount: Money,
     expanded: Boolean,
     onToggle: () -> Unit,
+    indent: androidx.compose.ui.unit.Dp = 26.dp,
 ) {
     val stateLabel = stringResource(
         if (expanded) R.string.summary_expanded else R.string.summary_collapsed,
@@ -370,7 +415,7 @@ private fun SubCard(
                 contentDescription = name
             }
             .clickable(onClick = onToggle)
-            .padding(start = 26.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = indent, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

@@ -205,4 +205,25 @@ class CategorySummaryTest {
         assertEquals(1, postings["folder"]!!.size)
         assertEquals(egp("50.00"), postings["folder"]!!.single().amount)
     }
+
+    @Test
+    fun `a parent that does not count as spending still carries its spending child`() {
+        // AddCategory allows an expense parent that is not counted as spending with a spending
+        // child. Dropping the parent left the child's spending with no card to open from.
+        val group = Category("group", "Household", CategoryKind.EXPENSE, countsAsSpending = false)
+        val inside = Category("inside", "Repairs", CategoryKind.EXPENSE, parentId = "group")
+        val l = Ledger(
+            listOf(cash).associateBy { it.id },
+            listOf(opening, group, inside, salary).associateBy { it.id },
+        )
+        l.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
+        l.postExpense(cash.id, inside.id, egp("30.00"), LocalDate.of(2026, 12, 2), t())
+
+        val summary = l.categorySummary(december)
+        val parent = summary.node("group")
+        assertTrue(parent != null, "the parent is in the tree so its child has somewhere to hang")
+        assertEquals(egp("30.00"), parent!!.amount, "the parent carries its subtree")
+        assertEquals(1, parent.postingCount, "the count is the subtree's postings, as on any card")
+        assertEquals(egp("30.00"), summary.node("inside")!!.amount)
+    }
 }
