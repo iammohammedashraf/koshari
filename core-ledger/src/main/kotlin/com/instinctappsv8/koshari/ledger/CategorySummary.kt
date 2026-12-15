@@ -130,11 +130,16 @@ fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<CategoryPosti
             while (current != null && seen.add(current.id)) {
                 val rows = byCategory.getOrPut(current.id) { mutableListOf() }
                 val at = rowIndex[current.id]
+                val isDirect = current.id == posted.id
                 if (at == null) {
                     rowIndex[current.id] = rows.size
-                    rows += CategoryPosting(event, leg.amount)
+                    rows += CategoryPosting(event, leg.amount, direct = isDirect)
                 } else {
-                    rows[at] = CategoryPosting(event, rows[at].amount + leg.amount)
+                    rows[at] = CategoryPosting(
+                        event,
+                        rows[at].amount + leg.amount,
+                        direct = rows[at].direct || isDirect,
+                    )
                 }
                 current = current.parentId?.let { categories[it] }
             }
@@ -143,5 +148,9 @@ fun Ledger.summaryPostings(period: ReportPeriod): Map<String, List<CategoryPosti
     return byCategory
 }
 
-/** One posting as a card opens to it: the event, and the part of it that belongs to that card. */
-data class CategoryPosting(val event: LedgerEvent, val amount: Money)
+/**
+ * One posting as a card opens to it: the event, the part of it that belongs to that card, and
+ * whether the event posted to that category directly. A card shows the direct rows and its children
+ * as cards, so a category that has both is not left hiding one behind the other.
+ */
+data class CategoryPosting(val event: LedgerEvent, val amount: Money, val direct: Boolean = false)

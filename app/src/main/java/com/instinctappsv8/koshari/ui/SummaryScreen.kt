@@ -249,7 +249,9 @@ private fun SummaryNode(
     arabicDigits: Boolean,
 ) {
     val children = summary.childrenOf(node.categoryId)
-    val rows = transactions[node.categoryId].orEmpty()
+    // The rows this card carries itself. A category that has children can still hold its own
+    // postings, and those are what the card shows above the children it opens to.
+    val rows = transactions[node.categoryId].orEmpty().filter { it.direct }
     val open = node.categoryId in expanded
     val indent = 26.dp * depth
     if (depth == 0) {
@@ -274,6 +276,11 @@ private fun SummaryNode(
         )
     }
     if (!open) return
+    if (rows.isNotEmpty()) {
+        rows.forEach { posting ->
+            TransactionRow(posting, locale, arabicDigits, start = indent + 22.dp)
+        }
+    }
     if (children.isEmpty()) {
         if (rows.isEmpty()) {
             Text(
@@ -281,10 +288,6 @@ private fun SummaryNode(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(start = indent + 22.dp),
             )
-        } else {
-            rows.forEach { posting ->
-                TransactionRow(posting, locale, arabicDigits, start = indent + 22.dp)
-            }
         }
         return
     }

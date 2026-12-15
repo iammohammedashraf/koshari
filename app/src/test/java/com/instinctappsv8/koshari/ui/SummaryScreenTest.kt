@@ -356,14 +356,53 @@ class SummaryScreenTest {
         )
         open(store)
         // The figure is zero, and the card still counts the postings it can open to.
+        // The whole label, not a numeric substring: "30.00" contains "0.00", so a substring
+        // search would pass even if the reversal were missing.
         assertTrue(
             "the month's spending nets to zero",
-            rule.onAllNodesWithText("0.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+            rule.onAllNodesWithText("Spent this month:", substring = true)
+                .fetchSemanticsNodes()
+                .any { node ->
+                    node.config.getOrElse(
+                        androidx.compose.ui.semantics.SemanticsProperties.Text,
+                    ) { emptyList() }.any { it.text.contains("0.00") && !it.text.contains("30") }
+                },
         )
         assertEquals(
             "a net-zero month is not an empty month",
             0,
             rule.onAllNodesWithText("Nothing was recorded in this month.").fetchSemanticsNodes().size,
         )
+    }
+
+    @Test
+    fun `a category with children still opens to its own postings`() {
+        // Food > Eating out, and a posting made straight to Food before Eating out existed. The
+        // card counts it, so opening the card has to show it above the child it also opens to.
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+                Category("p", "Eating out", CategoryKind.EXPENSE, parentId = "f"),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("1000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900),
+        )
+        AddExpense(store)(cash.id, "f", egp("20"), LocalDate.of(2026, 12, 4), now.minusSeconds(600), "Market")
+        AddExpense(store)(cash.id, "p", egp("45"), LocalDate.of(2026, 12, 5), now.minusSeconds(500), "Dinner")
+        open(store)
+        rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("Eating out").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Both: the child card and Food's own row.
+        rule.onNodeWithText("Eating out").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Market").performScrollTo().assertIsDisplayed()
     }
 }
