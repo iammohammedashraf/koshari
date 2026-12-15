@@ -66,6 +66,22 @@ class ShareBoundsTest {
     }
 
     @Test
+    fun `a one-piastre total does not truncate a percentage past the integer range`() {
+        // 429,496.73 of food against a -429,496.72 reversal leaves one piastre in the period. The
+        // percentage is 4,294,967,300 before clamping, which is past Int: converting first would
+        // read 4%, and the negative side would read positive.
+        assertEquals(100, sharePercentOf(egp("429496.73"), egp("0.01")))
+        assertEquals(-100, sharePercentOf(egp("-429496.72"), egp("0.01")))
+    }
+
+    @Test
+    fun `the widest amounts Money accepts do not overflow the percentage`() {
+        val biggest = Money.ofMinor(Long.MAX_VALUE / 2, Currency.EGP)
+        assertEquals(100, sharePercentOf(biggest, biggest))
+        assertEquals(0, sharePercentOf(Money.zero(Currency.EGP), biggest))
+    }
+
+    @Test
     fun `a normal period still divides the way it always did`() {
         val l = Ledger(listOf(cash).associateBy { it.id }, listOf(opening, food, transport).associateBy { it.id })
         l.postOpeningBalance(cash.id, egp("6000.00"), opening.id, LocalDate.of(2026, 11, 1), t())

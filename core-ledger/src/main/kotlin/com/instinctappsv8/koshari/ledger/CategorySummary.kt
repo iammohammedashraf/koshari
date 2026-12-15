@@ -47,9 +47,19 @@ data class CategorySummaryNode(
  */
 fun sharePercentOf(amount: Money, total: Money): Int {
     if (total.minor <= 0L) return 0
-    val raw = amount.minor * 100
-    val rounded = if (raw >= 0) (raw + total.minor / 2) / total.minor else (raw - total.minor / 2) / total.minor
-    return rounded.toInt().coerceIn(-100, 100)
+    // Exact and wide: `amount.minor * 100` overflows a Long for the largest amounts Money accepts,
+    // and a percentage of a one-piastre total is far past Int, so both the multiply and the clamp
+    // happen before anything narrows.
+    val hundredfold = java.math.BigInteger.valueOf(amount.minor).multiply(java.math.BigInteger.valueOf(100))
+    val divisor = java.math.BigInteger.valueOf(total.minor)
+    val half = divisor.divide(java.math.BigInteger.TWO)
+    val rounded = if (amount.minor >= 0) {
+        hundredfold.add(half).divide(divisor)
+    } else {
+        hundredfold.subtract(half).divide(divisor)
+    }
+    val clamped = rounded.max(java.math.BigInteger.valueOf(-100)).min(java.math.BigInteger.valueOf(100))
+    return clamped.toInt()
 }
 
 /** The period's categories as a tree of summary nodes, roots first, each level in tree order. */
