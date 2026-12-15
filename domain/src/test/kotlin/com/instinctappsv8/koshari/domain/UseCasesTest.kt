@@ -817,8 +817,13 @@ class TrashUseCasesTest {
         val reversals = ledger.events.filter { it.kind == EventKind.REVERSAL }
         assertEquals(2, reversals.size)
         assertEquals(setOf(deletedOn), reversals.map { it.effectiveDate }.toSet())
-        // Nothing was written on the entry's own date: the originals still sit on d1 alone.
-        assertEquals(setOf(d1), posted.map { it.effectiveDate }.toSet())
+        // Read the persisted originals back, not the list returned before the deletion: a deletion that
+        // rewrote an original's stored date would leave `posted` untouched and this check would pass for
+        // the wrong reason.
+        val postedIds = posted.map { it.id }.toSet()
+        val reloadedOriginals = ledger.events.filter { it.id in postedIds }
+        assertEquals(posted.map { it.id to it.effectiveDate }.toSet(), reloadedOriginals.map { it.id to it.effectiveDate }.toSet())
+        assertEquals(setOf(d1), reloadedOriginals.map { it.effectiveDate }.toSet())
         // A report read as of the day before the deletion still shows what was known then.
         assertEquals(egp(-5), ledger.netWorthOn(deletedOn.minusDays(1)))
         assertEquals(egp(-5), ledger.netWorthOn(d1))
