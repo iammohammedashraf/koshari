@@ -20,9 +20,37 @@ data class CategorySummaryNode(
     val ownAmount: Money,
     /** How many postings sit under this category, at any depth. */
     val postingCount: Int,
-    /** This subtree's share of the period's spending, 0..1, or 0 when the period has none. */
+    /**
+     * This subtree's figure over the period's net spending, 0 when the period has none. It is a
+     * signed ratio and is NOT bounded to 0..1: a period whose spending nets to zero or below can
+     * leave a positive subtree over a non-positive total, and a subtree's own sign can differ from
+     * the total's. It is kept for callers that want the ratio; anything a person reads uses
+     * [sharePercent], which is the one bounded rule.
+     */
     val share: Double,
+    /**
+     * This subtree's share as whole percent, from the single bounded rule [sharePercentOf]: zero when
+     * the period's spending is not positive, and never past the bounds. Both the summary cards and
+     * the insights slices display this, so the two screens cannot disagree.
+     */
+    val sharePercent: Int,
 )
+
+/**
+ * The one share rule in the app: [amount]'s part of [total] as whole percent, half up, from minor
+ * units so no floating point touches an amount.
+ *
+ * Zero when the total is not positive, because a period whose spending nets to zero or below has no
+ * share to divide: a reversal dated inside the period (A-01 rule 10) can leave the net figure at or
+ * under zero while a category still holds a positive figure, and dividing by it produces a
+ * percentage past 100 or below zero. Bounded to -100..100 for the same reason.
+ */
+fun sharePercentOf(amount: Money, total: Money): Int {
+    if (total.minor <= 0L) return 0
+    val raw = amount.minor * 100
+    val rounded = if (raw >= 0) (raw + total.minor / 2) / total.minor else (raw - total.minor / 2) / total.minor
+    return rounded.toInt().coerceIn(-100, 100)
+}
 
 /** The period's categories as a tree of summary nodes, roots first, each level in tree order. */
 data class CategorySummary(
@@ -100,6 +128,7 @@ fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
                 ownAmount = own[category.id] ?: zeroEgp(),
                 postingCount = counted[category.id]?.size ?: 0,
                 share = if (total.isZero()) 0.0 else amount.minor.toDouble() / total.minor.toDouble(),
+                sharePercent = sharePercentOf(amount, total),
             )
         }
         .sortedWith(compareByDescending<CategorySummaryNode> { it.amount.minor }.thenBy { it.categoryId })

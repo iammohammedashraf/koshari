@@ -232,15 +232,15 @@ class SummaryScreenTest {
         val roots = listOf(
             com.instinctappsv8.koshari.ledger.CategorySummaryNode(
                 "a", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
-                egp("150"), egp("150"), 1, 0.0,
+                egp("150"), egp("150"), 1, 0.0, 100,
             ),
             com.instinctappsv8.koshari.ledger.CategorySummaryNode(
                 "b", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
-                egp("50"), egp("50"), 1, 0.0,
+                egp("50"), egp("50"), 1, 0.0, 0,
             ),
             com.instinctappsv8.koshari.ledger.CategorySummaryNode(
                 "c", null, com.instinctappsv8.koshari.ledger.CategoryKind.EXPENSE,
-                egp("-100"), egp("-100"), 1, 0.0,
+                egp("-100"), egp("-100"), 1, 0.0, 0,
             ),
         )
         val sweeps = donutSweeps(roots)
