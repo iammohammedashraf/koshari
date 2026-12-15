@@ -34,7 +34,7 @@ class TabTapReproTest {
         if (!device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 3_000) &&
             device.wait(Until.hasObject(By.text(ONBOARDING_START)), 10_000)
         ) {
-            tap(ONBOARDING_START)
+            shippedClick(ONBOARDING_START)
             device.waitForIdle()
             check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
                 "the first-run gate did not open onto the account list"
@@ -57,7 +57,7 @@ class TabTapReproTest {
 
     private fun tapWith(label: String, shipped: Boolean) {
         check(device.wait(Until.hasObject(By.text(label)), 10_000)) { "no \"$label\" control on screen" }
-        if (shipped) shippedClick(label) else tap(label)
+        if (shipped) shippedClick(label) else tapWhenDispatched(device, label)
         device.waitForIdle()
     }
 
@@ -99,7 +99,7 @@ class TabTapReproTest {
         launchToAccounts()
         val chip = device.findObject(By.text(SHOW_ARCHIVED))
         checkNotNull(chip) { "no \"$SHOW_ARCHIVED\" chip on the account list" }
-        tap(STATEMENTS_TAB)
+        tapWhenDispatched(device, STATEMENTS_TAB)
         var stale: Throwable? = null
         try {
             chip.click()

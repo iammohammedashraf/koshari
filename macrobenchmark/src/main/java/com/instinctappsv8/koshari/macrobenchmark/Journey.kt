@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 
 /**
@@ -64,7 +65,10 @@ internal fun MacrobenchmarkScope.tap(label: String) {
  * The retry is of the tap, not of the assertion. The journey still has to reach the account list
  * with the seeded account on it, and a list that genuinely does not come back still fails.
  */
-internal fun MacrobenchmarkScope.tapWhenDispatched(label: String) {
+internal fun MacrobenchmarkScope.tapWhenDispatched(label: String) = tapWhenDispatched(device, label)
+
+/** The same, for a caller that holds the device rather than a benchmark scope. */
+internal fun tapWhenDispatched(device: UiDevice, label: String) {
     val deadline = SystemClock.uptimeMillis() + 5_000
     var last: Throwable? = null
     while (SystemClock.uptimeMillis() < deadline) {
