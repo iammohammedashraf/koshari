@@ -211,6 +211,7 @@ fun SummaryScreen(
                     },
                     locale = locale,
                     arabicDigits = arabicDigits,
+                    periodLabel = stringResource(R.string.summary_period_month),
                 )
             }
         }
@@ -228,82 +229,6 @@ internal fun donutSweeps(roots: List<CategorySummaryNode>): List<Pair<String, Fl
     return roots
         .filter { it.amount.minor > 0L }
         .map { it.categoryId to (it.amount.minor.toDouble() / total.toDouble() * 360.0).toFloat() }
-}
-
-/**
- * One card and, when it is open, what sits under it: its children as cards, or its own postings
- * when it has none. Recursive, so a category at any depth of the five-level tree opens to the same
- * thing, and a container's share is read against the card it sits under rather than against the
- * month.
- */
-@Composable
-private fun SummaryNode(
-    node: CategorySummaryNode,
-    depth: Int,
-    summary: CategorySummary,
-    categories: List<Category>,
-    transactions: Map<String, List<CategoryPosting>>,
-    expanded: Set<String>,
-    onToggle: (String) -> Unit,
-    locale: java.util.Locale,
-    arabicDigits: Boolean,
-) {
-    val children = summary.childrenOf(node.categoryId)
-    // The rows this card carries itself. A category that has children can still hold its own
-    // postings, and those are what the card shows above the children it opens to.
-    val rows = transactions[node.categoryId].orEmpty().filter { it.direct }
-    val open = node.categoryId in expanded
-    val indent = 26.dp * depth
-    if (depth == 0) {
-        CategoryCard(
-            node = node,
-            colour = colourOf(categories.effectiveColourOrKind(node.categoryId)),
-            name = categories.nameOf(node.categoryId),
-            expanded = open,
-            hasChildren = children.isNotEmpty() || rows.isNotEmpty(),
-            onToggle = { onToggle(node.categoryId) },
-        )
-    } else {
-        SubCard(
-            node = node,
-            colour = colourOf(categories.effectiveColourOrKind(node.categoryId)),
-            name = categories.nameOf(node.categoryId),
-            parentName = node.parentId?.let { categories.nameOf(it) }.orEmpty(),
-            parentAmount = node.parentId?.let { summary.node(it)?.amount } ?: node.amount,
-            expanded = open,
-            onToggle = { onToggle(node.categoryId) },
-            indent = indent,
-        )
-    }
-    if (!open) return
-    if (rows.isNotEmpty()) {
-        rows.forEach { posting ->
-            TransactionRow(posting, locale, arabicDigits, start = indent + 22.dp)
-        }
-    }
-    if (children.isEmpty()) {
-        if (rows.isEmpty()) {
-            Text(
-                stringResource(R.string.summary_no_transactions),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = indent + 22.dp),
-            )
-        }
-        return
-    }
-    children.forEach { child ->
-        SummaryNode(
-            node = child,
-            depth = depth + 1,
-            summary = summary,
-            categories = categories,
-            transactions = transactions,
-            expanded = expanded,
-            onToggle = onToggle,
-            locale = locale,
-            arabicDigits = arabicDigits,
-        )
-    }
 }
 
 /** The period as one ring: a root's slice is its share, and the whole is the period's spending. */
@@ -328,7 +253,7 @@ private fun Donut(roots: List<CategorySummaryNode>, colours: List<Category>, cen
             } else {
                 sweeps.forEach { (categoryId, sweep) ->
                     drawArc(
-                        color = colourOf(colours.effectiveColourOrKind(categoryId)),
+                        color = categoryColourOf(colours.effectiveColourOrKind(categoryId)),
                         startAngle = start,
                         sweepAngle = sweep,
                         useCenter = false,
@@ -351,145 +276,3 @@ private fun Donut(roots: List<CategorySummaryNode>, colours: List<Category>, cen
  * announced, so a screen reader reaches the same subs a tap does rather than a picture that
  * silently changes (Owner, 19:36).
  */
-@Composable
-private fun CategoryCard(
-    node: CategorySummaryNode,
-    colour: Color,
-    name: String,
-    expanded: Boolean,
-    hasChildren: Boolean,
-    onToggle: () -> Unit,
-) {
-    val stateLabel = stringResource(
-        if (expanded) R.string.summary_expanded else R.string.summary_collapsed,
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics {
-                stateDescription = stateLabel
-                contentDescription = name
-            }
-            .clickable(enabled = hasChildren, onClick = onToggle)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(modifier = Modifier.size(14.dp).background(colour, CircleShape))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            // A root's share is read against the month, which is what the donut divides too.
-            Text(
-                pluralStringResource(
-                    R.plurals.summary_share_and_count,
-                    node.postingCount,
-                    shareText(node.share),
-                    node.postingCount,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Text(moneyText(node.amount), style = MaterialTheme.typography.bodyLarge)
-        if (hasChildren) {
-            Text(if (expanded) "\u25BE" else "\u25B8", style = MaterialTheme.typography.titleMedium)
-        }
-    }
-}
-
-@Composable
-private fun SubCard(
-    node: CategorySummaryNode,
-    colour: Color,
-    name: String,
-    parentName: String,
-    parentAmount: Money,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    indent: androidx.compose.ui.unit.Dp = 26.dp,
-) {
-    val stateLabel = stringResource(
-        if (expanded) R.string.summary_expanded else R.string.summary_collapsed,
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics {
-                stateDescription = stateLabel
-                contentDescription = name
-            }
-            .clickable(onClick = onToggle)
-            .padding(start = indent, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(modifier = Modifier.size(10.dp).background(colour, CircleShape))
-        // The name takes the room it can get and the figures sit in one column at the end. Side by
-        // side with a long name and a long share line, the name was squeezed to a letter a line.
-        Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Column(horizontalAlignment = Alignment.End) {
-            Text(moneyText(node.amount), style = MaterialTheme.typography.bodyMedium)
-            // Nested, the share is read against the parent it opened under, not against the
-            // month: a sub repeating its parent's percentage looks like nothing opened.
-            Text(
-                pluralStringResource(
-                    R.plurals.summary_sub_share_and_count,
-                    node.postingCount,
-                    parentShareText(node.amount, parentAmount),
-                    parentName,
-                    node.postingCount,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TransactionRow(
-    posting: CategoryPosting,
-    locale: java.util.Locale,
-    arabicDigits: Boolean,
-    start: androidx.compose.ui.unit.Dp,
-) {
-    val event = posting.event
-    // The amount is the part of this event that belongs to the card it was opened under, not the
-    // first category leg on the event: a split expense would otherwise show one category's share
-    // under another.
-    val amount = posting.ownAmount
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = start, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(EntryFlow.dateLabel(event.effectiveDate, locale, arabicDigits), style = MaterialTheme.typography.bodySmall)
-        Text(
-            event.note ?: stringResource(R.string.summary_no_note),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text(moneyText(amount), style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-/** A share as a whole-number percentage, which is what a card can carry at phone width. */
-private fun shareText(share: Double): Int = (share * 100).roundToInt()
-
-/** A sub's share of the card it sits under, and zero rather than a division when that card is. */
-private fun parentShareText(amount: Money, parentAmount: Money): Int {
-    if (parentAmount.isZero()) return 0
-    return (amount.minor.toDouble() / parentAmount.minor.toDouble() * 100).roundToInt()
-}
-
-private fun colourOf(hex: String): Color = Color(android.graphics.Color.parseColor(hex))
-
-/** The colour a category is drawn in, or its kind's default when it carries none. */
-private fun List<Category>.effectiveColourOrKind(categoryId: String): String {
-    val category = firstOrNull { it.id == categoryId } ?: return CategoryKindFallback
-    return effectiveColour(category)
-}
-
-private val CategoryKindFallback: String = "#4A4A4A"
-
-private fun List<Category>.nameOf(categoryId: String): String =
-    firstOrNull { it.id == categoryId }?.name.orEmpty()

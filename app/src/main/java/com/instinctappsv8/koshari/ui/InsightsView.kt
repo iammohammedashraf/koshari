@@ -1,6 +1,10 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.ledger.CategoryPosting
+import com.instinctappsv8.koshari.ledger.CategorySummary
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.categorySummary
+import com.instinctappsv8.koshari.ledger.summaryPostings
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.monthlyTrend
 import com.instinctappsv8.koshari.ledger.spendingReport
@@ -141,6 +145,13 @@ data class YearInsights(
     val slices: List<InsightSlice>,
     val months: List<InsightMonth>,
     val canGoForward: Boolean,
+    /**
+     * The year's categories as the same rolled-up tree the month's summary draws, so a container
+     * is its whole subtree here too and the two spans cannot disagree about the same category.
+     */
+    val tree: CategorySummary,
+    /** The postings behind each card, so a card opens to what it counted. */
+    val postings: Map<String, List<CategoryPosting>>,
 ) {
     val isEmpty: Boolean get() = slices.isEmpty()
 }
@@ -152,7 +163,8 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
     // A year still in progress reports the months that have happened, in the totals as well as in
     // the averages. A total spanning all twelve months while the average divided by eleven would
     // disagree with itself, and a December entry dated after today is not this year's figure yet.
-    val report = ledger.spendingReport(ReportPeriod(counted.first().atDay(1), counted.last().atEndOfMonth()))
+    val period = ReportPeriod(counted.first().atDay(1), counted.last().atEndOfMonth())
+    val report = ledger.spendingReport(period)
     val stats = ledger.spendingStats(counted)
     val slices = report.slices.mapNotNull { slice ->
         val category = ledger.categories[slice.categoryId] ?: return@mapNotNull null
@@ -169,6 +181,8 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
         slices = slices,
         months = bars(ledger.monthlyTrend(YearMonth.of(year, 1), YearMonth.of(year, lastCounted)).map { it.month to it.spending }),
         canGoForward = year < today.year,
+        tree = ledger.categorySummary(period),
+        postings = ledger.summaryPostings(period),
     )
 }
 

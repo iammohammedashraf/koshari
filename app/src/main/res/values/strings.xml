@@ -473,8 +473,10 @@
         <item quantity="other">%1$d%% of %2$s, %3$d transactions</item>
     </plurals>
     <plurals name="summary_share_and_count">
-        <item quantity="one">%1$d%% of the month, %2$d transaction</item>
-        <item quantity="other">%1$d%% of the month, %2$d transactions</item>
+        <item quantity="one">%1$d%% of %2$s, %3$d transaction</item>
+        <item quantity="other">%1$d%% of %2$s, %3$d transactions</item>
     </plurals>
+    <string name="summary_period_month">the month</string>
+    <string name="summary_period_year">the year</string>
     <string name="summary_open">Summary</string>
 </resources>

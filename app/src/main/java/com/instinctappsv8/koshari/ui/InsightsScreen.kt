@@ -85,10 +85,19 @@ fun InsightsScreen(
     var selected by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<InsightsView?>(null) }
     var yearView by remember { mutableStateOf<YearInsights?>(null) }
+    // The year's cards need the categories themselves for names and colours, and which cards are
+    // open is state of this screen, not of the read.
+    var yearCategories by remember { mutableStateOf<List<com.instinctappsv8.koshari.ledger.Category>>(emptyList()) }
+    var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(month, selected, yearMode, year) {
         if (yearMode) {
-            yearView = withContext(Dispatchers.IO) { InsightsViewBuilder.buildYear(repo.load(), year, today) }
+            val read = withContext(Dispatchers.IO) {
+                val ledger = repo.load()
+                InsightsViewBuilder.buildYear(ledger, year, today) to ledger.categories.values.toList()
+            }
+            yearView = read.first
+            yearCategories = read.second
         } else {
             view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
         }
@@ -168,8 +177,23 @@ fun InsightsScreen(
                 } else {
                     Pie(y.slices)
                     Text(stringResource(R.string.insights_by_category), style = MaterialTheme.typography.titleMedium)
-                    y.slices.forEachIndexed { index, slice ->
-                        SliceRow(slice = slice, color = sliceColor(index), onClick = {})
+                    // The year's categories are the same rolled-up tree the month's summary draws:
+                    // a container carries its whole subtree here too, and opens in place.
+                    y.tree.nodes.filter { it.parentId == null }.forEach { root ->
+                        SummaryNode(
+                            node = root,
+                            depth = 0,
+                            summary = y.tree,
+                            categories = yearCategories,
+                            transactions = y.postings,
+                            expanded = expanded,
+                            onToggle = { id ->
+                                expanded = if (id in expanded) expanded - id else expanded + id
+                            },
+                            locale = locale,
+                            arabicDigits = arabicDigits,
+                            periodLabel = stringResource(R.string.summary_period_year),
+                        )
                     }
                 }
                 HorizontalDivider()
