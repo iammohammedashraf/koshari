@@ -405,4 +405,47 @@ class SummaryScreenTest {
         rule.onNodeWithText("Eating out").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Market").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `a row shows what posted to the card, while the card shows its whole subtree`() {
+        // One event, 20 to Food and 30 to Eating out under it. The card counts 50; the row it draws
+        // is the 20 that posted to Food. Selecting the subtree amount for the row would show 50.
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+                Category("p", "Eating out", CategoryKind.EXPENSE, parentId = "f"),
+            ),
+        )
+        val cash = AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("1000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900),
+        )
+        com.instinctappsv8.koshari.domain.AddSplitExpense(store)(
+            accountParts = listOf(com.instinctappsv8.koshari.ledger.SplitPart(cash.id, egp("50"))),
+            categoryParts = listOf(
+                com.instinctappsv8.koshari.ledger.SplitPart("f", egp("20")),
+                com.instinctappsv8.koshari.ledger.SplitPart("p", egp("30")),
+            ),
+            date = LocalDate.of(2026, 12, 4),
+            createdAt = now.minusSeconds(600),
+            note = "Market and dinner",
+        )
+        open(store)
+        rule.onNodeWithContentDescription("Food").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        // The card carries the whole subtree, and the row carries only the part that posted to it.
+        assertTrue(
+            "the row shows the 20 that posted to the card",
+            rule.onAllNodesWithText("20.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "the card shows the subtree's 50",
+            rule.onAllNodesWithText("50.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
 }
