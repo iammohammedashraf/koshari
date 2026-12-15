@@ -1,0 +1,101 @@
+# TEMPORARY: reproduction harness for issue 299 and the benchmark round-trip flake.
+# Not part of the fix. Deleted before the change is proposed for review.
+name: Flake repro
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  jvm-repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
+        with: { gradle-version: '9.9.3' }
+      - name: The mechanism, deterministically (a tap that spans the list's first read)
+        run: |
+          set -uo pipefail
+          gradle --no-daemon :app:testDebugUnitTest --tests '*AccountsScreenFirstReadReproTest*' || true
+          for f in app/build/test-results/testDebugUnitTest/TEST-*AccountsScreenFirstReadReproTest*.xml; do
+            [ -f "$f" ] || continue
+            echo "--- $f"
+            cat "$f"
+          done
+      - name: The failing class, 20 times, on a loaded runner
+        run: |
+          set -uo pipefail
+          for i in 1 2 3 4; do (while :; do :; done) & done
+          fails=0
+          for i in $(seq 1 20); do
+            if gradle --no-daemon :app:testDebugUnitTest --tests '*AccountsScreenDateAndFailureTest*' --rerun > /tmp/run-$i.log 2>&1; then
+              echo "run $i: passed"
+            else
+              fails=$((fails+1))
+              echo "run $i: FAILED"
+              grep -n "FAILED\|ComposeTimeout\|AssertionError\|at com.instinctappsv8" /tmp/run-$i.log | head -20
+              for f in app/build/test-results/testDebugUnitTest/TEST-*AccountsScreenDateAndFailureTest*.xml; do
+                [ -f "$f" ] || continue
+                grep -o '<failure[^>]*>[^<]*' "$f" | head -5
+                grep -o '<system-out>.*' "$f" | head -40
+              done
+            fi
+          done
+          kill %1 %2 %3 %4 2>/dev/null || true
+          echo "RESULT: $fails of 20 runs of the class failed"
+      - name: The whole suite once, on a loaded runner
+        run: |
+          set -uo pipefail
+          for i in 1 2 3 4; do (while :; do :; done) & done
+          gradle --no-daemon test > /tmp/suite.log 2>&1 && echo "suite: passed" || {
+            echo "suite: FAILED"
+            grep -n "FAILED\|tests completed" /tmp/suite.log | head -20
+          }
+          kill %1 %2 %3 %4 2>/dev/null || true
+
+  emulator-tap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
+        with: { gradle-version: '9.9.3' }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The journey, animations on, as the benchmark lane runs it
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.36.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -uo pipefail
+            gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
+            adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell cmd locale set-app-locales com.instinctappsv8.koshari --locales en-US || true
+            adb shell wm size 1080x2340 || true
+            adb shell wm density 480 || true
+            adb shell settings put global animator_duration_scale 1
+            adb shell settings put global transition_animation_scale 1
+            adb shell settings put global window_animation_scale 1
+            for i in 1 2 3 4; do (while :; do :; done) & done
+            adb shell am instrument -w -e reproRepeat 40 -e class com.instinctappsv8.koshari.repro.TabTapReproTest \
+              com.instinctappsv8.koshari.test/androidx.test.runner.AndroidJUnitRunner > /tmp/instrument.txt 2>&1
+            kill %1 %2 %3 %4 2>/dev/null || true
+            grep -E '^REPRO|^OK |^FAILURES|Tests run' /tmp/instrument.txt || true
+            echo '--- instrumentation tail ---'
+            tail -40 /tmp/instrument.txt
