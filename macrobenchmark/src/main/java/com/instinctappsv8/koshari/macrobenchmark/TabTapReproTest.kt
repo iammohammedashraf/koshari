@@ -1,4 +1,4 @@
-package com.instinctappsv8.koshari.repro
+package com.instinctappsv8.koshari.macrobenchmark
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -15,9 +15,10 @@ import org.junit.runner.RunWith
  * TEMPORARY reproduction harness for the benchmark lane's "the account list did not come back after
  * the round trip" failure. Not part of the fix; deleted before review.
  *
- * It walks the same journey the lane walks - launch, the seeded account, the other destination and
- * back - with the shipped tap helper and with a tap that refuses to return until the tap has been
- * dispatched, and reports how many round trips each one loses.
+ * It walks the journey the lane walks - launch, the seeded account, the other destination and back -
+ * with the helper the lane used to have and with the shared one it has now, and reports how many
+ * round trips each one loses. Run it with
+ * `-Pandroid.testInstrumentationRunnerArguments.reproRepeat=<n>`.
  */
 @RunWith(AndroidJUnit4::class)
 class TabTapReproTest {
@@ -33,7 +34,7 @@ class TabTapReproTest {
         if (!device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 3_000) &&
             device.wait(Until.hasObject(By.text(ONBOARDING_START)), 10_000)
         ) {
-            shippedClick(ONBOARDING_START)
+            tap(ONBOARDING_START)
             device.waitForIdle()
             check(device.wait(Until.hasObject(By.text(ACCOUNTS_TAB)), 10_000)) {
                 "the first-run gate did not open onto the account list"
@@ -42,7 +43,7 @@ class TabTapReproTest {
         check(device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) { "no seeded account on screen" }
     }
 
-    /** The shipped helper: one attempt, and a control that went stale is treated as tapped. */
+    /** The helper the lane shipped before the fix: one attempt, and a control that went stale counts. */
     private fun shippedClick(label: String) {
         repeat(2) {
             try {
@@ -54,59 +55,39 @@ class TabTapReproTest {
         }
     }
 
-    /** A tap that does not return until it has actually been dispatched. */
-    private fun dispatchedTap(label: String) {
-        val deadline = System.currentTimeMillis() + 5_000
-        var last: Throwable? = null
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                val node = device.findObject(By.text(label))
-                if (node != null) {
-                    node.click()
-                    return
-                }
-            } catch (stale: StaleObjectException) {
-                last = stale
-            }
-            device.waitForIdle()
-            Thread.sleep(20)
-        }
-        throw IllegalStateException("could not tap \"$label\"", last)
-    }
-
-    private fun tap(label: String, fixed: Boolean) {
+    private fun tapWith(label: String, shipped: Boolean) {
         check(device.wait(Until.hasObject(By.text(label)), 10_000)) { "no \"$label\" control on screen" }
-        if (fixed) dispatchedTap(label) else shippedClick(label)
+        if (shipped) shippedClick(label) else tap(label)
         device.waitForIdle()
     }
 
-    private fun journey(fixed: Boolean, iterations: Int): Int {
+    private fun journey(shipped: Boolean, iterations: Int): Int {
         var lost = 0
         for (i in 0 until iterations) {
             launchToAccounts()
-            tap(STATEMENTS_TAB, fixed)
-            tap(ACCOUNTS_TAB, fixed)
+            tapWith(STATEMENTS_TAB, shipped)
+            tapWith(ACCOUNTS_TAB, shipped)
             if (!device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) {
                 lost++
-                println("REPRO iteration $i (fixed=$fixed): the account list did not come back after the round trip")
+                println("REPRO iteration $i (shipped=$shipped): the account list did not come back after the round trip")
             }
         }
-        println("REPRO fixed=$fixed iterations=$iterations lost=$lost")
+        println("REPRO shipped=$shipped iterations=$iterations lost=$lost")
         return lost
     }
 
-    /** The shipped helper, under the lane's conditions: animations on, the same two taps. */
+    /** The helper the lane used to have, under the lane's conditions: animations on, same two taps. */
     @Test
     fun shipped_helper_journey() {
-        val lost = journey(fixed = false, iterations = repeat)
+        val lost = journey(shipped = true, iterations = repeat)
         assertTrue("the shipped helper lost no round trip in $repeat, so nothing was reproduced", lost > 0)
     }
 
-    /** The same journey with a tap that cannot return without dispatching. */
+    /** The same journey with the shared helper, which cannot return without dispatching a tap. */
     @Test
-    fun dispatched_tap_journey() {
-        val lost = journey(fixed = true, iterations = repeat)
-        assertEquals("the dispatched tap lost $lost of $repeat round trips", 0, lost)
+    fun shared_helper_journey() {
+        val lost = journey(shipped = false, iterations = repeat)
+        assertEquals("the shared helper lost $lost of $repeat round trips", 0, lost)
     }
 
     /**
@@ -118,7 +99,7 @@ class TabTapReproTest {
         launchToAccounts()
         val chip = device.findObject(By.text(SHOW_ARCHIVED))
         checkNotNull(chip) { "no \"$SHOW_ARCHIVED\" chip on the account list" }
-        tap(STATEMENTS_TAB, fixed = true)
+        tap(STATEMENTS_TAB)
         var stale: Throwable? = null
         try {
             chip.click()
@@ -130,11 +111,6 @@ class TabTapReproTest {
     }
 
     private companion object {
-        const val PACKAGE = "com.instinctappsv8.koshari"
-        const val ACCOUNTS_TAB = "Accounts"
-        const val STATEMENTS_TAB = "Statements"
-        const val SEEDED_ACCOUNT = "Cash"
-        const val ONBOARDING_START = "Start"
         const val SHOW_ARCHIVED = "Show archived"
     }
 }

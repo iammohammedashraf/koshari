@@ -11,7 +11,7 @@ permissions:
 jobs:
   jvm-repro:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
@@ -25,7 +25,8 @@ jobs:
           for f in app/build/test-results/testDebugUnitTest/TEST-*AccountsScreenFirstReadReproTest*.xml; do
             [ -f "$f" ] || continue
             echo "--- $f"
-            cat "$f"
+            grep -o 'REPRO[^<]*' "$f" || true
+            grep -o '<failure[^>]*>[^<]*' "$f" || true
           done
       - name: The failing class, 20 times, on a loaded runner
         run: |
@@ -42,7 +43,6 @@ jobs:
               for f in app/build/test-results/testDebugUnitTest/TEST-*AccountsScreenDateAndFailureTest*.xml; do
                 [ -f "$f" ] || continue
                 grep -o '<failure[^>]*>[^<]*' "$f" | head -5
-                grep -o '<system-out>.*' "$f" | head -40
               done
             fi
           done
@@ -60,7 +60,7 @@ jobs:
 
   emulator-tap:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
@@ -83,9 +83,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             set -uo pipefail
-            gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
-            adb install -r -t app/build/outputs/apk/debug/app-debug.apk
-            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            gradle --no-daemon :app:assembleBenchmark :macrobenchmark:assembleBenchmark > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
+            adb install -r -t app/build/outputs/apk/benchmark/app-benchmark.apk
+            adb install -r -t macrobenchmark/build/outputs/apk/benchmark/macrobenchmark-benchmark.apk
             adb shell cmd locale set-app-locales com.instinctappsv8.koshari --locales en-US || true
             adb shell wm size 1080x2340 || true
             adb shell wm density 480 || true
@@ -93,9 +93,14 @@ jobs:
             adb shell settings put global transition_animation_scale 1
             adb shell settings put global window_animation_scale 1
             for i in 1 2 3 4; do (while :; do :; done) & done
-            adb shell am instrument -w -e reproRepeat 40 -e class com.instinctappsv8.koshari.repro.TabTapReproTest \
-              com.instinctappsv8.koshari.test/androidx.test.runner.AndroidJUnitRunner > /tmp/instrument.txt 2>&1
+            gradle --no-daemon :macrobenchmark:connectedBenchmarkAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=com.instinctappsv8.koshari.macrobenchmark.TabTapReproTest \
+              -Pandroid.testInstrumentationRunnerArguments.reproRepeat=40 \
+              -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR,LOW-BATTERY,UNLOCKED \
+              -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > /tmp/instrument.txt 2>&1
             kill %1 %2 %3 %4 2>/dev/null || true
-            grep -E '^REPRO|^OK |^FAILURES|Tests run' /tmp/instrument.txt || true
-            echo '--- instrumentation tail ---'
-            tail -40 /tmp/instrument.txt
+            grep -E 'REPRO|Tests run|FAILED' /tmp/instrument.txt | head -60 || true
+            echo '--- report ---'
+            find macrobenchmark/build/outputs/androidTest-results -name 'TEST-*.xml' -exec sh -c 'echo "== $1"; grep -o "<failure[^>]*>[^<]*" "$1" | head -10' _ {} \; || true
+            echo '--- device log ---'
+            adb logcat -d -s System.out:* TestRunner:* | grep -E 'REPRO|Tests run' | head -80 || true
