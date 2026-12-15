@@ -255,7 +255,13 @@ internal fun parentShareText(amount: Money, parentAmount: Money): Int {
     return (amount.minor.toDouble() / parentAmount.minor.toDouble() * 100).roundToInt()
 }
 
-internal fun categoryColourOf(hex: String): Color = Color(android.graphics.Color.parseColor(hex))
+internal fun categoryColourOf(hex: String): Color = try {
+    Color(android.graphics.Color.parseColor(hex))
+} catch (e: IllegalArgumentException) {
+    // A restore can carry a colour this build cannot parse. The screen still draws; a stored
+    // string is not allowed to crash a period view.
+    Color(0xFF4A4A4A)
+}
 
 /** The colour a category is drawn in, or its kind's default when it carries none. */
 internal fun List<Category>.effectiveColourOrKind(categoryId: String): String {

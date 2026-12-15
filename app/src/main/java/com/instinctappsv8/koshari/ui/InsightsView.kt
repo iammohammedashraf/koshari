@@ -152,6 +152,11 @@ data class YearInsights(
     val tree: CategorySummary,
     /** The postings behind each card, so a card opens to what it counted. */
     val postings: Map<String, List<CategoryPosting>>,
+    /**
+     * The pie's sectors: one per top-level category of the rolled-up tree, so a container is one
+     * sector of its whole subtree rather than a sector beside its children's.
+     */
+    val pieSlices: List<InsightSlice>,
 ) {
     val isEmpty: Boolean get() = slices.isEmpty()
 }
@@ -170,6 +175,7 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
         val category = ledger.categories[slice.categoryId] ?: return@mapNotNull null
         InsightSlice(category.id, category.name, slice.amount, sharePercent(slice.amount, report.spending))
     }
+    val tree = ledger.categorySummary(period)
     return YearInsights(
         year = year,
         spending = report.spending,
@@ -181,8 +187,19 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
         slices = slices,
         months = bars(ledger.monthlyTrend(YearMonth.of(year, 1), YearMonth.of(year, lastCounted)).map { it.month to it.spending }),
         canGoForward = year < today.year,
-        tree = ledger.categorySummary(period),
+        tree = tree,
         postings = ledger.summaryPostings(period),
+        pieSlices = tree.nodes
+            .filter { it.parentId == null }
+            .mapNotNull { node ->
+                val category = ledger.categories[node.categoryId] ?: return@mapNotNull null
+                InsightSlice(
+                    categoryId = node.categoryId,
+                    name = category.name,
+                    amount = node.amount,
+                    sharePercent = sharePercent(node.amount, report.spending),
+                )
+            },
     )
 }
 

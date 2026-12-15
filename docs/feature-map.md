@@ -2,7 +2,8 @@
 
 As of `main` at `d446d08` (7 December 2026), plus the rows later changes touch, and this change adds
 F-102's row against the tree that carries it, `685e4e62` (14 December 2026), because the summary
-files it names do not exist in `d446d08`; F-081 is recorded as
+files it names do not exist in `d446d08`, and F-103's row against the tree that carries its rolled-up
+year, `80f197da` (15 December 2026); F-081 is recorded as
 IN, which is its class in the pack; F-028 is recorded as Done by the change that re-read it, with
 the surface and the tests it names; the change that corrected this map's stale rows re-read F-011,
 F-029 and F-030; the change that records D-075 moves F-106, F-107, F-108 and F-127 to LATER, which

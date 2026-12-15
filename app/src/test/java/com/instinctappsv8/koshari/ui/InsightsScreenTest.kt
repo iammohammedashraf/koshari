@@ -35,6 +35,7 @@ import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -216,8 +217,14 @@ class InsightsScreenTest {
         AddExpense(store)(cash.id, "folder", egp("80.00"), LocalDate.of(2026, 12, 2), t)
 
         showYear(store, homeName = "Household")
-        // The folder's card carries 200, its own 80 and the sub's 120 together.
-        rule.onAllNodesWithText("200.00", substring = true).onFirst().assertIsDisplayed()
+        // The folder's card carries 200, its own 80 and the sub's 120 together. Scoped to the card:
+        // the year's total is also 200 and appears above it.
+        val card = rule.onNodeWithContentDescription("Household").fetchSemanticsNode()
+        assertTrue(
+            "the Household card carries its subtree",
+            card.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+                .any { it.text.contains("200.00") },
+        )
         rule.onNodeWithContentDescription("Household").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("Repairs").fetchSemanticsNodes().isNotEmpty()

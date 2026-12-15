@@ -175,7 +175,10 @@ fun InsightsScreen(
                 if (y.isEmpty) {
                     Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    Pie(y.slices)
+                    // The pie's sectors come from the same tree the cards draw: a container is one
+                    // sector of its whole subtree, not a sector of its own postings beside its
+                    // children's.
+                    Pie(y.pieSlices)
                     Text(stringResource(R.string.insights_by_category), style = MaterialTheme.typography.titleMedium)
                     // The year's categories are the same rolled-up tree the month's summary draws:
                     // a container carries its whole subtree here too, and opens in place.

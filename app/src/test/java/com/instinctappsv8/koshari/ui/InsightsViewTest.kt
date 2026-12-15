@@ -193,10 +193,17 @@ class InsightsViewTest {
         )
         // And the postings a card opens to are the same set its count names.
         assertEquals(folderNode.postingCount, view.postings["cat-folder"]!!.size)
+        // The pie's sectors are the tree's roots, so a container is one sector of its subtree
+        // rather than a sector beside its children's.
+        assertEquals("two roots, not three categories", 2, view.pieSlices.size)
+        assertEquals(egp("200.00"), view.pieSlices.first { it.categoryId == "cat-folder" }.amount)
+        assertEquals(egp("200.00"), view.pieSlices.first { it.categoryId == "cat-fuel" }.amount)
     }
 
     @Test fun `a year in progress puts the same months in its tree as in its totals`() {
         val l = fixture()
+        // A month after the cutoff, so a tree that counted the whole year would be caught.
+        l.postExpense(cash.id, fuel.id, egp("70.00"), LocalDate.of(2027, 8, 9), t())
         // June 2027 is today: the year counts January to June, and December 2026 is not in it.
         val view = InsightsViewBuilder.buildYear(l, 2027, YearMonth.of(2027, 6))
         assertEquals(6, view.monthsCounted)

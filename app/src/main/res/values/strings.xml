@@ -464,7 +464,7 @@
     <string name="summary_failed">That month could not be read.</string>
     <string name="summary_spending">Spent this month: %1$s</string>
     <string name="summary_empty">Nothing was recorded in this month.</string>
-    <string name="summary_no_transactions">No transactions in this category this month.</string>
+    <string name="summary_no_transactions">No transactions in this category in this period.</string>
     <string name="summary_no_note">No note</string>
     <string name="summary_expanded">Expanded</string>
     <string name="summary_collapsed">Collapsed</string>
