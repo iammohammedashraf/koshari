@@ -5,6 +5,8 @@ import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,5 +78,35 @@ class MotionBenchmarkTest {
         check(device.wait(Until.hasObject(By.text(SEEDED_ACCOUNT)), 20_000)) {
             "the account list did not come back after the round trip"
         }
+    }
+
+    /**
+     * The tap helper's own contract, which the journey alone cannot show: an ordinary run cannot tell
+     * a helper that taps from one that gives up quietly. The helper this replaced fails both of these,
+     * because it returned after two attempts whether or not either of them dispatched anything.
+     */
+    @Test
+    fun a_tap_that_cannot_be_sent_is_reported_rather_than_counted() {
+        var attempts = 0
+        val failure = runCatching {
+            retryTap("Accounts", windowMillis = 200) { attempts++; false }
+        }.exceptionOrNull()
+        assertTrue(
+            "the helper returned as though it had tapped a control it never found",
+            failure is IllegalStateException,
+        )
+        assertTrue(
+            "the failure does not name the control: ${failure?.message}",
+            failure?.message.orEmpty().contains("Accounts"),
+        )
+        assertTrue("the helper gave up after $attempts attempts", attempts > 1)
+    }
+
+    /** A control that is replaced twice and then answers still gets its tap, rather than the run's. */
+    @Test
+    fun a_control_that_is_replaced_twice_still_gets_its_tap() {
+        var attempts = 0
+        retryTap("Accounts", windowMillis = 2_000) { attempts++; attempts > 2 }
+        assertEquals("the tap was not taken on the third attempt", 3, attempts)
     }
 }

@@ -19,6 +19,10 @@ internal const val STATEMENTS_TAB = "Statements"
 internal const val SEEDED_ACCOUNT = "Cash"
 internal const val ONBOARDING_START = "Start"
 
+/** How long a tap is retried for, and how long to wait between attempts. */
+internal const val TAP_WINDOW_MILLIS: Long = 5_000
+internal const val TAP_RETRY_PAUSE_MILLIS: Long = 20
+
 /**
  * F-125: walks the first-run gate the way a user does, and ends on the home screen so the caller's
  * measured launch starts from the same place every time.
@@ -65,24 +69,38 @@ internal fun MacrobenchmarkScope.tap(label: String) {
  * the seeded account on it, and a list that genuinely does not come back still fails.
  */
 internal fun MacrobenchmarkScope.tapWhenDispatched(label: String) {
-    val deadline = SystemClock.uptimeMillis() + 5_000
-    var last: Throwable? = null
-    while (SystemClock.uptimeMillis() < deadline) {
+    retryTap(label) {
         try {
             val node = device.findObject(By.text(label))
-            if (node != null) {
+            if (node == null) {
+                false
+            } else {
                 node.click()
-                return
+                true
             }
         } catch (replaced: StaleObjectException) {
             // The control was replaced between being found and being tapped: look again.
-            last = replaced
+            device.waitForIdle()
+            false
         }
-        device.waitForIdle()
-        SystemClock.sleep(20)
+    }
+}
+
+/**
+ * Runs [attempt] until it reports that a tap was sent, and throws naming [label] when the window
+ * closes without one.
+ *
+ * [attempt] answers true only when it dispatched a tap. A control that could not be resolved, or a
+ * tap the platform refused, is a false and is retried, which is the whole difference between this and
+ * the helper it replaced: that one counted a control it never tapped as a control it had tapped.
+ */
+internal fun retryTap(label: String, windowMillis: Long = TAP_WINDOW_MILLIS, attempt: () -> Boolean) {
+    val deadline = SystemClock.uptimeMillis() + windowMillis
+    while (SystemClock.uptimeMillis() < deadline) {
+        if (attempt()) return
+        SystemClock.sleep(TAP_RETRY_PAUSE_MILLIS)
     }
     throw IllegalStateException(
-        "could not tap \"$label\": every attempt hit a control that had already been replaced",
-        last,
+        "could not tap \"$label\": every attempt in ${windowMillis}ms hit a control that had already been replaced",
     )
 }
