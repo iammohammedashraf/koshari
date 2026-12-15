@@ -4,13 +4,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.down
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.up
+import androidx.compose.ui.test.printToString
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -23,6 +23,8 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,8 +36,8 @@ import org.robolectric.annotation.Config
  *
  * The account list reads the ledger on Dispatchers.IO, so the chips are drawn in a composition that
  * has no rows yet, and the list's own empty line is inserted above them when the read lands. These
- * two tests hold the read open, take the tap of the "add account" chip across that insertion, and
- * report whether the form opens.
+ * tests report where the chip is, where a tap taken before the read lands, and what the screen looks
+ * like when the add-account form does not open.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], qualifiers = "en-rUS-w360dp-h640dp-xhdpi")
@@ -68,6 +70,9 @@ class AccountsScreenFirstReadReproTest {
     private fun formOpen(): Boolean =
         rule.onAllNodesWithText(ctx.getString(R.string.add_account_title)).fetchSemanticsNodes().isNotEmpty()
 
+    private fun loadedList(): Boolean =
+        rule.onAllNodesWithText(ctx.getString(R.string.accounts_empty)).fetchSemanticsNodes().isNotEmpty()
+
     /** A repository whose first read does not answer until the test says so. */
     private fun heldRead(store: LedgerStore, gate: CountDownLatch): LedgerRepository =
         object : LedgerRepository by store {
@@ -78,42 +83,55 @@ class AccountsScreenFirstReadReproTest {
         }
 
     /**
-     * The tap is taken while the first read is still in flight and released after it lands, so the
-     * chip moves between the pointer going down and coming up. This is the shape the failing test
-     * takes: it clicks the chip in the same frame the list is drawn, with nothing waited on.
+     * Where the chip is before the read lands, and where a tap taken at that position goes once the
+     * list has drawn its empty line above the chips.
      */
     @Test
-    fun a_tap_taken_across_the_first_read_is_lost() {
+    fun a_tap_at_the_position_the_chip_held_before_the_read_lands_on_the_list_instead() {
         val store = store()
         val gate = CountDownLatch(1)
         render(heldRead(store, gate))
 
-        val chip = rule.onNodeWithText(ctx.getString(R.string.add_account_action))
-        chip.performTouchInput { down(center) }
+        val before = rule.onNodeWithText(ctx.getString(R.string.add_account_action))
+            .fetchSemanticsNode().boundsInRoot.center
         gate.countDown()
-        rule.waitForIdle()
-        chip.performTouchInput { up() }
-        rule.waitForIdle()
+        rule.waitUntil(timeoutMillis = 10_000) { loadedList() }
+        val after = rule.onNodeWithText(ctx.getString(R.string.add_account_action))
+            .fetchSemanticsNode().boundsInRoot.center
+        println("REPRO chip centre before the read: $before; after the read: $after")
 
-        println("REPRO tap spanning the first read: form open = ${formOpen()}")
-        println(
-            "REPRO empty line present = " +
-                rule.onAllNodesWithText(ctx.getString(R.string.accounts_empty)).fetchSemanticsNodes().isNotEmpty(),
-        )
-    }
+        // The tap the failing test takes: the position comes from the composition it was taken in.
+        rule.onRoot().performTouchInput { click(before) }
+        rule.waitForIdle()
+        println("REPRO tap at the pre-read position opened the form: ${formOpen()}")
+        assertTrue("the chip did not move when the list read the ledger", before != after)
+        assertFalse("a tap at the position the chip held before the read opened the form", formOpen())
 
-    /** The same tap, taken once the list has read the ledger: the state the chip is meant to be in. */
-    @Test
-    fun a_tap_taken_after_the_first_read_lands() {
-        val store = store()
-        val gate = CountDownLatch(1)
-        render(heldRead(store, gate))
-        gate.countDown()
-        rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText(ctx.getString(R.string.accounts_empty)).fetchSemanticsNodes().isNotEmpty()
-        }
+        // And the chip itself works, at the position it holds now.
         rule.onNodeWithText(ctx.getString(R.string.add_account_action)).performClick()
         rule.waitForIdle()
-        println("REPRO tap after the first read: form open = ${formOpen()}")
+        println("REPRO tap at the current position opened the form: ${formOpen()}")
+        assertTrue("the chip did not open the form even at its current position", formOpen())
+    }
+
+    /**
+     * The failing test's own sequence, with no gate: tap the chip in the composition the screen is
+     * first drawn in, then wait for the form. On a loaded runner the read lands late, so this is the
+     * shape the CI failure takes.
+     */
+    @Test
+    fun the_sequence_the_failing_test_takes() {
+        val store = store()
+        render(store)
+        rule.onNodeWithText(ctx.getString(R.string.add_account_action)).performClick()
+        try {
+            rule.waitUntil(timeoutMillis = 10_000) { formOpen() }
+            println("REPRO the form opened")
+        } catch (failed: Throwable) {
+            println("REPRO the form never opened; the list had read the ledger: ${loadedList()}")
+            println("REPRO tree follows")
+            println(rule.onRoot().printToString())
+            throw failed
+        }
     }
 }
