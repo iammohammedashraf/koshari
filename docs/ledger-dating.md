@@ -3,7 +3,9 @@
 The ledger keeps two dating conventions for a correction, and they are not the same one. Both are
 deliberate, both are in force, and neither is a mistake left in place: this document states each one,
 says which correction it belongs to, and says why. The replay tests that pin both are
-`core-ledger/src/test/kotlin/com/instinctappsv8/koshari/ledger/DatingConventionsTest.kt`.
+`core-ledger/src/test/kotlin/com/instinctappsv8/koshari/ledger/DatingConventionsTest.kt` for the ledger
+rules, and `TrashUseCasesTest` in `domain/src/test/kotlin/com/instinctappsv8/koshari/domain/UseCasesTest.kt`
+for the production deletion path that forwards its own date into them.
 
 The Owner ruled on 15 December 2026 that both conventions stay for 1.0, that each is documented and
 pinned by a replay test, and that unifying them is deferred to 1.1. The entry recording that ruling is

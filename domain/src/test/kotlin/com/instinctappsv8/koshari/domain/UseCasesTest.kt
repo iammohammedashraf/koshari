@@ -807,6 +807,26 @@ class TrashUseCasesTest {
     }
 
     @Test
+    fun `a deletion reverses on the deletion date and does not reach back into an earlier day`() {
+        // F6 / A-01 rule 10: the production path is DeleteTransaction forwarding its own date, so the
+        // convention is pinned here as well as at Ledger.reverse in core-ledger (DatingConventionsTest).
+        val (repo, posted) = seededRepo()
+        val deletedOn = d1.plusDays(4)
+        DeleteTransaction(repo)(posted.first().id, deletedOn, now, "deleted")
+        val ledger = repo.load()
+        val reversals = ledger.events.filter { it.kind == EventKind.REVERSAL }
+        assertEquals(2, reversals.size)
+        assertEquals(setOf(deletedOn), reversals.map { it.effectiveDate }.toSet())
+        // Nothing was written on the entry's own date: the originals still sit on d1 alone.
+        assertEquals(setOf(d1), posted.map { it.effectiveDate }.toSet())
+        // A report read as of the day before the deletion still shows what was known then.
+        assertEquals(egp(-5), ledger.netWorthOn(deletedOn.minusDays(1)))
+        assertEquals(egp(-5), ledger.netWorthOn(d1))
+        // And the correction lands on the day it was made.
+        assertEquals(egp(0), ledger.netWorthOn(deletedOn))
+    }
+
+    @Test
     fun `delete refuses an unknown event, an already deleted one and a reversal`() {
         val (repo, posted) = seededRepo()
         assertFailsWith<IllegalArgumentException> { DeleteTransaction(repo)("nope", d1, now) }
