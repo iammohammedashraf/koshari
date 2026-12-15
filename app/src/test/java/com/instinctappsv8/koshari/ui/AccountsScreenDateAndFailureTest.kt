@@ -139,6 +139,15 @@ class AccountsScreenDateAndFailureTest {
         val store = store()
         render(store)
 
+        // The list reads the ledger off the main thread, so the chips are drawn in a composition that
+        // has no rows in it yet, and the list's own empty line is inserted above them when the read
+        // lands. A tap that spans that insertion is cancelled with the row it started on, and the
+        // form below never opens: that is the ComposeTimeoutException this test kept failing with
+        // (issue 299), and it never resolves however long the wait is. So the tap is taken in the
+        // state it is meant to be taken in, once the list has read the ledger.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(ctx.getString(R.string.accounts_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithText(ctx.getString(R.string.add_account_action)).performClick()
         rule.waitUntil(timeoutMillis = 10_000) {
             rule.onAllNodesWithText(ctx.getString(R.string.add_account_title)).fetchSemanticsNodes().isNotEmpty()
