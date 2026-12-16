@@ -416,6 +416,31 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a verdict naming another head leaves this head's check red",
           gh.check_for(GOOD) == "failure", str(gh.checks))
 
+    # The disposition half of the precondition, folded in the code rather than in the workflow's
+    # shell so the two cannot drift: a finding with nothing written about it fails the decision
+    # even when the verdict itself passed.
+    gh = FakeGitHub().add_pr(186, GOOD).approve(186, GOOD)
+    write_head(GOOD)
+    code, text = run_main(["--prs", "186", "--gate-exit", "0", "--disposition-exit", "1",
+                           "--head-file", head_file], gh)
+    check("an undispositioned finding fails the publication even with a passing verdict",
+          gh.status_for(GOOD) == "failure", str(gh.statuses))
+    check("and the check run is red for it too", gh.check_for(GOOD) == "failure", str(gh.checks))
+
+    gh = FakeGitHub().add_pr(186, GOOD).approve(186, GOOD)
+    write_head(GOOD)
+    code, text = run_main(["--prs", "186", "--gate-exit", "0", "--disposition-exit", "0",
+                           "--head-file", head_file], gh)
+    check("a clean disposition leaves the passing verdict a success",
+          gh.status_for(GOOD) == "success", str(gh.statuses))
+
+    gh = FakeGitHub().add_pr(186, GOOD).approve(186, GOOD)
+    write_head(GOOD)
+    code, text = run_main(["--prs", "186", "--gate-exit", "0", "--disposition-exit", "unreadable",
+                           "--head-file", head_file], gh)
+    check("a disposition result that cannot be read makes the whole decision unreadable",
+          gh.status_for(GOOD) == "error", str(gh.statuses))
+
     gh = FakeGitHub().add_pr(186, GOOD)
     gh.fail_on = "/check-runs"
     write_head(GOOD)
@@ -982,6 +1007,31 @@ with open(os.path.join(ROOT, "ci/verdict-gate-guard.sh")) as f:
 check("guard: the recalc trigger is inside the enforcement boundary",
       ".github/workflows/verdict-recalc.yml" in guard, "not listed in ci/verdict-gate-guard.sh")
 
+
+# --------------------------------------------------------------------------- #
+# 8b. One run holds the whole decision
+# --------------------------------------------------------------------------- #
+with open(os.path.join(ROOT, ".github/workflows/verdict-status.yml")) as f:
+    status_workflow = f.read()
+with open(os.path.join(ROOT, ".github/workflows/verdict-gate.yml")) as f:
+    gate_workflow = f.read()
+
+check("the publisher's workflow runs the CodeRabbit disposition check",
+      "coderabbit-disposition-check.py" in status_workflow)
+check("the disposition step is bound to the head the run resolved",
+      "--expect-head" in status_workflow, "no --expect-head in the disposition step")
+check("the disposition result reaches the publisher",
+      "--disposition-exit" in status_workflow)
+check("the disposition runs before the publication",
+      status_workflow.index("coderabbit-disposition-check.py")
+      < status_workflow.index("Publish the commit status for the exact head"))
+check("the pull request workflow no longer decides the verdict itself",
+      "gemini-verdict-check.py" not in gate_workflow,
+      "verdict-gate.yml still runs the checker, so two runs can disagree")
+check("the pull request workflow still guards its own definition",
+      "verdict-gate-guard.sh" in gate_workflow)
+check("the publisher's workflow checks out the default branch, never the pull request",
+      "ref: ${{ github.event.repository.default_branch }}" in status_workflow)
 
 # --------------------------------------------------------------------------- #
 # 9. A head that moves between the decision and the POST

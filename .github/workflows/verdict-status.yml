@@ -136,6 +136,23 @@ jobs:
           code=$?
           set -e
           echo "gate_exit=$code" >> "$GITHUB_OUTPUT"
+      # The other half of the precondition, in the same place and from the same default-branch
+      # definition: a head carrying a CodeRabbit finding with nothing written about it is not a
+      # head a verdict may clear. It ran inside the pull request's own workflow until PR #321;
+      # it moved here with the check it guards, so one run holds the whole decision.
+      - name: Every CodeRabbit finding on this pull request must carry a disposition
+        id: disposition
+        if: steps.resolve.outputs.count == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.resolve.outputs.prs }}
+          EXPECT_HEAD: ${{ steps.resolve.outputs.head }}
+        run: |
+          set +e
+          python3 ci/coderabbit-disposition-check.py --pr "$PR_NUMBER" --expect-head "$EXPECT_HEAD"
+          code=$?
+          set -e
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
       # Runs even when the gate step failed, timed out or was skipped: the status has to
       # reflect the failure rather than leave the previous one standing, and a head shared by
       # two pull requests publishes failure without any gate result at all.
@@ -145,9 +162,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PRS: ${{ steps.resolve.outputs.prs }}
           EVENT_HEAD: ${{ steps.resolve.outputs.head }}
+          DISPOSITION_EXIT: ${{ steps.disposition.outputs.exit }}
         run: |
           python3 ci/verdict-status.py \
             --prs "$PRS" \
             --head "$EVENT_HEAD" \
             --gate-exit "${{ steps.gate.outputs.gate_exit }}" \
+            --disposition-exit "$DISPOSITION_EXIT" \
             --head-file "$RUNNER_TEMP/gate-head.txt"

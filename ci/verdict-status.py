@@ -403,6 +403,9 @@ def main(argv=None):
                     help="the gate step's exit code; anything but 0 or 1 is treated as unreadable")
     ap.add_argument("--head-file", default=None,
                     help="file the gate wrote its verified head into")
+    ap.add_argument("--disposition-exit", default=None,
+                    help="the CodeRabbit disposition step's exit code; anything but 0 or 1 is "
+                         "treated as unreadable, and a failure fails the publication")
     args = ap.parse_args(argv)
 
     if args.resolve_event:
@@ -431,6 +434,19 @@ def main(argv=None):
         except ValueError:
             gate_exit = None
     gate_head = read_gate_head(args.head_file) if args.head_file else None
+    # The disposition step is the other half of the same precondition: a head carrying a finding
+    # with nothing written about it is not a head a verdict may clear. It is folded into the gate's
+    # exit code here, in the code that is tested, rather than in the workflow's shell, so the two
+    # cannot drift apart: an unreadable disposition result makes the whole decision unreadable, and
+    # a failed one makes it a failure.
+    if args.disposition_exit is not None and str(args.disposition_exit).strip() != "":
+        try:
+            disposition_exit = int(str(args.disposition_exit).strip())
+        except ValueError:
+            gate_exit = None
+        else:
+            if disposition_exit != 0:
+                gate_exit = 1
 
     named = "#" + ", #".join(prs)
     try:

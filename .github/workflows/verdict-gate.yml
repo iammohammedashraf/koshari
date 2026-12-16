@@ -45,40 +45,15 @@ permissions:
   pull-requests: read
 
 jobs:
-  verdict-present:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # The checker is checked out from the pull request, not from the default branch,
-      # because on the default branch it is the version that predates this gate: it
-      # ignores --gate, recalculates the advisory comment and exits 0. That is how the
-      # first run of this job passed while the only verdict on the pull request named a
-      # different head. The cost of running the pull request's copy is that a pull
-      # request can weaken the checker; that is what gate-definition-unchanged is for.
-      - name: Check out the pull request, so the checker under test is the one that runs
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          persist-credentials: false
-      # Before the verdict is looked for, ask the other half of the same question:
-      # every CodeRabbit finding on this pull request has to carry a disposition. The
-      # check reads the API, not a record, so it cannot pass from memory. It reports and
-      # does not block: this workflow is not in the required-check set, which is why the
-      # review procedure makes it a step a verdict is not requested before, rather than
-      # a check that stops a merge on its own. It is bound to the head this run was
-      # triggered on: a push during collection would otherwise let one run report a scan
-      # of one head beside a verdict read from its successor, so a moved head fails the
-      # run and the new head gets its own.
-      - name: Every CodeRabbit finding on this pull request must carry a disposition
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 ci/coderabbit-disposition-check.py --pr "${{ github.event.pull_request.number }}" --expect-head "${{ github.event.pull_request.head.sha }}"
-      - name: Require an approval that names this head
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          ALLOWED_AUTHORS: iammohammedashraf
-          ALLOWED_MODELS: 'Gemini 3.5 Flash Lite|gemini-3.5-flash-lite'
-        run: python3 ci/gemini-verdict-check.py --gate
-
+  # The verdict is not reported here any more. Since PR #320 the default-branch publisher in
+  # `.github/workflows/verdict-status.yml` writes `verdict-present` on the pull request's exact
+  # head, from an event that carries no pull request definition, so a verdict posted after the
+  # push reaches the head it names without anyone re-running this workflow by hand. The CodeRabbit
+  # disposition step moved there with it, so one run holds the whole decision. One source of truth:
+  # that publisher decides, and it publishes that decision as the status and as this check.
+  #
+  # What stays here is the guard below, which exists because a `pull_request` workflow executes the
+  # pull request's own definition.
   gate-definition-unchanged:
     runs-on: ubuntu-latest
     timeout-minutes: 5
