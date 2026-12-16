@@ -81,7 +81,12 @@ permissions:
 
 concurrency:
   group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  # A run that starts cancels the one before it only when it will actually review: a
+  # pull request event, or a comment that carries the /review command. Every other comment
+  # still enters the group and its job is skipped, and cancelling on that would kill a
+  # review in flight and leave the pull request with none, silently, because a cancelled
+  # run is not a failure and the failure notice does not fire. (PR-Agent's own finding.)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.event.comment.body || '', '/review') }}
 
 jobs:
   review:
