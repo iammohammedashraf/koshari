@@ -161,8 +161,16 @@ checks and says so.
 Every action in every workflow is pinned by commit SHA, with the human tag in a trailing comment, so
 a tag moving cannot change what runs in the gate. They are on their current majors: `actions/checkout`
 and `actions/cache` v5.1.0, `actions/setup-java` v5.7.0, `gradle/actions/setup-gradle` v5.0.2,
-`actions/upload-artifact` v5.0.0 and `reactivecircus/android-emulator-runner` v2.36.0, which has no
-newer major. The v4 actions were the ones still running on Node 20.
+`actions/upload-artifact` v5.0.0, `actions/dependency-review-action` v5.0.1, and
+`reactivecircus/android-emulator-runner` v2.36.0, which has no newer major. The v4 actions were the
+ones still running on Node 20.
+
+`.github/workflows/dependency-review.yml` runs on every pull request to `main` and reads the dependency
+graph, failing when the change introduces a dependency with a known vulnerability at low severity or
+above. It is read-only, `contents: read`, and it is not in the required-check set: it reports beside
+the gate rather than holding a merge. The graph it reads is enabled on the repository, and the job
+fails with a 403 from the dependency-graph API rather than passing on nothing when it is not, which is
+what the first run of the job did before the graph was turned on.
 
 `ci.yml` runs one job set per workflow and ref. The concurrency group is the workflow name plus the
 ref, so two pull requests never share a group and a new push to a pull request cancels the run it
