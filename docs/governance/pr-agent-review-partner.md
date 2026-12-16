@@ -1,0 +1,106 @@
+# PR-Agent: advisory reviewer inside Actions
+
+Status: in force from 16 December 2026. This document records a role. It is not a ruling, it
+adds no merge authority, and it changes no financial policy, scope or architecture. Rulings live
+in [decisions.md](../../decisions.md); the entry that authorises this role is D-092.
+
+## Authorization
+
+The Owner, Mohamed Ashraf, approved adding the open-source PR-Agent as a reviewer in the app chat
+on 16 December 2026 at 09:19:06 EET, message `ingressevent-01M9YVG64HTD00GWGN95X4YH1X`
+("فعّله"), answering the proposal to keep review capacity independent of CodeRabbit's one-review-an-hour
+limit at zero cost. The decision is recorded as D-092. Instinct configured it and holds the
+conversation about it; the Owner is not asked to operate it.
+
+## Role
+
+**Advisory reviewer, second pass.** It reads a pull request through the GitHub API and posts
+review findings the way CodeRabbit does: one persistent comment per pull request, edited in place,
+and inline comments on the lines it has something to say about.
+
+It is not a reviewer of record. The exact-head verdict from Gemini through AI Studio stays the
+only mandatory independent review (D-002, D-009, D-012), and the Code Owner approval stays what
+attests that the verdict and the required checks are present on the head being merged (D-054).
+
+## What it is
+
+The open-source PR-Agent project (`qodo-ai/pr-agent`, now `The-PR-Agent/pr-agent`), release 0.51.0
+published 30 November 2026, run as a container action from this repository's own workflow,
+`.github/workflows/pr-agent.yml`. The image is pinned by digest, not by tag, so a re-pushed tag
+cannot change what runs here.
+
+Model: `gemini-3.5-flash-lite` through the Gemini API free tier, the same model family the
+exact-head verdict is taken on, with `fallback_models` empty so no second provider or paid model
+can be reached by a fallback.
+
+Triggers, and only these:
+
+- `pull_request` on opened, reopened and ready-for-review. Not `synchronize`, so a head that moves
+  does not buy a pass by itself, and not a draft.
+- `issue_comment` when the comment begins with `/review`, from an owner, member or collaborator.
+  Any other comment is filtered out by the job's `if` and costs no model call.
+
+## Cost
+
+Zero, and nothing here is a place where a charge could appear later: a GitHub-hosted runner on a
+public repository, and a model that Google prices at no charge on its free tier for input and
+output tokens (checked on Google's pricing page on 16 December 2026). No paid product, no
+usage-based review, no credit, no subscription, no self-hosted host, and no spending authorised by
+this role.
+
+The first real diff it read on this repository was 3,858 tokens against the 64,000-token cap the
+workflow sets, one model call for one review. This repository's recent volume is 2 to 7 commits a
+day and roughly 3 to 5 pull requests a day, so the run rate is a handful of calls a day. The
+account's own per-minute and per-day ceilings are read in Google AI Studio and are not recorded
+here; a run that reaches one reports the provider's refusal on the pull request and the next
+trigger is unaffected.
+
+## Exclusions
+
+- **No merge authority.** It does not merge, auto-merge or approve a merge, and it is not a
+  required check. Nothing in the workflow touches branch protection or the ruleset.
+- **No approval authority.** `enable_auto_approval` is set to `false` explicitly, because 0.51.0's
+  `/review` can post an approving review on GitHub when it finds no concerns. Nothing it reports
+  counts as an approval.
+- **No policy authority.** It cannot change financial policy, product scope or architecture, and it
+  is given no standing instruction to argue with an approved decision.
+- **No writes to the repository.** Its token reads contents and writes issue and pull-request
+  comments. It cannot push, merge, approve or change a setting, and it checks nothing out, builds
+  nothing and executes nothing from the pull request.
+- **No new secret, no new credential.** It reuses the repository's existing `GEMINI_API_KEY`
+  secret. The secret's value is never read, printed or copied anywhere, and a key that does not
+  authenticate is a decision for the Owner rather than something this role repairs.
+- **One provider.** The pull request's diff and metadata go to the Gemini API, which is where the
+  exact-head verdict already sends the code. `fallback_models` is empty so no second provider can
+  be reached, and no other repository content is sent.
+- **No gate of its own.** A red run is a review that did not complete. It is recorded on the pull
+  request and it does not block a merge.
+
+## Triage of its findings
+
+Every finding it raises is verified against the implementation and dispositioned on the pull
+request as accepted, rejected, deferred or superseded, with the evidence and the reason, before
+the exact-head verdict is requested. That is the same precondition D-035 and D-050 set for
+CodeRabbit's findings, and it applies to this reviewer for the same reason: a finding nobody has
+answered is not a finding that was considered.
+
+What differs, and is stated so a green run is not read as more than it is: the mechanical
+disposition check, `ci/coderabbit-disposition-check.py`, reads CodeRabbit's reviews and comments
+only. This reviewer's findings are dispositioned procedurally, by the agent carrying the pull
+request, and no check enforces it.
+
+## Security boundary
+
+This workflow runs on `pull_request`, so the definition that executes comes from the pull request's
+merge ref and a pull request can change it. The job therefore requires the head branch to be in
+this repository: a fork's pull request receives no secret at all, and a same-repository head is a
+branch someone with write access pushed. That is the same boundary `ci.yml` and
+`verdict-gate.yml` already run on. It is detection for ordinary work, not a tamper-proof line, and
+this document does not claim otherwise.
+
+## Evaluation
+
+Over the next ten substantive pull requests Instinct tracks the same things it tracks for
+CodeRabbit: correct actionable findings, false positives, findings another reviewer independently
+confirmed, material defects it caught that others missed, duplicates and noise. The result is a
+report and a recommendation. It does not extend this role's authority.
