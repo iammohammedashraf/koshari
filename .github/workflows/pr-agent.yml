@@ -17,9 +17,11 @@ name: PR Agent
 # head, and the Code Owner approval on it. A red run here is a review that did not
 # complete, not a merge that is blocked.
 #
-# Cost: zero. GitHub-hosted runner, public repository, and the Gemini API free tier through
-# the repository's existing GEMINI_API_KEY secret. No paid review product, no usage-based
-# review, no new secret, no self-hosted runner, no spending of any kind.
+# Cost: zero. GitHub-hosted runner, public repository, and the Gemini API free tier through a
+# dedicated `PR_AGENT_GEMINI_API_KEY` secret holding a free-tier key created for this reviewer.
+# The repository's older GEMINI_API_KEY is left exactly as it is: it holds a value the Gemini
+# API rejects as not being an API key, and this workflow neither repairs it nor reads it. No
+# paid review product, no usage-based review, no self-hosted runner, no spending of any kind.
 #
 # Model: gemini-3.5-flash-lite, the same model the exact-head verdict is taken on, so the
 # advisory pass and the verdict see the same reviewer family. `fallback_models` is empty:
@@ -88,7 +90,7 @@ jobs:
         uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.PR_AGENT_GEMINI_API_KEY }}
           CONFIG.MODEL: "gemini/gemini-3.5-flash-lite"
           CONFIG.FALLBACK_MODELS: "[]"
           CONFIG.ENABLE_AUTO_APPROVAL: "false"
