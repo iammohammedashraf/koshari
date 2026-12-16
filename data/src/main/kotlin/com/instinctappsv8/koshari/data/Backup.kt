@@ -8,6 +8,8 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import com.instinctappsv8.koshari.domain.CategoryColours
+import com.instinctappsv8.koshari.domain.CategoryIcons
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -461,6 +463,23 @@ object KoshariBackup {
                 throw BackupException("restore target database must be empty")
             }
             db.accountDao().upsertAll(payload.accounts)
+            // The checksum proves the bytes, not that the rows are ones this app could have
+            // written. A category's colour and icon are drawn by the category screen, which calls
+            // luminance() on the colour and error() on an icon name it does not ship, so a file
+            // carrying `colour = "not-a-colour"` or an unknown icon restored cleanly and then
+            // crashed that screen. Both are refused here, before anything is written, rather than
+            // discovered on the screen (issue 304, finding 4915993976).
+            payload.categories.firstOrNull { entity ->
+                val colour = entity.colour
+                val icon = entity.icon
+                (colour != null && !CategoryColours.isValid(colour)) ||
+                    (icon != null && !CategoryIcons.isShipped(icon))
+            }?.let { bad ->
+                throw BackupException(
+                    "backup carries a category this app could not have written: ${bad.id} " +
+                        "colour=${bad.colour} icon=${bad.icon}",
+                )
+            }
             db.categoryDao().upsertAll(payload.categories)
             db.eventDao().insertEvents(payload.events)
             db.eventDao().insertLegs(payload.legs)
