@@ -58,8 +58,10 @@ Applied in pull request #82 (merge commit `dbcdfc8`, whose second parent is the 
   release build's resolved graph is the authority for that wider set, and the check that keeps the two
   files together (`ci/docs-check.sh`) matches each coordinate as a substring, so a longer coordinate can
   satisfy a shorter entry. The inventory is therefore a maintained record, not a proof of completeness.
-  Every component shipped inside the APK is Apache-2.0; its licence text travels at
-  `licences/Apache-2.0.txt` because the project's own `LICENSE` is the GPL and does not carry it.
+  Every component shipped inside the APK is Apache-2.0. The licence text is tracked at
+  `licences/Apache-2.0.txt` because the project's own `LICENSE` is the GPL and does not carry it. That
+  file is in the repository and is not packaged into the APK, so a recipient of a build does not
+  receive it with the artifact: a distributor has to include it alongside the APK.
   Apache-2.0 is compatible with GPLv3, which is why the combination is permitted at all.
 
 What GPL-3.0-only means in practice: anyone who receives a built copy may use, study, share and modify
