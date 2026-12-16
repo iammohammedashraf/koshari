@@ -315,7 +315,7 @@ fun EntryScreen(
                     stringResource(
                         R.string.entry_duplicate_row,
                         EntryFlow.dateLabel(event.effectiveDate, locale, arabicDigits),
-                        moneyText(EntryFlow.duplicateAmount(event)),
+                        moneyText(EntryFlow.duplicateAmount(event, form.accountId)),
                     ),
                 )
             }

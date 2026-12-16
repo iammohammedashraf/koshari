@@ -9,6 +9,8 @@ import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.EventKind
+import com.instinctappsv8.koshari.ledger.SplitPart
+import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.categoryTotalsWithRollup
 import com.instinctappsv8.koshari.ledger.spendingReport
@@ -353,11 +355,37 @@ class EntryFlowTest {
         val ledger = fx.store.load()
         val flagged = EntryFlow.possibleDuplicates(ledger, form(fx, amount = "45.00"))
         assertEquals(1, flagged.size)
-        assertEquals("45.00", EntryFlow.duplicateAmount(flagged.single()).format())
+        assertEquals("45.00", EntryFlow.duplicateAmount(flagged.single(), fx.cashId).format())
 
         // A warning is not a rule: the same draft posts a second time, which is what the second tap
         // on "Save anyway" does.
         assertTrue(EntryFlow.submit(fx.store, form(fx, amount = "45.00"), at) is EntryOutcome.Posted)
+    }
+
+    @Test
+    fun `F-028 the warning shows the share that matched, not the whole split`() {
+        val fx = fixture()
+        val bank = AddAccount(fx.store)("Bank", AccountKind.BANK, egp("500.00"), "o", LocalDate.of(2026, 6, 1), at)
+        val ledger = fx.store.load()
+        val from = ledger.events.size - 1
+        // One 200.00 expense paid 120.00 from cash and 80.00 from the bank, all of it against Food.
+        // A 120.00 draft on cash matches the cash share and nothing else, so 120.00 is the figure
+        // the warning has to show; the category legs total 200.00 (issue 204).
+        ledger.postSplitExpense(
+            accountParts = listOf(SplitPart(fx.cashId, egp("120.00")), SplitPart(bank.id, egp("80.00"))),
+            categoryParts = listOf(SplitPart(fx.foodId, egp("200.00"))),
+            date = today,
+            createdAt = at,
+        )
+        fx.store.savePosting(ledger, from)
+
+        val flagged = EntryFlow.possibleDuplicates(fx.store.load(), form(fx, amount = "120.00"))
+        assertEquals(1, flagged.size)
+        assertEquals(
+            "the warning must show the cash share that matched, not the 200.00 the categories total",
+            "120.00",
+            EntryFlow.duplicateAmount(flagged.single(), fx.cashId).format(),
+        )
     }
 
     @Test

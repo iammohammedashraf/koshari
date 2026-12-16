@@ -210,13 +210,18 @@ object EntryFlow {
     }
 
     /**
-     * The amount a stored entry moved, as a magnitude, so a duplicate warning can show it beside the
-     * date. It reads the category legs, which is where the magnitude of an expense or income lives;
-     * the account leg carries the same figure with the opposite sign.
+     * The amount [accountId] moved on a stored entry, as a magnitude, so a duplicate warning shows
+     * the figure that actually matched the draft beside the date.
+     *
+     * It reads that account's own leg rather than summing the category legs. On an expense split
+     * across accounts the category legs total the whole event, so the sum showed 200 EGP beside a
+     * draft of 120 EGP that matched only the cash share (issue 204). The category sum stays as the
+     * fallback for an event with no leg on that account, which the match itself cannot produce.
      */
-    fun duplicateAmount(event: LedgerEvent): Money {
-        val sum = event.legs.filter { it.accountId == null }
-            .fold(Money.zero(Currency.EGP)) { acc, leg -> acc + leg.amount }
+    fun duplicateAmount(event: LedgerEvent, accountId: String?): Money {
+        val leg = event.legs.firstOrNull { accountId != null && it.accountId == accountId }
+        val sum = leg?.amount ?: event.legs.filter { it.accountId == null }
+            .fold(Money.zero(Currency.EGP)) { acc, l -> acc + l.amount }
         return if (sum.minor < 0L) -sum else sum
     }
 
