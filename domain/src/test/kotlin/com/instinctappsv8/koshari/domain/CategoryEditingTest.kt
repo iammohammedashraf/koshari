@@ -339,15 +339,25 @@ class CategoryEditingTest {
 
     @Test
     fun `five levels are allowed, and each one is a level deeper than its parent`() {
+        // The first four levels are fixtures; the fifth is created through AddCategory, because
+        // that is the guard the claim is about. A test on fixtures alone would still pass if the
+        // creation guard started refusing a fifth level (issue 304, finding 4915994016).
         val repo = repo(
             category("folder"),
             category("parent", parentId = "folder"),
             category("sub", parentId = "parent"),
             category("subsub", parentId = "sub"),
-            category("subsubsub", parentId = "subsub"),
         )
-        assertEquals(listOf(0, 1, 2, 3, 4), listOf("folder", "parent", "sub", "subsub", "subsubsub")
+        val fifth = AddCategory(repo)("Level five", CategoryKind.EXPENSE, parentId = "subsub")
+
+        assertEquals(4, categoryDepth(repo.categories.values, fifth.id))
+        assertEquals(fifth, repo.categories.getValue(fifth.id), "and it is the stored row")
+        assertEquals(listOf(0, 1, 2, 3, 4), listOf("folder", "parent", "sub", "subsub", fifth.id)
             .map { categoryDepth(repo.categories.values, it) })
+        // And the boundary is a boundary: one more is refused.
+        assertFailsWith<IllegalArgumentException> {
+            AddCategory(repo)("Level six", CategoryKind.EXPENSE, parentId = fifth.id)
+        }
     }
 
     @Test
@@ -384,6 +394,24 @@ class CategoryEditingTest {
         )
         assertFailsWith<IllegalArgumentException> { MoveCategory(repo)("loose", "subsubsub") }
         assertNull(repo.categories.getValue("loose").parentId)
+    }
+
+    @Test
+    fun `a move is refused when the subtree would not fit, even though the category itself would`() {
+        // "holder" would sit at depth 3, which is allowed on its own. Its child and grandchild
+        // travel with it and the grandchild would land at depth 5, so only the subtree-height
+        // check can refuse this. The test above is refused earlier, by the destination depth, and
+        // would still pass with the subtree check removed (issue 304, finding 4915994036).
+        val repo = repo(
+            category("folder"),
+            category("parent", parentId = "folder"),
+            category("sub", parentId = "parent"),
+            category("holder"),
+            category("kid", parentId = "holder"),
+            category("grandkid", parentId = "kid"),
+        )
+        assertFailsWith<IllegalArgumentException> { MoveCategory(repo)("holder", "sub") }
+        assertNull(repo.categories.getValue("holder").parentId)
     }
 
     @Test
