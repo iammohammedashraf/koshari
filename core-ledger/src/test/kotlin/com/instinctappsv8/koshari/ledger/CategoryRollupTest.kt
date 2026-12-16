@@ -26,6 +26,8 @@ class CategoryRollupTest {
     private val sub = Category("sub", "Cafe", CategoryKind.EXPENSE, parentId = "parent")
     private val subsub = Category("subsub", "Coffee", CategoryKind.EXPENSE, parentId = "sub")
     private val leaf = Category("leaf", "Groceries", CategoryKind.EXPENSE)
+    private val salary = Category("salary", "Salary", CategoryKind.INCOME)
+    private val salarySub = Category("salary-sub", "Freelance", CategoryKind.INCOME, parentId = "salary")
     private val cash = Account("cash", "Cash", AccountKind.CASH)
     private val bank = Account("bank", "Bank", AccountKind.BANK)
     private var tick = 0L
@@ -35,13 +37,36 @@ class CategoryRollupTest {
     private fun ledger(): Ledger {
         val l = Ledger(
             listOf(cash, bank).associateBy { it.id },
-            listOf(opening, folder, parent, sub, subsub, leaf).associateBy { it.id },
+            listOf(opening, folder, parent, sub, subsub, leaf, salary, salarySub).associateBy { it.id },
         )
         l.postOpeningBalance(cash.id, egp("1000.00"), opening.id, LocalDate.of(2026, 11, 30), t())
         return l
     }
 
     private val december = ReportPeriod.ofMonth(YearMonth.of(2026, 12))
+
+    /**
+     * Issue 304, finding 4915993960: income posts its category leg negative, so a figure summed
+     * straight from the legs reads received income as money going out. The reversal case is what
+     * separates a negation from an absolute value: undoing income has to take the figure down, and
+     * an absolute value would put it back up.
+     */
+    @Test
+    fun `income reads positive on a category figure and its reversal takes it back down`() {
+        val l = ledger()
+        l.postIncome(cash.id, salarySub.id, egp("100.00"), LocalDate.of(2026, 12, 6), t())
+
+        val totals = l.categoryTotalsWithRollup(december)
+        assertEquals(egp("100.00"), totals[salarySub.id], "received income must read positive, not negative")
+        assertEquals(egp("100.00"), totals[salary.id], "and it rolls up to the category above it")
+
+        val income = l.events.last { it.kind == EventKind.INCOME }
+        l.reverse(income.id, LocalDate.of(2026, 12, 7), t())
+
+        val after = l.categoryTotalsWithRollup(december)
+        assertEquals(egp("0.00"), after[salarySub.id], "a reversal of income reduces the figure rather than raising it")
+        assertEquals(egp("0.00"), after[salary.id])
+    }
 
     @Test
     fun `a container's figure is the sum of everything under it at any depth`() {
