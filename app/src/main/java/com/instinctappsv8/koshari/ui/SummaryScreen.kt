@@ -95,7 +95,11 @@ fun SummaryScreen(
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(month) {
+    // The store is a key as well as the month: a restore replaces the store under the running app
+    // (MainActivity adopts the replacement after a backup transition), and a summary that kept its
+    // earlier read would show the previous ledger's figures on the path where a stale figure costs
+    // the most.
+    LaunchedEffect(month, repo) {
         val reading = month
         // A figure from an earlier read must not sit beside a later failure: the month being read
         // is not the month on screen until the read lands.
