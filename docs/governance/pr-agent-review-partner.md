@@ -67,9 +67,12 @@ trigger is unaffected.
 - **No writes to the repository.** Its token reads contents and writes issue and pull-request
   comments. It cannot push, merge, approve or change a setting, and it checks nothing out, builds
   nothing and executes nothing from the pull request.
-- **No new secret, no new credential.** It reuses the repository's existing `GEMINI_API_KEY`
-  secret. The secret's value is never read, printed or copied anywhere, and a key that does not
-  authenticate is a decision for the Owner rather than something this role repairs.
+- **One credential, scoped to this reviewer.** The workflow reads a dedicated repository secret,
+  `PR_AGENT_GEMINI_API_KEY`, holding a free-tier Gemini API key created for this role on a Google
+  account whose AI Studio offers the free tier. The repository's older `GEMINI_API_KEY` is left
+  exactly as it is: it holds a value the Gemini API rejects as not being an API key, and this role
+  neither repairs it nor reads it. The key's value is never printed, logged or copied by any step
+  of the work; it goes from the vault into the repository secret field and nowhere else.
 - **One provider.** The pull request's diff and metadata go to the Gemini API, which is where the
   exact-head verdict already sends the code. `fallback_models` is empty so no second provider can
   be reached, and no other repository content is sent.
