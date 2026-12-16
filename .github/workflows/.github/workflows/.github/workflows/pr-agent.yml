@@ -1,0 +1,103 @@
+name: PR Agent
+
+# Advisory second reviewer, self-hosted in this repository's own Actions.
+#
+# What this is: the open-source PR-Agent (qodo-ai/pr-agent, now The-PR-Agent/pr-agent)
+# run as a GitHub Action. It reads a pull request through the GitHub API and posts review
+# findings, the way CodeRabbit does: one persistent comment per pull request and inline
+# comments on the lines it has something to say about.
+#
+# What this is not: it is not a required check, it is not in branch protection, it cannot
+# approve a pull request and it cannot block a merge. `enable_auto_approval` is set to
+# false on purpose, because v0.51.0's /review can post an approving review on GitHub when
+# it finds no concerns. The merge gate is unchanged and stays exactly what decisions.md
+# records: the five required checks on the exact head, the Gemini verdict naming that same
+# head, and the Code Owner approval on it. A red run here is a review that did not
+# complete, not a merge that is blocked.
+#
+# Cost: zero. GitHub-hosted runner, public repository, and the Gemini API free tier through
+# the repository's existing GEMINI_API_KEY secret. No paid review product, no usage-based
+# review, no new secret, no self-hosted runner, no spending of any kind.
+#
+# Model: gemini-3.5-flash-lite, the same model the exact-head verdict is taken on, so the
+# advisory pass and the verdict see the same reviewer family. `fallback_models` is empty:
+# a fallback would be a second provider or a second paid model, and neither is authorised.
+#
+# Triggers, and why only these:
+#   - pull_request opened, reopened, ready_for_review. Not synchronize: every push to a
+#     head would buy a full review of work still in progress, and the command trigger
+#     below covers a head that moved and is ready to be looked at again. Not a draft:
+#     a draft is work nobody has asked to review yet.
+#   - issue_comment, only a comment that begins with /review, from an owner, member or
+#     collaborator. Any other comment is filtered out by this job's `if` and costs
+#     nothing.
+#
+# Security boundary, stated plainly rather than implied:
+#   - This runs on `pull_request`, so the definition that executes comes from the pull
+#     request's merge ref and a pull request can change this file. That is why the job
+#     requires the head branch to be in this repository: a fork's pull request gets no
+#     secret at all, and a same-repository head is a branch someone with write access
+#     pushed. It is the same boundary ci.yml and verdict-gate.yml already run on, and it
+#     is detection for ordinary work, not a tamper-proof line.
+#   - PR-Agent uses the API. Nothing from the pull request is checked out, built or
+#     executed here.
+#   - The token can read contents and write issue and pull-request comments. It cannot
+#     push, merge, approve, or change any setting.
+#
+# Free-tier limits, so nobody is surprised by them later: see the report that introduced
+# this file. The one that matters operationally is the per-minute request and token
+# ceiling, which is why `max_model_tokens` is capped below it and why the trigger set is
+# narrow: a burst of several reviews at the same minute is the only way this repo's
+# volume could reach it.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request != null &&
+       github.event.comment.user.type != 'Bot' &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       startsWith(github.event.comment.body, '/review'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Review the pull request
+        # 0.51.0-github_action, published 2026-11-30. Pinned by digest rather than by tag
+        # so a re-pushed tag cannot change what runs here.
+        uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CONFIG.MODEL: "gemini/gemini-3.5-flash-lite"
+          CONFIG.FALLBACK_MODELS: "[]"
+          CONFIG.ENABLE_AUTO_APPROVAL: "false"
+          CONFIG.MAX_MODEL_TOKENS: "64000"
+          # Advisory output: one comment per pull request, edited in place, no labels and
+          # no "no major issues" noise on a clean change.
+          PR_REVIEWER.PERSISTENT_COMMENT: "true"
+          PR_REVIEWER.PUBLISH_OUTPUT_NO_SUGGESTIONS: "true"
+          PR_REVIEWER.REQUIRE_SCORE_REVIEW: "false"
+          PR_REVIEWER.NUM_MAX_FINDINGS: "6"
+          # Automatic runs issue /review only. No /describe, no /improve, and no push
+          # handling, so a head that moves does not buy a second pass by itself.
+          GITHUB_ACTION_CONFIG.AUTO_REVIEW: "true"
+          GITHUB_ACTION_CONFIG.AUTO_DESCRIBE: "false"
+          GITHUB_ACTION_CONFIG.AUTO_IMPROVE: "false"
+          GITHUB_ACTION_CONFIG.HANDLE_PUSH_TRIGGER: "false"
