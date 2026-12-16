@@ -7,7 +7,7 @@ name: PR Agent
 # findings, the way CodeRabbit does: one persistent comment per pull request and inline
 # comments on the lines it has something to say about.
 #
-# Role, scope and exclusions: docs/governance/pr-agent-review-partner.md, recorded as D-092.
+# Role, scope and exclusions: docs/governance/pr-agent-review-partner.md, recorded as D-093.
 #
 # What this is not: it is not a required check, it is not in branch protection, it cannot
 # approve a pull request and it cannot block a merge. `enable_auto_approval` is set to
@@ -34,7 +34,7 @@ name: PR Agent
 # Why not Gemini: it was the first choice and it is not available at zero cost to this account.
 # Two keys from two different Google Cloud projects were tried on 16 December 2026 and both came
 # back 403 "The Gemini API free tier is not available for this project", so the free tier is
-# closed there and enabling billing is a paid decision nobody has made. D-092 records it.
+# closed there and enabling billing is a paid decision nobody has made. D-093 records it.
 #
 # Triggers, and why only these:
 #   - pull_request opened, reopened, ready_for_review. Not synchronize: every push to a
