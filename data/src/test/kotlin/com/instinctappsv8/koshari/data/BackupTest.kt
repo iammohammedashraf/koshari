@@ -409,6 +409,44 @@ class BackupTest {
         source.close(); target.close()
     }
 
+    /**
+     * Issue 304, finding 4915993976: the checksum proves the bytes, not that the rows are ones this
+     * app could have written. A category's colour and icon are drawn by the category screen, which
+     * calls luminance() on the colour and error() on an icon it does not ship, so a backup carrying
+     * either restored cleanly and then crashed that screen. Both are refused before anything is
+     * written.
+     */
+    @Test
+    fun `a category with an appearance this app cannot draw is rejected at restore`() {
+        val source = seeded()
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val json = Json { explicitNulls = false }
+
+        for ((field, value) in listOf("colour" to "not-a-colour", "icon" to "missing")) {
+            val container = json.parseToJsonElement(backup).jsonObject
+            val payload = container.getValue("payload").jsonObject
+            val rows = payload.getValue("categories").jsonArray
+            val first = rows.first().jsonObject
+            val broken = JsonObject(first + (field to JsonPrimitive(value)))
+            val badPayload = JsonObject(payload + ("categories" to JsonArray(listOf(broken) + rows.drop(1))))
+            val badText = json.encodeToString(JsonObject.serializer(), badPayload)
+            val badSha = MessageDigest.getInstance("SHA-256").digest(badText.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val badContainer = JsonObject(
+                container + ("payload" to badPayload) + ("payloadSha256" to JsonPrimitive(badSha)),
+            )
+
+            val target = newDb()
+            val e = assertFailsWith<KoshariBackup.BackupException> {
+                KoshariBackup.restore(json.encodeToString(JsonObject.serializer(), badContainer), null, target)
+            }
+            assertTrue(e.message!!.contains("could not have written"), "refusal names the reason: ${e.message}")
+            assertEquals(0, target.categoryDao().count(), "nothing is installed for $field=$value")
+            target.close()
+        }
+        source.close()
+    }
+
     /** DIR-08: a negative issued amount cannot come from this app, so the restore refuses it. */
     @Test
     fun `a negative issued-statement amount is rejected at restore`() {
