@@ -73,9 +73,12 @@ trigger is unaffected.
   exactly as it is: it holds a value the Gemini API rejects as not being an API key, and this role
   neither repairs it nor reads it. The key's value is never printed, logged or copied by any step
   of the work; it goes from the vault into the repository secret field and nowhere else.
-- **One provider.** The pull request's diff and metadata go to the Gemini API, which is where the
-  exact-head verdict already sends the code. `fallback_models` is empty so no second provider can
-  be reached, and no other repository content is sent.
+- **One provider, and only the diff.** The pull request's diff and metadata go to the Gemini API,
+  which is where the exact-head verdict already sends the code. `fallback_models` is empty so no
+  second provider can be reached. Linked-issue analysis is switched off
+  (`require_ticket_analysis_review: false`), because with it on a pull request that names a
+  repository issue sends that issue's body to the model, which is more than this role may
+  disclose.
 - **No gate of its own.** A red run is a review that did not complete. It is recorded on the pull
   request and it does not block a merge.
 
@@ -95,11 +98,17 @@ request, and no check enforces it.
 ## Security boundary
 
 This workflow runs on `pull_request`, so the definition that executes comes from the pull request's
-merge ref and a pull request can change it. The job therefore requires the head branch to be in
-this repository: a fork's pull request receives no secret at all, and a same-repository head is a
-branch someone with write access pushed. That is the same boundary `ci.yml` and
-`verdict-gate.yml` already run on. It is detection for ordinary work, not a tamper-proof line, and
-this document does not claim otherwise.
+merge ref and a pull request can change it. It also runs on `issue_comment`, where the definition
+is the default branch's but the secret is present whatever the pull request's origin is. Both arms
+therefore ask the API whose repository the head branch belongs to, and refuse any head that is not
+a branch in this repository before the credentialed step runs: a fork's pull request gets no review
+and no key is used. That is the same boundary `ci.yml` and `verdict-gate.yml` already run on. It is
+detection for ordinary work, not a tamper-proof line, and this document does not claim otherwise.
+
+A run that fails posts one short notice on the pull request with the run link. This is a step of
+the workflow rather than something PR-Agent does: on an automatic run 0.51.0 suppresses its own
+failure comment, so without the step a red check would be the only trace and it would say nothing
+about what happened.
 
 ## Evaluation
 
