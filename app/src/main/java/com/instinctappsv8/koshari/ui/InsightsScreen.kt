@@ -85,6 +85,7 @@ fun InsightsScreen(
     var selected by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<InsightsView?>(null) }
     var yearView by remember { mutableStateOf<YearInsights?>(null) }
+    var failed by remember { mutableStateOf(false) }
     // The year's cards need the categories themselves for names and colours, and which cards are
     // open is state of this screen, not of the read.
     var yearCategories by remember { mutableStateOf<List<com.instinctappsv8.koshari.ledger.Category>>(emptyList()) }
@@ -95,15 +96,27 @@ fun InsightsScreen(
     // earlier read would show the previous ledger's figures on the path where a stale figure costs
     // the most. The summary was fixed the same way in this branch.
     LaunchedEffect(month, selected, yearMode, year, repo) {
-        if (yearMode) {
-            val read = withContext(Dispatchers.IO) {
-                val ledger = repo.load()
-                InsightsViewBuilder.buildYear(ledger, year, today) to ledger.categories.values.toList()
+        // A read that fails must not throw out of this effect: a restore can replace the store under
+        // a screen that is already open, and the read that lands on the closing handle fails. The
+        // screen says so and shows no figure rather than closing the app.
+        failed = false
+        try {
+            if (yearMode) {
+                val read = withContext(Dispatchers.IO) {
+                    val ledger = repo.load()
+                    InsightsViewBuilder.buildYear(ledger, year, today) to ledger.categories.values.toList()
+                }
+                yearView = read.first
+                yearCategories = read.second
+            } else {
+                view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
             }
-            yearView = read.first
-            yearCategories = read.second
-        } else {
-            view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            view = null
+            yearView = null
+            failed = true
         }
     }
 
@@ -140,6 +153,13 @@ fun InsightsScreen(
                     yearMode = true
                 },
                 label = { Text(stringResource(R.string.insights_view_year)) },
+            )
+        }
+
+        if (failed) {
+            Text(
+                stringResource(R.string.insights_failed),
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
 

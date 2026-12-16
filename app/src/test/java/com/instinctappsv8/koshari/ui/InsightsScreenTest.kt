@@ -106,6 +106,37 @@ class InsightsScreenTest {
         return store
     }
 
+    /** A repository whose reads fail, as one left pointing at a database a restore closed would. */
+    private class FailingReads(private val delegate: com.instinctappsv8.koshari.domain.LedgerRepository) :
+        com.instinctappsv8.koshari.domain.LedgerRepository by delegate {
+        override fun load(): com.instinctappsv8.koshari.ledger.Ledger =
+            throw IllegalStateException("the database this store was opened on is closed")
+    }
+
+    /**
+     * The read that lands on a closed handle fails, and the screen has to say so rather than throw
+     * out of its effect and close the app. No figure is invented.
+     */
+    @Test
+    fun `a read that fails says so instead of closing the app`() {
+        val first = store()
+        val repo = androidx.compose.runtime.mutableStateOf<com.instinctappsv8.koshari.domain.LedgerRepository>(first)
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(repo.value, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("540.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+
+        repo.value = FailingReads(first)
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("could not be read", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("could not be read", substring = true).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText("540.00", substring = true).assertCountEquals(0)
+    }
+
     /**
      * A restore replaces the store under the running app, so a screen already open has to re-read.
      * The summary had the same defect; this is the sibling case, and it is the restore path.
