@@ -40,11 +40,16 @@ name: PR Agent
 #
 # Security boundary, stated plainly rather than implied:
 #   - This runs on `pull_request`, so the definition that executes comes from the pull
-#     request's merge ref and a pull request can change this file. That is why the job
-#     requires the head branch to be in this repository: a fork's pull request gets no
-#     secret at all, and a same-repository head is a branch someone with write access
-#     pushed. It is the same boundary ci.yml and verdict-gate.yml already run on, and it
-#     is detection for ordinary work, not a tamper-proof line.
+#     request's merge ref and a pull request can change this file. It also runs on
+#     `issue_comment`, where the definition is the default branch's but the secret is
+#     present whatever the pull request's origin is. Both arms therefore ask the API whose
+#     repository the head branch belongs to, and refuse anything that is not a branch in
+#     this repository before the credentialed step runs: a fork's pull request gets no
+#     review and no key is used. That is the same boundary ci.yml and verdict-gate.yml
+#     already run on, and it is detection for ordinary work, not a tamper-proof line.
+#   - A run that fails posts one short notice on the pull request with the run link. 0.51.0
+#     suppresses its own failure comment on an automatic run, and a silent red check is not
+#     a record.
 #   - PR-Agent uses the API. Nothing from the pull request is checked out, built or
 #     executed here.
 #   - The token can read contents and write issue and pull-request comments. It cannot
@@ -74,8 +79,7 @@ jobs:
   review:
     if: >-
       (github.event_name == 'pull_request' &&
-       github.event.pull_request.draft == false &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
+       github.event.pull_request.draft == false) ||
       (github.event_name == 'issue_comment' &&
        github.event.issue.pull_request != null &&
        github.event.comment.user.type != 'Bot' &&
@@ -84,7 +88,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Refuse any head that is not a branch in this repository
+        id: head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -eu
+          head_repo=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.repo.full_name')
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "same_repo=false" >> "$GITHUB_OUTPUT"
+            echo "The head branch belongs to $head_repo, not $REPO. No review runs and no credential is used."
+            exit 0
+          fi
+          echo "same_repo=true" >> "$GITHUB_OUTPUT"
       - name: Review the pull request
+        id: review
+        if: steps.head.outputs.same_repo == 'true'
         # 0.51.0-github_action, published 2026-11-30. Pinned by digest rather than by tag
         # so a re-pushed tag cannot change what runs here.
         uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
@@ -101,9 +122,24 @@ jobs:
           PR_REVIEWER.PUBLISH_OUTPUT_NO_SUGGESTIONS: "true"
           PR_REVIEWER.REQUIRE_SCORE_REVIEW: "false"
           PR_REVIEWER.NUM_MAX_FINDINGS: "6"
+          # Linked-issue analysis stays off: with it on, a pull request that names a
+          # repository issue sends that issue's body to the model, which is more than the
+          # diff and metadata this role is allowed to disclose.
+          PR_REVIEWER.REQUIRE_TICKET_ANALYSIS_REVIEW: "false"
           # Automatic runs issue /review only. No /describe, no /improve, and no push
           # handling, so a head that moves does not buy a second pass by itself.
           GITHUB_ACTION_CONFIG.AUTO_REVIEW: "true"
           GITHUB_ACTION_CONFIG.AUTO_DESCRIBE: "false"
           GITHUB_ACTION_CONFIG.AUTO_IMPROVE: "false"
           GITHUB_ACTION_CONFIG.HANDLE_PUSH_TRIGGER: "false"
+      - name: Record on the pull request that the review did not complete
+        if: failure() && steps.head.outputs.same_repo == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" \
+            -f body="Instinct - the advisory review did not complete on this head. Nothing is blocked by it: the merge gate is the required checks, the exact-head verdict and the Code Owner approval. Run: $RUN_URL"
