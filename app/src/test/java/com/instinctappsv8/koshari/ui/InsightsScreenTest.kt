@@ -9,6 +9,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onFirst
@@ -111,6 +113,76 @@ class InsightsScreenTest {
         com.instinctappsv8.koshari.domain.LedgerRepository by delegate {
         override fun load(): com.instinctappsv8.koshari.ledger.Ledger =
             throw IllegalStateException("the database this store was opened on is closed")
+    }
+
+    /** A repository whose reads take a moment, as a large ledger's would. */
+    private class SlowReads(
+        private val delegate: com.instinctappsv8.koshari.domain.LedgerRepository,
+        private val millis: Long,
+    ) : com.instinctappsv8.koshari.domain.LedgerRepository by delegate {
+        override fun load(): com.instinctappsv8.koshari.ledger.Ledger {
+            Thread.sleep(millis)
+            return delegate.load()
+        }
+    }
+
+    /**
+     * Issue 309: the year arrow must close behind the selection, not behind the report that has
+     * loaded. Reading it from the loaded report leaves it enabled for as long as the read takes, and
+     * a second tap inside that window takes the selection a year past today and draws that future
+     * year's postings.
+     */
+    @Test
+    fun `the year arrow closes as soon as the current year is selected, not when the read lands`() {
+        val slow = SlowReads(store(), 400)
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(slow, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Year").performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Step back to 2025, and wait for that year's read to land, which is when the forward arrow
+        // opens: that is the state a second tap can be issued from.
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            runCatching { rule.onNodeWithContentDescription("Next month").assertIsEnabled() }.isSuccess
+        }
+
+        rule.onNodeWithContentDescription("Next month").performClick()
+
+        // The selection is back on the current year, so the arrow is closed now — while the read for
+        // that year is still running.
+        rule.onNodeWithContentDescription("Next month").assertIsNotEnabled()
+        rule.onAllNodesWithText("2027").assertCountEquals(0)
+    }
+
+    /**
+     * Issue 309's other half: a read that fails clears the report, and the forward arrow used to be
+     * disabled with it, leaving the screen unable to move on from a period it could not read.
+     */
+    @Test
+    fun `the forward arrow still works after a read fails`() {
+        val first = store()
+        val repo = androidx.compose.runtime.mutableStateOf<com.instinctappsv8.koshari.domain.LedgerRepository>(first)
+        // One month after the month shown, so there is somewhere forward to go.
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(repo.value, onClose = {}, today = shownMonth.plusMonths(1)) } } }
+        // The month it opens on is the empty one after the month with the ledger in it, so the wait
+        // is for the screen itself rather than for a figure.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Year").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Back one month, to a period that is in the past and can be moved forward from.
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        rule.waitForIdle()
+
+        repo.value = FailingReads(first)
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("could not be read", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Next month").assertIsEnabled()
     }
 
     /**

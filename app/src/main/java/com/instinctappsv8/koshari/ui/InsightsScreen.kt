@@ -183,7 +183,10 @@ fun InsightsScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 TextButton(
-                    enabled = yearView?.canGoForward ?: false,
+                    // The arrow follows the selection, not the loaded report: read from the report it
+                    // stayed open for as long as that read took, and a second tap inside that window
+                    // took the selection past today (issue 309).
+                    enabled = year < today.year,
                     onClick = {
                         haptics.tap()
                         year += 1
@@ -251,7 +254,9 @@ fun InsightsScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 TextButton(
-                    enabled = current?.canGoForward ?: false,
+                    // Same as the year arrow above: the selection decides, so a read that failed or
+                    // has not landed yet cannot strand the screen on a period it can leave (issue 309).
+                    enabled = month.isBefore(today),
                     onClick = {
                         haptics.tap()
                         month = month.plusMonths(1)
