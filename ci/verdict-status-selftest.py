@@ -159,6 +159,7 @@ class FakeGitHub:
         self.prs = {}
         self.comments = {}
         self.statuses = []
+        self.checks = []
         self.posts_attempted = []
         self.fail_on = None
 
@@ -197,6 +198,12 @@ class FakeGitHub:
             if number not in self.prs:
                 raise pub.PublishError("GitHub returned 404 for %s %s" % (method, path))
             return self.prs[number]
+        if method == "POST" and path.endswith("/check-runs"):
+            self.posts_attempted.append(path)
+            self.checks.append({"sha": payload["head_sha"], "name": payload["name"],
+                                "conclusion": payload["conclusion"],
+                                "title": payload["output"]["title"]})
+            return {"id": len(self.checks)}
         if method == "POST" and "/statuses/" in path:
             self.posts_attempted.append(path)
             sha = path.rsplit("/", 1)[-1]
@@ -210,6 +217,11 @@ class FakeGitHub:
         """The state branch protection would read on this head, or None."""
         posted = [s for s in self.statuses if s["sha"] == sha]
         return posted[-1]["state"] if posted else None
+
+    def check_for(self, sha, name="verdict-present"):
+        """The conclusion branch protection would read for this check on this head, or None."""
+        posted = [c for c in self.checks if c["sha"] == sha and c["name"] == name]
+        return posted[-1]["conclusion"] if posted else None
 
     def owners_at(self, sha):
         return sorted(n for n, pr in self.prs.items()
@@ -259,6 +271,7 @@ def run_event(gh, ev):
     result = pub.evaluate(prs, head, gate_exit=gate_exit, gate_head=gate_head, api_fn=gh.api)
     if result["publish"]:
         pub.publish(result["head"], result["state"], result["detail"], api_fn=gh.api)
+        pub.publish_check(result["head"], result["state"], result["detail"], api_fn=gh.api)
     return result
 
 
@@ -308,6 +321,14 @@ with tempfile.TemporaryDirectory() as tmp:
     check("the success says which pull request it belongs to",
           gh.statuses and "#186" in gh.statuses[0]["description"], str(gh.statuses))
     check("a published status exits 0", code == 0, text.strip())
+    check("a passing gate also publishes the verdict-present check",
+          len(gh.checks) == 1, str(gh.checks))
+    check("the check run carries the same head as the status",
+          gh.checks and gh.checks[0]["sha"] == GOOD, str(gh.checks))
+    check("the check run is named for the required context",
+          gh.checks and gh.checks[0]["name"] == "verdict-present", str(gh.checks))
+    check("the check run is green only on the same decision the status carries",
+          gh.check_for(GOOD) == "success", str(gh.checks))
 
     gh = FakeGitHub().add_pr(186, GOOD).approve(186, GOOD)
     write_head(OTHER)
@@ -368,6 +389,41 @@ with tempfile.TemporaryDirectory() as tmp:
                            str(gate_exit_for(gh, "186", GOOD)), "--head-file", head_file], gh)
     check("a pull request with no verdict publishes failure, not success",
           gh.statuses and gh.statuses[0]["state"] == "failure", str(gh.statuses))
+    check("a pull request with no verdict leaves the check run red too",
+          gh.check_for(GOOD) == "failure", str(gh.checks))
+
+    # The case the manual re-run existed for, and the one that must never go green by itself: a
+    # comment that carries no verdict recalculates, finds nothing naming the head, and publishes
+    # red on both publications. A publisher that went green here would be worse than the re-run.
+    gh = FakeGitHub().add_pr(186, GOOD)
+    gh.comments["186"].append({"id": 7, "user": {"login": "iammohammedashraf"},
+                               "body": "Just a note on the pull request, no verdict in it.",
+                               "created_at": "2026-12-16T08:00:00Z"})
+    write_head(GOOD)
+    code, text = run_main(["--prs", "186", "--gate-exit",
+                           str(gate_exit_for(gh, "186", GOOD)), "--head-file", head_file], gh)
+    check("a comment with no verdict in it leaves the status red",
+          gh.status_for(GOOD) == "failure", str(gh.statuses))
+    check("a comment with no verdict in it leaves the check run red",
+          gh.check_for(GOOD) == "failure", str(gh.checks))
+
+    # And the same comment, arriving after a verdict that names an older head: the head moved,
+    # so nothing on it is green.
+    gh = FakeGitHub().add_pr(186, GOOD).approve(186, OTHER)
+    write_head(OTHER)
+    code, text = run_main(["--prs", "186", "--gate-exit",
+                           str(gate_exit_for(gh, "186", GOOD)), "--head-file", head_file], gh)
+    check("a verdict naming another head leaves this head's check red",
+          gh.check_for(GOOD) == "failure", str(gh.checks))
+
+    gh = FakeGitHub().add_pr(186, GOOD)
+    gh.fail_on = "/check-runs"
+    write_head(GOOD)
+    code, text = run_main(["--prs", "186", "--gate-exit", "0", "--head-file", head_file], gh)
+    check("a rejected check publish exits 1, so the run is red rather than quiet",
+          code == 1, text.strip())
+    check("a rejected check publish says which publication failed",
+          "check was not" in text, text.strip())
 
     gh = FakeGitHub().add_pr(186, GOOD)
     gh.fail_on = "/pulls/186"
@@ -936,6 +992,7 @@ class RecordingApi:
     def __init__(self, heads, fail_after=None, claimants=None):
         self.heads = list(heads)
         self.statuses = []
+        self.checks = []
         self.reads = 0
         self.fail_after = fail_after
         # The claimant set reported on each /commits/<sha>/pulls read, consumed like `heads`,
@@ -961,6 +1018,9 @@ class RecordingApi:
             self.statuses.append((path.rsplit("/", 1)[-1], payload["state"],
                                   payload["description"]))
             return {"state": payload["state"]}
+        if method == "POST" and path.endswith("/check-runs"):
+            self.checks.append((payload["head_sha"], payload["name"], payload["conclusion"]))
+            return {"id": len(self.checks)}
         raise AssertionError("unexpected %s %s" % (method, path))
 
 
