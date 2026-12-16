@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -367,6 +369,11 @@ fun CategoriesScreen(
             ) {
                 CategoryColours.PALETTE.forEach { swatch ->
                     val selected = draftColour?.equals(swatch, ignoreCase = true) == true
+                    // A swatch is a colour and a colour has no text of its own, so the name comes
+                    // from a string resource and the state from the control: a screen reader hears
+                    // "Blue, selected" rather than a hex value (issue 304, finding 4915993879).
+                    val labelRes = colourLabelRes(swatch)
+                    val label = if (labelRes != 0) stringResource(labelRes) else swatch
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -380,7 +387,16 @@ fun CategoriesScreen(
                                 },
                                 shape = CircleShape,
                             )
-                            .clickable { draftColour = swatch; draftHex = swatch; draftHexBad = false },
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    draftColour = swatch
+                                    draftHex = swatch
+                                    draftHexBad = false
+                                },
+                            )
+                            .semantics { contentDescription = label },
                     )
                 }
             }
@@ -430,6 +446,15 @@ fun CategoriesScreen(
                 CategoryIcons.NAMES.forEach { iconName ->
                     // A chip, not a bare picture: the control is what carries the click and the
                     // description, so it is reachable and assertable like every other chip here.
+                    // The name is a word, not the drawable's token: "basket" is the name of a file
+                    // and would be read out in English on an Arabic screen (issue 304, finding
+                    // 4915993879).
+                    val iconLabelRes = iconLabelRes(iconName)
+                    val iconLabel = if (iconLabelRes != 0) {
+                        stringResource(iconLabelRes)
+                    } else {
+                        stringResource(R.string.category_icon)
+                    }
                     FilterChip(
                         selected = draftIcon == iconName,
                         onClick = { draftIcon = iconName },
@@ -441,7 +466,7 @@ fun CategoriesScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                         },
-                        modifier = Modifier.semantics { contentDescription = iconName },
+                        modifier = Modifier.semantics { contentDescription = iconLabel },
                     )
                 }
             }
