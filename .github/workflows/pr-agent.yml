@@ -17,15 +17,23 @@ name: PR Agent
 # head, and the Code Owner approval on it. A red run here is a review that did not
 # complete, not a merge that is blocked.
 #
-# Cost: zero. GitHub-hosted runner, public repository, and the Gemini API free tier through a
-# dedicated `PR_AGENT_GEMINI_API_KEY` secret holding a free-tier key created for this reviewer.
-# The repository's older GEMINI_API_KEY is left exactly as it is: it holds a value the Gemini
-# API rejects as not being an API key, and this workflow neither repairs it nor reads it. No
-# paid review product, no usage-based review, no self-hosted runner, no spending of any kind.
+# Cost: zero. GitHub-hosted runner, public repository, and the Groq free plan through a dedicated
+# `GROQ_API_KEY` secret: no card on the account, no paid tier, no usage-based review, no
+# self-hosted runner, no spending of any kind. The repository's older GEMINI_API_KEY is left
+# exactly as it is; this workflow neither reads nor repairs it.
 #
-# Model: gemini-3.5-flash-lite, the same model the exact-head verdict is taken on, so the
-# advisory pass and the verdict see the same reviewer family. `fallback_models` is empty:
-# a fallback would be a second provider or a second paid model, and neither is authorised.
+# Model: openai/gpt-oss-120b on Groq, through the Groq free plan. It was chosen over the smaller
+# free models because it is the largest one Groq serves on that plan (120B parameters, 131k
+# context), which is the one that reads code rather than skimming it. The free plan allows 1,000
+# requests a day, 200,000 tokens a day and 8,000 tokens a minute per model; the per-minute token
+# cap is the binding one, so `max_model_tokens` is 5,000 and a larger diff is clipped rather than
+# sent, which keeps one review to one call inside the cap. `fallback_models` is empty: a fallback
+# would be a second provider or a paid model, and neither is authorised.
+#
+# Why not Gemini: it was the first choice and it is not available at zero cost to this account.
+# Two keys from two different Google Cloud projects were tried on 16 December 2026 and both came
+# back 403 "The Gemini API free tier is not available for this project", so the free tier is
+# closed there and enabling billing is a paid decision nobody has made. D-092 records it.
 #
 # Triggers, and why only these:
 #   - pull_request opened, reopened, ready_for_review. Not synchronize: every push to a
@@ -111,11 +119,12 @@ jobs:
         uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.PR_AGENT_GEMINI_API_KEY }}
-          CONFIG.MODEL: "gemini/gemini-3.5-flash-lite"
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CONFIG.MODEL: "groq/openai/gpt-oss-120b"
           CONFIG.FALLBACK_MODELS: "[]"
           CONFIG.ENABLE_AUTO_APPROVAL: "false"
-          CONFIG.MAX_MODEL_TOKENS: "64000"
+          CONFIG.CUSTOM_MODEL_MAX_TOKENS: "131072"
+          CONFIG.MAX_MODEL_TOKENS: "5000"
           # Advisory output: one comment per pull request, edited in place, no labels and
           # no "no major issues" noise on a clean change.
           PR_REVIEWER.PERSISTENT_COMMENT: "true"
