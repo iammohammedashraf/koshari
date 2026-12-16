@@ -16,6 +16,10 @@ import org.junit.Test
  */
 class AutoBackupRunTest {
 
+    private companion object {
+        const val CHOSEN_FOLDER = "content://tree/chosen"
+    }
+
     private class FakeLedger(var settings: AppSettings) : AutoBackupLedger {
         val successes = mutableListOf<Long>()
         val failures = mutableListOf<String>()
@@ -24,7 +28,7 @@ class AutoBackupRunTest {
         override fun recordFailure(reason: String) { failures += reason }
     }
 
-    private fun enabled() = AppSettings(autoBackupEnabled = true, autoBackupFolderUri = "content://tree/chosen")
+    private fun enabled() = AppSettings(autoBackupEnabled = true, autoBackupFolderUri = CHOSEN_FOLDER)
 
     @Test
     fun `a container that refuses is recorded and the next run is still queued`() {
@@ -90,7 +94,10 @@ class AutoBackupRunTest {
 
     @Test
     fun `the switch off records nothing and runs nothing`() {
-        val ledger = FakeLedger(AppSettings(autoBackupEnabled = false, autoBackupFolderUri = null))
+        // The folder is chosen and only the switch differs from the enabled cases above (issue 300).
+        // With the folder unset as well, both halves of the guard were false, so deleting the
+        // switch half of it left this test green and the switch unpinned.
+        val ledger = FakeLedger(AppSettings(autoBackupEnabled = false, autoBackupFolderUri = CHOSEN_FOLDER))
         val rescheduled = mutableListOf<AppSettings>()
         var backups = 0
 
@@ -100,7 +107,27 @@ class AutoBackupRunTest {
             reschedule = { rescheduled += it },
         ).execute()
 
-        assertEquals(0, backups)
+        assertEquals("a switch that is off must not run a backup", 0, backups)
+        assertTrue(ledger.successes.isEmpty())
+        assertTrue(ledger.failures.isEmpty())
+        assertEquals(1, rescheduled.size)
+    }
+
+    @Test
+    fun `a missing folder records nothing and runs nothing`() {
+        // The other half of the same guard, isolated the same way: the switch is on and only the
+        // folder is missing, so deleting the folder half fails here.
+        val ledger = FakeLedger(AppSettings(autoBackupEnabled = true, autoBackupFolderUri = null))
+        val rescheduled = mutableListOf<AppSettings>()
+        var backups = 0
+
+        AutoBackupRun(
+            ledger = ledger,
+            backup = { backups++; AutoBackupOutcome.Skipped(AutoBackupOutcome.Skip.NO_FOLDER) },
+            reschedule = { rescheduled += it },
+        ).execute()
+
+        assertEquals("a folder that was never chosen must not run a backup", 0, backups)
         assertTrue(ledger.successes.isEmpty())
         assertTrue(ledger.failures.isEmpty())
         assertEquals(1, rescheduled.size)
