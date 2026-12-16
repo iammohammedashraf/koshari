@@ -25,17 +25,60 @@ import java.time.YearMonth
 /** Longest budget span in months. */
 const val MAX_SPAN_MONTHS = 1200
 
+/**
+ * One entry in a category's budget history.
+ *
+ * A budget is a history, not a single row: an edit adds an entry from the month it is made in and
+ * leaves every earlier entry where it is, so a month that has closed keeps the limit it was
+ * reported with. [Budget] is a limit in force from its [Budget.startMonth]; [BudgetEnd] is the
+ * month a budget stopped applying.
+ */
+sealed interface BudgetEntry {
+    val effectiveFrom: YearMonth
+}
+
 data class Budget(
     val categoryId: String,
     val limit: Money,
     val rollover: Boolean,
     val startMonth: YearMonth,
-) {
+) : BudgetEntry {
+    override val effectiveFrom: YearMonth get() = startMonth
+
     init {
         require(limit.minor > 0) { "budget limit must be positive" }
         require(limit.currency == Currency.EGP) { "EGP only in 1.0" }
         // Roll-over can pile up to limit x span; keep every sum far from Long overflow.
         require(limit.minor <= Long.MAX_VALUE / (2L * MAX_SPAN_MONTHS)) { "budget limit too large" }
+    }
+}
+
+/** The month a budget stopped applying. Nothing is in force from it until a later entry says so. */
+data class BudgetEnd(override val effectiveFrom: YearMonth) : BudgetEntry
+
+/**
+ * One category's budget entries, oldest first, in the order they were made.
+ *
+ * Append-only: an edit or a removal adds an entry and rewrites none, so the figures a month was
+ * reported with are still there to read after the budget has changed.
+ */
+data class BudgetHistory(val categoryId: String, val entries: List<BudgetEntry>) {
+    init {
+        require(entries.zipWithNext().all { (earlier, later) -> !later.effectiveFrom.isBefore(earlier.effectiveFrom) }) {
+            "budget entries on $categoryId are out of order"
+        }
+    }
+
+    /** The entry in force in [month]: the last one made effective by then, or null when none is. */
+    fun entryInForce(month: YearMonth): BudgetEntry? =
+        entries.lastOrNull { !it.effectiveFrom.isAfter(month) }
+
+    /** The limit in force in [month], or null when the budget does not apply that month. */
+    fun inForce(month: YearMonth): Budget? = entryInForce(month) as? Budget
+
+    companion object {
+        /** The history of a budget that has never changed. */
+        fun of(budget: Budget): BudgetHistory = BudgetHistory(budget.categoryId, listOf(budget))
     }
 }
 
@@ -117,24 +160,86 @@ object Budgets {
         return out
     }
 
+    /** P-15 for one budget that has never changed, as a history of one entry. */
     fun status(ledger: Ledger, budget: Budget, month: YearMonth): BudgetStatus {
-        val cat = ledger.categories[budget.categoryId] ?: throw IllegalArgumentException("unknown category ${budget.categoryId}")
+        require(!month.isBefore(budget.startMonth)) { "month is before the budget starts" }
+        return status(ledger, BudgetHistory.of(budget), month)
+            ?: error("a budget in force in $month has a status")
+    }
+
+    /**
+     * P-15 for a budget that has changed over time.
+     *
+     * The limit and the roll-over flag for [month] are the ones in force in it, and the carry is
+     * computed month by month under the entries each of those months was under, so a closed month
+     * keeps the figures it was reported with. Null when no limit is in force in [month]: before the
+     * first entry, or after the budget stopped applying. A month with no limit breaks the carry, so
+     * allowance does not survive a removal into a budget set later.
+     */
+    fun status(ledger: Ledger, history: BudgetHistory, month: YearMonth): BudgetStatus? {
+        val first = history.entries.firstOrNull()?.effectiveFrom ?: return null
+        if (month.isBefore(first)) return null
+        val cat = ledger.categories[history.categoryId]
+            ?: throw IllegalArgumentException("unknown category ${history.categoryId}")
         require(cat.kind == CategoryKind.EXPENSE && cat.countsAsSpending) { "a budget needs a spending category" }
-        require(month >= budget.startMonth) { "month is before the budget starts" }
-        val months = java.time.temporal.ChronoUnit.MONTHS.between(budget.startMonth, month)
-        require(months < MAX_MONTHS) { "budget span too long" }
-        val spentBy = spentByMonth(ledger, budget.categoryId)
+        val spentBy = spentByMonth(ledger, history.categoryId)
         val zero = Money.zero(Currency.EGP)
         var carried = zero
-        var m = budget.startMonth
+        var m = first
+        var steps = 0
         while (true) {
-            val allowance = budget.limit + carried
+            steps++
+            require(steps <= MAX_MONTHS) { "budget span too long" }
             val spent = spentBy[m] ?: zero
-            if (m == month) {
-                return BudgetStatus(month, budget.limit, carried, allowance, spent, allowance - spent)
+            val limit = history.inForce(m)
+            if (limit == null) {
+                carried = zero
+                if (m == month) return null
+            } else {
+                val allowance = limit.limit + carried
+                if (m == month) {
+                    return BudgetStatus(month, limit.limit, carried, allowance, spent, allowance - spent)
+                }
+                carried = if (limit.rollover) maxOf(zero, allowance - spent) else zero
             }
-            carried = if (budget.rollover) maxOf(zero, allowance - spent) else zero
             m = m.plusMonths(1)
         }
+    }
+
+    /**
+     * Records [limit] as the budget on [history]'s category from [target] onward.
+     *
+     * The budget-edit ruling: an edit applies to the period it is made in, the value it replaces
+     * stays in the history, and a closed period never changes. So an edit aimed at a month before
+     * [currentMonth] is refused rather than applied, and every entry already in the history is kept
+     * exactly as it is: nothing is rewritten and no earlier month moves.
+     */
+    fun edit(
+        history: BudgetHistory,
+        target: YearMonth,
+        limit: Money,
+        rollover: Boolean,
+        currentMonth: YearMonth,
+    ): BudgetHistory {
+        require(!target.isBefore(currentMonth)) {
+            "a budget edit applies from $currentMonth onward; $target has closed"
+        }
+        return history.copy(
+            entries = history.entries + Budget(history.categoryId, limit, rollover, target),
+        )
+    }
+
+    /**
+     * Stops the budget applying from [from] onward, keeping every earlier entry.
+     *
+     * A removal is not an erasure: the months before [from] keep the limit they were reported with,
+     * and only the months from [from] on report no budget. Like an edit, it cannot reach back into a
+     * month that has closed.
+     */
+    fun end(history: BudgetHistory, from: YearMonth, currentMonth: YearMonth): BudgetHistory {
+        require(!from.isBefore(currentMonth)) {
+            "a budget removal applies from $currentMonth onward; $from has closed"
+        }
+        return history.copy(entries = history.entries + BudgetEnd(from))
     }
 }
