@@ -24,8 +24,9 @@ name: PR Agent
 #
 # Model: openai/gpt-oss-120b on Groq, through the Groq free plan. It was chosen over the smaller
 # free models because it is the largest one Groq serves on that plan (120B parameters, 131k
-# context), which is the one that reads code rather than skimming it. The free plan allows 1,000
-# requests a day, 200,000 tokens a day and 8,000 tokens a minute per model; the per-minute token
+# context), which is the one that reads code rather than skimming it. The free plan allows, per
+# model and as published on Groq's rate-limits page on 16 December 2026, 10 requests a minute,
+# 100 requests a day, 8,000 tokens a minute and 200,000 tokens a day; the per-minute token
 # cap is the binding one, so `max_model_tokens` is 5,000 and a larger diff is clipped rather than
 # sent, which keeps one review to one call inside the cap. `fallback_models` is empty: a fallback
 # would be a second provider or a paid model, and neither is authorised.
