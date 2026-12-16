@@ -114,15 +114,27 @@ fun Ledger.spendingReport(period: ReportPeriod): SpendingReport {
  */
 fun Ledger.categoryTotalsWithRollup(period: ReportPeriod): Map<String, Money> {
     val totals = LinkedHashMap<String, Money>()
+    // Income posts its category leg negative and a reversal of that income mirrors it positive
+    // (Posting.kt), so both are negated here: received income reads as the money that arrived, and
+    // its reversal takes the figure back down. An absolute value would be wrong, because a reversal
+    // has to reduce the figure rather than raise it. This is a display sign only; the ledger's own
+    // signs are untouched (issue 304, finding 4915993960).
+    val byId = events.associateBy { it.id }
     for (event in events) {
         if (event.effectiveDate !in period) continue
+        val incomeShaped = when (event.kind) {
+            EventKind.INCOME -> true
+            EventKind.REVERSAL -> byId[event.reversesEventId]?.kind == EventKind.INCOME
+            else -> false
+        }
         for (leg in event.legs) {
             val posted = leg.categoryId?.let { categories[it] } ?: continue
+            val amount = if (incomeShaped) -leg.amount else leg.amount
             val counted = mutableSetOf<String>()
             var current: Category? = posted
             // A cycle in the parent chain would otherwise add the same leg twice to one category.
             while (current != null && counted.add(current.id)) {
-                totals[current.id] = (totals[current.id] ?: zeroEgp()) + leg.amount
+                totals[current.id] = (totals[current.id] ?: zeroEgp()) + amount
                 current = current.parentId?.let { categories[it] }
             }
         }

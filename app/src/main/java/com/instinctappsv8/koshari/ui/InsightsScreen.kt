@@ -85,21 +85,38 @@ fun InsightsScreen(
     var selected by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<InsightsView?>(null) }
     var yearView by remember { mutableStateOf<YearInsights?>(null) }
+    var failed by remember { mutableStateOf(false) }
     // The year's cards need the categories themselves for names and colours, and which cards are
     // open is state of this screen, not of the read.
     var yearCategories by remember { mutableStateOf<List<com.instinctappsv8.koshari.ledger.Category>>(emptyList()) }
     var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(month, selected, yearMode, year) {
-        if (yearMode) {
-            val read = withContext(Dispatchers.IO) {
-                val ledger = repo.load()
-                InsightsViewBuilder.buildYear(ledger, year, today) to ledger.categories.values.toList()
+    // The store is a key as well as the selections: a restore replaces the store under the running
+    // app (MainActivity adopts the replacement after a backup transition), and a screen that kept its
+    // earlier read would show the previous ledger's figures on the path where a stale figure costs
+    // the most. The summary was fixed the same way in this branch.
+    LaunchedEffect(month, selected, yearMode, year, repo) {
+        // A read that fails must not throw out of this effect: a restore can replace the store under
+        // a screen that is already open, and the read that lands on the closing handle fails. The
+        // screen says so and shows no figure rather than closing the app.
+        failed = false
+        try {
+            if (yearMode) {
+                val read = withContext(Dispatchers.IO) {
+                    val ledger = repo.load()
+                    InsightsViewBuilder.buildYear(ledger, year, today) to ledger.categories.values.toList()
+                }
+                yearView = read.first
+                yearCategories = read.second
+            } else {
+                view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
             }
-            yearView = read.first
-            yearCategories = read.second
-        } else {
-            view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            view = null
+            yearView = null
+            failed = true
         }
     }
 
@@ -139,6 +156,13 @@ fun InsightsScreen(
             )
         }
 
+        if (failed) {
+            Text(
+                stringResource(R.string.insights_failed),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
         if (yearMode) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -159,7 +183,10 @@ fun InsightsScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 TextButton(
-                    enabled = yearView?.canGoForward ?: false,
+                    // The arrow follows the selection, not the loaded report: read from the report it
+                    // stayed open for as long as that read took, and a second tap inside that window
+                    // took the selection past today (issue 309).
+                    enabled = year < today.year,
                     onClick = {
                         haptics.tap()
                         year += 1
@@ -227,7 +254,9 @@ fun InsightsScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 TextButton(
-                    enabled = current?.canGoForward ?: false,
+                    // Same as the year arrow above: the selection decides, so a read that failed or
+                    // has not landed yet cannot strand the screen on a period it can leave (issue 309).
+                    enabled = month.isBefore(today),
                     onClick = {
                         haptics.tap()
                         month = month.plusMonths(1)

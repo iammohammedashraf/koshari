@@ -8,6 +8,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onFirst
@@ -84,6 +87,151 @@ class InsightsScreenTest {
         AddExpense(store)(cash.id, "h", egp("480.00"), LocalDate.of(2026, 12, 2), t)
         AddExpense(store)(cash.id, "f", egp("60.00"), LocalDate.of(2026, 12, 3), t)
         return store
+    }
+
+    /** A second ledger, as a restore would leave behind: one 777.00 Home expense in December. */
+    private fun restoredStore(): LedgerStore {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val store = LedgerStore(db)
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+                Category("h", "Home", CategoryKind.EXPENSE),
+            ),
+        )
+        val t = Instant.parse("2026-12-01T08:00:00Z")
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("9000"), "o", LocalDate.of(2026, 6, 1), t)
+        AddExpense(store)(cash.id, "h", egp("777.00"), LocalDate.of(2026, 12, 2), t)
+        return store
+    }
+
+    /** A repository whose reads fail, as one left pointing at a database a restore closed would. */
+    private class FailingReads(private val delegate: com.instinctappsv8.koshari.domain.LedgerRepository) :
+        com.instinctappsv8.koshari.domain.LedgerRepository by delegate {
+        override fun load(): com.instinctappsv8.koshari.ledger.Ledger =
+            throw IllegalStateException("the database this store was opened on is closed")
+    }
+
+    /** A repository whose reads take a moment, as a large ledger's would. */
+    private class SlowReads(
+        private val delegate: com.instinctappsv8.koshari.domain.LedgerRepository,
+        private val millis: Long,
+    ) : com.instinctappsv8.koshari.domain.LedgerRepository by delegate {
+        override fun load(): com.instinctappsv8.koshari.ledger.Ledger {
+            Thread.sleep(millis)
+            return delegate.load()
+        }
+    }
+
+    /**
+     * Issue 309: the year arrow must close behind the selection, not behind the report that has
+     * loaded. Reading it from the loaded report leaves it enabled for as long as the read takes, and
+     * a second tap inside that window takes the selection a year past today and draws that future
+     * year's postings.
+     */
+    @Test
+    fun `the year arrow closes as soon as the current year is selected, not when the read lands`() {
+        val slow = SlowReads(store(), 400)
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(slow, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Year").performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Step back to 2025, and wait for that year's read to land, which is when the forward arrow
+        // opens: that is the state a second tap can be issued from.
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            runCatching { rule.onNodeWithContentDescription("Next month").assertIsEnabled() }.isSuccess
+        }
+
+        rule.onNodeWithContentDescription("Next month").performClick()
+
+        // The selection is back on the current year, so the arrow is closed now — while the read for
+        // that year is still running.
+        rule.onNodeWithContentDescription("Next month").assertIsNotEnabled()
+        rule.onAllNodesWithText("2027").assertCountEquals(0)
+    }
+
+    /**
+     * Issue 309's other half: a read that fails clears the report, and the forward arrow used to be
+     * disabled with it, leaving the screen unable to move on from a period it could not read.
+     */
+    @Test
+    fun `the forward arrow still works after a read fails`() {
+        val first = store()
+        val repo = androidx.compose.runtime.mutableStateOf<com.instinctappsv8.koshari.domain.LedgerRepository>(first)
+        // One month after the month shown, so there is somewhere forward to go.
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(repo.value, onClose = {}, today = shownMonth.plusMonths(1)) } } }
+        // The month it opens on is the empty one after the month with the ledger in it, so the wait
+        // is for the screen itself rather than for a figure.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Year").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Back one month, to a period that is in the past and can be moved forward from.
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        rule.waitForIdle()
+
+        repo.value = FailingReads(first)
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("could not be read", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Next month").assertIsEnabled()
+    }
+
+    /**
+     * The read that lands on a closed handle fails, and the screen has to say so rather than throw
+     * out of its effect and close the app. No figure is invented.
+     */
+    @Test
+    fun `a read that fails says so instead of closing the app`() {
+        val first = store()
+        val repo = androidx.compose.runtime.mutableStateOf<com.instinctappsv8.koshari.domain.LedgerRepository>(first)
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(repo.value, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("540.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+
+        repo.value = FailingReads(first)
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("could not be read", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("could not be read", substring = true).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText("540.00", substring = true).assertCountEquals(0)
+    }
+
+    /**
+     * A restore replaces the store under the running app, so a screen already open has to re-read.
+     * The summary had the same defect; this is the sibling case, and it is the restore path.
+     */
+    @Test
+    fun `an open insights screen shows the restored ledger when the store is replaced`() {
+        val first = store()
+        val restored = restoredStore()
+        val repo = androidx.compose.runtime.mutableStateOf<com.instinctappsv8.koshari.domain.LedgerRepository>(first)
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(repo.value, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("540.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+
+        repo.value = restored
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("777.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("777.00", substring = true).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText("540.00", substring = true).assertCountEquals(0)
     }
 
     private fun show(store: LedgerStore, homeName: String = "Home") {

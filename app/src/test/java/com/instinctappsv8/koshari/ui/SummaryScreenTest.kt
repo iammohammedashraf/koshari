@@ -23,6 +23,7 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.DeleteTransaction
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
@@ -124,6 +125,53 @@ class SummaryScreenTest {
             hasContentDescription("Food") and hasText("0% of the month, 1 transaction"),
         ).assertIsDisplayed()
         rule.onAllNodesWithText("67", substring = true).assertCountEquals(0)
+    }
+
+    /** A second ledger, as a restore would leave behind: one 777.00 expense under Eating out. */
+    private fun restoredStore(): LedgerStore {
+        val store = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        store.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE, colour = "#C05621", sortOrder = 0),
+                Category("p", "Eating out", CategoryKind.EXPENSE, parentId = "f", sortOrder = 0),
+            ),
+        )
+        val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("9000"), "o", LocalDate.of(2026, 1, 1), now.minusSeconds(900))
+        AddExpense(store)(cash.id, "p", egp("777"), LocalDate.of(2026, 12, 5), now.minusSeconds(600), "Restored")
+        return store
+    }
+
+    /**
+     * A restore replaces the store under the running app (MainActivity adopts the replacement after
+     * a backup transition). A summary already on screen has to re-read, or it keeps showing the
+     * previous ledger's figures: the restore path is exactly where a stale figure costs trust.
+     */
+    @Test
+    fun `a summary on screen shows the restored ledger when the store is replaced`() {
+        val first = store()
+        val restored = restoredStore()
+        val repo = androidx.compose.runtime.mutableStateOf<LedgerRepository>(first)
+        rule.setContent {
+            Surface { SummaryScreen(repo = repo.value, onClose = {}, today = { today }) }
+        }
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("1,455.75", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+
+        repo.value = restored
+
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("777.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("777.00", substring = true).onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText("1,455.75", substring = true).assertCountEquals(0)
     }
 
     private fun open(store: LedgerStore = store()) {

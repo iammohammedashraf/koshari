@@ -46,6 +46,16 @@ SERVER = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
 RUN_ID = os.environ.get("GITHUB_RUN_ID", "")
 REQUEST_TIMEOUT = 20
 CONTEXT = os.environ.get("VERDICT_STATUS_CONTEXT", "verdict/gemini-approval")
+# The check run this publisher owns. It carries the same decision as the status, and it exists
+# because a check has to land on the pull request's head when the verdict arrives after the push:
+# a run started by `issue_comment` attaches its own check runs to the default branch, so only a
+# default-branch publisher holding `checks: write` can put this result on the head. The name is
+# the required context, so it is fixed and is not read from the event.
+CHECK_NAME = os.environ.get("VERDICT_CHECK_NAME", "verdict-present")
+CHECK_CONCLUSION = {"success": "success", "failure": "failure", "error": "failure"}
+CHECK_TITLE = {"success": "a verdict names this head",
+               "failure": "no current verdict names this head",
+               "error": "the verdict could not be established for this head"}
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 # A pull request number in the one form the concurrency group and the claimant set agree on:
 # ASCII digits, no leading zero. `isdigit()` is not enough, because it accepts leading zeroes and
@@ -357,6 +367,26 @@ def publish(sha, state, description, api_fn=None):
     return (api_fn or api)("POST", "/repos/%s/statuses/%s" % (REPO, sha.lower()), payload)
 
 
+def publish_check(sha, state, description, api_fn=None):
+    """One completed check run on one commit, carrying the same decision as the status.
+
+    Published beside the status rather than instead of it, so a required check exists on the
+    head whatever event produced the decision. A state this function does not recognise, or a
+    head that is not a full commit SHA, raises rather than guessing.
+    """
+    if state not in ("success", "failure", "error"):
+        raise PublishError("refusing to publish the state %r" % (state,))
+    if not SHA40.match((sha or "").lower()):
+        raise PublishError("refusing to publish a check against %r, which is not a full commit SHA"
+                           % (sha,))
+    payload = {"name": CHECK_NAME, "head_sha": sha.lower(), "status": "completed",
+               "conclusion": CHECK_CONCLUSION[state],
+               "output": {"title": CHECK_TITLE[state], "summary": description[:60000]}}
+    if RUN_ID:
+        payload["details_url"] = "%s/%s/actions/runs/%s" % (SERVER, REPO, RUN_ID)
+    return (api_fn or api)("POST", "/repos/%s/check-runs" % REPO, payload)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--prs", default="",
@@ -373,6 +403,9 @@ def main(argv=None):
                     help="the gate step's exit code; anything but 0 or 1 is treated as unreadable")
     ap.add_argument("--head-file", default=None,
                     help="file the gate wrote its verified head into")
+    ap.add_argument("--disposition-exit", default=None,
+                    help="the CodeRabbit disposition step's exit code; anything but 0 or 1 is "
+                         "treated as unreadable, and a failure fails the publication")
     args = ap.parse_args(argv)
 
     if args.resolve_event:
@@ -401,6 +434,19 @@ def main(argv=None):
         except ValueError:
             gate_exit = None
     gate_head = read_gate_head(args.head_file) if args.head_file else None
+    # The disposition step is the other half of the same precondition: a head carrying a finding
+    # with nothing written about it is not a head a verdict may clear. It is folded into the gate's
+    # exit code here, in the code that is tested, rather than in the workflow's shell, so the two
+    # cannot drift apart: an unreadable disposition result makes the whole decision unreadable, and
+    # a failed one makes it a failure.
+    if args.disposition_exit is not None and str(args.disposition_exit).strip() != "":
+        try:
+            disposition_exit = int(str(args.disposition_exit).strip())
+        except ValueError:
+            gate_exit = None
+        else:
+            if disposition_exit != 0:
+                gate_exit = 1
 
     named = "#" + ", #".join(prs)
     try:
@@ -431,8 +477,18 @@ def main(argv=None):
               % (named, short(result["head"]), e))
         return 1
 
-    print("verdict status: published %s on %s for %s (%s), context %s.\n"
-          % (result["state"], short(result["head"]), named, result["detail"], CONTEXT))
+    # The same decision as a check run on the same head. It is published after the status so a
+    # rejected status write stops here, and a rejected check write exits non-zero: the required
+    # check is then missing on that head, which blocks the merge rather than passing it.
+    try:
+        publish_check(result["head"], result["state"], result["detail"])
+    except PublishError as e:
+        print("verdict status: the status was published but the %s check was not, for %s at %s. %s\n"
+              % (CHECK_NAME, named, short(result["head"]), e))
+        return 1
+
+    print("verdict status: published %s on %s for %s (%s), context %s and check %s.\n"
+          % (result["state"], short(result["head"]), named, result["detail"], CONTEXT, CHECK_NAME))
     return 0
 
 

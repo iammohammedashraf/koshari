@@ -1,0 +1,28 @@
+name: Dependency review
+
+# Dependency review on every pull request. The action diffs the dependency graph between the
+# pull request's base and its head, and fails when the change introduces a dependency with a
+# known vulnerability at or above the configured severity.
+#
+# Read-only. The job reads the dependency graph and writes nothing back to the repository, so
+# the workflow-level permission is contents: read. It is not a required check: it reports
+# alongside the required contexts rather than gating a merge on its own.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # low is the action's own default; it is written out here so the threshold is a reviewed
+      # value in this repository rather than something a later action release can change.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
