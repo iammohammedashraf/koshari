@@ -560,9 +560,9 @@ class EntryScreenTest {
         // any { 120 } and nothing was 999.00 to fail none { 999 }.
         assertEquals(
             "both expenses must be the checked 120.00 draft, not the abandoned one: " +
-                expenses.map { EntryFlow.duplicateAmount(it).toString() },
+                expenses.map { EntryFlow.duplicateAmount(it, cashId).toString() },
             listOf(egp("120.00"), egp("120.00")),
-            expenses.map { EntryFlow.duplicateAmount(it) },
+            expenses.map { EntryFlow.duplicateAmount(it, cashId) },
         )
     }
 }
