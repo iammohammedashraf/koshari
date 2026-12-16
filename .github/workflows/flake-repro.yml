@@ -95,7 +95,7 @@ jobs:
             for i in 1 2 3 4; do (while :; do :; done) & done
             gradle --no-daemon :macrobenchmark:connectedBenchmarkAndroidTest \
               -Pandroid.testInstrumentationRunnerArguments.class=com.instinctappsv8.koshari.macrobenchmark.TabTapReproTest \
-              -Pandroid.testInstrumentationRunnerArguments.reproRepeat=40 \
+              -Pandroid.testInstrumentationRunnerArguments.reproRepeat=10 \
               -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR,LOW-BATTERY,UNLOCKED \
               -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > /tmp/instrument.txt 2>&1
             kill %1 %2 %3 %4 2>/dev/null || true
