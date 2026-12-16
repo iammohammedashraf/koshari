@@ -7,6 +7,8 @@ name: PR Agent
 # findings, the way CodeRabbit does: one persistent comment per pull request and inline
 # comments on the lines it has something to say about.
 #
+# Role, scope and exclusions: docs/governance/pr-agent-review-partner.md, recorded as D-092.
+#
 # What this is not: it is not a required check, it is not in branch protection, it cannot
 # approve a pull request and it cannot block a merge. `enable_auto_approval` is set to
 # false on purpose, because v0.51.0's /review can post an approving review on GitHub when
@@ -44,11 +46,11 @@ name: PR Agent
 #   - The token can read contents and write issue and pull-request comments. It cannot
 #     push, merge, approve, or change any setting.
 #
-# Free-tier limits, so nobody is surprised by them later: see the report that introduced
-# this file. The one that matters operationally is the per-minute request and token
-# ceiling, which is why `max_model_tokens` is capped below it and why the trigger set is
-# narrow: a burst of several reviews at the same minute is the only way this repo's
-# volume could reach it.
+# Volume and the free tier, measured rather than assumed: one review of one pull request is one
+# model call, and the first real diff it read here was 3,858 tokens against the 64,000 cap set
+# below. At 2 to 7 commits a day and 3 to 5 pull requests a day that is a handful of calls a day.
+# The account's per-minute and per-day ceilings are read in Google AI Studio and are not repeated
+# here; a run that reaches one reports the provider's refusal and the next trigger is unaffected.
 on:
   pull_request:
     types: [opened, reopened, ready_for_review]
