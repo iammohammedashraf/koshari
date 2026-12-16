@@ -1,0 +1,165 @@
+name: PR Agent
+
+# Advisory second reviewer, self-hosted in this repository's own Actions.
+#
+# What this is: the open-source PR-Agent (qodo-ai/pr-agent, now The-PR-Agent/pr-agent)
+# run as a GitHub Action. It reads a pull request through the GitHub API and posts review
+# findings, the way CodeRabbit does: one persistent comment per pull request and inline
+# comments on the lines it has something to say about.
+#
+# Role, scope and exclusions: docs/governance/pr-agent-review-partner.md, recorded as D-093.
+#
+# What this is not: it is not a required check, it is not in branch protection, it cannot
+# approve a pull request and it cannot block a merge. `enable_auto_approval` is set to
+# false on purpose, because v0.51.0's /review can post an approving review on GitHub when
+# it finds no concerns. The merge gate is unchanged and stays exactly what decisions.md
+# records: the five required checks on the exact head, the Gemini verdict naming that same
+# head, and the Code Owner approval on it. A red run here is a review that did not
+# complete, not a merge that is blocked.
+#
+# Cost: zero. GitHub-hosted runner, public repository, and the Groq free plan through a dedicated
+# `GROQ_API_KEY` secret: no card on the account, no paid tier, no usage-based review, no
+# self-hosted runner, no spending of any kind. The repository's older GEMINI_API_KEY is left
+# exactly as it is; this workflow neither reads nor repairs it.
+#
+# Model: openai/gpt-oss-120b on Groq, through the Groq free plan. It was chosen over the smaller
+# free models because it is the largest one Groq serves on that plan (120B parameters, 131k
+# context), which is the one that reads code rather than skimming it. The free plan allows, per
+# model and as published on Groq's rate-limits page on 16 December 2026, 10 requests a minute,
+# 100 requests a day, 8,000 tokens a minute and 200,000 tokens a day; the per-minute token
+# cap is the binding one, so `max_model_tokens` is 5,000 and a larger diff is clipped rather than
+# sent, which keeps one review to one call inside the cap. `fallback_models` is empty: a fallback
+# would be a second provider or a paid model, and neither is authorised.
+#
+# Why not Gemini: it was the first choice and it is not available at zero cost to this account.
+# Two keys from two different Google Cloud projects were tried on 16 December 2026 and both came
+# back 403 "The Gemini API free tier is not available for this project", so the free tier is
+# closed there and enabling billing is a paid decision nobody has made. D-093 records it.
+#
+# Triggers, and why only these:
+#   - pull_request opened, reopened, ready_for_review. Not synchronize: every push to a
+#     head would buy a full review of work still in progress, and the command trigger
+#     below covers a head that moved and is ready to be looked at again. Not a draft:
+#     a draft is work nobody has asked to review yet.
+#   - issue_comment, only a comment that begins with /review, from an owner, member or
+#     collaborator. Any other comment is filtered out by this job's `if` and costs
+#     nothing. This trigger needs this file on the default branch, because GitHub runs an
+#     `issue_comment` workflow from the default branch and not from the pull request, so
+#     the command starts working when this workflow merges and not before.
+#
+# Security boundary, stated plainly rather than implied:
+#   - This runs on `pull_request`, so the definition that executes comes from the pull
+#     request's merge ref and a pull request can change this file. It also runs on
+#     `issue_comment`, where the definition is the default branch's but the secret is
+#     present whatever the pull request's origin is. Both arms therefore ask the API whose
+#     repository the head branch belongs to, and refuse anything that is not a branch in
+#     this repository before the credentialed step runs: a fork's pull request gets no
+#     review and no key is used. That is the same boundary ci.yml and verdict-gate.yml
+#     already run on, and it is detection for ordinary work, not a tamper-proof line.
+#   - A run that fails posts one short notice on the pull request with the run link. 0.51.0
+#     suppresses its own failure comment on an automatic run, and a silent red check is not
+#     a record.
+#   - PR-Agent uses the API. Nothing from the pull request is checked out, built or
+#     executed here.
+#   - The token reads contents and writes pull-request comments, which covers both the
+#     review comment and the inline findings on a pull request. It is deliberately not given
+#     `issues: write`: the narrower grant is what PR-Agent needs to comment on a pull request,
+#     and the wider one would also let it change issue state. It cannot push, merge, or change
+#     a setting.
+#
+# Volume and the free tier, measured rather than assumed: one review of one pull request is one
+# model call, and the first real diff it read here was 3,858 tokens against the 64,000 cap set
+# below. At 2 to 7 commits a day and 3 to 5 pull requests a day that is a handful of calls a day.
+# The account's per-minute and per-day ceilings are read in Google AI Studio and are not repeated
+# here; a run that reaches one reports the provider's refusal and the next trigger is unaffected.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  # A run that starts cancels the one before it only when it will actually review: a
+  # pull request event, or a comment that carries the /review command. Every other comment
+  # still enters the group and its job is skipped, and cancelling on that would kill a
+  # review in flight and leave the pull request with none, silently, because a cancelled
+  # run is not a failure and the failure notice does not fire. (PR-Agent's own finding.)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.event.comment.body || '', '/review') }}
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.draft == false) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request != null &&
+       github.event.comment.user.type != 'Bot' &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       startsWith(github.event.comment.body, '/review'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Refuse any head that is not a branch in this repository
+        id: head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -eu
+          head_repo=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.repo.full_name')
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "same_repo=false" >> "$GITHUB_OUTPUT"
+            echo "The head branch belongs to $head_repo, not $REPO. No review runs and no credential is used."
+            exit 0
+          fi
+          echo "same_repo=true" >> "$GITHUB_OUTPUT"
+      - name: Review the pull request
+        id: review
+        if: steps.head.outputs.same_repo == 'true'
+        # 0.51.0-github_action, published 2026-11-30. Pinned by digest rather than by tag
+        # so a re-pushed tag cannot change what runs here.
+        uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CONFIG.MODEL: "groq/openai/gpt-oss-120b"
+          CONFIG.FALLBACK_MODELS: "[]"
+          CONFIG.ENABLE_AUTO_APPROVAL: "false"
+          CONFIG.CUSTOM_MODEL_MAX_TOKENS: "131072"
+          CONFIG.MAX_MODEL_TOKENS: "5000"
+          # Advisory output: one comment per pull request, edited in place, no labels and
+          # no "no major issues" noise on a clean change.
+          PR_REVIEWER.PERSISTENT_COMMENT: "true"
+          PR_REVIEWER.PUBLISH_OUTPUT_NO_SUGGESTIONS: "true"
+          PR_REVIEWER.REQUIRE_SCORE_REVIEW: "false"
+          PR_REVIEWER.NUM_MAX_FINDINGS: "6"
+          # Linked-issue analysis stays off: with it on, a pull request that names a
+          # repository issue sends that issue's body to the model, which is more than the
+          # diff and metadata this role is allowed to disclose.
+          PR_REVIEWER.REQUIRE_TICKET_ANALYSIS_REVIEW: "false"
+          # Automatic runs issue /review only. No /describe, no /improve, and no push
+          # handling, so a head that moves does not buy a second pass by itself.
+          GITHUB_ACTION_CONFIG.AUTO_REVIEW: "true"
+          GITHUB_ACTION_CONFIG.AUTO_DESCRIBE: "false"
+          GITHUB_ACTION_CONFIG.AUTO_IMPROVE: "false"
+          GITHUB_ACTION_CONFIG.HANDLE_PUSH_TRIGGER: "false"
+      - name: Record on the pull request that the review did not complete
+        # Not gated on the head check's output: when that lookup itself fails, the output it
+        # never set is exactly what would suppress this notice, and the person waiting would
+        # see a red check and no explanation. A refusal exits 0, so it posts nothing.
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" \
+            -f body="Instinct - the advisory review did not complete on this head. Nothing is blocked by it: the merge gate is the required checks, the exact-head verdict and the Code Owner approval. Run: $RUN_URL"
