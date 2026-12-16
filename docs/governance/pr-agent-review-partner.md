@@ -2,14 +2,14 @@
 
 Status: in force from 16 December 2026. This document records a role. It is not a ruling, it
 adds no merge authority, and it changes no financial policy, scope or architecture. Rulings live
-in [decisions.md](../../decisions.md); the entry that authorises this role is D-092.
+in [decisions.md](../../decisions.md); the entry that authorises this role is D-093.
 
 ## Authorization
 
 The Owner, Mohamed Ashraf, approved adding the open-source PR-Agent as a reviewer in the app chat
 on 16 December 2026 at 09:19:06 EET, message `ingressevent-01M9YVG64HTD00GWGN95X4YH1X`
 ("فعّله"), answering the proposal to keep review capacity independent of CodeRabbit's one-review-an-hour
-limit at zero cost. The decision is recorded as D-092. Instinct configured it and holds the
+limit at zero cost. The decision is recorded as D-093. Instinct configured it and holds the
 conversation about it; the Owner is not asked to operate it.
 
 ## Role
@@ -37,7 +37,7 @@ the one that reads code rather than skimming it.
 Why not Gemini, which was the first choice: it is not available to this account at zero cost. Two
 keys from two different Google Cloud projects were tried on 16 December 2026 and both returned
 `403 The Gemini API free tier is not available for this project`. Enabling billing would make it
-work and is a paid decision nobody has made, so the route was abandoned rather than bought. D-092
+work and is a paid decision nobody has made, so the route was abandoned rather than bought. D-093
 records it.
 
 Triggers, and only these:
