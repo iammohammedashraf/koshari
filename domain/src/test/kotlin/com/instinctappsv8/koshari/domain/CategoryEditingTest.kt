@@ -215,6 +215,29 @@ class CategoryEditingTest {
     }
 
     @Test
+    fun `tree order keeps a child under its parent when sibling orders overlap`() {
+        // sortOrder is local to siblings. Travel sits before Food at the top level, and Food's
+        // leaves carry the low orders, so sorting the flat list put Food's leaves ahead of Food
+        // and ahead of Travel's own child (issue 304, findings 4915993817 and 4915993925).
+        val all = listOf(
+            category("food", name = "Food", sortOrder = 1),
+            category("travel", name = "Travel", sortOrder = 0),
+            category("dining", name = "Dining", parentId = "food", sortOrder = 0),
+            category("market", name = "Market", parentId = "food", sortOrder = 1),
+            category("flights", name = "Flights", parentId = "travel", sortOrder = 0),
+        )
+        assertEquals(
+            listOf("travel", "flights", "food", "dining", "market"),
+            all.treeDepthFirst().map { it.id },
+        )
+        // And the old flat sort is what the findings said it was, so this test would have failed.
+        assertEquals(
+            listOf("dining", "flights", "travel", "food", "market"),
+            all.inTreeOrder().map { it.id },
+        )
+    }
+
+    @Test
     fun `a parent cycle is bounded instead of recursing forever`() {
         val cyclic = listOf(
             category("a", parentId = "b"),

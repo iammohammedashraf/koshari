@@ -35,7 +35,8 @@ import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.BudgetMonthStatus
 import com.instinctappsv8.koshari.domain.ListBudgetStatuses
-import com.instinctappsv8.koshari.domain.inTreeOrder
+import com.instinctappsv8.koshari.domain.treeDepthFirst
+import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.domain.RemoveBudget
 import com.instinctappsv8.koshari.domain.SetBudget
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -107,10 +108,7 @@ fun BudgetsScreen(
                 // A budget is for an expense category: P-15 counts spending, so a limit on income or
                 // on an opening balance would be a limit on something the app never spends from.
                 // F-040: offered in the order the user arranged in the category screen.
-                val expenses = ledger.categories.values
-                    .filter { it.kind == CategoryKind.EXPENSE && it.countsAsSpending }
-                    .inTreeOrder()
-                    .map { it.id to it.name }
+                val expenses = budgetChoices(ledger.categories.values)
                 Triple(ListBudgetStatuses(repo)(reading), expenses, repo.loadBudgets())
             }
             loadedMonth = reading
@@ -338,3 +336,19 @@ fun parseBudgetAmount(text: String): Money? {
     val money = AddAccountFlow.parseAmount(text) ?: return null
     return if (money.minor > 0L) money else null
 }
+
+/**
+ * The categories a budget can be set on, in the order the user arranged them.
+ *
+ * A budget is for an expense category: P-15 counts spending, so a limit on income or on an opening
+ * balance would be a limit on something the app never spends from.
+ *
+ * The traversal runs before the filter. Sorting the flat list by `sortOrder` put a child ahead of
+ * its parent and mixed one parent's children into another's, because `sortOrder` is local to
+ * siblings (issue 304, finding 4915993817). An eligible child of an ineligible parent keeps its
+ * place for the same reason: the filter runs after the walk.
+ */
+internal fun budgetChoices(categories: Collection<Category>): List<Pair<String, String>> =
+    categories.treeDepthFirst()
+        .filter { it.kind == CategoryKind.EXPENSE && it.countsAsSpending }
+        .map { it.id to it.name }

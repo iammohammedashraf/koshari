@@ -68,7 +68,6 @@ import com.instinctappsv8.koshari.domain.SetCategoryAppearance
 import com.instinctappsv8.koshari.domain.categoryDepth
 import com.instinctappsv8.koshari.domain.childrenOf
 import com.instinctappsv8.koshari.domain.effectiveColour
-import com.instinctappsv8.koshari.domain.inTreeOrder
 import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -328,6 +327,10 @@ fun CategoriesScreen(
             // parent, never a sub, and never itself or its own descendant.
             val id = editing?.id
             val parentChoices = categories
+                // The traversal comes first, so a sub sits under its parent here as it does in the
+                // tree. Sorting the flat list by sortOrder put a child ahead of its parent, because
+                // sortOrder is local to siblings (issue 304, finding 4915993817).
+                .treeDepthFirst()
                 .filter { it.kind == kind }
                 .filter { categoryDepth(categories, it.id) < MAX_CATEGORY_LEVELS - 1 }
                 .filter { candidate ->
@@ -336,7 +339,6 @@ fun CategoriesScreen(
                 // Every eligible category, not only the roots: a sub under a parent is a valid
                 // destination and the depth filter above is what keeps it inside the five levels
                 // (CodeRabbit 4915993861).
-                .inTreeOrder()
             Text(
                 text = stringResource(R.string.category_parent),
                 style = MaterialTheme.typography.labelLarge,
