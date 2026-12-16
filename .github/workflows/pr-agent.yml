@@ -60,8 +60,11 @@ name: PR Agent
 #     a record.
 #   - PR-Agent uses the API. Nothing from the pull request is checked out, built or
 #     executed here.
-#   - The token can read contents and write issue and pull-request comments. It cannot
-#     push, merge, approve, or change any setting.
+#   - The token reads contents and writes pull-request comments, which covers both the
+#     review comment and the inline findings on a pull request. It is deliberately not given
+#     `issues: write`: the narrower grant is what PR-Agent needs to comment on a pull request,
+#     and the wider one would also let it change issue state. It cannot push, merge, or change
+#     a setting.
 #
 # Volume and the free tier, measured rather than assumed: one review of one pull request is one
 # model call, and the first real diff it read here was 3,858 tokens against the 64,000 cap set
@@ -76,7 +79,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
   pull-requests: write
 
 concurrency:
@@ -147,7 +149,10 @@ jobs:
           GITHUB_ACTION_CONFIG.AUTO_IMPROVE: "false"
           GITHUB_ACTION_CONFIG.HANDLE_PUSH_TRIGGER: "false"
       - name: Record on the pull request that the review did not complete
-        if: failure() && steps.head.outputs.same_repo == 'true'
+        # Not gated on the head check's output: when that lookup itself fails, the output it
+        # never set is exactly what would suppress this notice, and the person waiting would
+        # see a red check and no explanation. A refusal exits 0, so it posts nothing.
+        if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
