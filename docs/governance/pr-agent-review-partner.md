@@ -45,7 +45,11 @@ Triggers, and only these:
 - `pull_request` on opened, reopened and ready-for-review. Not `synchronize`, so a head that moves
   does not buy a pass by itself, and not a draft.
 - `issue_comment` when the comment begins with `/review`, from an owner, member or collaborator.
-  Any other comment is filtered out by the job's `if` and costs no model call.
+  Any other comment is filtered out by the job's `if` and costs no model call. This arm only
+  exists once this file is on the default branch: GitHub starts an `issue_comment` workflow from
+  the definition on the default branch and from nowhere else, so until this merges a `/review`
+  comment starts nothing. Tried on 16 December 2026 on this very pull request and no run was
+  created, which is the evidence for the sentence above.
 
 ## Cost
 
@@ -54,8 +58,9 @@ public repository, and the Groq free plan, which needs no card on the account (c
 own documentation on 16 December 2026). No paid product, no usage-based review, no credit, no
 subscription, no self-hosted host, and no spending authorised by this role.
 
-The free plan's published limits for this model are 1,000 requests a day, 200,000 tokens a day and
-8,000 tokens a minute per model. The per-minute token cap is the binding one, so the workflow sets
+The free plan's published limits for this model, read on Groq's own rate-limits page on
+16 December 2026, are 10 requests a minute, 100 requests a day, 8,000 tokens a minute and 200,000
+tokens a day. The per-minute token cap is the binding one, so the workflow sets
 `max_model_tokens` to 5,000: one review is one model call, a diff larger than that is clipped
 rather than sent, and a single review therefore stays inside one minute's allowance instead of
 being refused halfway through. At this repository's volume, roughly 3 to 5 pull requests a day and
