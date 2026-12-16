@@ -32,7 +32,9 @@ name: PR Agent
 #     a draft is work nobody has asked to review yet.
 #   - issue_comment, only a comment that begins with /review, from an owner, member or
 #     collaborator. Any other comment is filtered out by this job's `if` and costs
-#     nothing.
+#     nothing. This trigger needs this file on the default branch, because GitHub runs an
+#     `issue_comment` workflow from the default branch and not from the pull request, so
+#     the command starts working when this workflow merges and not before.
 #
 # Security boundary, stated plainly rather than implied:
 #   - This runs on `pull_request`, so the definition that executes comes from the pull
