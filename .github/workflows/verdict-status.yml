@@ -67,6 +67,14 @@ permissions:
   issues: read
   pull-requests: read
   statuses: write
+  # The verdict is published twice on the same head: as the commit status
+  # `verdict/gemini-approval`, and as the check run `verdict-present`. The check run needs this
+  # permission and nothing else does. It is written here, from the default branch, because a
+  # run started by `issue_comment` attaches its own check runs to the default branch rather than
+  # to the pull request's head, so this is the only route that puts a verdict posted after the
+  # push onto the head it names. One source of truth: this publisher decides, and both
+  # publications carry the same decision.
+  checks: write
 
 # One group per pull request, and the same key for every event that can move it. A comment run, a
 # recalc run for opened, reopened, synchronize, ready_for_review, converted_to_draft or closed, and
