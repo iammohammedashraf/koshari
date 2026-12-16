@@ -29,9 +29,16 @@ published 30 November 2026, run as a container action from this repository's own
 `.github/workflows/pr-agent.yml`. The image is pinned by digest, not by tag, so a re-pushed tag
 cannot change what runs here.
 
-Model: `gemini-3.5-flash-lite` through the Gemini API free tier, the same model family the
-exact-head verdict is taken on, with `fallback_models` empty so no second provider or paid model
-can be reached by a fallback.
+Model: `openai/gpt-oss-120b` on Groq, through the Groq free plan, with `fallback_models` empty so
+no second provider or paid model can be reached by a fallback. It is the largest model Groq serves
+on that plan (120B parameters, 131k context), chosen over the smaller free models because it is
+the one that reads code rather than skimming it.
+
+Why not Gemini, which was the first choice: it is not available to this account at zero cost. Two
+keys from two different Google Cloud projects were tried on 16 December 2026 and both returned
+`403 The Gemini API free tier is not available for this project`. Enabling billing would make it
+work and is a paid decision nobody has made, so the route was abandoned rather than bought. D-092
+records it.
 
 Triggers, and only these:
 
@@ -43,17 +50,19 @@ Triggers, and only these:
 ## Cost
 
 Zero, and nothing here is a place where a charge could appear later: a GitHub-hosted runner on a
-public repository, and a model that Google prices at no charge on its free tier for input and
-output tokens (checked on Google's pricing page on 16 December 2026). No paid product, no
-usage-based review, no credit, no subscription, no self-hosted host, and no spending authorised by
-this role.
+public repository, and the Groq free plan, which needs no card on the account (checked in Groq's
+own documentation on 16 December 2026). No paid product, no usage-based review, no credit, no
+subscription, no self-hosted host, and no spending authorised by this role.
 
-The first real diff it read on this repository was 3,858 tokens against the 64,000-token cap the
-workflow sets, one model call for one review. This repository's recent volume is 2 to 7 commits a
-day and roughly 3 to 5 pull requests a day, so the run rate is a handful of calls a day. The
-account's own per-minute and per-day ceilings are read in Google AI Studio and are not recorded
-here; a run that reaches one reports the provider's refusal on the pull request and the next
-trigger is unaffected.
+The free plan's published limits for this model are 1,000 requests a day, 200,000 tokens a day and
+8,000 tokens a minute per model. The per-minute token cap is the binding one, so the workflow sets
+`max_model_tokens` to 5,000: one review is one model call, a diff larger than that is clipped
+rather than sent, and a single review therefore stays inside one minute's allowance instead of
+being refused halfway through. At this repository's volume, roughly 3 to 5 pull requests a day and
+2 to 7 commits a day, that is a handful of calls and a small fraction of the daily allowance. The
+cost of the cap is stated plainly rather than hidden: a very large pull request is reviewed on a
+clipped diff. An organisation's exact limits live on its own Limits page, and a run that reaches
+one reports the provider's refusal on the pull request through the failure-notice step.
 
 ## Exclusions
 
@@ -73,9 +82,10 @@ trigger is unaffected.
   exactly as it is: it holds a value the Gemini API rejects as not being an API key, and this role
   neither repairs it nor reads it. The key's value is never printed, logged or copied by any step
   of the work; it goes from the vault into the repository secret field and nowhere else.
-- **One provider, and only the diff.** The pull request's diff and metadata go to the Gemini API,
-  which is where the exact-head verdict already sends the code. `fallback_models` is empty so no
-  second provider can be reached. Linked-issue analysis is switched off
+- **One provider, and only the diff.** The pull request's diff and metadata go to Groq, the only
+  provider this reviewer sends anything to. `fallback_models` is empty so no second provider can
+  be reached. This is a provider the exact-head verdict does not use: the verdict's code goes to
+  Gemini through AI Studio, and Groq receives only what this reviewer sends. Linked-issue analysis is switched off
   (`require_ticket_analysis_review: false`), because with it on a pull request that names a
   repository issue sends that issue's body to the model, which is more than this role may
   disclose.
