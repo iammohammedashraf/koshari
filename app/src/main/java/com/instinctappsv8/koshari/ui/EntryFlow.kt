@@ -5,7 +5,7 @@ import com.instinctappsv8.koshari.domain.AddExpense
 import com.instinctappsv8.koshari.domain.AddIncome
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
-import com.instinctappsv8.koshari.domain.inTreeOrder
+import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.containerIds
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -124,9 +124,13 @@ object EntryFlow {
         // they built is the list they choose from.
         // F-040: a container holds no entries, so it is not offered as one either.
         val containers = ledger.categories.values.containerIds()
+        // The traversal comes before the filter. sortOrder is local to siblings, so sorting the
+        // flat list put a child ahead of its parent and mixed one parent's children into another's
+        // (issue 304, finding 4915993925). Traversing first keeps each child under its parent, and
+        // a child whose parent is a container is still offered because the filter runs after.
         return ledger.categories.values
+            .treeDepthFirst()
             .filter { it.kind == wanted && it.id !in containers }
-            .inTreeOrder()
     }
 
     /**

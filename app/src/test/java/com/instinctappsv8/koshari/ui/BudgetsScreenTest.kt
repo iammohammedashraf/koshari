@@ -38,6 +38,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import org.junit.Assert.assertEquals
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Rule
 import org.junit.Test
@@ -105,6 +106,23 @@ class BudgetsScreenTest {
                 }
             }
         }
+    }
+
+    @Test fun `the budget choices follow the tree, not the flat sibling order`() {
+        // Travel (top order 0) then Food (top order 1); Food's leaves carry low orders, which a flat
+        // sort read as "before everything" (issue 304, finding 4915993817).
+        val categories = listOf(
+            Category("food", "Food", CategoryKind.EXPENSE, sortOrder = 1),
+            Category("travel", "Travel", CategoryKind.EXPENSE, sortOrder = 0),
+            Category("dining", "Dining", CategoryKind.EXPENSE, parentId = "food", sortOrder = 0),
+            Category("flights", "Flights", CategoryKind.EXPENSE, parentId = "travel", sortOrder = 0),
+            Category("salary", "Salary", CategoryKind.INCOME, sortOrder = 0),
+        )
+
+        assertEquals(
+            listOf("travel" to "Travel", "flights" to "Flights", "food" to "Food", "dining" to "Dining"),
+            budgetChoices(categories),
+        )
     }
 
     @Test

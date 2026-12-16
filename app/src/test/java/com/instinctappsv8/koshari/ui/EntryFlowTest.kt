@@ -193,6 +193,28 @@ class EntryFlowTest {
         assertEquals(listOf("Salary"), EntryFlow.selectableCategories(ledger, EntryKind.INCOME).map { it.name })
     }
 
+    @Test fun `the picker keeps each leaf under its parent when sibling orders overlap`() {
+        val fx = fixture()
+        // Food (top order 1) keeps its leaves; Travel (top order 0) sits before it. The leaves carry
+        // orders that are lower than their parent's, which is what a flat sort tripped over
+        // (issue 304, finding 4915993925).
+        fx.store.saveCategories(
+            listOf(
+                // Food keeps order 1 so Travel (order 0) reads before it, which is what makes the
+                // flat sort's mistake visible: Food's leaf carries order 0 and jumped ahead.
+                Category("f", "Food", CategoryKind.EXPENSE, sortOrder = 1),
+                Category("travel", "Travel", CategoryKind.EXPENSE, sortOrder = 0),
+                Category("flights", "Flights", CategoryKind.EXPENSE, parentId = "travel", sortOrder = 0),
+                Category("dining", "Dining", CategoryKind.EXPENSE, parentId = "f", sortOrder = 0),
+            ),
+        )
+
+        val offered = EntryFlow.selectableCategories(fx.store.load(), EntryKind.EXPENSE).map { it.id }
+        // Both parents are containers, so neither is offered; their leaves keep their parents'
+        // places, which is the order the user sees in the category screen.
+        assertEquals(listOf("flights", "dining"), offered)
+    }
+
     @Test fun `a refused entry writes nothing`() {
         val fx = fixture()
         val before = fx.store.load().events.size
