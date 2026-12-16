@@ -58,6 +58,7 @@ import com.instinctappsv8.koshari.domain.CategoryColours
 import com.instinctappsv8.koshari.domain.CategoryIcons
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.MoveCategory
+import com.instinctappsv8.koshari.domain.EditCategory
 import com.instinctappsv8.koshari.domain.RenameCategory
 import com.instinctappsv8.koshari.domain.ReorderCategories
 import com.instinctappsv8.koshari.domain.MAX_CATEGORY_LEVELS
@@ -141,18 +142,23 @@ fun CategoriesScreen(
         }
     }
 
-    fun act(write: suspend () -> Unit) {
+    fun act(write: suspend () -> Unit, afterWrite: (() -> Unit)? = null) {
         if (busy) return
         busy = true
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { write() }
+                afterWrite?.invoke()
                 readCategories()
                 failed = false
                 editing = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // The write may have committed before the reload failed. A created category whose
+                // reload failed has to leave the editor in edit mode, or a second tap creates it
+                // again (issue 304, finding 4915993830).
+                afterWrite?.invoke()
                 failed = true
             } finally {
                 busy = false
@@ -272,7 +278,7 @@ fun CategoriesScreen(
                         val reordered = siblings.toMutableList()
                         reordered.removeAt(at)
                         reordered.add(to, category.id)
-                        act { ReorderCategories(repo)(category.parentId, reordered) }
+                        act(write = { ReorderCategories(repo)(category.parentId, reordered) })
                     }
                 },
                 siblingsKey = siblings,
@@ -284,7 +290,7 @@ fun CategoriesScreen(
                     if (at >= 0 && to in siblings.indices) {
                         val reordered = siblings.toMutableList()
                         reordered[at] = reordered[to].also { reordered[to] = reordered[at] }
-                        act { ReorderCategories(repo)(category.parentId, reordered) }
+                        act(write = { ReorderCategories(repo)(category.parentId, reordered) })
                     }
                 },
             )
@@ -448,22 +454,28 @@ fun CategoriesScreen(
                         val colour = draftColour
                         val icon = draftIcon
                         val editingId = editing?.id
-                        act {
-                            if (editingId == null) {
-                                val created = AddCategory(repo)(name, kind, parent)
-                                if (colour != null || icon != null) {
-                                    SetCategoryAppearance(repo)(created.id, colour, icon)
+                        // The kind is captured with the other fields rather than read inside the
+                        // write: reading it there would read it on the IO dispatcher after the
+                        // click, so a chip switched mid-write could file the category under the
+                        // other kind (issue 304, finding 4915993898).
+                        val kindNow = kind
+                        var created: Category? = null
+                        act(
+                            write = {
+                                if (editingId == null) {
+                                    val made = AddCategory(repo)(name, kindNow, parent)
+                                    if (colour != null || icon != null) {
+                                        SetCategoryAppearance(repo)(made.id, colour, icon)
+                                    }
+                                    created = made
+                                } else {
+                                    // One edit, one write: a refused move used to leave the rename
+                                    // committed (issue 304, finding 4915993911).
+                                    EditCategory(repo)(editingId, name, parent, colour, icon)
                                 }
-                            } else {
-                                RenameCategory(repo)(editingId, name)
-                                // F-040 (Owner, 16:46): moving a category is part of the tree, so
-                                // a changed parent is applied here rather than only on create.
-                                if (parent != categories.firstOrNull { it.id == editingId }?.parentId) {
-                                    MoveCategory(repo)(editingId, parent)
-                                }
-                                SetCategoryAppearance(repo)(editingId, colour, icon)
-                            }
-                        }
+                            },
+                            afterWrite = { created?.let { editing = EditorTarget(it.id) } },
+                        )
                     },
                     enabled = draftName.isNotBlank() && !draftHexBad && !busy,
                 ) { Text(stringResource(R.string.entry_category_save)) }

@@ -249,6 +249,90 @@ fun Collection<Category>.effectiveColour(category: Category): String {
     return category.kind.defaultColour()
 }
 
+/** How many levels sit below [id]: 0 when it has no children, 1 when it has a child, and so on. */
+internal fun subtreeHeight(categories: Collection<Category>, id: String): Int {
+    val children = categories.filter { it.parentId == id }
+    if (children.isEmpty()) return 0
+    return 1 + children.maxOf { subtreeHeight(categories, it.id) }
+}
+
+/** Where a category lands among the siblings it joins: the end, so a move never renumbers them. */
+internal fun nextOrderUnder(categories: Map<String, Category>, parentId: String?, movingId: String): Int =
+    categories.values.filter { it.parentId == parentId && it.id != movingId }
+        .maxOfOrNull { it.sortOrder }?.plus(1) ?: 0
+
+/**
+ * The rules a move has to satisfy, in one place so a move and an edit cannot disagree about what is
+ * allowed. Throws rather than returning a reason, because every caller refuses the whole operation.
+ */
+internal fun requireMoveAllowed(categories: Map<String, Category>, categoryId: String, newParentId: String?) {
+    val moving = categories[categoryId] ?: throw IllegalArgumentException("unknown category $categoryId")
+    if (newParentId == null) {
+        require(subtreeHeight(categories.values, categoryId) < MAX_CATEGORY_LEVELS) {
+            "that move would put a category below the fifth level"
+        }
+        return
+    }
+    val parent = categories[newParentId] ?: throw IllegalArgumentException("unknown parent category $newParentId")
+    require(parent.kind == moving.kind) { "a category cannot move under a category of another kind" }
+    require(categoryDepth(categories.values, newParentId) < MAX_CATEGORY_LEVELS - 1) {
+        "that move would put a category at a sixth level"
+    }
+    // Walking up from the new parent must never reach the category being moved, or the tree would
+    // close into a cycle and disappear from every read.
+    var current: Category? = parent
+    val seen = mutableSetOf<String>()
+    while (current != null && seen.add(current.id)) {
+        require(current.id != categoryId) { "a category cannot be moved under itself" }
+        current = current.parentId?.let { categories[it] }
+    }
+    // The subtree travels with the category, so what has to fit is its own height as well.
+    val newDepth = categoryDepth(categories.values, newParentId) + 1
+    require(newDepth + subtreeHeight(categories.values, categoryId) < MAX_CATEGORY_LEVELS) {
+        "that move would put a category below the fifth level"
+    }
+}
+
+/**
+ * F-040: one edit of a category - its name, its place in the tree, its colour and its icon - as a
+ * single write.
+ *
+ * The screen used to apply the same edit as up to three writes: a rename, then a move, then an
+ * appearance change. A move the tree refused then left the rename committed, so a refused edit was
+ * half-applied (issue 304, finding 4915993911). Everything here is validated before anything is
+ * saved, and the save is one row, so an edit either happens or does not.
+ */
+class EditCategory(private val repo: LedgerRepository) {
+    operator fun invoke(
+        categoryId: String,
+        name: String,
+        parentId: String?,
+        colour: String?,
+        icon: String?,
+    ): Category {
+        val categories = repo.load().categories
+        val current = categories[categoryId] ?: throw IllegalArgumentException("unknown category $categoryId")
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "category name must not be blank" }
+        val canonicalColour = colour?.let { raw ->
+            require(CategoryColours.isValid(raw)) { "colour $raw is not a #RRGGBB value" }
+            CategoryColours.canonical(raw)
+        }
+        if (icon != null && !CategoryIcons.isShipped(icon)) {
+            throw IllegalArgumentException("icon $icon is not one this app ships")
+        }
+        val placed = if (parentId != current.parentId) {
+            requireMoveAllowed(categories, categoryId, parentId)
+            current.copy(parentId = parentId, sortOrder = nextOrderUnder(categories, parentId, categoryId))
+        } else {
+            current
+        }
+        val updated = placed.copy(name = trimmed, colour = canonicalColour, icon = icon)
+        repo.saveCategories(listOf(updated))
+        return updated
+    }
+}
+
 /**
  * F-040: move a category to another parent, or to the top level with a null [newParentId].
  *
@@ -264,49 +348,13 @@ class MoveCategory(private val repo: LedgerRepository) {
         val moving = categories[categoryId]
             ?: throw IllegalArgumentException("unknown category $categoryId")
         if (newParentId == moving.parentId) return moving
-
-        if (newParentId != null) {
-            val parent = categories[newParentId]
-                ?: throw IllegalArgumentException("unknown parent category $newParentId")
-            require(parent.kind == moving.kind) {
-                "a category cannot move under a category of another kind"
-            }
-            require(categoryDepth(categories.values, newParentId) < MAX_CATEGORY_LEVELS - 1) {
-                "that move would put a category at a sixth level"
-            }
-            // Walking up from the new parent must never reach the category being moved, or the
-            // tree would close into a cycle and disappear from every read.
-            var current: Category? = parent
-            val seen = mutableSetOf<String>()
-            while (current != null && seen.add(current.id)) {
-                require(current.id != categoryId) {
-                    "a category cannot be moved under itself"
-                }
-                current = current.parentId?.let { categories[it] }
-            }
-        }
-
-        // The subtree travels with the category, so what has to fit is its own height as well.
-        val subtreeHeight = subtreeHeight(categories.values, categoryId)
-        val newDepth = newParentId?.let { categoryDepth(categories.values, it) + 1 } ?: 0
-        require(newDepth + subtreeHeight < MAX_CATEGORY_LEVELS) {
-            "that move would put a category below the fifth level"
-        }
-
-        val nextOrder = categories.values
-            .filter { it.parentId == newParentId && it.id != categoryId }
-            .maxOfOrNull { it.sortOrder }
-            ?.plus(1)
-            ?: 0
-        val moved = moving.copy(parentId = newParentId, sortOrder = nextOrder)
+        requireMoveAllowed(categories, categoryId, newParentId)
+        val moved = moving.copy(
+            parentId = newParentId,
+            sortOrder = nextOrderUnder(categories, newParentId, categoryId),
+        )
         repo.saveCategories(listOf(moved))
         return moved
     }
 
-    /** How many levels sit below [id]: 0 when it has no children, 1 when it has a child, and so on. */
-    private fun subtreeHeight(categories: Collection<Category>, id: String): Int {
-        val children = categories.filter { it.parentId == id }
-        if (children.isEmpty()) return 0
-        return 1 + children.maxOf { subtreeHeight(categories, it.id) }
-    }
 }

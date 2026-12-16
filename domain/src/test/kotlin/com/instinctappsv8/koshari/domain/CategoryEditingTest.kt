@@ -39,6 +39,44 @@ class CategoryEditingTest {
         colour = colour, icon = icon, sortOrder = sortOrder,
     )
 
+    /**
+     * Issue 304, finding 4915993911: the screen applied an edit as up to three writes, so a move
+     * the tree refused left the rename committed. One edit is one write, and nothing lands unless
+     * everything about it is allowed.
+     */
+    @Test
+    fun `an edit whose move is refused leaves the category exactly as it was`() {
+        val repo = repo(
+            category("food", name = "Food", parentId = "life"),
+            category("life", name = "Life"),
+            category("salary", name = "Salary", kind = CategoryKind.INCOME),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            // A rename, a move under a category of another kind, and a new colour, all at once.
+            EditCategory(repo)("food", "Groceries", "salary", "#1B5E9E", "basket")
+        }
+        val after = repo.load().categories.getValue("food")
+        assertEquals("Food", after.name, "the refused edit must not leave the rename behind")
+        assertEquals("life", after.parentId)
+        assertEquals(null, after.colour)
+        assertEquals(null, after.icon)
+    }
+
+    @Test
+    fun `an edit that is allowed applies the name, the place, the colour and the icon in one write`() {
+        val repo = repo(
+            category("food", name = "Food", parentId = "life"),
+            category("life", name = "Life"),
+            category("home", name = "Home"),
+        )
+        val updated = EditCategory(repo)("food", "  Groceries  ", "home", "#1b5e9e", "basket")
+        assertEquals("Groceries", updated.name)
+        assertEquals("home", updated.parentId)
+        assertEquals("#1B5E9E", updated.colour, "the stored colour is canonical")
+        assertEquals("basket", updated.icon)
+        assertEquals(updated, repo.load().categories.getValue("food"), "and the stored row is the one returned")
+    }
+
     @Test
     fun `a rename trims the name and changes nothing else about the category`() {
         val repo = repo(category("food", name = "Food", colour = "#1B5E9E", icon = "basket", sortOrder = 3))
