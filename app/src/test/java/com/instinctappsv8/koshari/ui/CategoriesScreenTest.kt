@@ -4,6 +4,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -21,6 +24,7 @@ import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.AddExpense
+import com.instinctappsv8.koshari.domain.CategoryColours
 import com.instinctappsv8.koshari.domain.CategoryIcons
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.AccountKind
@@ -205,8 +209,55 @@ class CategoriesScreenTest {
 
         rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
         CategoryIcons.NAMES.forEach { name ->
-            rule.onNodeWithContentDescription(name).assertExists()
+            rule.onNodeWithContentDescription(ctx.getString(iconLabelRes(name))).assertExists()
         }
+    }
+
+    @Test
+    fun `the icon picker names each icon in words, not by its storage token`() {
+        // "basket" is the name of a drawable. Read out on an Arabic screen it is an English file
+        // name, so the token must not reach accessibility services at all (issue 304, 4915993879).
+        show(tree())
+        awaitText("Food")
+
+        rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
+        CategoryIcons.NAMES.forEach { name ->
+            assertEquals(
+                "the $name token is read out as if it were a word",
+                0,
+                rule.onAllNodesWithContentDescription(name).fetchSemanticsNodes().size,
+            )
+        }
+    }
+
+    @Test
+    fun `every colour swatch has a name and says whether it is the chosen one`() {
+        show(tree())
+        awaitText("Food")
+
+        rule.onNodeWithText(ctx.getString(R.string.category_new)).performScrollTo().performClick()
+        CategoryColours.PALETTE.forEach { hex ->
+            rule.onNodeWithContentDescription(ctx.getString(colourLabelRes(hex))).assertExists()
+        }
+
+        // The swatch row scrolls sideways, and a pointer click on a control inside it lands on the
+        // scroll container instead, so the click goes through the control's own action.
+        val blue = ctx.getString(colourLabelRes("#1B5E9E"))
+        rule.onNodeWithContentDescription(blue).performScrollTo().assertIsNotSelected()
+        rule.onNodeWithContentDescription(blue).performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithContentDescription(blue).assertIsSelected()
+    }
+
+    @Test
+    fun `every shipped colour and icon has its own word in both languages`() {
+        val names = CategoryIcons.NAMES.map { ctx.getString(iconLabelRes(it)) }
+        assertEquals("two icons share a name", names.size, names.toSet().size)
+        val colours = CategoryColours.PALETTE.map { ctx.getString(colourLabelRes(it)) }
+        assertEquals("two colours share a name", colours.size, colours.toSet().size)
+        assertTrue(
+            "a shipped value has no label",
+            names.none { it.isBlank() } && colours.none { it.isBlank() },
+        )
     }
 
     @Test
