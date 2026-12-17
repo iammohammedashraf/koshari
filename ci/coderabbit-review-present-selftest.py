@@ -117,10 +117,22 @@ expect(
     want_reason="Review rate limited",
 )
 
+# A completed check whose title claims completion while its summary reports a refusal: both are
+# kept, because the title alone would read as a pass that happened.
+expect(
+    "a completed title with a refusing summary keeps both",
+    "ABSENT-SKIPPED",
+    1,
+    [],
+    {"name": "CodeRabbit", "status": "completed", "conclusion": "neutral",
+     "output": {"title": "Review completed", "summary": "Review rate limited"}},
+    want_reason="Review completed / Review rate limited",
+)
+
 if failures:
     print("FAIL")
     for failure in failures:
         print(failure)
     sys.exit(1)
 
-print("PASS: 9 cases, every state told apart, no token and no network used")
+print("PASS: 10 cases, every state told apart, no token and no network used")
