@@ -160,8 +160,14 @@ fun Collection<Category>.containerIds(): Set<String> =
  */
 fun Ledger.monthlyTrend(first: YearMonth, last: YearMonth): List<MonthTotal> {
     require(!last.isBefore(first)) { "a trend cannot end before it starts: $first to $last" }
-    val months = ChronoUnit.MONTHS.between(first, last).toInt() + 1
-    require(months <= MAX_TREND_MONTHS) { "a trend is capped at $MAX_TREND_MONTHS months, asked for $months" }
+    // Compared as a Long before it is narrowed (issue 119, item 30): a range long enough to overflow
+    // the narrowing used to arrive as a negative count, pass the cap, and draw an empty trend instead
+    // of refusing.
+    val monthsLong = ChronoUnit.MONTHS.between(first, last) + 1
+    require(monthsLong <= MAX_TREND_MONTHS) {
+        "a trend is capped at $MAX_TREND_MONTHS months, asked for $monthsLong"
+    }
+    val months = monthsLong.toInt()
     return (0 until months).map { index ->
         val month = first.plusMonths(index.toLong())
         val report = spendingReport(ReportPeriod.ofMonth(month))

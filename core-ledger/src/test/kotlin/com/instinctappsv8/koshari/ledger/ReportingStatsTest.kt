@@ -120,6 +120,19 @@ class ReportingStatsTest {
         assertEquals(100, stats.savingsRatePercent)
     }
 
+    /**
+     * Issue 119, item 30: the month count was narrowed to Int before the cap was checked, so a range
+     * long enough to overflow the narrowing arrived as a negative count, passed the cap, and drew an
+     * empty trend instead of refusing. The cap is the contract; the count is compared before it is
+     * narrowed.
+     */
+    @Test fun `a trend long enough to overflow the count is refused rather than drawn empty`() {
+        val l = ledger()
+        val first = YearMonth.of(1, 1)
+        val last = YearMonth.of(999_999_999, 12)
+        assertFailsWith<IllegalArgumentException> { l.monthlyTrend(first, last) }
+    }
+
     @Test fun `the totals agree with the per-month reports and an empty list is refused`() {
         val l = ledger()
         l.postIncome(bank.id, salary.id, egp("700.00"), LocalDate.of(2027, 2, 1), t())
