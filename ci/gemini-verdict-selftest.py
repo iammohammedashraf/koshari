@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -324,6 +325,20 @@ def parser_tests():
     def live(base=BASE, merge_base=MERGE_BASE, diff=DIFF):
         return {"base": BASE, "merge_base": merge_base, "diff_sha": diff,
                 "ancestors": {BASE: True, OLD: True, OFF_BRANCH: False}}
+
+    # Issue 120, item 18: the key-line pattern's prefix had three quantifiers that could all match
+    # the same characters, so a long line of decoration that never reached a key cost time faster than
+    # the line grew: a line of 12,000 characters that never reaches a key took about 2.6 seconds, and a
+    # comment is written by a person or
+    # a model and can carry any text. The bound below is generous for a linear scan and far below what
+    # the old pattern cost, so it fails on the old code and passes on the new.
+    long_line = " " * 12000 + "x"
+    started = time.time()
+    parsed = g.parse(verdict().replace("VERDICT: APPROVE", long_line + "\nVERDICT: APPROVE"))
+    elapsed = time.time() - started
+    check("a verdict block with a 12,000-character line of decoration parses in bounded time",
+          parsed is not None and parsed["verdict"] == "APPROVE" and elapsed < 1.0,
+          "%.3fs, parsed=%r" % (elapsed, None if parsed is None else parsed["verdict"]))
 
     def state_for(body, author="iammohammedashraf", scope=None):
         p = g.parse(body)

@@ -219,7 +219,7 @@ could not be shown to have been written against a base at all (issue 208, the Di
 <number>` prints the whole block for a pack, head included, from one pull request snapshot and from
 the same code that validates it, so the two cannot drift: the head a verdict names and the change
 set its digest describes come from the same response, and a block copied with its placeholders
-still in place is `INVALID` rather than an approval. What the identity does not prove: that the text pasted into the review chat was that
+still in place is `INVALID` rather than an approval. The block is parsed one line at a time, with the leading decoration stripped before the key is looked for: an earlier pattern described that decoration with three quantifiers that could all match the same characters, so a line of spaces or asterisks that never reached a key made the matcher backtrack and the cost grew faster than the line did (issue 120, item 18). The accepted forms are unchanged, and `ci/gemini-verdict-selftest.py` carries a case with a 12,000-character line of decoration and a one-second bound. What the identity does not prove: that the text pasted into the review chat was that
 diff. It binds the change set the verdict names, not the paste. And a change set at the
 comparison's 300-file cap has no identity this can establish, because one comparison reports at
 most 300 files and does not say when it truncated, so the gate fails closed there rather than
