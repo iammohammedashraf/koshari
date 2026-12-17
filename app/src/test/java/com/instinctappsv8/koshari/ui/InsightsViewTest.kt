@@ -144,6 +144,23 @@ class InsightsViewTest {
         assertEquals(YearMonth.of(2026, 11), view.months.last().month)
     }
 
+    /**
+     * Issue 119, item 31: the rate is a signed number. A year that spent more than came in has a
+     * negative saving, and the view must carry it through with its sign rather than falling into the
+     * "no income recorded" case, which says something else: that the rate is unknown because there
+     * was no denominator.
+     */
+    @Test fun `a year that spent more than it earned carries a negative savings rate to the view`() {
+        val l = ledger().apply {
+            postIncome(bank.id, salary.id, egp("1000.00"), LocalDate.of(2026, 12, 1), t())
+            postExpense(cash.id, food.id, egp("1500.00"), LocalDate.of(2026, 12, 5), t())
+        }
+        val view = InsightsViewBuilder.buildYear(l, 2026, YearMonth.of(2026, 12))
+        assertEquals(egp("1000.00"), view.income)
+        assertEquals(egp("1500.00"), view.spending)
+        assertEquals(-50, view.savingsRatePercent)
+    }
+
     @Test fun `a year before this one counts all twelve months and can move forward`() {
         val view = InsightsViewBuilder.buildYear(fixture(), 2025, YearMonth.of(2026, 12))
         assertEquals(12, view.monthsCounted)
