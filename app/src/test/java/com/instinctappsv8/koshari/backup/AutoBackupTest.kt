@@ -39,11 +39,11 @@ class AutoBackupTest {
     private fun runner(
         target: RecordingTarget = RecordingTarget(),
         container: () -> String = { "{\"container\":true}" },
-        today: LocalDate = day,
+        now: () -> LocalDateTime = { LocalDateTime.of(2026, 12, 13, 3, 15, 12) },
     ) = AutoBackupRunner(
         targets = { target },
         buildContainer = container,
-        today = { today },
+        now = now,
         nowUtcMs = { 1_766_000_000_000 },
     ) to target
 
@@ -64,19 +64,43 @@ class AutoBackupTest {
     }
 
     @Test
-    fun `a backup is written under the day's name with the container as its bytes`() {
+    fun `a backup is written under a name carrying the date and the time, with the container as its bytes`() {
         val (runner, target) = runner()
         val outcome = runner.run(settings())
-        assertEquals(AutoBackupOutcome.Wrote("koshari-backup-2026-12-13.json", 1_766_000_000_000), outcome)
-        assertEquals(listOf("koshari-backup-2026-12-13.json" to "{\"container\":true}"), target.writes)
+        assertEquals(
+            AutoBackupOutcome.Wrote("koshari-backup-2026-12-13-031512.json", 1_766_000_000_000),
+            outcome,
+        )
+        assertEquals(
+            listOf("koshari-backup-2026-12-13-031512.json" to "{\"container\":true}"),
+            target.writes,
+        )
     }
 
     @Test
-    fun `a second run the same day writes the same file, not another one`() {
-        val (runner, target) = runner()
+    fun `a second run writes a second file under its own name, never the same one`() {
+        var clock = LocalDateTime.of(2026, 12, 13, 3, 15, 12)
+        val (runner, target) = runner(now = { clock })
         runner.run(settings())
+        clock = LocalDateTime.of(2026, 12, 14, 3, 15, 12)
         runner.run(settings())
-        assertEquals(listOf("koshari-backup-2026-12-13.json", "koshari-backup-2026-12-13.json"), target.writes.map { it.first })
+
+        assertEquals(
+            listOf("koshari-backup-2026-12-13-031512.json", "koshari-backup-2026-12-14-031512.json"),
+            target.writes.map { it.first },
+        )
+    }
+
+    @Test
+    fun `the name of a run is unique to the second, and reads in order`() {
+        assertEquals(
+            "koshari-backup-2026-12-13-000005.json",
+            autoBackupFileName(LocalDateTime.of(2026, 12, 13, 0, 0, 5)),
+        )
+        assertEquals(
+            "koshari-backup-2026-12-13-231500.json",
+            autoBackupFileName(LocalDateTime.of(2026, 12, 13, 23, 15, 0)),
+        )
     }
 
     @Test

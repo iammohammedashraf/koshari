@@ -3,7 +3,6 @@ package com.instinctappsv8.koshari.backup
 import com.instinctappsv8.koshari.settings.AppSettings
 import java.nio.charset.StandardCharsets
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
@@ -70,7 +69,7 @@ fun interface AutoBackupTargetFactory {
 class AutoBackupRunner(
     private val targets: AutoBackupTargetFactory,
     private val buildContainer: () -> String,
-    private val today: () -> LocalDate = { LocalDate.now() },
+    private val now: () -> LocalDateTime = { LocalDateTime.now() },
     private val nowUtcMs: () -> Long = { System.currentTimeMillis() },
 ) {
     fun run(settings: AppSettings): AutoBackupOutcome {
@@ -86,7 +85,7 @@ class AutoBackupRunner(
         } catch (e: Exception) {
             return AutoBackupOutcome.Failed(AutoBackupOutcome.Failure.BUILD_REFUSED)
         }
-        val fileName = autoBackupFileName(today())
+        val fileName = autoBackupFileName(now())
         return try {
             targets.forFolder(folder).write(fileName, text.toByteArray(StandardCharsets.UTF_8))
             AutoBackupOutcome.Wrote(fileName, nowUtcMs())
@@ -97,13 +96,19 @@ class AutoBackupRunner(
 }
 
 /**
- * The name a scheduled backup is written under: one file per day, named by the day.
+ * The name a scheduled backup is written under: one file per run, named by the date and the time.
  *
- * The same day's run therefore overwrites the same file instead of adding another. The date is in
- * the name so a folder of them reads in order without opening any of them, and ISO order is the sort
- * order a file browser shows.
+ * Every run writes a new file and nothing is ever overwritten, so a backup that goes wrong cannot
+ * destroy the one before it, and a folder of them is a history rather than a single copy that is
+ * replaced in place. The date and time are in the name so a folder of them reads in order without
+ * opening any of them, and the fixed-width ISO date followed by the fixed-width time is the sort
+ * order a file browser shows. How many are kept is a separate question, not this one.
  */
-fun autoBackupFileName(date: LocalDate): String = "koshari-backup-$date.json"
+fun autoBackupFileName(now: LocalDateTime): String =
+    "koshari-backup-%s-%s%s%s.json".format(now.toLocalDate(), two(now.hour), two(now.minute), two(now.second))
+
+/** Two digits, without a locale that could choose another set of them. */
+private fun two(value: Int): String = if (value < 10) "0$value" else "$value"
 
 /**
  * When the next scheduled backup is due, strictly after [now].

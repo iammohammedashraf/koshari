@@ -21,7 +21,7 @@ import java.io.IOException
  * F-131: the folder as the provider answers for it, with the one answer a fake store cannot give.
  *
  * The finding was that a null cursor was read as "no file found", which creates a second document
- * that a provider may rename, so the one-file-per-day promise breaks while the run reports success.
+ * that a provider may rename, so the name a run reported stops being the name in the folder.
  * That needs a provider that returns null, which is why this test stands up one rather than going
  * through the [DocumentStore] seam: the seam is what the target is tested through, and this is the
  * one rule that lives below it.
