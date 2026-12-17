@@ -134,7 +134,7 @@
     <string name="insights_failed">That period could not be read. Nothing was changed.</string>
     <string name="insights_by_category">By category</string>
     <string name="insights_trend">Last six months</string>
-    <string name="insights_share">%1$d%%</string>
+    <string name="insights_share">%1$s%%</string>
     <string name="insights_drill_title">%1$s by month</string>
     <string name="insights_all_categories">All categories</string>
     <string name="insights_view_month">Month</string>

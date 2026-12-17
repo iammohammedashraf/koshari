@@ -243,6 +243,23 @@ class InsightsScreenTest {
         }
     }
 
+    /**
+     * Issue 121, item 55: a percentage follows the digit setting like every other figure on the
+     * screen. In Arabic the shares came out in Western digits beside totals written in Arabic-Indic
+     * ones, so the same screen offered two digit sets.
+     */
+    @Test
+    @Config(qualifiers = "ar-rEG-w360dp-h780dp-xxhdpi")
+    fun `the shares are drawn in the digits the language asks for`() {
+        show(store(foodName = "طعام", homeName = "منزل"), "منزل")
+        // 480 of 540 is 89%, and 60 of 540 is 11%.
+        rule.onNodeWithText("\u0668\u0669\u066A").performScrollTo().assertIsDisplayed()
+        assertTrue(
+            "a share must not be drawn in Western digits in Arabic",
+            rule.onAllNodesWithText("89\u066A").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
     @Test
     fun `the month's total and its categories are on screen and a category opens its months`() {
         show(store())
