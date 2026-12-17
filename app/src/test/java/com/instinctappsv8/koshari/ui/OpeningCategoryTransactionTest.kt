@@ -242,7 +242,11 @@ class OpeningCategoryTransactionTest {
             CategoryEntity.OPENING_BALANCE_SYSTEM_KEY,
             categories.single().systemKey,
         )
-        assertTrue(outcomes.isNotEmpty())
+        // Issue 121, item 34: both submissions have to answer. `isNotEmpty` passed when one thread
+        // threw and only the other produced an outcome, which is exactly the case this case exists
+        // to rule out: a crash on one thread is not the same as the race being handled.
+        assertEquals("both submissions must produce an outcome", 2, outcomes.size)
+        assertTrue("both threads must have finished", threads.none { it.isAlive })
         outcomes.forEach { outcome ->
             if (outcome is AddAccountOutcome.Refused) {
                 assertEquals("a refusal is typed, never a crash", AddAccountError.REFUSED, outcome.error)
