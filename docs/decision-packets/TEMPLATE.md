@@ -34,4 +34,7 @@ Including rollback or correction path.
 Any D-### this relates to. State that none is changed, or name the one a new ruling would supersede.
 
 ## 9. Ruling (fill when answered)
-Date, who ruled (role), message ID, decision as given, D-### entry.
+Date, who ruled (role), message ID, and the D-### entry the ruling is recorded under. Point at the
+ruling; do not transcribe it. `decisions.md` is the record of what was decided, and a copy of its
+words here becomes a second version that can drift from it, so a reader who needs the ruling reads
+the entry this line names.
