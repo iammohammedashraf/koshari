@@ -120,7 +120,12 @@ fun InsightsScreen(
         }
     }
 
-    val current = view
+    // The figures belong to the period they were read for. Changing the month used to leave the
+    // previous month's numbers on screen under the new month's label until the read landed, so the
+    // one thing the header said was the month was contradicted by everything under it (issue 121,
+    // item 52). A read for another month is not drawn at all; the drill-down keeps its figures,
+    // because its month has not changed.
+    val current = view?.takeIf { it.month == month }
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -195,7 +200,7 @@ fun InsightsScreen(
                 ) { Text(if (rtl) "\u2039" else "\u203A", style = MaterialTheme.typography.titleLarge) }
             }
 
-            val y = yearView
+            val y = yearView?.takeIf { it.year == year }
             if (y != null) {
                 Totals(y.spending, y.income)
                 YearStats(y, arabicDigits)
