@@ -37,10 +37,12 @@ name: PR Agent
 # closed there and enabling billing is a paid decision nobody has made. D-093 records it.
 #
 # Triggers, and why only these:
-#   - pull_request opened, reopened, ready_for_review. Not synchronize: every push to a
-#     head would buy a full review of work still in progress, and the command trigger
-#     below covers a head that moved and is ready to be looked at again. Not a draft:
-#     a draft is work nobody has asked to review yet.
+#   - pull_request opened, reopened, ready_for_review, synchronize. Synchronize was added on
+#     17 December 2026, when the Owner made this the reviewer of record: the tripwire that names
+#     the reviewer's state is bound to the exact head, and without a run on every head a moved
+#     head would read as an absence that only a manual `/review` could clear. The cost is one
+#     Groq call per push on the free plan, and the per-push run replaces the one the first
+#     review would have bought anyway. Not a draft: a draft is work nobody has asked to review yet.
 #   - issue_comment, only a comment that begins with /review, from an owner, member or
 #     collaborator. Any other comment is filtered out by this job's `if` and costs
 #     nothing. This trigger needs this file on the default branch, because GitHub runs an
@@ -74,7 +76,7 @@ name: PR Agent
 # here; a run that reaches one reports the provider's refusal and the next trigger is unaffected.
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review, synchronize]
   issue_comment:
     types: [created]
 

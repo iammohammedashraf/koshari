@@ -175,6 +175,26 @@ jobs:
           if [ "$code" != "0" ]; then
             echo "::warning::coderabbit-review-present reported an absence on this head (exit $code); see the step log"
           fi
+      # The standing reviewer, named rather than enforced. The Owner made PR-Agent the reviewer of
+      # record on 17 December 2026 and asked that a check which could hold a merge on a moved head
+      # not be added, so this annotates the run and exits zero whatever it finds. It is the tripwire
+      # that says whether the reviewer ran on this head and whether its findings are answered;
+      # a week of real runs is what says whether it is worth making it block. See the row for PR #381
+      # in docs/governance/verdict-gate-changes.md.
+      - name: The standing reviewer's state on this head (advisory)
+        id: pr_agent
+        if: steps.resolve.outputs.count == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.resolve.outputs.prs }}
+          EXPECT_HEAD: ${{ steps.resolve.outputs.head }}
+        run: |
+          set +e
+          python3 ci/pr-agent-review-present.py --pr "$PR_NUMBER" --expect-head "$EXPECT_HEAD"
+          code=$?
+          set -e
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          echo "::notice::the standing reviewer's state on this head was reported above; it blocks nothing"
       # Runs even when the gate step failed, timed out or was skipped: the status has to
       # reflect the failure rather than leave the previous one standing, and a head shared by
       # two pull requests publishes failure without any gate result at all.

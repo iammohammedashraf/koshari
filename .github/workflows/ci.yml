@@ -62,6 +62,8 @@ jobs:
       # fails instead of reporting a result that belongs to neither head.
       - name: CodeRabbit disposition check self-test (states, last author, moved head)
         run: python3 ci/coderabbit-disposition-check-selftest.py
+      - name: The PR-Agent tripwire's states
+        run: python3 ci/pr-agent-review-present-selftest.py
       - name: The verdict-gate guard fails closed
         run: bash ci/verdict-gate-guard-selftest.sh
       - name: Evidence PDF extracts present (Director cannot open PDFs)
