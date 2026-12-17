@@ -503,6 +503,91 @@ class AccountDetailScreenTest {
     }
 
     /**
+     * Issue 197: a restore replaces the active ledger under a screen that is still open. The account
+     * id and the refresh key do not change, so a linked read keyed only on those kept the previous
+     * ledger's records on screen while the history above them came from the new one. The store here
+     * is swapped for a second one holding the same account and different records, which is what the
+     * restore leaves behind.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
+    fun `replacing the repository reloads the linked records instead of keeping the old ledger's`() {
+        val store = store()
+        val today = localDate(Instant.now())
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val before = object : LedgerRepository by store {
+            override fun loadDebts(): List<Debt> = listOf(
+                Debt(
+                    id = "d-old",
+                    direction = DebtDirection.LENT,
+                    counterparty = "Person Old",
+                    trackingAccountId = cashId,
+                    principal = egp("100.00"),
+                    date = today,
+                ),
+            )
+        }
+        // The restored ledger carries the same account, because that is the page that stays open,
+        // and different records attached to it.
+        val restoredDb = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val restoredStore = LedgerStore(restoredDb)
+        restoredStore.saveCategories(
+            listOf(
+                Category("o", "Opening", CategoryKind.OPENING_BALANCE),
+                Category("f", "Food", CategoryKind.EXPENSE),
+            ),
+        )
+        restoredStore.saveAccounts(listOf(store.load().accounts.getValue(cashId)), emptyMap())
+        val after = object : LedgerRepository by restoredStore {
+            override fun loadDebts(): List<Debt> = listOf(
+                Debt(
+                    id = "d-new",
+                    direction = DebtDirection.LENT,
+                    counterparty = "Person New",
+                    trackingAccountId = cashId,
+                    principal = egp("250.00"),
+                    date = today,
+                ),
+            )
+        }
+        val oldLabel = ctx.getString(R.string.detail_linked_debt, "Person Old")
+        val newLabel = ctx.getString(R.string.detail_linked_debt, "Person New")
+
+        var repo by mutableStateOf<LedgerRepository>(before)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(oldLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.runOnIdle { repo = after }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(newLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the previous ledger's record stayed on screen after the ledger was replaced",
+            rule.onAllNodesWithText(oldLabel).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "the restored ledger's figure was not drawn",
+            rule.onAllNodesWithText("250.00", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    /**
      * Issue 207, item 1: the history rows are keyed with a prefix, so a stored event id that equals
      * a control key cannot collide with it and fail the whole list at draw time. The id here is
      * exactly "title", which is the key the page title item carries: with the prefix removed the
