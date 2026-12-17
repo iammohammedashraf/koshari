@@ -65,6 +65,13 @@ fun BackupScreen(
     db: KoshariDatabase,
     appVersion: String,
     onClose: () -> Unit,
+    /**
+     * How the screen gets the file to restore from. The real screen launches the system document
+     * picker; a test hands this a function that answers at once, because a Compose test cannot
+     * deliver a picker result, and the path from the picker through the passphrase prompt to the
+     * restore had no test at all while the screen owned the launcher (issue 118, items 65 and 66).
+     */
+    pickRestoreFile: (((Uri?) -> Unit) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -204,13 +211,15 @@ fun BackupScreen(
         }
     }
 
-    val openBackup = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun onRestorePicked(uri: Uri?) {
+        if (uri == null) return
         passphrase = ""
         restoreFrom(uri, null)
     }
+
+    val openBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> onRestorePicked(uri) }
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -272,7 +281,14 @@ fun BackupScreen(
             // overwrite that kept copy, so the user decides about the first restore before starting
             // another.
             enabled = !busy && !canUndo,
-            onClick = { openBackup.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            onClick = {
+                val pick = pickRestoreFile
+                if (pick != null) {
+                    pick { uri -> onRestorePicked(uri) }
+                } else {
+                    openBackup.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.backup_restore)) }
 
