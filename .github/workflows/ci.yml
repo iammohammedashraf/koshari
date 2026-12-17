@@ -90,13 +90,23 @@ jobs:
       # through Manifest Merger, so verify the merged manifest in the built APK.
       - name: APK merged-manifest check
         run: bash ci/apk-manifest-check.sh
+      # The reports are worth having on a failure; the APK is not. They used to travel in one
+      # artifact uploaded with `always()`, so a run whose merged-manifest check failed still
+      # published an installable debug APK under the same name, which is the opposite of what a
+      # gate is for (issue 120, item 14). The APK now uploads only on success, and the reports
+      # keep uploading either way.
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
         if: always()
         with:
           name: ci-results
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
             **/build/reports/tests/
+          retention-days: 14
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        if: success()
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
 
   # Documentation consistency. Fast, offline and deterministic: no Android SDK, no emulator,
