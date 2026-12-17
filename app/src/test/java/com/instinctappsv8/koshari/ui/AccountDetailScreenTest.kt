@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -30,8 +31,11 @@ import com.instinctappsv8.koshari.domain.SetDebitCard
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.LedgerEvent
+import com.instinctappsv8.koshari.ledger.LedgerLeg
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.Debt
@@ -494,6 +498,125 @@ class AccountDetailScreenTest {
         assertTrue(
             "the cancelled read published a list of its own",
             rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    /**
+     * Issue 207, item 1: the history rows are keyed with a prefix, so a stored event id that equals
+     * a control key cannot collide with it and fail the whole list at draw time. The id here is
+     * exactly "title", which is the key the page title item carries: with the prefix removed the
+     * lazy list is handed the same key twice and throws while composing, so this test fails on that
+     * code rather than passing on it.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
+    fun `a history row whose event id equals a control key draws beside that control`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val before = store.load()
+        val cashId = before.accounts.values.first { it.name == "Cash" }.id
+        // Posted through the ledger with a chosen id, because AddExpense generates a UUID and an id
+        // that collides with a control key is what this test is about.
+        // The store's watermark is the persisted trail position, read before the event is added.
+        val watermark = before.events.size - 1
+        before.post(
+            LedgerEvent(
+                id = "title",
+                effectiveDate = today,
+                createdAt = Instant.parse("2026-12-05T07:00:00Z"),
+                kind = EventKind.EXPENSE,
+                groupId = "grp-control-key",
+                legs = listOf(
+                    LedgerLeg(id = "leg-control-key-account", accountId = cashId, amount = egp("-10.00")),
+                    LedgerLeg(id = "leg-control-key-category", categoryId = "f", amount = egp("10.00")),
+                ),
+            ),
+        )
+        store.savePosting(before, watermark)
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = store, accountId = cashId)
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodes(drewHistoryRows).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Both the control and the row are on the page: the list drew the row instead of throwing.
+        rule.onNodeWithText("Cash").assertIsDisplayed()
+        rule.onNodeWithTag(AccountDetailTags.historyRow(0))
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("10.00", substring = true)))
+    }
+
+    /**
+     * Issue 207, item 2: the linked label takes what is left after the amount is measured, so a
+     * counterparty name wider than the viewport shortens the name and never the figure. The
+     * fixtures elsewhere use "Person 1" to "Person 9", none of which is wide enough to exercise
+     * it; this name is wider than a 360dp page on its own. With the weight removed the label takes
+     * the width, the figure is laid out past the row and the assertion fails.
+     */
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
+    fun `a counterparty name wider than the page does not push the figure out of the row`() {
+        val store = store()
+        val today = LocalDate.now()
+        AddAccount(store)(
+            "Cash", AccountKind.CASH, egp("5000.00"), "o",
+            today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
+        )
+        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        AddExpense(store)(
+            cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
+        )
+        val longName =
+            "Abdelrahman Mohamed Ashraf Ibrahim Hassan Mostafa Abdelwahab El-Sayed Abdelaziz Hussein"
+        val repo = object : LedgerRepository by store {
+            override fun loadDebts(): List<Debt> = listOf(
+                Debt(
+                    id = "d-long",
+                    direction = DebtDirection.LENT,
+                    counterparty = longName,
+                    trackingAccountId = cashId,
+                    principal = egp("100.00"),
+                    date = today,
+                ),
+            )
+        }
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountDetailScreen(repo = repo, accountId = cashId)
+                }
+            }
+        }
+        val label = ctx.getString(R.string.detail_linked_debt, longName)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The label is drawn shortened rather than taking the row: one line, and no wider than the
+        // page it sits on.
+        val page = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        val labelNode = rule.onNodeWithText(label).fetchSemanticsNode()
+        assertTrue(
+            "the label was laid out wider than the page: ${labelNode.boundsInRoot} against $page",
+            labelNode.boundsInRoot.right <= page.right + 0.5f,
+        )
+        // And the figure it stands at is inside the row rather than pushed past it. A figure laid
+        // out beyond the row is clipped to nothing, so its width is the first thing to check: a
+        // node with no width is not on the screen however far inside its bounds are.
+        val figures = rule.onAllNodesWithText("100.00", substring = true).fetchSemanticsNodes()
+        assertTrue("the linked figure was not drawn at all", figures.isNotEmpty())
+        assertTrue(
+            "the figure was pushed out of the row and clipped: ${figures.map { it.boundsInRoot }} against $page",
+            figures.any { it.boundsInRoot.width > 0f && it.boundsInRoot.right <= page.right + 0.5f },
         )
     }
 }
