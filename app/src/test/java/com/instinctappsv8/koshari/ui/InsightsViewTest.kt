@@ -145,6 +145,21 @@ class InsightsViewTest {
     }
 
     /**
+     * Issue 121, item 54: an empty month and an empty app are different screens. A month with
+     * nothing recorded is a month to come back to; a ledger with no records at all is a screen that
+     * should say how to start.
+     */
+    @Test fun `an empty month in a ledger with records is not an empty app`() {
+        val view = InsightsViewBuilder.build(fixture(), YearMonth.of(2026, 9), YearMonth.of(2026, 12))
+        assertTrue(view.isEmpty)
+        assertTrue("September is empty, but the ledger has records", view.hasAnyRecords)
+
+        val bare = InsightsViewBuilder.build(Ledger(emptyMap(), emptyMap()), YearMonth.of(2026, 9), YearMonth.of(2026, 12))
+        assertTrue(bare.isEmpty)
+        assertFalse("a ledger with no records at all has nothing to report", bare.hasAnyRecords)
+    }
+
+    /**
      * Issue 121, item 56: a month with income and no spending is not an empty month. It has a figure
      * to show, and calling it empty told the user nothing was recorded when money had come in.
      */

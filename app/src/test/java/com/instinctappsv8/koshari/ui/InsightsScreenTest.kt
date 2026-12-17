@@ -244,6 +244,43 @@ class InsightsScreenTest {
     }
 
     /**
+     * Issue 121, item 54: the copy tells an empty month apart from an empty app. Both sentences are
+     * the Owner's, in Modern Standard Arabic and its English match.
+     */
+    @Test
+    fun `an empty app says how to start, and an empty month says only that it is empty`() {
+        val bare = LedgerStore(
+            Room.inMemoryDatabaseBuilder(
+                ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+            ).allowMainThreadQueries().build(),
+        )
+        rule.setContent { MaterialTheme { Surface { InsightsScreen(bare, onClose = {}, today = shownMonth) } } }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("No records yet. Add your first entry.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "an empty app must not be told that this month is empty",
+            rule.onAllNodesWithText("Nothing recorded in this month.").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun `a month with nothing recorded in a ledger that has records keeps the month's copy`() {
+        show(store())
+        // October has nothing recorded in it; the ledger has November and December.
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Nothing recorded in this month.").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "a ledger with records must not be told it has none",
+            rule.onAllNodesWithText("No records yet. Add your first entry.").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    /**
      * Issue 121, item 52: the figures belong to the month they were read for. Changing the month
      * left the previous month's numbers under the new month's label until the read landed, so the
      * header said one month and everything under it was another.

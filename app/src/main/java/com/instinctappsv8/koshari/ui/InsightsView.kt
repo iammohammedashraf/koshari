@@ -44,6 +44,12 @@ data class InsightsView(
     val trend: List<InsightMonth>,
     val drillDown: InsightCategoryMonths?,
     val canGoForward: Boolean,
+    /**
+     * Whether the ledger holds anything at all, which is what tells an empty month apart from an
+     * empty app: a month with nothing recorded is a month to come back to, and a ledger with no
+     * records yet is a screen that should say how to start (issue 121, item 54).
+     */
+    val hasAnyRecords: Boolean = true,
 ) {
     /**
      * Whether the month has anything to report. Income counts: a month in which money came in and
@@ -101,6 +107,7 @@ object InsightsViewBuilder {
             trend = bars(totals.map { it.month to it.spending }),
             drillDown = drillDown,
             canGoForward = month.isBefore(today),
+            hasAnyRecords = ledger.events.isNotEmpty(),
         )
     }
 
@@ -144,6 +151,11 @@ data class YearInsights(
     val months: List<InsightMonth>,
     val canGoForward: Boolean,
     /**
+     * Whether the ledger holds anything at all, which is what tells an empty year apart from an
+     * empty app (issue 121, item 54), the same field the month view carries.
+     */
+    val hasAnyRecords: Boolean = true,
+    /**
      * The year's categories as the same rolled-up tree the month's summary draws, so a container
      * is its whole subtree here too and the two spans cannot disagree about the same category.
      */
@@ -185,6 +197,7 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
         slices = slices,
         months = bars(ledger.monthlyTrend(YearMonth.of(year, 1), YearMonth.of(year, lastCounted)).map { it.month to it.spending }),
         canGoForward = year < today.year,
+        hasAnyRecords = ledger.events.isNotEmpty(),
         tree = tree,
         postings = ledger.summaryPostings(period),
         pieSlices = tree.nodes
