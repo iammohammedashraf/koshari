@@ -48,9 +48,17 @@ fun SharedTransitionScope.motionContainer(
 )
 
 /**
- * The same container where the destination's content must reflow rather than scale. It re-measures at
- * a transition state change, not once per frame, and it is only correct where the content genuinely
- * cannot scale: pass the reason, which the call site has to state (docs/design/motion.md, section 6).
+ * The same container where the destination's content must reflow rather than scale: it asks for
+ * `ResizeMode.RemeasureToBounds`, so the content is laid out again to the bounds the transform is
+ * passing through instead of being scaled into them. That re-layout is the cost of the mode, so it is
+ * only correct where the content genuinely cannot scale, and the reason is a parameter the call site
+ * has to state (docs/design/motion.md, section 6).
+ *
+ * What this does not claim is how often Compose re-measures inside the mode. An earlier version of
+ * this comment said "at a transition state change, not once per frame", which is a guarantee about
+ * the animation framework's internals that nothing in this repository can check, so it is not
+ * repeated here. There is no production call site today: the function exists for content that cannot
+ * scale, and the first screen that needs it states its reason.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
