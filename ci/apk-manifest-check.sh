@@ -55,4 +55,50 @@ if ! grep -Eq 'android:allowBackup\(0x[0-9a-f]+\)=(\(type 0x[0-9a-f]+\)0x0|false
   exit 1
 fi
 
+# Backup is disabled twice over: `allowBackup=false` is the pre-31 switch, and
+# `dataExtractionRules` is what Android 12+ actually reads for cloud backup and device
+# transfer. A dependency can drop the attribute through the manifest merger, and an
+# attribute naming a rules file that excludes nothing is worse than a missing one
+# because it looks deliberate. So the attribute is required here, and the packaged file
+# it names is read out of the APK and checked: every storage domain excluded in both
+# sections (issue 120, item 13).
+if ! grep -Eq 'android:dataExtractionRules\(0x[0-9a-f]+\)=' <<<"$APP_BLOCK"; then
+  echo 'FAIL: merged APK application must declare android:dataExtractionRules (stripped by a dependency?)' >&2
+  exit 1
+fi
+
+# `aapt2 dump resources` prints the resource on one line and its packaged file on the next:
+#   resource 0x7f0d0000 xml/data_extraction_rules
+#     () (file) res/xml/data_extraction_rules.xml type=XML
+RESOURCE_LINE=$("$AAPT2" dump resources "$APK" | grep -m1 'xml/data_extraction_rules' || true)
+if [ -z "$RESOURCE_LINE" ]; then
+  echo 'FAIL: the packaged APK has no xml/data_extraction_rules resource, so the rules the application names do not exist' >&2
+  exit 1
+fi
+RULES_FILE=$("$AAPT2" dump resources "$APK" \
+  | grep -A1 -F "$RESOURCE_LINE" | sed -n 's/.*(file) \(res\/[^ ]*\).*/\1/p' | head -1)
+if [ -z "$RULES_FILE" ]; then
+  echo 'FAIL: the packaged data_extraction_rules entry names no file, so its contents cannot be checked' >&2
+  exit 1
+fi
+RULES_TREE=$("$AAPT2" dump xmltree --file "$RULES_FILE" "$APK")
+for section in cloud-backup device-transfer; do
+  # The section runs until the next element at its own depth or shallower: its own excludes
+  # are nested deeper, so a plain "next E: line" stop would end the block at the first exclude.
+  SECTION_BLOCK=$(awk -v want="E: $section " '
+    $0 ~ want { f=1; match($0, /^ */); ind=RLENGTH; next }
+    f { match($0, /^ */); if (RLENGTH <= ind && $0 ~ /E: /) exit; print }
+  ' <<<"$RULES_TREE")
+  if [ -z "$SECTION_BLOCK" ]; then
+    echo "FAIL: packaged data_extraction_rules has no <$section> section" >&2
+    exit 1
+  fi
+  for domain in root file database sharedpref external; do
+    if ! grep -Fq "\"$domain\"" <<<"$SECTION_BLOCK"; then
+      echo "FAIL: packaged data_extraction_rules <$section> does not exclude the $domain domain" >&2
+      exit 1
+    fi
+  done
+done
+
 echo 'APK merged-manifest checks OK'
