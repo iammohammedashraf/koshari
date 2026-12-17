@@ -244,6 +244,32 @@ class InsightsScreenTest {
     }
 
     /**
+     * Issue 121, item 52: the figures belong to the month they were read for. Changing the month
+     * left the previous month's numbers under the new month's label until the read landed, so the
+     * header said one month and everything under it was another.
+     */
+    @Test
+    fun `the previous month's figures are not drawn under the new month's label`() {
+        // A read that takes a moment, so the window the finding is about is open when it is checked.
+        val repo = SlowReads(store(), 600)
+        rule.setContent {
+            MaterialTheme { Surface { InsightsScreen(repo, onClose = {}, today = shownMonth) } }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText("540.00", substring = true).onFirst().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Previous month").performClick()
+        assertTrue(
+            "December's total must not stand under November's label",
+            rule.onAllNodesWithText("540.00", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("120.00", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /**
      * Issue 121, item 55: a percentage follows the digit setting like every other figure on the
      * screen. In Arabic the shares came out in Western digits beside totals written in Arabic-Indic
      * ones, so the same screen offered two digit sets.
