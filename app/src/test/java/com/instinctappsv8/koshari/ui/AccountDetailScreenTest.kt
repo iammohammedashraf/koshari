@@ -36,6 +36,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.ledger.LedgerLeg
+import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.Debt
@@ -512,7 +513,10 @@ class AccountDetailScreenTest {
     @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a history row whose event id equals a control key draws beside that control`() {
         val store = store()
-        val today = LocalDate.now()
+        // The screen selects history by the app's Cairo date, so a UTC date taken near midnight
+        // would put this fixture outside the period the page asks for and time out on a correct
+        // screen.
+        val today = localDate(Instant.now())
         AddAccount(store)(
             "Cash", AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
@@ -566,7 +570,7 @@ class AccountDetailScreenTest {
     @Config(qualifiers = "en-rGB-w360dp-h640dp-xxhdpi")
     fun `a counterparty name wider than the page does not push the figure out of the row`() {
         val store = store()
-        val today = LocalDate.now()
+        val today = localDate(Instant.now())
         AddAccount(store)(
             "Cash", AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
@@ -609,14 +613,21 @@ class AccountDetailScreenTest {
             "the label was laid out wider than the page: ${labelNode.boundsInRoot} against $page",
             labelNode.boundsInRoot.right <= page.right + 0.5f,
         )
-        // And the figure it stands at is inside the row rather than pushed past it. A figure laid
-        // out beyond the row is clipped to nothing, so its width is the first thing to check: a
-        // node with no width is not on the screen however far inside its bounds are.
+        // And the figure it stands at is inside the row that draws it, not merely inside the page.
+        // A figure laid out beyond the row is clipped to nothing, so its width is the first thing
+        // to check: a node with no width is not on screen however far inside its bounds are.
+        val row = rule.onNodeWithTag(AccountDetailTags.linkedRow(0)).fetchSemanticsNode().boundsInRoot
         val figures = rule.onAllNodesWithText("100.00", substring = true).fetchSemanticsNodes()
         assertTrue("the linked figure was not drawn at all", figures.isNotEmpty())
         assertTrue(
-            "the figure was pushed out of the row and clipped: ${figures.map { it.boundsInRoot }} against $page",
-            figures.any { it.boundsInRoot.width > 0f && it.boundsInRoot.right <= page.right + 0.5f },
+            "the figure was pushed out of the row and clipped: ${figures.map { it.boundsInRoot }} against the row $row",
+            figures.any { it.boundsInRoot.width > 0f && it.boundsInRoot.right <= row.right + 0.5f },
+        )
+        // The whole amount is drawn, not a few digits of it: a figure narrowed inside the row still
+        // matches its text, so the row assertion above is not enough on its own.
+        assertTrue(
+            "the figure was narrowed inside the row: ${figures.map { it.boundsInRoot }} against the row $row",
+            figures.any { it.boundsInRoot.width >= row.width * 0.25f },
         )
     }
 }
