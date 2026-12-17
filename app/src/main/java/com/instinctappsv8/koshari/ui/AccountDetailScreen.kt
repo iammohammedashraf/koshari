@@ -90,6 +90,11 @@ internal object AccountDetailTags {
      * or a linked record that happens to draw the same date or figure.
      */
     fun historyRow(index: Int): String = "$historyRowPrefix:$index"
+
+    const val linkedRowPrefix = "account-detail-linked-row"
+
+    /** One linked record's row, so a test can assert a figure is inside the row that draws it. */
+    fun linkedRow(index: Int): String = "$linkedRowPrefix:$index"
 }
 
 @Composable
@@ -415,9 +420,11 @@ fun AccountDetailScreen(
             item(key = "linked") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.detail_linked_title), style = MaterialTheme.typography.titleSmall)
-                    linked.forEach { item ->
+                    linked.forEachIndexed { index, item ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(AccountDetailTags.linkedRow(index)),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             // The label takes what is left after the amount is measured, so a long
