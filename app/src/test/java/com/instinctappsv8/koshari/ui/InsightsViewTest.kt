@@ -145,6 +145,20 @@ class InsightsViewTest {
     }
 
     /**
+     * Issue 121, item 56: a month with income and no spending is not an empty month. It has a figure
+     * to show, and calling it empty told the user nothing was recorded when money had come in.
+     */
+    @Test fun `a month with income and no spending is not empty`() {
+        val l = ledger().apply {
+            postIncome(bank.id, salary.id, egp("5000.00"), LocalDate.of(2026, 12, 1), t())
+        }
+        val view = InsightsViewBuilder.build(l, YearMonth.of(2026, 12), YearMonth.of(2026, 12))
+        assertEquals(egp("5000.00"), view.income)
+        assertTrue(view.slices.isEmpty())
+        assertFalse(view.isEmpty)
+    }
+
+    /**
      * Issue 119, item 31: the rate is a signed number. A year that spent more than came in has a
      * negative saving, and the view must carry it through with its sign rather than falling into the
      * "no income recorded" case, which says something else: that the rate is unknown because there
