@@ -242,7 +242,17 @@ private fun medianOf(values: List<Money>): Money {
 
 /** [part] as whole percent of [whole], half up, when [whole] is positive. */
 private fun percentOf(part: Money, whole: Money): Int {
-    val raw = part.minor * 100
-    val rounded = if (raw >= 0) (raw + whole.minor / 2) / whole.minor else (raw - whole.minor / 2) / whole.minor
-    return rounded.toInt()
+    // The whole is a denominator, so it is stated here rather than assumed: the one caller already
+    // refuses a non-positive income, and a rate over nothing is not zero, it is undefined.
+    require(whole.minor > 0L) { "a percentage needs a positive whole, got ${whole.minor}" }
+    // BigDecimal rather than `part.minor * 100`: that multiplication wraps once the amount is large
+    // enough, and a wrapped sign reports a saving as a loss (issue 119, item 32). The rate is a
+    // percentage of a whole the caller has already established is positive, so the division is
+    // exact to the integer and rounds half away from zero, which is what the integer form did.
+    val raw = java.math.BigDecimal(part.minor)
+        .multiply(java.math.BigDecimal(100))
+        .divide(java.math.BigDecimal(whole.minor), 0, java.math.RoundingMode.HALF_UP)
+    // A rate beyond Int's range is clamped rather than truncated: the figure is nonsense at that
+    // point, and a wrapped number would be worse than a bounded one.
+    return raw.max(java.math.BigDecimal(Int.MIN_VALUE)).min(java.math.BigDecimal(Int.MAX_VALUE)).toInt()
 }

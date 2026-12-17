@@ -102,6 +102,24 @@ class ReportingStatsTest {
         assertEquals(60, after.savingsRatePercent)
     }
 
+    /**
+     * Issue 119, item 32: the rate was computed as `part.minor * 100`, which wraps for an income
+     * large enough to overflow a Long and turns a saving into a loss. The amount here is absurd for
+     * a household and ordinary for the arithmetic: what is under test is the multiplication, not the
+     * size of anyone's salary.
+     */
+    @Test fun `a rate over an income large enough to overflow does not change sign`() {
+        val l = ledger()
+        // 930 trillion EGP in minor units: multiplied by 100 it passes Long.MAX_VALUE (9.22e18).
+        val huge = Money(93_000_000_000_000_000L, Currency.EGP)
+        l.postIncome(bank.id, salary.id, huge, LocalDate.of(2027, 1, 2), t())
+        val stats = l.spendingStats(listOf(jan))
+        assertEquals(huge, stats.income)
+        assertEquals(Money.zero(Currency.EGP), stats.spending)
+        // Every pound came in and none went out, so the rate is a full hundred rather than negative.
+        assertEquals(100, stats.savingsRatePercent)
+    }
+
     @Test fun `the totals agree with the per-month reports and an empty list is refused`() {
         val l = ledger()
         l.postIncome(bank.id, salary.id, egp("700.00"), LocalDate.of(2027, 2, 1), t())
