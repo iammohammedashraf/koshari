@@ -1227,6 +1227,73 @@ class BackupServiceTest {
     }
 
     @Test
+    fun `a swap that lost its staged file is put back, not read as a completed restore`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        db.close()
+        // The shape a failed swap leaves (issue 118, item 127): the staged file removed before the
+        // rename, the record saying the swap was coming, the kept copy holding the postings, and
+        // the mark saying the swap was never confirmed finished. Read from the staged file alone,
+        // this is indistinguishable from a rename that ran, and keeping the restore then deletes
+        // the only complete copy.
+        java.io.File(dbDir(), "koshari.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        java.io.File(ctx.filesDir, "restore-swap-mark").writeText("the swap was about to run\n", Charsets.UTF_8)
+        record(RestorePhase.REPLACING)
+        assertFalse(java.io.File(dbDir(), "restore-temp.db").exists())
+
+        service.recoverInterruptedRestore()
+
+        assertFalse(service.canUndo(), "the restore never completed, so there is no replacement to decide about")
+        assertFalse(
+            java.io.File(dbDir(), "restore-previous.db").exists(),
+            "the kept ledger went back into place instead of being offered as a decision",
+        )
+        assertFalse(
+            java.io.File(ctx.filesDir, "restore-swap-mark").exists(),
+            "the mark goes with the record it belongs to",
+        )
+        assertEquals(egp("975.00"), balanceOfLive(), "the ledger the app had is the one that is live")
+    }
+
+    @Test
+    fun `without the mark a record with no staged file is still a completed restore`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        db.close()
+        // The control for the case above: the same files and the same record, with no mark. This is
+        // a rename that ran, and it still offers the ledger it replaced.
+        java.io.File(dbDir(), "koshari.db").copyTo(
+            java.io.File(dbDir(), "restore-previous.db"), overwrite = true,
+        )
+        record(RestorePhase.REPLACING)
+
+        service.recoverInterruptedRestore()
+
+        assertTrue(service.canUndo(), "a rename that ran leaves a decision to make")
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
+    @Test
+    fun `a completed restore leaves no mark behind`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.restoreFrom(db, ByteArrayInputStream(backup), null)
+
+        assertFalse(
+            java.io.File(ctx.filesDir, "restore-swap-mark").exists(),
+            "a finished swap clears the mark it wrote",
+        )
+        assertTrue(service.canUndo(), "the ledger it replaced is still the user's to keep or undo")
+    }
+
+    @Test
     fun `a legacy dump that cannot be restored stops the start when it is the only ledger`() = io {
         val dir = java.io.File(ctx.filesDir, "restore-snapshot")
         dir.mkdirs()
