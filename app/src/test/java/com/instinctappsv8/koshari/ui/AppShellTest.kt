@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -430,5 +431,95 @@ class AppShellTest {
         s.finishOnboarding()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { repo.load().categories.size == 17 }
         assertEquals(17, repo.load().categories.size)
+    }
+
+    /**
+     * Issue 306: every route in the shell was a plain `remember` flag, so a configuration change
+     * dropped the person back to the main tabs and lost the screen they were on. The routes are one
+     * saveable stack now, and this is the assertion that the settings screen is still the screen on
+     * display after the state is restored.
+     */
+    @Test
+    fun a_configuration_change_keeps_the_settings_screen() {
+        val repo = repo()
+        val s = store(onboardingDone = true)
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    KoshariApp(
+                        repo = repo,
+                        defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
+                        settingsStore = s,
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.settings_open)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.settings_open)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_open)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+
+        // The screen that was open is the screen on display, and the shell it was opened over is not.
+        rule.onNodeWithText(ctx.getString(R.string.trash_open)).assertExists()
+        assertTrue(
+            "the configuration change dropped the person back to the main tabs",
+            rule.onAllNodesWithText(ctx.getString(R.string.nav_statements)).fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    /**
+     * The same, for a route opened over another: settings opens the Trash screen, so the stack holds
+     * two entries and a change has to leave the person on the second one rather than on the first.
+     */
+    @Test
+    fun a_configuration_change_keeps_a_route_opened_over_another() {
+        val repo = repo()
+        val s = store(onboardingDone = true)
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    KoshariApp(
+                        repo = repo,
+                        defaultCashAccountName = ctx.getString(R.string.default_cash_account),
+                        defaultCategoryNames = DefaultCategoryNames.resolver(ctx),
+                        settingsStore = s,
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.settings_open)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.settings_open)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_open)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.trash_open)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        tester.emulateSavedInstanceStateRestore()
+
+        // The Trash screen, not the settings screen underneath it. Its read answers after the
+        // restore, so the empty state is waited for rather than assumed on the first frame: the
+        // screen's own title is the same word as the button that opened it, so a check on that
+        // would pass on the settings screen as well.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.trash_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the configuration change fell back to the shell",
+            rule.onAllNodesWithText(ctx.getString(R.string.nav_statements)).fetchSemanticsNodes().isEmpty(),
+        )
     }
 }

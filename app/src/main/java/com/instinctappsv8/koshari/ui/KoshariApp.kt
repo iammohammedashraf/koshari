@@ -11,8 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -75,6 +79,27 @@ fun PurgeExpiredTrashOnLaunch(repo: LedgerRepository, onFailure: (Throwable) -> 
  * and Settings (F-120, F-124) opens over the shell rather than as a third destination, so the
  * temporary navigation D-020 keeps stays exactly as it is.
  */
+/**
+ * The screens the shell can open over the main tabs, by name. Names rather than indices, because a
+ * saved route survives a rebuild of this file and a reordered list would silently reopen a different
+ * screen.
+ */
+internal object Routes {
+    const val SETTINGS = "settings"
+    const val INSIGHTS = "insights"
+    const val ENTRY = "entry"
+    const val BACKUP = "backup"
+    const val TRASH = "trash"
+    const val BUDGETS = "budgets"
+    const val CATEGORIES = "categories"
+    const val SUMMARY = "summary"
+    const val TRANSFER = "transfer"
+    const val RECONCILE = "reconcile"
+    const val PEOPLE = "people"
+    const val DEBTS = "debts"
+    const val ALL_TRANSACTIONS = "all-transactions"
+}
+
 @Composable
 fun KoshariApp(
     repo: LedgerRepository,
@@ -88,27 +113,44 @@ fun KoshariApp(
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
-    var tab by remember { mutableStateOf(0) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showInsights by remember { mutableStateOf(false) }
-    var showEntry by remember { mutableStateOf(false) }
-    var showBackup by remember { mutableStateOf(false) }
-    var showTrash by remember { mutableStateOf(false) }
-    var showBudgets by remember { mutableStateOf(false) }
-    // F-040: the category tree, reached from settings for the same reason budgets are.
-    var showCategories by remember { mutableStateOf(false) }
-    // F-102: the period summary.
-    var showSummary by remember { mutableStateOf(false) }
-    var showTransfer by remember { mutableStateOf(false) }
-    var showReconcile by remember { mutableStateOf(false) }
-    var showPeople by remember { mutableStateOf(false) }
-    var showDebts by remember { mutableStateOf(false) }
-    // F-029: every transaction across every account, opened over the shell like the other forms.
-    var showAllTransactions by remember { mutableStateOf(false) }
-    var editAccountId by remember { mutableStateOf<String?>(null) }
+    // Issue 306: every route used to be a plain `remember` flag, so a configuration change dropped
+    // the person back to the shell and lost the screen they were on. The routes are one saveable
+    // stack now. The last entry is what is drawn, opening pushes and closing pops, which is the
+    // order the `if` blocks below already produced by returning early: a screen opened over another
+    // (settings, then the summary it opens) comes back when the one above it closes.
+    var tab by rememberSaveable { mutableStateOf(0) }
+    // A saveable list rather than a saveable `List` value: the state list keeps its own identity
+    // across a restore, so a screen's close callback cannot write into a copy that the composition
+    // has already replaced.
+    val routes = rememberSaveable(
+        saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() }),
+    ) { mutableStateListOf<String>() }
+    fun open(route: String) {
+        routes.add(route)
+    }
+
+    fun close(route: String) {
+        routes.remove(route)
+    }
+
+    val showSettings = Routes.SETTINGS in routes
+    val showInsights = Routes.INSIGHTS in routes
+    val showEntry = Routes.ENTRY in routes
+    val showBackup = Routes.BACKUP in routes
+    val showTrash = Routes.TRASH in routes
+    val showBudgets = Routes.BUDGETS in routes
+    val showCategories = Routes.CATEGORIES in routes
+    val showSummary = Routes.SUMMARY in routes
+    val showTransfer = Routes.TRANSFER in routes
+    val showReconcile = Routes.RECONCILE in routes
+    val showPeople = Routes.PEOPLE in routes
+    val showDebts = Routes.DEBTS in routes
+    val showAllTransactions = Routes.ALL_TRANSACTIONS in routes
+
+    var editAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // F-011: which account's transactions are open. A separate route from editing, because the
     // account list's tap already means edit and redefining it would change what F-001 taught.
-    var detailAccountId by remember { mutableStateOf<String?>(null) }
+    var detailAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Bumped when a form that wrote something closes, so the account list re-reads the ledger.
     var dataVersion by remember { mutableStateOf(0) }
     var seeded by remember { mutableStateOf(false) }
@@ -155,7 +197,7 @@ fun KoshariApp(
     // destinations until F-127 replaces the navigation, so a report is reached from the account
     // list rather than becoming a third tab.
     if (showInsights) {
-        InsightsScreen(repo = repo, onClose = { showInsights = false })
+        InsightsScreen(repo = repo, onClose = { close(Routes.INSIGHTS) })
         return
     }
 
@@ -163,8 +205,8 @@ fun KoshariApp(
         EntryScreen(
             repo = repo,
             settingsStore = settingsStore,
-            onSaved = { showEntry = false },
-            onCancel = { showEntry = false },
+            onSaved = { close(Routes.ENTRY) },
+            onCancel = { close(Routes.ENTRY) },
         )
         return
     }
@@ -176,27 +218,27 @@ fun KoshariApp(
     if (showTransfer) {
         TransferScreen(
             repo = repo,
-            onSaved = { showTransfer = false; dataVersion++ },
-            onCancel = { showTransfer = false },
+            onSaved = { close(Routes.TRANSFER); dataVersion++ },
+            onCancel = { close(Routes.TRANSFER) },
         )
         return
     }
 
     if (showDebts) {
-        DebtsScreen(repo = repo, onClose = { showDebts = false })
+        DebtsScreen(repo = repo, onClose = { close(Routes.DEBTS) })
         return
     }
 
     if (showPeople) {
-        PeopleScreen(repo = repo, onClose = { showPeople = false })
+        PeopleScreen(repo = repo, onClose = { close(Routes.PEOPLE) })
         return
     }
 
     if (showReconcile) {
         ReconcileScreen(
             repo = repo,
-            onSaved = { showReconcile = false; dataVersion++ },
-            onCancel = { showReconcile = false },
+            onSaved = { close(Routes.RECONCILE); dataVersion++ },
+            onCancel = { close(Routes.RECONCILE) },
         )
         return
     }
@@ -204,10 +246,10 @@ fun KoshariApp(
     if (showAllTransactions) {
         AllTransactionsScreen(
             repo = repo,
-            onClose = { showAllTransactions = false },
+            onClose = { close(Routes.ALL_TRANSACTIONS) },
             // A row opens the account it moved, which is where a transaction is edited (F-026).
             onOpenAccount = {
-                showAllTransactions = false
+                close(Routes.ALL_TRANSACTIONS)
                 detailAccountId = it
             },
             refreshKey = dataVersion,
@@ -243,30 +285,30 @@ fun KoshariApp(
             service = backupService,
             db = db,
             appVersion = appVersion,
-            onClose = { showBackup = false },
+            onClose = { close(Routes.BACKUP) },
         )
         return
     }
 
     if (showBudgets) {
-        BudgetsScreen(repo = repo, onClose = { showBudgets = false })
+        BudgetsScreen(repo = repo, onClose = { close(Routes.BUDGETS) })
         return
     }
 
     if (showCategories) {
-        CategoriesScreen(repo = repo, onClose = { showCategories = false })
+        CategoriesScreen(repo = repo, onClose = { close(Routes.CATEGORIES) })
         return
     }
 
     if (showSummary) {
-        SummaryScreen(repo = repo, onClose = { showSummary = false })
+        SummaryScreen(repo = repo, onClose = { close(Routes.SUMMARY) })
         return
     }
 
     if (showTrash) {
         TrashScreen(
             repo = repo,
-            onClose = { showTrash = false },
+            onClose = { close(Routes.TRASH) },
         )
         return
     }
@@ -274,17 +316,17 @@ fun KoshariApp(
     if (showSettings) {
         SettingsScreen(
             settingsStore = settingsStore,
-            onClose = { showSettings = false },
+            onClose = { close(Routes.SETTINGS) },
             onLanguageChanged = onLanguageChanged,
             onOpenBackup = if (backupService != null && db != null) {
-                { showBackup = true }
+                { open(Routes.BACKUP) }
             } else {
                 null
             },
-            onOpenTrash = { showTrash = true },
-            onOpenBudgets = { showBudgets = true },
-            onOpenCategories = { showCategories = true },
-            onOpenSummary = { showSummary = true },
+            onOpenTrash = { open(Routes.TRASH) },
+            onOpenBudgets = { open(Routes.BUDGETS) },
+            onOpenCategories = { open(Routes.CATEGORIES) },
+            onOpenSummary = { open(Routes.SUMMARY) },
         )
         return
     }
@@ -320,14 +362,14 @@ fun KoshariApp(
                 when (tab) {
                     0 -> AccountsScreen(
                         repo = repo,
-                        onOpenSettings = { showSettings = true },
-                        onOpenInsights = { showInsights = true },
-                        onAddEntry = { showEntry = true },
-                        onTransfer = { showTransfer = true },
-                        onReconcile = { showReconcile = true },
-                        onOpenPeople = { showPeople = true },
-                        onOpenDebts = { showDebts = true },
-                        onOpenTransactions = { showAllTransactions = true },
+                        onOpenSettings = { open(Routes.SETTINGS) },
+                        onOpenInsights = { open(Routes.INSIGHTS) },
+                        onAddEntry = { open(Routes.ENTRY) },
+                        onTransfer = { open(Routes.TRANSFER) },
+                        onReconcile = { open(Routes.RECONCILE) },
+                        onOpenPeople = { open(Routes.PEOPLE) },
+                        onOpenDebts = { open(Routes.DEBTS) },
+                        onOpenTransactions = { open(Routes.ALL_TRANSACTIONS) },
                         onEditAccount = { editAccountId = it },
                         refreshKey = dataVersion,
                     )
