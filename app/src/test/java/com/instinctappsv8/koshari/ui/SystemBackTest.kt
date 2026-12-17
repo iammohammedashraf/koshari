@@ -124,10 +124,15 @@ class SystemBackTest {
         val (store, cardId) = seeded()
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        // The result of the await is kept rather than discarded (issue 221): a latch that never
+        // releases would otherwise let the worker fall through and write, which is the opposite of
+        // what this guard exists to prevent, and the test would go on to assert the wrong thing.
+        val released = java.util.concurrent.atomic.AtomicBoolean(false)
         val slow = object : LedgerRepository by store {
             override fun setAccountName(accountId: String, name: String) {
                 entered.countDown()
-                release.await(10, TimeUnit.SECONDS)
+                released.set(release.await(10, TimeUnit.SECONDS))
+                check(released.get()) { "the blocked write was never released, so nothing was held" }
                 store.setAccountName(accountId, name)
             }
         }
