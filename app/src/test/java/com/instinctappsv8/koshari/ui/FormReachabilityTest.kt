@@ -61,6 +61,16 @@ class FormReachabilityTest {
     /** What a 360x640dp screen has left above a keyboard that takes about half of it. */
     private val visibleHeight = 300.dp
 
+    /**
+     * A node's own bounds in the root, before any parent clips it. `boundsInRoot` is the clipped
+     * rectangle, so a control that hangs half outside its container reports bounds inside it and an
+     * assertion against the container can never fail.
+     */
+    private fun ownBounds(node: androidx.compose.ui.semantics.SemanticsNode) = androidx.compose.ui.geometry.Rect(
+        node.positionInRoot,
+        androidx.compose.ui.geometry.Size(node.size.width.toFloat(), node.size.height.toFloat()),
+    )
+
     private fun check(tag: String) {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val db = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java)
@@ -103,7 +113,12 @@ class FormReachabilityTest {
         // constrained box, otherwise the assertion passes on a full-height layout and proves nothing.
         // The visible area is the scroll container itself: that is the box the keyboard shrinks.
         val container = rule.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
-        val bounds = add.fetchSemanticsNode().boundsInRoot
+        // The button's own bounds, not its clipped ones: a node's clipped bounds are cut to its
+        // parent, so a button half outside the container reports bounds that are inside it by
+        // definition and the assertion below could never fail (issue 122, item 60). `positionInRoot`
+        // and `size` are the node's layout geometry before clipping; `unclippedBoundsInRoot` is
+        // internal in this Compose version.
+        val bounds = ownBounds(add.fetchSemanticsNode())
         println("REACH[$tag] container=${container.top}..${container.bottom} " +
             "button=${bounds.top}..${bounds.bottom}")
         assertTrue(
@@ -174,7 +189,9 @@ class FormReachabilityTest {
         save.performScrollTo()
         rule.waitForIdle()
         val container = rule.onAllNodes(hasScrollAction()).onFirst().fetchSemanticsNode().boundsInRoot
-        val bounds = save.fetchSemanticsNode().boundsInRoot
+        // Unclipped, for the same reason as the account case: clipped bounds are inside the parent by
+        // construction, so a partly hidden save button would pass this assertion.
+        val bounds = ownBounds(save.fetchSemanticsNode())
         assertTrue(
             "$tag: the save button is not fully inside the scroll container: " +
                 "button=${bounds.top}..${bounds.bottom} container=${container.top}..${container.bottom}",
