@@ -79,9 +79,51 @@ PAGE_SIZE = 100
 FINDINGS_LIMIT = 800
 
 FENCE = re.compile(r"```[A-Za-z0-9_+-]*\r?\n(.*?)```", re.S)
-KEYLINE = re.compile(r"^[ \t>*_#-]*\**\s*(VERDICT|HEAD|BASE|MERGE-BASE|MERGE BASE|"
-                     r"DIFF-SHA256|DIFF SHA256|FINDINGS)\s*\**\s*:\s*(.*)$", re.I | re.M)
-MODELLINE = re.compile(r"^[ \t>*_#-]*\**\s*Model\s*\**\s*:\s*(.+)$", re.I | re.M)
+# The key names, matched against one line with its decoration already stripped (issue 120, item 18).
+# The previous pattern described the decoration with three quantifiers that could all match the same
+# characters, so a line of spaces or asterisks that never reached a key made it backtrack, and the
+# cost grew faster than the line did. The accepted forms are unchanged: decoration from the set
+# space, tab, ">", "*", "_", "#", "-"; an optional run of asterisks; optional spaces and tabs; the
+# key in either spelling; optional asterisks; a colon; the value.
+KEYLINE = re.compile(r"^(VERDICT|HEAD|BASE|MERGE-BASE|MERGE BASE|"
+                     r"DIFF-SHA256|DIFF SHA256|FINDINGS)\s*\**\s*:\s*(.*)$", re.I)
+MODELLINE = re.compile(r"^Model\s*\**\s*:\s*(.+)$", re.I)
+KEY_DECORATION = " \t>*_#-"
+
+
+def undecorated(line):
+    """One line with a verdict block's leading decoration removed, in linear time."""
+    i = 0
+    n = len(line)
+    while i < n and line[i] in KEY_DECORATION:
+        i += 1
+    while i < n and line[i] == "*":
+        i += 1
+    while i < n and line[i] in " \t":
+        i += 1
+    return line[i:]
+
+
+def key_lines(inner):
+    """(line index, offset, key, value) for every key line in a fenced block, scanned line by line."""
+    lines = inner.replace("\r\n", "\n").split("\n")
+    out = []
+    offset = 0
+    for index, line in enumerate(lines):
+        m = KEYLINE.match(undecorated(line))
+        if m:
+            out.append((index, offset, m.group(1), m.group(2)))
+        offset += len(line) + 1
+    return lines, out
+
+
+def model_line(body):
+    """The first model line in a comment body, or None."""
+    for line in (body or "").replace("\r\n", "\n").split("\n"):
+        m = MODELLINE.match(undecorated(line))
+        if m:
+            return m
+    return None
 SHA40 = re.compile(r"^[0-9a-fA-F]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # One comparison reports at most 300 files and does not say when it truncated, so a change
@@ -182,7 +224,8 @@ def parse(body):
     body = body or ""
     block = None
     for m in FENCE.finditer(body):
-        keys = {k.upper().replace(" ", "-"): v.strip() for k, v in KEYLINE.findall(m.group(1))}
+        _, found = key_lines(m.group(1))
+        keys = {k.upper().replace(" ", "-"): v.strip() for _, _, k, v in found}
         if "VERDICT" in keys and "HEAD" in keys:
             block = (m, keys)
             break
@@ -193,12 +236,13 @@ def parse(body):
            "diff_sha": None, "findings": None, "model": None, "model_id": None}
 
     inner = m.group(1).replace("\r\n", "\n")
-    fm = re.search(r"^[ \t>*_#-]*\**\s*FINDINGS\s*\**\s*:\s*(.*)$", inner, re.I | re.M)
-    if fm:
-        tail = inner[fm.start():]
-        out["findings"] = "\n".join([fm.group(1)] + tail.split("\n")[1:]).strip()
+    lines, found = key_lines(inner)
+    fm = next((entry for entry in found if entry[2].upper().replace(" ", "-") == "FINDINGS"), None)
+    if fm is not None:
+        index, _, _, value = fm
+        out["findings"] = "\n".join([value] + lines[index + 1:]).strip()
 
-    mm = MODELLINE.search(body)
+    mm = model_line(body)
     if mm:
         line = mm.group(1).strip()
         out["model"] = line
