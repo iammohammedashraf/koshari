@@ -90,6 +90,7 @@ class Fake:
         self.compare = {}              # base sha -> a canned comparison response
         self.pull_reads = {}           # pull request number -> how many times it was read
         self.head_after_first = {}     # pull request number -> the head a later read shows
+        self.lose_reply = set()        # ("POST", "PATCH") -> the write lands and its reply is dropped
 
     def add_pr(self, number, head, state="open", merged=False, author="iammohammedashraf",
                base=BASE):
@@ -133,6 +134,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return
         self.wfile.write(body)
+
+    def _lost(self, code, payload):
+        """Announce a response and drop it: the write landed, the caller cannot know that."""
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body[: max(1, len(body) // 2)])
+        self.wfile.flush()
+        self.close_connection = True
 
     def _truncated(self):
         f = self.fake
@@ -217,6 +229,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
              "html_url": "https://github.com/o/r/pull/%s#issuecomment-%d" % (m.group(1), f.next_id)}
         f.comments.append(c)
         f.posts += 1
+        if "POST" in f.lose_reply:
+            f.lose_reply.discard("POST")
+            return self._lost(201, c)
         self._send(201, c)
 
     def _read(self):
@@ -238,6 +253,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 c["body"] = payload.get("body", c["body"])
                 c["updated_at"] = "2026-12-05T13:00:00Z"
                 f.patches += 1
+                if "PATCH" in f.lose_reply:
+                    f.lose_reply.discard("PATCH")
+                    return self._lost(200, c)
                 return self._send(200, c)
         self._send(404, {"message": "no comment"})
 
@@ -561,7 +579,7 @@ def robustness_tests():
         proc, out = run(url, "pull_request_target", pr_target_event(11))
         check("api failure (comment write): exit 0", proc.returncode == 0, proc.stderr[-300:])
         check("api failure (comment write): says so in the summary",
-              "could not be written" in out, out[:200])
+              "status comment write failed" in out, out[:200])
     finally:
         srv.shutdown()
 
@@ -779,6 +797,76 @@ def failclosed_tests():
               any("no longer" in b and "asserted" in b for b in bodies))
     finally:
         srv.shutdown()
+
+    # A write that landed and came back as a failure (issue 120, item 19). The comment was
+    # replaced, the response was lost, and the recovery used to decide from the comments it
+    # had read before the write: it found the old body, wrote UNVERIFIED over a status that
+    # was current, and dropped the verdict it had just posted.
+    fake = Fake()
+    fake.add_pr(35, HEAD)
+    srv, url = start_fake(fake)
+    try:
+        run(url, "pull_request_target", pr_target_event(35))
+        before = fake.sticky()[0]["body"] if fake.sticky() else ""
+        check("lost reply (PATCH): starts from a status comment with no approval",
+              bool(before) and "CURRENT APPROVAL" not in before, before[:120])
+        fake.add_comment(verdict())
+        fake.lose_reply = {"PATCH"}
+        proc, out = run(url, "pull_request_target", pr_target_event(35))
+        body = fake.sticky()[0]["body"] if fake.sticky() else ""
+        check("lost reply (PATCH): exits 0", proc.returncode == 0, proc.stderr[-300:])
+        check("lost reply (PATCH): the approval the write landed is still displayed",
+              "CURRENT APPROVAL" in body, body[:200])
+        check("lost reply (PATCH): the recovery did not overwrite it with UNVERIFIED",
+              "UNVERIFIED" not in body, body[:200])
+        check("lost reply (PATCH): still one status comment", len(fake.sticky()) == 1,
+              "found %d" % len(fake.sticky()))
+        check("lost reply (PATCH): the summary says the comment already carries the status",
+              "already carries" in out, out[:300])
+    finally:
+        srv.shutdown()
+
+    # The same loss on a creation: there was no status comment, the POST created one, and the
+    # recovery used to post a second comment saying UNVERIFIED over the verdict it had written.
+    fake = Fake()
+    fake.add_pr(36, HEAD)
+    fake.add_comment(verdict())
+    srv, url = start_fake(fake)
+    try:
+        fake.lose_reply = {"POST"}
+        proc, out = run(url, "pull_request_target", pr_target_event(36))
+        stickies = fake.sticky()
+        check("lost reply (POST): exits 0", proc.returncode == 0, proc.stderr[-300:])
+        check("lost reply (POST): the comment the write created is the only status comment",
+              len(stickies) == 1, "found %d" % len(stickies))
+        check("lost reply (POST): it still displays the approval",
+              bool(stickies) and "CURRENT APPROVAL" in stickies[0]["body"],
+              stickies[0]["body"][:200] if stickies else "")
+        check("lost reply (POST): the summary says the comment already carries the status",
+              "already carries" in out, out[:300])
+    finally:
+        srv.shutdown()
+
+
+def recovery_scope_tests():
+    """The recovery path is advisory only, so no change to it can move the gate.
+
+    Item 19 was accepted as a defect against the written rule, not as a tightening of it. The
+    evidence that the fix is not a widening is that the gate never runs through the recovery
+    path at all: it reads the history, decides, and publishes, and the only code that writes a
+    comment is the advisory recalculation. These checks fail if that stops being true.
+    """
+    import inspect
+    src = inspect.getsource(G.gate)
+    check("recovery: the gate never reports through the recovery path",
+          "report_error" not in src and "locate_sticky" not in src, src[:200])
+    check("recovery: the gate writes no comment",
+          "\"POST\"" not in src and "\"PATCH\"" not in src and "comments/" not in src, src[:200])
+    callers = [n for n, f in vars(G).items()
+               if inspect.isfunction(f) and getattr(f, "__module__", None) == G.__name__
+               and n != "report_error" and "report_error(" in inspect.getsource(f)]
+    check("recovery: only the advisory path calls report_error",
+          sorted(callers) == ["recalculate", "unverified"], str(callers))
 
 
 # --------------------------------------------------------------------------- #
@@ -1200,6 +1288,7 @@ def main():
     sticky_tests()
     robustness_tests()
     failclosed_tests()
+    recovery_scope_tests()
     gate_tests()
     print_scope_tests()
     injection_tests()
