@@ -76,6 +76,22 @@ def api(path, token):
         return json.load(response)
 
 
+def collect_reviews(repo, pr, token, max_pages=10):
+    """Every review on the pull request, not only the first page.
+
+    GitHub returns reviews oldest first in pages of at most 100, so a review on the current head
+    can sit past the first page on a busy pull request. Reading one page and reporting an absence
+    from it would be a false absence, which is the one thing this check must not produce.
+    """
+    out = []
+    for page in range(1, max_pages + 1):
+        batch = api("/repos/%s/pulls/%d/reviews?per_page=100&page=%d" % (repo, pr, page), token)
+        out.extend(batch)
+        if len(batch) < 100:
+            break
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pr", type=int, required=True, help="pull request number")
@@ -93,8 +109,11 @@ def main():
     try:
         pull = api("/repos/%s/pulls/%d" % (repo, args.pr), token)
         head = pull["head"]["sha"]
-        reviews = api("/repos/%s/pulls/%d/reviews?per_page=100" % (repo, args.pr), token)
+        reviews = collect_reviews(repo, args.pr, token)
         checks = api("/repos/%s/commits/%s/check-runs?per_page=100" % (repo, head), token)
+        # Read the head again after collection: a push during these requests would otherwise let a
+        # review on the old head report PRESENT for a head that is no longer the head.
+        head_after = api("/repos/%s/pulls/%d" % (repo, args.pr), token)["head"]["sha"]
     except urllib.error.HTTPError as error:
         print("coderabbit-review-present: the pull request could not be read: %s" % error, file=sys.stderr)
         return 2
@@ -103,7 +122,7 @@ def main():
     earlier = [r for r in reviews if r.get("user", {}).get("login") == BOT and r.get("commit_id") != head]
     run = next((c for c in checks.get("check_runs", []) if c.get("name") == "CodeRabbit"), None)
 
-    if args.expect_head and args.expect_head != head:
+    if (args.expect_head and args.expect_head != head) or head_after != head:
         state = "HEAD-MOVED"
     elif on_head:
         state = "PRESENT"
@@ -120,8 +139,12 @@ def main():
     if run is not None:
         output = run.get("output") or {}
         title = (output.get("title") or "").strip()
-        summary = (output.get("summary") or "").strip().splitlines()
-        reason = title or (summary[0] if summary else "")
+        summary = [line.strip() for line in (output.get("summary") or "").splitlines() if line.strip()]
+        # The title is often just the integration's name, and the refusal reason is in the summary.
+        # Prefer a title that says something, then the first summary line that is not the title.
+        reason = title if title and title.lower() not in ("coderabbit", "finished", "code rabbit") else ""
+        if not reason:
+            reason = next((line for line in summary if line != title), summary[0] if summary else "")
 
     result = {
         "pr": args.pr,

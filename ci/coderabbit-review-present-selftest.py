@@ -35,15 +35,21 @@ def load():
     return module
 
 
-def run(reviews, check, argv, expect_head=None):
+def run(reviews, check, argv, expect_head=None, heads=None):
     module = load()
+    reads = list(heads or [HEAD, HEAD])
+    state = {"pr_reads": 0}
 
     def fake_api(path, token):
         if "/reviews" in path:
-            return reviews
+            # Pages: a full page of 100 is followed by another read, anything shorter ends it.
+            page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
+            return reviews if page == 1 else []
         if "/check-runs" in path:
             return {"check_runs": [] if check is None else [check]}
-        return {"head": {"sha": HEAD}}
+        state["pr_reads"] += 1
+        index = min(state["pr_reads"] - 1, len(reads) - 1)
+        return {"head": {"sha": reads[index]}}
 
     module.api = fake_api
     args = ["--pr", "1"] + argv
@@ -62,14 +68,16 @@ def run(reviews, check, argv, expect_head=None):
     return code, out.getvalue()
 
 
-def expect(name, want_state, want_code, reviews, check, argv=None, expect_head=None):
-    code, out = run(reviews, check, argv or [], expect_head)
+def expect(name, want_state, want_code, reviews, check, argv=None, expect_head=None, heads=None, want_reason=None):
+    code, out = run(reviews, check, argv or [], expect_head, heads)
     state = None
     for line in out.splitlines():
         if line.startswith("STATE: "):
             state = line[len("STATE: "):].strip()
     if state != want_state or code != want_code:
         failures.append("%s: wanted %s/%s, got %s/%s\n%s" % (name, want_state, want_code, state, code, out))
+    if want_reason is not None and want_reason not in out:
+        failures.append("%s: wanted the reason %r in the output\n%s" % (name, want_reason, out))
 
 
 def review(commit=HEAD):
@@ -95,10 +103,24 @@ expect("nothing asked", "ABSENT-NOT-RUN", 1, [], None)
 # The head moved under the run.
 expect("the head moved", "HEAD-MOVED", 1, [review()], check(), expect_head=OTHER)
 
+# A head that moves between the first read and the read after collection is HEAD-MOVED even though
+# the review found names the first head.
+expect("a head that moves during collection", "HEAD-MOVED", 1, [review()], check(), heads=[HEAD, OTHER])
+# The refusal reason lives in the summary when the title is only the integration's name.
+expect(
+    "the reason prefers the summary over a bare title",
+    "ABSENT-SKIPPED",
+    1,
+    [],
+    {"name": "CodeRabbit", "status": "completed", "conclusion": "neutral",
+     "output": {"title": "CodeRabbit", "summary": "Review rate limited\nTry again later"}},
+    want_reason="Review rate limited",
+)
+
 if failures:
     print("FAIL")
     for failure in failures:
         print(failure)
     sys.exit(1)
 
-print("PASS: 7 cases, every state told apart, no token and no network used")
+print("PASS: 9 cases, every state told apart, no token and no network used")
