@@ -105,6 +105,12 @@ gradle --no-daemon :app:connectedDebugAndroidTest   # API 29 smoke lane
 When the smoke lane fails, a final step prints the instrumented test results into the job log, so a
 red run names its failing test instead of only pointing at an artifact.
 
+The `verify` job uploads two artifacts, not one. `ci-results` carries the unit-test reports and
+uploads with `if: always()`, so a failure brings its evidence; `debug-apk` carries the built debug
+APK and uploads with `if: success()`. The APK is the output the merged-manifest check exists to
+refuse, so a run that failed that check must not publish an installable binary beside a passing
+run's.
+
 The unit tests and the instrumented tests share one source directory, `app/src/testShared`, which
 `app/build.gradle.kts` adds to both test source sets. The Compose wait budget, `UI_WAIT_MILLIS` in
 `ui/UiWait.kt`, lives there, so a change to it reaches both lanes instead of leaving one of them with
