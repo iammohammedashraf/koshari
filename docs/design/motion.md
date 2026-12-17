@@ -92,7 +92,12 @@ per-item transition spec:
 - Each revealable item is driven by a child transition of the container's transition
   (`transition.createChildTransition`), so it reads the same state as the container.
 - Entry delay is `Motion.Stagger` multiplied by the item's index, capped at index 5. Items beyond the
-  cap share the fifth item's delay, so the last item is never late by seconds.
+  cap share the fifth item's delay, so the last item is never late by seconds. Stated as the formula
+  the code evaluates, `Motion.staggerDelayMillis(index)`: **delay = 40 ms × min(index, 5)**, so the
+  first item starts at once, the sixth at 200 ms, and every item after it at 200 ms as well. The two
+  numbers are `Motion.StaggerMillis` and `Motion.StaggerMaxIndex` in
+  `ui/motion/Motion.kt`; they are repeated here because a document that names a constant without its
+  value cannot be checked against a running screen.
 - **Interruption:** an item already in flight keeps its current value and re-targets to the new state;
   the delay is never re-applied to an item that has already started.
 - **Reversal:** on back the order reverses, each item reverses from its current value, and the delay is
