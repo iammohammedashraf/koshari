@@ -222,7 +222,10 @@ fun BackupScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.headlineSmall)
-            TextButton(onClick = onClose) { Text(stringResource(R.string.backup_close)) }
+            // Closing while a restore or an undo is running takes the user away from the only
+            // place that will tell them how it ended, so the button follows the same guard as every
+            // other control here (issue 118, item 24).
+            TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.backup_close)) }
         }
 
         Text(stringResource(R.string.backup_explain), style = MaterialTheme.typography.bodyMedium)
