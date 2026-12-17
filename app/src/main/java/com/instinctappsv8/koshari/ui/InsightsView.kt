@@ -45,7 +45,12 @@ data class InsightsView(
     val drillDown: InsightCategoryMonths?,
     val canGoForward: Boolean,
 ) {
-    val isEmpty: Boolean get() = slices.isEmpty()
+    /**
+     * Whether the month has anything to report. Income counts: a month in which money came in and
+     * none went out has a figure the user needs to see, and reading it as empty told them there was
+     * nothing recorded when the ledger said otherwise (issue 121, item 56).
+     */
+    val isEmpty: Boolean get() = slices.isEmpty() && income.minor == 0L
 }
 
 object InsightsViewBuilder {
