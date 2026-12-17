@@ -6,6 +6,8 @@
 #   - each protected file, changed on its own, fails and is named in the output
 #   - a protected file deleted on its own fails the same way, so removing one is not a way
 #     around the guard
+#   - a branch cut before an unrelated change to a protected file passes, because the comparison
+#     starts at the merge base rather than at the base branch's tip
 #   - a change the base already records as an approved gate change passes
 #   - a failed `git diff` fails the guard instead of being read as "unchanged"
 #   - a base that does not carry the guard yet takes the bootstrap path
@@ -172,6 +174,32 @@ if [ "$got" -eq 0 ] && grep -q 'unchanged' "$log"; then
 else
   bad 'an untouched gate definition should pass and say it is unchanged'
 fi
+
+# 1b. A branch cut before an unrelated change to a protected file is not a change to the gate.
+# The head below carries one ordinary file and was branched from the base; the base then moves on
+# with a change to a protected file. Comparing the two endpoints reported this head as changing
+# the gate and failed it, which is what happened to pull request #382: it was branched before
+# #381 landed and failed here while touching nothing in the gate. The comparison starts at the
+# merge base now, so this passes. The control is case 2 below, where the head itself changes the
+# protected file and still fails.
+G reset -q --hard "$base_sha" || exit 1
+mkdir -p "$worktree/docs"
+printf 'an ordinary change\n' > "$worktree/docs/selftest-ordinary.txt"
+G add -- docs/selftest-ordinary.txt || exit 1
+G $ident commit -q -m 'selftest: an ordinary change on a branch' || exit 1
+ordinary_head=$(G rev-parse HEAD)
+printf '\n# selftest touch\n' >> "$worktree/ci/gemini-verdict-check.py"
+G add -- ci/gemini-verdict-check.py || exit 1
+G $ident commit -q -m 'selftest: the base moves on with a protected change' || exit 1
+G update-ref "$base_ref" "$(G rev-parse HEAD)" || exit 1
+run 101 "$ordinary_head"
+if [ "$got" -eq 0 ] && grep -q 'unchanged' "$log"; then
+  ok 'a branch cut before an unrelated protected change passes'
+else
+  bad 'a branch cut before an unrelated protected change should pass, not fail for a change it does not carry'
+fi
+G update-ref "$base_ref" "$base_sha" || exit 1
+G reset -q --hard "$base_sha" || exit 1
 
 # 2. Each protected file, one at a time, taken from the pinned list above so a path added to the
 # boundary is exercised here without a second list to keep in step with the first.
