@@ -153,6 +153,28 @@ jobs:
           code=$?
           set -e
           echo "exit=$code" >> "$GITHUB_OUTPUT"
+      # Advisory, and it changes no decision: it asks whether a CodeRabbit review object names this
+      # head at all. A skip is silent otherwise, and a head with no pass reads exactly like a head
+      # with a clean one. --warn keeps it out of the published status until it has run on real heads
+      # and its false-positive rate is known; the record for it is the row in
+      # docs/governance/verdict-gate-changes.md. It reports a rate-limited or still-running review as
+      # absent, which is what the state names mean, and it cannot prove the review read the code.
+      - name: A CodeRabbit review object must exist on this head (advisory)
+        id: review_present
+        if: steps.resolve.outputs.count == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.resolve.outputs.prs }}
+          EXPECT_HEAD: ${{ steps.resolve.outputs.head }}
+        run: |
+          set +e
+          python3 ci/coderabbit-review-present.py --pr "$PR_NUMBER" --expect-head "$EXPECT_HEAD" --warn
+          code=$?
+          set -e
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != "0" ]; then
+            echo "::warning::coderabbit-review-present reported an absence on this head (exit $code); see the step log"
+          fi
       # Runs even when the gate step failed, timed out or was skipped: the status has to
       # reflect the failure rather than leave the previous one standing, and a head shared by
       # two pull requests publishes failure without any gate result at all.
