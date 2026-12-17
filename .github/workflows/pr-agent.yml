@@ -132,7 +132,16 @@ jobs:
           CONFIG.FALLBACK_MODELS: "[]"
           CONFIG.ENABLE_AUTO_APPROVAL: "false"
           CONFIG.CUSTOM_MODEL_MAX_TOKENS: "131072"
-          CONFIG.MAX_MODEL_TOKENS: "5000"
+          # 7,500 rather than 5,000: the 5,000 ceiling is what made a review of this repository's
+          # Kotlin files come back with "no source changes analyzed" while still reporting no
+          # findings, which reads as a clean pass on code that was never read (the coverage note on
+          # pull request 333 is the record of it). Groq's free plan for this model allows 8,000
+          # tokens a minute, so a chunk that overshoots answers 429 rather than silently truncating;
+          # the run records a failed review on the pull request in that case, never a clean one.
+          CONFIG.MAX_MODEL_TOKENS: "7500"
+          # Large pull requests are split into chunks that each fit the token ceiling above,
+          # instead of one oversized prompt being cut down to nothing.
+          PR_REVIEWER.ENABLE_LARGE_PR_CHUNKING: "true"
           # Advisory output: one comment per pull request, edited in place, no labels and
           # no "no major issues" noise on a clean change.
           PR_REVIEWER.PERSISTENT_COMMENT: "true"
