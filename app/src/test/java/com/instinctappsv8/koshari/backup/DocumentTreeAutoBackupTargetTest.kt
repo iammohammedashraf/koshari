@@ -23,10 +23,11 @@ import java.io.OutputStream
 /**
  * F-131: what the target does with the folder, against a fake store.
  *
- * The three claims are the three findings: one document per day rather than a second one, today's
- * file untouched until the new bytes are complete, and a folder that cannot be listed treated as a
- * failure rather than as empty. A provider test would prove the same things through a fake provider;
- * this proves them through the seam the target actually uses.
+ * The claims are the rules the folder follows now that every run has its own name: a run writes one
+ * document and leaves no staging file behind, two runs write two documents, an existing document is
+ * never overwritten, a failed write leaves no half-written file where a backup would be read from,
+ * and a folder that cannot be listed is a failure rather than an empty folder. A provider test would
+ * prove the same things through a fake provider; this proves them through the seam the target uses.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -159,197 +160,106 @@ class DocumentTreeAutoBackupTargetTest {
 
     private fun backupOf(marker: String) = containerOf(marker).toByteArray()
 
-    /** The same container cut after the payload's closing brace: it still ends with `}`, and is not whole. */
-    private fun truncatedOf(marker: String) = containerOf(marker).substringBeforeLast("}").toByteArray()
-
     private fun text(bytes: ByteArray?) = bytes?.toString(Charsets.UTF_8)
 
     private fun failed(block: () -> Unit): Boolean = runCatching(block).isFailure
 
     @Test
-    fun `a second write the same day reuses the day's document`() {
+    fun `a run writes one document under its own name and leaves no staging file`() {
         val store = FakeStore()
         val target = DocumentTreeAutoBackupTarget(store)
 
-        target.write("koshari-backup-2026-12-13.json", backupOf("first"))
-        target.write("koshari-backup-2026-12-13.json", backupOf("second"))
+        target.write("koshari-backup-2026-12-13-031512.json", backupOf("first"))
 
-        assertEquals(setOf("koshari-backup-2026-12-13.json"), store.documents.keys)
-        assertEquals(text(backupOf("second")), text(store.documents["koshari-backup-2026-12-13.json"]))
-        // The day's document is created once and reused; the staging document is created per run and
-        // removed after it, which is why it is created twice and is not in the folder at the end.
-        assertEquals(1, store.created.count { it == "koshari-backup-2026-12-13.json" })
-        assertEquals(2, store.created.count { it == "koshari-backup-2026-12-13.json.part" })
+        assertEquals(setOf("koshari-backup-2026-12-13-031512.json"), store.documents.keys)
+        assertEquals(
+            text(backupOf("first")),
+            text(store.documents["koshari-backup-2026-12-13-031512.json"]),
+        )
+        // The staging document is created and removed within the run, which is why it is created
+        // once and is not in the folder at the end.
+        assertEquals(listOf("koshari-backup-2026-12-13-031512.json.part", "koshari-backup-2026-12-13-031512.json"), store.created)
     }
 
     @Test
-    fun `a failed staging write leaves the day's good backup as it was`() {
+    fun `two runs write two documents and neither is touched`() {
         val store = FakeStore()
         val target = DocumentTreeAutoBackupTarget(store)
-        target.write("koshari-backup-2026-12-13.json", backupOf("good"))
 
-        store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
-        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) })
-
-        assertEquals(text(backupOf("good")), text(store.documents["koshari-backup-2026-12-13.json"]))
-        assertEquals(setOf("koshari-backup-2026-12-13.json"), store.documents.keys)
-    }
-
-    @Test
-    fun `a copy that fails part way puts the previous backup back`() {
-        val store = FakeStore()
-        val target = DocumentTreeAutoBackupTarget(store)
-        target.write("koshari-backup-2026-12-13.json", backupOf("good"))
-
-        // The staging write succeeds; the copy into the day's file stops after three bytes, which is
-        // the case the finding named: a replacement that leaves a truncated file behind.
-        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
-        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) })
+        target.write("koshari-backup-2026-12-13-031512.json", backupOf("first"))
+        target.write("koshari-backup-2026-12-13-031600.json", backupOf("second"))
 
         assertEquals(
-            "the day's backup must be the previous one, whole",
-            text(backupOf("good")),
-            text(store.documents["koshari-backup-2026-12-13.json"]),
+            setOf(
+                "koshari-backup-2026-12-13-031512.json",
+                "koshari-backup-2026-12-13-031600.json",
+            ),
+            store.documents.keys,
         )
         assertEquals(
-            "nothing but the day's backup may be left behind",
-            setOf("koshari-backup-2026-12-13.json"),
+            text(backupOf("first")),
+            text(store.documents["koshari-backup-2026-12-13-031512.json"]),
+        )
+        assertEquals(
+            text(backupOf("second")),
+            text(store.documents["koshari-backup-2026-12-13-031600.json"]),
+        )
+    }
+
+    @Test
+    fun `an existing document is never overwritten`() {
+        val store = FakeStore()
+        val target = DocumentTreeAutoBackupTarget(store)
+        store.documents["koshari-backup-2026-12-13-031512.json"] = backupOf("already there")
+
+        assertTrue(failed { target.write("koshari-backup-2026-12-13-031512.json", backupOf("new")) })
+
+        assertEquals(
+            "a name that is taken must be left exactly as it was",
+            text(backupOf("already there")),
+            text(store.documents["koshari-backup-2026-12-13-031512.json"]),
+        )
+        assertEquals(
+            "a refused write must not leave a staging file behind",
+            setOf("koshari-backup-2026-12-13-031512.json"),
             store.documents.keys,
         )
     }
 
     @Test
-    fun `when the previous backup cannot be put back, the copy of it stays in the folder`() {
+    fun `a failed staging write creates no backup at all`() {
         val store = FakeStore()
         val target = DocumentTreeAutoBackupTarget(store)
-        target.write("koshari-backup-2026-12-13.json", backupOf("good"))
 
-        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
-        store.partialWriteFailuresRemaining = 2
-        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) })
+        store.writeFailsFor = "koshari-backup-2026-12-13-031512.json.part"
+        assertTrue(failed { target.write("koshari-backup-2026-12-13-031512.json", backupOf("bytes")) })
 
-        assertEquals(
-            "the copy of the previous backup must survive the failure that could not be undone",
-            text(backupOf("good")),
-            text(store.documents["koshari-backup-2026-12-13.json.previous"]),
-        )
+        assertTrue("a failed write must leave no document at all", store.documents.isEmpty())
     }
 
     @Test
-    fun `a complete backup survives a second attempt that fails again`() {
-        val store = FakeStore()
-        val target = DocumentTreeAutoBackupTarget(store)
-        target.write("koshari-backup-2026-12-13.json", backupOf("good"))
-
-        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
-        store.partialWriteFailuresRemaining = 2
-        failed { target.write("koshari-backup-2026-12-13.json", backupOf("one")) }
-
-        store.partialWriteFailsFor = "koshari-backup-2026-12-13.json"
-        store.partialWriteFailuresRemaining = 1
-        failed { target.write("koshari-backup-2026-12-13.json", backupOf("two")) }
-
-        // The second attempt begins by putting the rollback copy back, and that write fails too, so
-        // the day's file is still truncated. What must not happen is the copy being taken again from
-        // that truncated file: the rollback copy is the only complete backup left.
-        assertEquals(
-            "the complete backup must still be in the folder after a second failed attempt",
-            text(backupOf("good")),
-            text(store.documents["koshari-backup-2026-12-13.json.previous"]),
-        )
-    }
-
-    @Test
-    fun `a partial rollback copy is never put back over a complete backup`() {
-        val store = FakeStore()
-        val target = DocumentTreeAutoBackupTarget(store)
-        target.write("koshari-backup-2026-12-13.json", backupOf("good"))
-
-        // A copy of the day's file that stopped after three bytes: it exists because its own creation
-        // failed, not because a replacement failed, and it is not a backup of anything.
-        store.documents["koshari-backup-2026-12-13.json.previous"] = "{\"n".toByteArray()
-        store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
-        failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) }
-
-        assertEquals(
-            "a partial rollback copy must not replace a complete backup",
-            text(backupOf("good")),
-            text(store.documents["koshari-backup-2026-12-13.json"]),
-        )
-    }
-
-    @Test
-    fun `a stale rollback copy does not replace a newer backup`() {
-        val store = FakeStore()
-        val target = DocumentTreeAutoBackupTarget(store)
-        target.write("koshari-backup-2026-12-13.json", backupOf("older"))
-
-        // What a failed delete leaves behind after a successful replacement: the backup before the
-        // current one. Restoring it would go backwards.
-        store.documents["koshari-backup-2026-12-13.json.previous"] = backupOf("older")
-        store.documents["koshari-backup-2026-12-13.json"] = backupOf("newer")
-        store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
-        failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) }
-
-        assertEquals(
-            "a stale rollback copy must not replace a newer backup",
-            text(backupOf("newer")),
-            text(store.documents["koshari-backup-2026-12-13.json"]),
-        )
-    }
-
-    @Test
-    fun `a daily file cut after a nested brace does not lose the complete rollback copy`() {
-        val store = FakeStore()
-        val target = DocumentTreeAutoBackupTarget(store)
-        target.write("koshari-backup-2026-12-13.json", backupOf("good"))
-
-        // The day's file is a real container cut after its payload's brace: valid-looking, still
-        // ending with `}`, and not a backup. The rollback copy is the complete one.
-        store.documents["koshari-backup-2026-12-13.json"] = truncatedOf("truncated")
-        store.documents["koshari-backup-2026-12-13.json.previous"] = backupOf("good")
-
-        // The next staging write fails, so nothing replaces either of them.
-        store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
-        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) })
-
-        assertEquals(
-            "the complete backup must be put back, not deleted in favour of a truncated file",
-            text(backupOf("good")),
-            text(store.documents["koshari-backup-2026-12-13.json"]),
-        )
-    }
-
-    @Test
-    fun `a container with a changed payload and its original hash is not a backup`() {
+    fun `a copy that fails part way leaves no half-written backup to be read as one`() {
         val store = FakeStore()
         val target = DocumentTreeAutoBackupTarget(store)
 
-        // Valid JSON, valid shape, and the bytes are not what the container says they are.
-        val tampered = containerOf("good").replace(""""name":"good"""", """"name":"changed"""")
+        // The staging write succeeds; the copy into the backup's own name stops after three bytes,
+        // which is the state a restore must never find under a backup's name.
+        store.partialWriteFailsFor = "koshari-backup-2026-12-13-031512.json"
+        assertTrue(failed { target.write("koshari-backup-2026-12-13-031512.json", backupOf("bytes")) })
+
         assertTrue(
-            "the tampering must actually change the payload, or the case proves nothing",
-            tampered != containerOf("good"),
+            "a partial file must not be left under a backup's name",
+            !store.documents.containsKey("koshari-backup-2026-12-13-031512.json"),
         )
-        store.documents["koshari-backup-2026-12-13.json"] = tampered.toByteArray()
-        store.documents["koshari-backup-2026-12-13.json.previous"] = backupOf("good")
-
-        store.writeFailsFor = "koshari-backup-2026-12-13.json.part"
-        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("replacement")) })
-
-        assertEquals(
-            "a container whose payload does not match its hash must not stand in for a backup",
-            text(backupOf("good")),
-            text(store.documents["koshari-backup-2026-12-13.json"]),
-        )
+        assertTrue("the staging file must be removed too", store.documents.isEmpty())
     }
 
     @Test
-    fun `a folder that cannot be listed fails instead of creating a second document`() {
+    fun `a folder that cannot be listed fails instead of creating a document`() {
         val store = FakeStore().apply { listingFails = true }
         val target = DocumentTreeAutoBackupTarget(store)
 
-        assertTrue(failed { target.write("koshari-backup-2026-12-13.json", backupOf("bytes")) })
+        assertTrue(failed { target.write("koshari-backup-2026-12-13-031512.json", backupOf("bytes")) })
         assertTrue("nothing may be created when the folder cannot be read", store.documents.isEmpty())
         assertTrue("nothing may be created when the folder cannot be read", store.created.isEmpty())
     }
