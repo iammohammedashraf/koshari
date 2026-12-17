@@ -140,8 +140,10 @@ device and a fake Gradle, so they are tested in the `verify` job on every pull r
 `ci/motion-lane-selftest.sh` does the same for the motion lane's failure paths, because the lane is
 non-blocking and a check in it that cannot fire is invisible until the next real run: against the
 same fakes it fails on a refused build, a refused install of either APK, a failed test run, a
-missing still, a missing recording and a missing keyboard retry count, and passes when a pass
-produces its evidence.
+missing still, a still whose pull failed while still writing something, a missing recording and a
+missing keyboard retry count, and passes when a pass produces its evidence. The pull's own exit
+status is checked, not only whether the file has bytes: `adb` writes its errors to stdout, so a
+refused pull used to leave a non-empty file that the lane counted as a still.
 
 The motion lane's path filter is the list of files whose change makes motion worth re-measuring:
 everything under `ui/`, the manifest, the resources, the instrumented tests, the root package's own

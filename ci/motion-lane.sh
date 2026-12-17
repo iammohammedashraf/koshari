@@ -109,7 +109,16 @@ pull_stills() {
   local tag=$1 dir="$OUT/screenshots-$1"
   mkdir -p "$dir"
   for name in "${SHOTS[@]}"; do
-    adb exec-out run-as "$PKG" cat "files/motion-lane/$tag/$name.png" > "$dir/$name.png" 2>/dev/null
+    # The pull's own status is checked, not only the size of what came back. `adb` writes its
+    # errors to stdout as well as stderr, so a refused pull could leave a non-empty file that was
+    # an error message, and the lane counted it as a still (issue 120, item 44). stderr is left
+    # alone so a failure says why in the log.
+    if ! adb exec-out run-as "$PKG" cat "files/motion-lane/$tag/$name.png" > "$dir/$name.png"; then
+      echo "::error::could not pull motion-lane still: $tag/$name.png"
+      rm -f "$dir/$name.png"
+      fail=1
+      continue
+    fi
     if [ ! -s "$dir/$name.png" ]; then
       echo "::error::missing motion-lane still: $tag/$name.png"
       rm -f "$dir/$name.png"

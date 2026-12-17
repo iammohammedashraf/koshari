@@ -54,6 +54,12 @@ case "$*" in
     printf 'pass %s retries=0\n' "$(basename "$(dirname "$*")")"
     exit 0 ;;
   "exec-out run-as "*)
+    # A refused pull that still wrote something: `adb` puts its errors on stdout, so the file is
+    # non-empty and a size-only check would count an error message as a still.
+    if [ "${FAKE_STILL_PULL_FAIL:-0}" = 1 ]; then
+      printf 'error: device offline'
+      exit 1
+    fi
     [ "${FAKE_NO_STILL:-0}" = 1 ] && exit 0
     printf 'fake png' ;;
   "shell dumpsys input_method"*)
@@ -116,6 +122,7 @@ run_case "a refused app install stops the lane" nonzero FAKE_INSTALL_FAIL=app
 run_case "a refused test apk install stops the lane" nonzero FAKE_INSTALL_FAIL=test
 run_case "a failed test run stops the lane" nonzero FAKE_TEST_FAIL=1
 run_case "a missing still stops the lane" nonzero FAKE_NO_STILL=1
+run_case "a still whose pull failed stops the lane even though it is not empty" nonzero FAKE_STILL_PULL_FAIL=1
 run_case "a missing recording stops the lane" nonzero FAKE_NO_RECORDING=1
 run_case "a passing pass with no retry count stops the lane" nonzero FAKE_NO_RETRIES=1
 
