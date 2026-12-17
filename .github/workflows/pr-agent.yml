@@ -129,7 +129,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CONFIG.MODEL: "groq/openai/gpt-oss-120b"
-          CONFIG.FALLBACK_MODELS: "[]"
+          # A fallback chain inside Groq's free plan, because one model's bucket is not enough for a
+          # large diff. Each Groq model carries its own limit (gpt-oss-120b, gpt-oss-20b and
+          # qwen3.8-27b are each 8,000 tokens a minute and 100 requests a day on the free plan), so a
+          # 429 on one moves to the next instead of ending the review. The ids are the ones Groq's own
+          # models page lists, and a wrong id fails at review time rather than here, which is why they
+          # are checked against that page rather than written from memory.
+          CONFIG.FALLBACK_MODELS: '["groq/openai/gpt-oss-20b", "groq/qwen/qwen3.8-27b"]'
+          # The default is 4 retries on the same model before a fallback is tried, which spends a
+          # rate-limited bucket on repeats. One retry, then the next model.
+          CONFIG.NUM_RETRIES: "1"
           CONFIG.ENABLE_AUTO_APPROVAL: "false"
           CONFIG.CUSTOM_MODEL_MAX_TOKENS: "131072"
           # 7,500 rather than 5,000: the 5,000 ceiling is what made a review of this repository's

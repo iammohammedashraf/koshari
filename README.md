@@ -246,7 +246,11 @@ approving review when it finds nothing. A failed run is recorded on the pull req
 did not complete, never as a merge block. Its token reads contents and writes pull-request comments
 only; it cannot push, merge or approve. It runs on `openai/gpt-oss-120b` through the Groq free plan on
 a dedicated `GROQ_API_KEY` secret, so it costs nothing, and the repository's existing `GEMINI_API_KEY`
-is untouched. It triggers on pull request opened, reopened and ready-for-review, and on a `/review`
+is untouched. Behind that model it carries a fallback chain, `openai/gpt-oss-20b` then
+`qwen/qwen3.8-27b`, because each Groq model has its own free-plan bucket (8,000 tokens a minute and
+100 requests a day each), so a request one model refuses is tried on the next rather than ending the
+review; `num_retries` is 1, so a rate-limited bucket is not spent on repeats before the fallback is
+tried. It triggers on pull request opened, reopened and ready-for-review, and on a `/review`
 comment once this workflow is on the default branch, because GitHub starts an `issue_comment` workflow
 from the default branch and from nowhere else. Its role, scope and exclusions are in
 `docs/governance/pr-agent-review-partner.md`, recorded as D-093.
