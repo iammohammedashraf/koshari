@@ -147,6 +147,25 @@ class MotionLaneTest {
     private fun imeBottomPx(): Int =
         rule.activity.window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
 
+    /**
+     * Where the keyboard's top edge sits, measured in the compose root's own coordinates.
+     *
+     * The IME inset is a window measurement and the node's bounds are root measurements, and the two
+     * origins differ by wherever the content view sits inside the decor view (a status bar's height on
+     * a device that fits system windows). Measuring that difference is what lets the assertion drop
+     * the 100px of slack it used to carry.
+     */
+    private fun keyboardTopInRoot(): Int {
+        val decor = rule.activity.window.decorView
+        val content = rule.activity.findViewById<android.view.View>(android.R.id.content)
+        val decorAt = IntArray(2)
+        val contentAt = IntArray(2)
+        decor.getLocationOnScreen(decorAt)
+        content.getLocationOnScreen(contentAt)
+        val rootOffset = contentAt[1] - decorAt[1]
+        return decor.height - imeBottomPx() - rootOffset
+    }
+
     private fun dismissKeyboard() {
         val imm = rule.activity.getSystemService(InputMethodManager::class.java)
         rule.activity.runOnUiThread {
@@ -272,10 +291,13 @@ class MotionLaneTest {
         // The keyboard must not sit on the form's own Add button: that is what imePadding is for, and
         // at 360dp x 780dp there is little room to hide it.
         val addButton = rule.onNodeWithText(text(R.string.account_add)).fetchSemanticsNode()
-        val windowHeight = rule.activity.window.decorView.height
-        // A status bar's worth of tolerance, because the compose root and the window need not share an
-        // origin. The failure this catches is the keyboard covering the button by a few hundred px.
-        val keyboardTop = windowHeight - imeBottomPx() + 100
+        // The keyboard's top edge, in the same coordinates as the node's bounds, with no tolerance.
+        // The old check added 100px to that edge, so a button under the keyboard by up to a hundred
+        // pixels passed: the tolerance was there for the difference between the compose root's origin
+        // and the window's, and it swallowed the overlap this assertion exists to catch (issue 120,
+        // item 43). The offset is measured instead of guessed: the compose root's position inside the
+        // decor view, taken from the two views themselves.
+        val keyboardTop = keyboardTopInRoot()
         assertTrue(
             "the Add button (bottom ${addButton.boundsInRoot.bottom}px) must sit above the keyboard " +
                 "(top ${keyboardTop}px) with the IME visible",
