@@ -24,8 +24,11 @@ while the rest of the phone is in English.
 ## Principles
 
 - **Local only.** The manifest declares no `INTERNET` permission, and `ci/manifest-check.sh` fails the
-  build if that permission or cloud auto-backup ever appears. There is no telemetry and no crash
-  reporting service.
+  build if that permission or cloud auto-backup ever appears. `ci/apk-manifest-check.sh` then reads
+  the built APK: `allowBackup` must be false, and `android:dataExtractionRules` must be declared and
+  point at packaged rules that exclude every storage domain from both cloud backup and device
+  transfer, so the Android 12+ path is checked and not only the older switch. There is no telemetry
+  and no crash reporting service.
 - **Money is never floating point.** Amounts are integer minor units with an explicit currency. A
   `Double` in a money path is a bug.
 - **The ledger balances.** Entries post balanced legs. Posted entries are not mutated; corrections are
