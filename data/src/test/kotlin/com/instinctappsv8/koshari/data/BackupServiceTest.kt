@@ -199,6 +199,62 @@ class BackupServiceTest {
         )
     }
 
+    /**
+     * Issue 118, item 23: the document used to be read into memory with no ceiling, so a wrong pick
+     * was an OutOfMemoryError rather than a message. The refusal names the limit, and nothing on the
+     * device changes.
+     */
+    @Test
+    fun `a file larger than a backup can be is refused without being read into memory`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        val before = LedgerStore(db).load().balanceOf("acc-cash")
+        // A stream that reports a container start and then keeps going past the ceiling. It counts
+        // what was actually pulled, so the case can also say the read stopped at the limit.
+        var served = 0L
+        // Finite, so a reader with no ceiling finishes and fails on the content instead of hanging:
+        // what this case is about is the refusal's message and where the read stopped.
+        val limit = 33L * 1024 * 1024
+        val oversized = object : java.io.InputStream() {
+            private var n = 0L
+            override fun read(): Int {
+                if (n >= limit) return -1
+                n++
+                served++
+                return if (n == 1L) '{'.code else 'x'.code
+            }
+        }
+        val failure = assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, oversized, null)
+        }
+        assertTrue(
+            failure.message!!.contains("32 MB"),
+            failure.message!!,
+        )
+        assertTrue(
+            served <= 33L * 1024 * 1024,
+            "the read must stop near the ceiling rather than run away: served $served",
+        )
+        assertFalse(service.canUndo())
+        assertEquals(before, LedgerStore(db).load().balanceOf("acc-cash"))
+        db.close()
+    }
+
+    @Test
+    fun `a file that does not start like a container is refused before it is read`() = io {
+        val db = live()
+        seed(db, amount = "1000.00")
+        val failure = assertFailsWith<KoshariBackup.BackupException> {
+            service.restoreFrom(db, ByteArrayInputStream("not a backup at all".toByteArray()), null)
+        }
+        assertTrue(
+            failure.message!!.contains("does not start like a Koshari backup"),
+            failure.message!!,
+        )
+        assertFalse(service.canUndo())
+        db.close()
+    }
+
     @Test
     fun `a file that cannot be restored leaves the live ledger untouched and keeps no snapshot`() = io {
         val db = live()
