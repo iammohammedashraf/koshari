@@ -179,7 +179,19 @@ object AddAccountFlow {
             if (canonical == null) {
                 AddAccountOutcome.Refused(AddAccountError.REFUSED)
             } else {
-                create(OpeningCategory(canonical.id, null))
+                // The retry is a write of its own, and it can be refused for its own reasons: the
+                // store raises IllegalArgumentException for an argument it will not take, and the
+                // race this catch exists for can repeat. Raised inside this catch, either of them
+                // escaped the caller's handler entirely and reached the screen's coroutine with
+                // nothing to catch it, so they are refusals here like any other write that did not
+                // happen (issue 121, item 33).
+                try {
+                    create(OpeningCategory(canonical.id, null))
+                } catch (e: IllegalArgumentException) {
+                    AddAccountOutcome.Refused(AddAccountError.REFUSED)
+                } catch (e: SQLiteConstraintException) {
+                    AddAccountOutcome.Refused(AddAccountError.REFUSED)
+                }
             }
         } catch (e: DraftAlreadySavedException) {
             AddAccountOutcome.Refused(AddAccountError.ALREADY_SAVED)
