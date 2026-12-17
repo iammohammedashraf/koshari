@@ -205,7 +205,12 @@ fun InsightsScreen(
                 Totals(y.spending, y.income)
                 YearStats(y, arabicDigits)
                 if (y.isEmpty) {
-                    Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(
+                            if (y.hasAnyRecords) R.string.insights_empty else R.string.insights_empty_no_ledger,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 } else {
                     // The pie's sectors come from the same tree the cards draw: a container is one
                     // sector of its whole subtree, not a sector of its own postings beside its
@@ -274,7 +279,12 @@ fun InsightsScreen(
             if (current != null) {
                 Totals(current.spending, current.income)
                 if (current.isEmpty) {
-                    Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(
+                            if (current.hasAnyRecords) R.string.insights_empty else R.string.insights_empty_no_ledger,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 } else {
                     Pie(current.slices)
                     Text(stringResource(R.string.insights_by_category), style = MaterialTheme.typography.titleMedium)

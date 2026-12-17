@@ -131,6 +131,7 @@
     <string name="insights_spending">Spending</string>
     <string name="insights_income">Income</string>
     <string name="insights_empty">Nothing recorded in this month.</string>
+    <string name="insights_empty_no_ledger">No records yet. Add your first entry.</string>
     <string name="insights_failed">That period could not be read. Nothing was changed.</string>
     <string name="insights_by_category">By category</string>
     <string name="insights_trend">Last six months</string>

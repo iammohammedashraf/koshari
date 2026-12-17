@@ -131,6 +131,7 @@
     <string name="insights_spending">المصروفات</string>
     <string name="insights_income">الدخل</string>
     <string name="insights_empty">لا يوجد شيء مسجّل في هذا الشهر.</string>
+    <string name="insights_empty_no_ledger">لا توجد سجلات بعد. أضف أول سجل.</string>
     <string name="insights_failed">تعذّرت قراءة هذه الفترة. لم يتغيّر شيء.</string>
     <string name="insights_by_category">حسب التصنيف</string>
     <string name="insights_trend">آخر ستة أشهر</string>
