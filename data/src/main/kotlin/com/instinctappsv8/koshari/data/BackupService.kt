@@ -778,69 +778,69 @@ class BackupService(private val context: Context) {
                         // take the branch that opens a live file still missing the transactions
                         // its log held.
                         false -> when (existsOrNull(tempFile)) {
-                        true -> {
-                            // The rename never ran, so the ledger the app had is the one to keep. A
-                            // missing kept copy here means an earlier run of this recovery already
-                            // put it back, and an unknown answer is not a missing copy: the kept
-                            // file can hold the only copy of postings the live log held.
-                            when (existsOrNull(previousFile)) {
-                                true -> {
-                                    // The ledger goes back only if it can be opened: putting an
-                                    // unreadable file in the live path loses the one that is there.
-                                    if (!isUsableLedger(previousFile)) {
-                                        throw KoshariBackup.BackupException(
-                                            "the ledger the restore replaced cannot be opened, so nothing was changed",
-                                        )
-                                    }
-                                    removeLiveSideFiles()
-                                    replace(previousFile, dbFile)
-                                }
-                                false -> Unit
-                                null -> throw KoshariBackup.BackupException(
-                                    "whether the ledger the restore replaced is still there could not be determined, so nothing was changed",
-                                )
-                            }
-                            requireLiveLedger()
-                            // The rename has to be on the device before the record goes, or a power
-                            // loss can keep the clear and lose the rename it described.
-                            syncDirectory(dbFile.parentFile)
-                            deleteDatabaseFiles(tempFile)
-                            journal.clear()
-                            noteTransition()
-                        }
-
-                        false -> when (existsOrNull(previousFile)) {
                             true -> {
-                                // The rename ran: the restored ledger is live and the kept copy
-                                // awaits a decision, which is exactly a completed restore.
+                                // The rename never ran, so the ledger the app had is the one to keep. A
+                                // missing kept copy here means an earlier run of this recovery already
+                                // put it back, and an unknown answer is not a missing copy: the kept
+                                // file can hold the only copy of postings the live log held.
+                                when (existsOrNull(previousFile)) {
+                                    true -> {
+                                        // The ledger goes back only if it can be opened: putting an
+                                        // unreadable file in the live path loses the one that is there.
+                                        if (!isUsableLedger(previousFile)) {
+                                            throw KoshariBackup.BackupException(
+                                                "the ledger the restore replaced cannot be opened, so nothing was changed",
+                                            )
+                                        }
+                                        removeLiveSideFiles()
+                                        replace(previousFile, dbFile)
+                                    }
+                                    false -> Unit
+                                    null -> throw KoshariBackup.BackupException(
+                                        "whether the ledger the restore replaced is still there could not be determined, so nothing was changed",
+                                    )
+                                }
                                 requireLiveLedger()
-                                // The rename lives in the database directory: it has to be on the
-                                // device before the record says REPLACED, or a power loss can keep
-                                // the record and revert the rename it describes.
-                                syncDirectory(dbFile.parentFile)
-                                journal.write(RestorePhase.REPLACED)
-                                noteTransition()
-                            }
-
-                            false -> {
-                                // The rename ran and the kept copy is gone: this is a rollback that
-                                // finished and stopped before its record was cleared, not a decision
-                                // to offer. A completed restore always has a kept copy.
-                                requireLiveLedger()
+                                // The rename has to be on the device before the record goes, or a power
+                                // loss can keep the clear and lose the rename it described.
                                 syncDirectory(dbFile.parentFile)
                                 deleteDatabaseFiles(tempFile)
                                 journal.clear()
                                 noteTransition()
                             }
 
-                            null -> throw KoshariBackup.BackupException(
-                                "whether the ledger the restore replaced is still there could not be determined, so nothing was changed",
-                            )
-                        }
+                            false -> when (existsOrNull(previousFile)) {
+                                true -> {
+                                    // The rename ran: the restored ledger is live and the kept copy
+                                    // awaits a decision, which is exactly a completed restore.
+                                    requireLiveLedger()
+                                    // The rename lives in the database directory: it has to be on the
+                                    // device before the record says REPLACED, or a power loss can keep
+                                    // the record and revert the rename it describes.
+                                    syncDirectory(dbFile.parentFile)
+                                    journal.write(RestorePhase.REPLACED)
+                                    noteTransition()
+                                }
 
-                        null -> throw KoshariBackup.BackupException(
-                            "whether the ledger was replaced could not be determined, so nothing was changed",
-                        )
+                                false -> {
+                                    // The rename ran and the kept copy is gone: this is a rollback that
+                                    // finished and stopped before its record was cleared, not a decision
+                                    // to offer. A completed restore always has a kept copy.
+                                    requireLiveLedger()
+                                    syncDirectory(dbFile.parentFile)
+                                    deleteDatabaseFiles(tempFile)
+                                    journal.clear()
+                                    noteTransition()
+                                }
+
+                                null -> throw KoshariBackup.BackupException(
+                                    "whether the ledger the restore replaced is still there could not be determined, so nothing was changed",
+                                )
+                            }
+
+                            null -> throw KoshariBackup.BackupException(
+                                "whether the ledger was replaced could not be determined, so nothing was changed",
+                            )
                         }
                     }
                 }
