@@ -72,11 +72,23 @@ if ! git cat-file -e "origin/$base:ci/verdict-gate-guard.sh" 2>/dev/null; then
   exit 0
 fi
 
+# The comparison starts at the merge base, not at the base branch's tip. A branch cut before
+# an unrelated change to one of these files differs from the tip without touching anything in
+# the gate, and comparing the two endpoints failed that pull request for a change it does not
+# contain: pull request #382, branched before #381 landed, failed here with an unchanged diff.
+# A pull request that does touch a protected file still differs from its own merge base, so
+# nothing is lost by starting there.
+#
 # A failed comparison is not "unchanged". This line used to end in `|| true`, which
 # turned a git diff failure into empty output and reported the gate definition unchanged:
-# the exact fail-open this guard exists to prevent, in the guard itself.
-if ! changed=$(git diff --name-only "origin/$base" "$head" -- "${files[@]}"); then
-  echo "FAIL: git diff against origin/$base failed, so the gate's own definition could not be compared with the base. Treating an unreadable comparison as 'unchanged' is the fail-open this guard exists to prevent."
+# the exact fail-open this guard exists to prevent, in the guard itself. A merge base that
+# cannot be found is the same fail-open one step earlier, so it fails too.
+if ! merge_base=$(git merge-base "origin/$base" "$head" 2>/dev/null) || [ -z "$merge_base" ]; then
+  echo "FAIL: the merge base of origin/$base and $head could not be found, so the gate's own definition could not be compared. Treating an unreadable comparison as 'unchanged' is the fail-open this guard exists to prevent."
+  exit 1
+fi
+if ! changed=$(git diff --name-only "$merge_base" "$head" -- "${files[@]}"); then
+  echo "FAIL: git diff from the merge base to $head failed, so the gate's own definition could not be compared with the base. Treating an unreadable comparison as 'unchanged' is the fail-open this guard exists to prevent."
   exit 1
 fi
 if [ -z "$changed" ]; then
