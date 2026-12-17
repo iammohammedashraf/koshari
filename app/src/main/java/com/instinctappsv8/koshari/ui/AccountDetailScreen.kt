@@ -118,6 +118,11 @@ fun AccountDetailScreen(
     // Which account and refresh key the linked records in hand belong to, so the read is repeated
     // only when it can have changed.
     var linkedSnapshotKey by remember { mutableStateOf<String?>(null) }
+    // The repository the linked records in hand were read from. Issue 197: a restore replaces the
+    // active store under a screen that is still open, and the account id and refresh key do not
+    // change, so without this the old ledger's debts stayed on screen while the history above them
+    // was read from the new one.
+    var linkedRepo by remember { mutableStateOf<LedgerRepository?>(null) }
     // The account and refresh key the page on screen belongs to. A key that differs from this one
     // has nothing on screen yet, so the page cannot keep drawing the previous key's rows.
     var publishedKey by remember { mutableStateOf<String?>(null) }
@@ -163,9 +168,12 @@ fun AccountDetailScreen(
     // running: that is the state issue 217 failed in. The linked read is only repeated when the
     // account or the refresh key changes, so a keystroke narrows the snapshot without reading
     // again.
-    LaunchedEffect(accountId, choice, filter, query, refreshKey, trashVersion) {
+    // The repository is a key: a restore swaps it while the account stays selected, and a page that
+    // kept reading the old one would show the previous ledger's records under the new ledger's
+    // history. Its identity, not its contents, is what the reads are keyed on.
+    LaunchedEffect(accountId, choice, filter, query, refreshKey, trashVersion, repo) {
         val snapshotKey = accountId + "#" + refreshKey
-        val newKey = publishedKey != snapshotKey
+        val newKey = publishedKey != snapshotKey || linkedRepo !== repo
         if (newKey) {
             // Nothing on screen may claim to be the key that is being read. A previous account's
             // rows under this account's name is the worst thing this page can say, so the page
@@ -177,8 +185,9 @@ fun AccountDetailScreen(
             linked = emptyList()
             linkedFailed = false
             linkedSnapshotKey = null
+            linkedRepo = null
         }
-        val rereadLinked = linkedSnapshotKey != snapshotKey
+        val rereadLinked = linkedSnapshotKey != snapshotKey || linkedRepo !== repo
         val read = withContext(Dispatchers.IO) {
             runCatching {
                 // D-078: available credit is read as of today from the events that are effective by
@@ -209,6 +218,7 @@ fun AccountDetailScreen(
                     linkedFailed = items.isFailure
                     linked = items.getOrDefault(emptyList())
                     linkedSnapshotKey = snapshotKey
+                    linkedRepo = repo
                 }
                 publishedKey = snapshotKey
             } else {
