@@ -58,6 +58,9 @@ class BackupService(private val context: Context) {
         private const val PROBE_SCRATCH_PREFIX = "restore-check-"
         private const val TEMP_DB = "restore-temp.db"
         private const val JOURNAL_FILE = "restore-journal"
+        /** The ceiling a file may reach and still be read as a backup: see [readBackupText]. */
+        internal const val MAX_BACKUP_BYTES = 32L * 1024 * 1024
+        internal const val MAX_BACKUP_MB = 32
 
         /**
          * The fingerprint of the kept ledger that passed the undo's own checks.
@@ -347,7 +350,7 @@ class BackupService(private val context: Context) {
                     "an earlier restore has not finished; it is finished or undone before anything else is replaced",
                 )
             }
-            val text = String(input.readBytes(), Charsets.UTF_8)
+            val text = readBackupText(input)
 
             // 1. Validate into the staging database. Nothing live has been touched yet, so every
             //    rejection below this point still leaves the app on the ledger it had.
@@ -988,6 +991,46 @@ class BackupService(private val context: Context) {
      * check is the database's own: a file that does not carry it is not a ledger, and SQLite would
      * not read it as one either.
      */
+    /**
+     * The document, read with a ceiling and with its first byte checked.
+     *
+     * A backup of this app is one JSON container of a household's ledger, so it is small. Reading
+     * whatever the picker returned straight into memory has no ceiling at all: a wrong pick (a video,
+     * a disk image) is then an `OutOfMemoryError` rather than a message, and the caller of a restore
+     * is the screen's coroutine, where that is a crash the user cannot read. The first byte is checked
+     * too, so a file that is plainly not a container is refused before the rest of it is read
+     * (issue 118, item 23).
+     *
+     * The limit is stated in the refusal, because a limit a person can hit has to say what it is.
+     */
+    private fun readBackupText(input: InputStream): String {
+        val buffer = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(64 * 1024)
+        var total = 0L
+        var checked = false
+        while (true) {
+            val read = input.read(chunk)
+            if (read < 0) break
+            if (!checked) {
+                val first = (0 until read).firstOrNull { !chunk[it].toInt().toChar().isWhitespace() }
+                if (first != null && chunk[first] != '{'.code.toByte()) {
+                    throw KoshariBackup.BackupException(
+                        "this file does not start like a Koshari backup, so it was not read",
+                    )
+                }
+                if (first != null) checked = true
+            }
+            total += read
+            if (total > MAX_BACKUP_BYTES) {
+                throw KoshariBackup.BackupException(
+                    "this file is larger than a Koshari backup can be ($MAX_BACKUP_MB MB), so it was not read",
+                )
+            }
+            buffer.write(chunk, 0, read)
+        }
+        return String(buffer.toByteArray(), Charsets.UTF_8)
+    }
+
     private fun isUsableLedger(file: File): Boolean {
         if (!file.isFile || file.length() < 100L) return false
         val header = ByteArray(SQLITE_HEADER.size)
