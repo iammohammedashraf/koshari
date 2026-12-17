@@ -140,12 +140,33 @@ class Slice1ScreensScreenshotTest {
     @Config(qualifiers = "ar-rEG")
     fun edit_account_arabic() = editAccount("slice1-edit-account-ar")
 
+
+    /**
+     * The Arabic-Indic form of a label, written here rather than taken from the screen's own
+     * converter (issue 221): an expectation built with the function under test moves with it, so a
+     * regression in digit conversion would leave both sides changed and the test green.
+     */
+    private fun arabicIndicIndependently(label: String): String =
+        label.map { c -> if (c in '0'..'9') ('\u0660' + (c - '0')) else c }.joinToString("")
+
+    /** The label the form should show, built without the screen's own formatter chain. */
+    private fun expectedArabicDate(date: java.time.LocalDate): String {
+        val base = date.format(
+            java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+                .withLocale(java.util.Locale("ar")),
+        )
+        val expected = arabicIndicIndependently(base)
+        assertTrue("the expectation itself must carry Arabic-Indic digits: $expected", expected.any { it in '\u0660'..'\u0669' })
+        assertTrue("the expectation itself must carry no Western digits: $expected", expected.none { it in '0'..'9' })
+        return expected
+    }
+
     @Test
     @Config(qualifiers = "ar-rEG")
     fun the_arabic_date_is_localised_and_uses_arabic_indic_digits() {
         val (repo, _) = seeded()
         show({ TransferScreen(repo = repo, onSaved = {}, onCancel = {}) }, "CIB")
-        val expected = EntryFlow.dateLabel(localDate(Instant.now()), Locale("ar"), arabicDigits = true)
+        val expected = expectedArabicDate(localDate(Instant.now()))
         assertTrue(
             "the transfer form does not show the Arabic date $expected",
             rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty(),
@@ -163,7 +184,7 @@ class Slice1ScreensScreenshotTest {
     fun the_arabic_reconcile_date_is_localised_too() {
         val (repo, _) = seeded()
         show({ ReconcileScreen(repo = repo, onSaved = {}, onCancel = {}) }, "CIB")
-        val expected = EntryFlow.dateLabel(localDate(Instant.now()), Locale("ar"), arabicDigits = true)
+        val expected = expectedArabicDate(localDate(Instant.now()))
         assertTrue(
             "the reconcile form does not show the Arabic date $expected",
             rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty(),

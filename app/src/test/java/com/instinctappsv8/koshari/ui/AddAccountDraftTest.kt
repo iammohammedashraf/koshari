@@ -77,8 +77,20 @@ class AddAccountDraftTest {
         val repo = seeded()
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val tester = StateRestorationTester(rule)
+        // The second submission's completion is what the check keys on, not a sleep (issue 221): a
+        // duplicate write slower than a fixed window would otherwise land after the assertions ran.
+        val created = java.util.concurrent.atomic.AtomicInteger(0)
         tester.setContent {
-            MaterialTheme { Surface { AddAccountScreen(repo = repo, today = LocalDate.of(2027, 1, 1), onCreated = {}, onCancel = {}) } }
+            MaterialTheme {
+                Surface {
+                    AddAccountScreen(
+                        repo = repo,
+                        today = LocalDate.of(2027, 1, 1),
+                        onCreated = { created.incrementAndGet() },
+                        onCancel = {},
+                    )
+                }
+            }
         }
         rule.waitForIdle()
         // A card, so all six saved fields exist: name, opening balance, limit, statement day, due day
@@ -226,14 +238,6 @@ class AddAccountDraftTest {
         rule.waitUntil(UI_WAIT_MILLIS) { repo.load().accounts.values.any { it.name == "Visa" } }
     }
 
-    /** Gives a write that should not happen as long to appear as the one that should. */
-    private fun settle() {
-        val until = System.currentTimeMillis() + 1_500
-        while (System.currentTimeMillis() < until) {
-            rule.waitForIdle()
-            Thread.sleep(20)
-        }
-    }
 
     /**
      * The other half of the finding: the submission's id has to survive recreation, not only the
@@ -246,8 +250,20 @@ class AddAccountDraftTest {
         val repo = seeded()
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val tester = StateRestorationTester(rule)
+        // The second submission's completion is what the check keys on, not a sleep (issue 221): a
+        // duplicate write slower than a fixed window would otherwise land after the assertions ran.
+        val created = java.util.concurrent.atomic.AtomicInteger(0)
         tester.setContent {
-            MaterialTheme { Surface { AddAccountScreen(repo = repo, today = LocalDate.of(2027, 1, 1), onCreated = {}, onCancel = {}) } }
+            MaterialTheme {
+                Surface {
+                    AddAccountScreen(
+                        repo = repo,
+                        today = LocalDate.of(2027, 1, 1),
+                        onCreated = { created.incrementAndGet() },
+                        onCancel = {},
+                    )
+                }
+            }
         }
         rule.waitForIdle()
         val fields = rule.onAllNodes(hasSetTextAction())
@@ -262,9 +278,9 @@ class AddAccountDraftTest {
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
         rule.onNodeWithText(ctx.getString(R.string.account_add)).performClick()
-        // A second write is the thing under test, so there is nothing to wait for; the window is
-        // the one the first write needed, given to a duplicate that should not appear.
-        settle()
+        // Wait for the second submission to be answered rather than for a window to pass: the answer
+        // is the thing the ledger assertions follow, and a slow duplicate cannot outlive it.
+        rule.waitUntil(UI_WAIT_MILLIS) { created.get() >= 2 }
 
         val ledger = repo.load()
         assertEquals("a resubmitted draft wrote a second account", 1, ledger.accounts.values.count { it.name == "Visa" })
