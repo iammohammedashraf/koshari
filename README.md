@@ -237,8 +237,10 @@ scope line, and an ancestry that could not be read), the gate's scope handling a
 the scope cannot be read at all, the stale and conflict transitions, concurrent runs, the pagination limits, the API failure paths, the
 transport failures that used to escape (`IncompleteRead`, a socket timeout, a reset connection, a
 body cut short without an exception), and the transition from an existing CURRENT APPROVAL to
-UNVERIFIED in each of those cases. It also asserts the workflow's security boundary from the
-workflow file itself.
+UNVERIFIED in each of those cases. Its fault injection keys on the request method as well as the path
+and the page, so a fault that means "this read was cut short" cannot land on a write instead, which
+every response otherwise passes through (issue 120, item 20). It also asserts the workflow's security
+boundary from the workflow file itself.
 
 `.github/workflows/pr-agent.yml` runs the open-source PR-Agent as a second advisory reviewer, so
 review capacity no longer depends on one reviewer's hourly limit. It reads a pull request through the
