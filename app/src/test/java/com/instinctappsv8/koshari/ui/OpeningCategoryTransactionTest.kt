@@ -132,6 +132,42 @@ class OpeningCategoryTransactionTest {
         assertTrue(s.load().categories.isEmpty())
     }
 
+    /** A ledger whose first write is refused as a duplicate and whose retry is refused again. */
+    private class RefusedRetry(private val delegate: LedgerStore) : LedgerRepository by delegate {
+        var writes = 0
+
+        override fun saveAccountWithOpening(
+            account: Account,
+            openingEventId: String?,
+            ledger: Ledger,
+            fromSeqExclusive: Int,
+            newCategories: Collection<Category>,
+        ) {
+            writes++
+            if (writes == 1) throw android.database.sqlite.SQLiteConstraintException("duplicate row")
+            throw IllegalArgumentException("the retry was refused")
+        }
+    }
+
+    /**
+     * Issue 121, item 33: the retry that runs inside the duplicate-category catch is a write of its
+     * own. When it was refused, its exception was raised inside that catch and escaped the flow
+     * altogether, so the caller's coroutine had nothing to catch and the screen had no answer to
+     * show. It is a refusal like any other write that did not happen.
+     */
+    @Test
+    fun a_retry_refused_inside_the_duplicate_catch_is_a_refusal_not_an_escape() {
+        val s = store()
+        // A canonical opening-balance row has to exist, or the flow never reaches the retry.
+        submit(s, opening = "500.00")
+        val repo = RefusedRetry(s)
+        val outcome = submit(repo, name = "CIB", opening = "10.00")
+        assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
+        assertEquals(AddAccountError.REFUSED, (outcome as AddAccountOutcome.Refused).error)
+        assertEquals("the retry must have been attempted", 2, repo.writes)
+        assertTrue("no second account may be created", s.load().accounts.size == 1)
+    }
+
     /**
      * A ledger can already hold more than one opening-balance category (an older build, a restore
      * from a file). The flow then has to pick one deterministically and post against it, instead of
