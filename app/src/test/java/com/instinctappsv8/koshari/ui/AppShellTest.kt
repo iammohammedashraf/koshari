@@ -468,7 +468,11 @@ class AppShellTest {
         rule.waitForIdle()
 
         // The screen that was open is the screen on display, and the shell it was opened over is not.
-        rule.onNodeWithText(ctx.getString(R.string.trash_open)).assertExists()
+        // The marker is the Settings screen's own title. It is the same word as the shell's button
+        // that opens it, so the absence of the shell is asserted with it: together they separate
+        // Settings from both the shell and the Trash screen, whose title is also the word on the
+        // button that opens it.
+        rule.onNodeWithText(ctx.getString(R.string.settings_title)).assertExists()
         assertTrue(
             "the configuration change dropped the person back to the main tabs",
             rule.onAllNodesWithText(ctx.getString(R.string.nav_statements)).fetchSemanticsNodes().isEmpty(),

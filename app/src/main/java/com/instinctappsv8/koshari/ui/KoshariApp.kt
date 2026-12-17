@@ -126,7 +126,10 @@ fun KoshariApp(
         saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() }),
     ) { mutableStateListOf<String>() }
     fun open(route: String) {
-        routes.add(route)
+        // A route already on the stack is not pushed twice. The flags this replaces were idempotent,
+        // and two taps that land in one frame would otherwise leave an entry that a single close
+        // cannot remove, so the screen would stay open after Done.
+        if (route !in routes) routes.add(route)
     }
 
     fun close(route: String) {
