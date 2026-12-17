@@ -141,10 +141,14 @@ def main():
         title = (output.get("title") or "").strip()
         summary = [line.strip() for line in (output.get("summary") or "").splitlines() if line.strip()]
         # The title is often just the integration's name, and the refusal reason is in the summary.
-        # Prefer a title that says something, then the first summary line that is not the title.
-        reason = title if title and title.lower() not in ("coderabbit", "finished", "code rabbit") else ""
-        if not reason:
-            reason = next((line for line in summary if line != title), summary[0] if summary else "")
+        # The two can also disagree in a way that matters: a completed check titled "Review
+        # completed" whose summary says "Review rate limited" is a refusal, so neither the title
+        # nor the summary alone is the answer. Keep a title that says something and every summary
+        # line that is not that title, so the refusal survives the title.
+        generic = ("coderabbit", "finished", "code rabbit")
+        parts = [title] if title and title.lower() not in generic else []
+        parts.extend(line for line in summary if line != title)
+        reason = " / ".join(parts)
 
     result = {
         "pr": args.pr,
