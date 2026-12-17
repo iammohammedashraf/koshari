@@ -85,8 +85,12 @@ class Fake:
         self.posts = 0
         self.patches = 0
         self.deletes = 0
-        self.truncate_once = set()     # ("comments", page) -> truncated on the next request only
-        self.truncate_always = set()   # ("comments", page) -> truncated on every request
+        # ("GET", "comments", page) -> cut short, on the next request only or on every one. The
+        # method is part of the key: every response the fake sends passes through the truncation,
+        # writes included, so a fault that means "the read was cut short" must not be able to land
+        # on a write just because the write answered first (issue 120, item 20).
+        self.truncate_once = set()
+        self.truncate_always = set()
         self.compare = {}              # base sha -> a canned comparison response
         self.pull_reads = {}           # pull request number -> how many times it was read
         self.head_after_first = {}     # pull request number -> the head a later read shows
@@ -148,15 +152,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _truncated(self):
         f = self.fake
-        key = "comments" if "/comments" in self.path else "pulls"
+        family = "comments" if "/comments" in self.path else "pulls"
         page = 1
         m = re.search(r"[?&]page=(\d+)", self.path)
         if m:
             page = int(m.group(1))
-        if (key, page) in f.truncate_always:
+        key = (self.command, family, page)
+        if key in f.truncate_always:
             return True
-        if (key, page) in f.truncate_once:
-            f.truncate_once.discard((key, page))
+        if key in f.truncate_once:
+            f.truncate_once.discard(key)
             return True
         return False
 
@@ -729,7 +734,7 @@ def failclosed_tests():
         body = fake.sticky()[0]["body"] if fake.sticky() else ""
         check("fail-closed: starts from CURRENT APPROVAL", "CURRENT APPROVAL" in body, body[:120])
 
-        fake.truncate_once = {("comments", 1)}
+        fake.truncate_once = {("GET", "comments", 1)}
         proc, out = run(url, "pull_request_target", pr_target_event(31))
         body = fake.sticky()[0]["body"] if fake.sticky() else ""
         check("fail-closed: a truncated read exits 0", proc.returncode == 0, proc.stderr[-300:])
@@ -770,7 +775,7 @@ def failclosed_tests():
         run(url, "pull_request_target", pr_target_event(33))
         for i in range(250):
             fake.add_comment("filler %d" % i, author="coderabbitai[bot]")
-        fake.truncate_always = {("comments", 3)}
+        fake.truncate_always = {("GET", "comments", 3)}
         proc, out = run(url, "pull_request_target", pr_target_event(33))
         body = fake.sticky()[0]["body"] if fake.sticky() else ""
         check("partial read: exits 0", proc.returncode == 0, proc.stderr[-300:])
@@ -787,7 +792,7 @@ def failclosed_tests():
     srv, url = start_fake(fake)
     try:
         run(url, "pull_request_target", pr_target_event(34))
-        fake.truncate_always = {("comments", 1)}
+        fake.truncate_always = {("GET", "comments", 1)}
         proc, out = run(url, "pull_request_target", pr_target_event(34))
         bodies = [c["body"] for c in fake.sticky()]
         check("no read at all: exits 0", proc.returncode == 0, proc.stderr[-300:])
@@ -795,6 +800,25 @@ def failclosed_tests():
               "%d stickies" % len(bodies))
         check("no read at all: the new comment says the earlier one is no longer asserted",
               any("no longer" in b and "asserted" in b for b in bodies))
+    finally:
+        srv.shutdown()
+
+    # A truncation set on the write reaches the write and nothing else (issue 120, item 20). The
+    # same fault keyed on the read would cut the first read short instead, so a case that means
+    # "the reply to the write was lost" is only saying that if the method is part of the key.
+    fake = Fake()
+    fake.add_pr(37, HEAD)
+    fake.add_comment(verdict())
+    srv, url = start_fake(fake)
+    try:
+        fake.truncate_once = {("POST", "comments", 1)}
+        proc, out = run(url, "pull_request_target", pr_target_event(37))
+        stickies = fake.sticky()
+        check("fault key: a truncation on the write is not consumed by a read",
+              proc.returncode == 0 and "already carries" in out, out[:300])
+        check("fault key: the write still landed exactly once",
+              len(stickies) == 1 and "CURRENT APPROVAL" in stickies[0]["body"],
+              "%d stickies" % len(stickies))
     finally:
         srv.shutdown()
 
