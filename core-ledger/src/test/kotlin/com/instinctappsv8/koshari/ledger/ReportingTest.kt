@@ -163,4 +163,14 @@ class ReportingTest {
         assertFailsWith<IllegalArgumentException> { l.monthlyTrend(YearMonth.of(2000, 1), YearMonth.of(2026, 12)) }
         assertEquals(1, l.monthlyTrend(YearMonth.of(2026, 10), YearMonth.of(2026, 10)).size)
     }
+
+    @Test fun `a span too long for an Int is refused by the cap instead of wrapping under it`() {
+        val l = ledger()
+        // About twelve billion months. Counted in an Int before the cap, this wraps to a negative
+        // number that satisfies the cap and builds a trend the cap exists to refuse (issue 119,
+        // item 30). Counted as a Long, the cap refuses it like any other over-long range.
+        assertFailsWith<IllegalArgumentException> {
+            l.monthlyTrend(YearMonth.of(1, 1), YearMonth.of(999_999_999, 12))
+        }
+    }
 }
