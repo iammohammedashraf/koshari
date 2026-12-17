@@ -381,6 +381,17 @@ class BackupServiceTest {
         }
         service.swapFault = null
 
+        // The two preconditions the claim depends on, asserted rather than assumed: the copy is
+        // there, and no record of a replacement exists yet. Without them the case would pass if the
+        // copy were skipped, or if REPLACING were recorded before it (canUndo refuses that phase
+        // too), and it would be asserting a nearby property rather than the ordering it names.
+        val kept = java.io.File(ctx.getDatabasePath("koshari.db").parentFile, "restore-previous.db")
+        assertTrue(kept.exists(), "the kept copy must exist at this step")
+        val journal = java.io.File(ctx.filesDir, "restore-journal")
+        assertTrue(
+            !journal.exists() || journal.readText().isBlank(),
+            "no record of a replacement may exist before the copy is complete",
+        )
         assertFalse(service.canUndo(), "a kept copy with no record of a replacement is not a decision")
         service.recoverInterruptedRestore()
         assertFalse(service.canUndo(), "recovery must not turn the copy into a decision")
