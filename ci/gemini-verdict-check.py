@@ -21,6 +21,10 @@ Security boundary, held by the workflow and by this script:
     end of the history reports UNVERIFIED and overwrites the status comment this
     workflow already has, so an earlier approval is never left standing as if it
     still applied. Nothing here reports a verdict it did not read.
+  * A write can land and still come back as a failure: the request reaches GitHub, the
+    comment is created or replaced, and the response is lost. The recovery path re-reads
+    the history before it decides what to report, so a status comment that was written is
+    not overwritten with UNVERIFIED from a snapshot taken before it (issue 120, item 19).
 
 What the verdict has to name, and what that is checked against
 
@@ -700,15 +704,21 @@ def write_summary(text):
 
 
 def locate_sticky(number, partial=None):
-    """The existing status comment, from what was already read when possible."""
-    if partial:
-        return pick_sticky(partial)
+    """The existing status comment: read live, or from what was already read.
+
+    A write can land and still come back as a failure: the request reached GitHub, the
+    comment was created or replaced, and the response was lost. The comments read before
+    that write do not contain it, so locating the status comment from them can miss the
+    comment the write created, or find one whose body the write has already replaced. The
+    live history is therefore read first, and the earlier read is only the fallback for
+    when the live read is the thing that fails.
+    """
     try:
-        sticky = pick_sticky(list_comments(number))
-        if sticky:
-            return sticky
+        return pick_sticky(list_comments(number))
     except ApiError:
         pass
+    if partial:
+        return pick_sticky(partial)
     try:
         first = api("GET", "/repos/%s/issues/%d/comments?per_page=%d&page=1"
                     % (REPO, number, PAGE_SIZE))
@@ -717,12 +727,20 @@ def locate_sticky(number, partial=None):
         return None
 
 
-def report_error(number, message, partial=None):
+def report_error(number, message, partial=None, intended=None):
+    """Leave the status comment saying UNVERIFIED, unless this run's write already landed.
+
+    ``intended`` is the body this run decided to write. When the status comment already
+    carries it, the write landed and only its response was lost, so overwriting it with
+    UNVERIFIED would be the drop this recovery path exists to avoid.
+    """
     body = ("%s\n### Gemini verdict check: UNVERIFIED\n\n%s\n\n"
             "No verdict was evaluated. Any verdict an earlier comment from this workflow shows\n"
             "is no longer asserted for the current head. This is an advisory comment and\n"
             "nothing is blocked.\n" % (STICKY_MARKER, message))
     sticky = locate_sticky(number, partial)
+    if sticky and intended is not None and (sticky.get("body") or "") == intended:
+        return "the status comment already carries the status this run decided"
     if sticky:
         try:
             api("PATCH", "/repos/%s/issues/comments/%s" % (REPO, sticky["id"]), {"body": body})
@@ -976,11 +994,13 @@ def recalculate(number):
             api("POST", "/repos/%s/issues/%d/comments" % (REPO, number), {"body": body})
             action = "created"
     except ApiError as e:
-        # The verdict was decided but could not be written. Report UNVERIFIED through
-        # the other route rather than leaving the previous verdict standing.
-        outcome = report_error(number, "the status comment could not be written (%s)." % e, comments)
-        write_summary("Gemini verdict check: %s for #%s, but the status comment could not be "
-                      "written (%s). %s Nothing is blocked.\n" % (status, number, e, outcome))
+        # The verdict was decided but its write came back as a failure. The write may still
+        # have landed, so the recovery re-reads the history and leaves a status comment that
+        # already carries this run's decision alone.
+        outcome = report_error(number, "the status comment could not be written (%s)." % e,
+                               comments, intended=body)
+        write_summary("Gemini verdict check: %s for #%s, but the status comment write failed "
+                      "(%s). %s Nothing is blocked.\n" % (status, number, e, outcome))
         return 0
 
     write_summary("Gemini verdict check: %s for #%s at head %s; status comment %s.\n"

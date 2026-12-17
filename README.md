@@ -201,9 +201,12 @@ It fails closed. A read that times out, is cut short, or stops at the 1,000-comm
 means the history cannot be established, and the check then publishes UNVERIFIED and overwrites the
 status comment it already has, so an earlier approval is never left standing as if it still applied
 to the current head. When the comments cannot be read at all it posts a fresh UNVERIFIED comment
-saying that any earlier one is no longer asserted. Only a failure to write the comment itself ends
-with the run summary carrying the failure and nothing on the pull request changed, because there is
-then nowhere left to say it. The authorised transcriber is also the repository owner and the pull
+saying that any earlier one is no longer asserted. A failed write is not a read failure: the write
+can land and still come back as a failure, so the recovery re-reads the history first and, when the
+status comment already carries the status this run decided, leaves it alone rather than writing
+UNVERIFIED over a current status from a snapshot taken before the write (issue 120, item 19). When
+the write did not land, the status comment is set to UNVERIFIED and the run summary carries the
+failure. The authorised transcriber is also the repository owner and the pull
 request author, so the allowlist establishes who may post a verdict, not that Gemini produced it.
 A verdict names more than the head. The fenced block carries `HEAD`, `BASE`, `MERGE-BASE` and
 `DIFF-SHA256`, and the checker recomputes the last three from the live base on every run: `BASE`
