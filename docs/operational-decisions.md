@@ -47,3 +47,12 @@ This file is append-only. It is deliberately separate from `decisions.md`, which
 - Related change: CodeRabbit's pending learnings were restated as two separate rules, one per file, and the earlier single-rule entry was disapproved. Both entries sit on the 30-day approval delay and nothing is active. Their stored wording was read back and checked against this ruling on 6 December 2026.
 - Not changed: no product scope, financial policy, architecture, security posture, repository visibility, licence or spending. No existing entry in this file was touched.
 - Related: O-003; O-005; O-004
+
+## O-007 - 2026-12-17 - O-006's ruling has no message id and no decisions.md entry, and this note says so
+
+- What this records: O-006 relays a ruling that this file is strictly append-only, given by the Director on 6 December 2026 and relayed by Mohamed. The entry names no numeric message id for that ruling, and `decisions.md` carries no entry recording it. The gap was raised as a CodeRabbit finding on pull request 105 and carried as item 63 of issue 122.
+- What was searched: the Owner's own messages of 5 to 7 December 2026 in the observation record, for anything about this file or its append-only rule, and `decisions.md` for an entry describing the ruling. Neither turned up. The citation could not be recovered from the record available to Instinct.
+- What stands: the ruling stands as relayed rather than as ruled in place. Nothing here withdraws it or narrows it: O-006's rule is the rule, and this entry applies it to O-006 itself, which is left exactly as written.
+- Why this is a note and not a `decisions.md` entry: an entry written on 17 December for a ruling given on 6 December would date the record to the wrong day and would put words into it that were not ruled in that form. The honest record is that the ruling is known through a relay whose citation is missing, which is what this entry says.
+- Not changed: no rule, no product scope, no financial policy, no architecture, no security posture, no repository setting, no licence and no spending. No existing entry in this file was edited.
+- Related: O-006
