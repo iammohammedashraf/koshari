@@ -360,6 +360,33 @@ class BackupServiceTest {
         assertEquals(egp("475.00"), balanceOfLive())
     }
 
+    /**
+     * Issue 118, item 22: a stop between keeping the copy and recording the replacement must not
+     * offer an undo. The record is written only after the copy is complete and synced, which is what
+     * keeps a partial copy out of `canUndo`: a file is not a decision, and the moment the copy is
+     * freshest is the moment to say so.
+     */
+    @Test
+    fun `a stop after the kept copy but before the record offers no undo`() = io {
+        val src = source()
+        seed(src, amount = "500.00")
+        val backup = backupOf(src)
+        src.close()
+
+        val db = live()
+        seed(db, amount = "1000.00")
+        service.swapFault = { step -> if (step == BackupService.STEP_AFTER_KEEP_COPY) throw SimulatedStop() }
+        assertFailsWith<SimulatedStop> {
+            service.restoreFrom(db, ByteArrayInputStream(backup), null)
+        }
+        service.swapFault = null
+
+        assertFalse(service.canUndo(), "a kept copy with no record of a replacement is not a decision")
+        service.recoverInterruptedRestore()
+        assertFalse(service.canUndo(), "recovery must not turn the copy into a decision")
+        assertEquals(egp("975.00"), balanceOfLive())
+    }
+
     @Test
     fun `a restore interrupted after the file was replaced is finished, and undo still reaches the old ledger`() = io {
         val src = source()
