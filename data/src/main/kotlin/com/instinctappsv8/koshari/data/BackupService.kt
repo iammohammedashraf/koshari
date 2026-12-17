@@ -58,6 +58,12 @@ class BackupService(private val context: Context) {
         private const val PROBE_SCRATCH_PREFIX = "restore-check-"
         private const val TEMP_DB = "restore-temp.db"
         private const val JOURNAL_FILE = "restore-journal"
+
+        /**
+         * The mark that says the swap was about to run, so a record that says `REPLACING` and no
+         * staged file is not read as a completed rename (issue 118, item 127).
+         */
+        private const val SWAP_MARK_FILE = "restore-swap-mark"
         /** The ceiling a file may reach and still be read as a backup: see [readBackupText]. */
         internal const val MAX_BACKUP_BYTES = 32L * 1024 * 1024
         internal const val MAX_BACKUP_MB = 32
@@ -190,6 +196,9 @@ class BackupService(private val context: Context) {
         journalSyncFault?.invoke()
     }
 
+    /** Written before the swap and cleared after it, so recovery can tell renamed from lost. */
+    private val swapMark = File(context.filesDir, SWAP_MARK_FILE)
+
     private val dbFile: File get() = context.getDatabasePath(DB_NAME)
     private val previousFile: File get() = context.getDatabasePath(PREVIOUS_DB)
     private val tempFile: File get() = context.getDatabasePath(TEMP_DB)
@@ -253,6 +262,35 @@ class BackupService(private val context: Context) {
         directorySyncFault?.invoke()
         journal.syncDirectory(dir)
     }
+
+    /**
+     * Says on the device that the swap is about to run, before anything moves.
+     *
+     * Without this mark, a record that says `REPLACING` and a staged file that is no longer there
+     * can only be read as a rename that completed. It is also the shape a failed swap leaves: the
+     * staged file removed, the rename refused, and the putback not completed, which leaves the
+     * original ledger live without the log it had when it was closed while the kept copy holds the
+     * postings. Recovery read that as a finished restore and wrote `REPLACED`, so keeping the
+     * restore deleted the only complete copy of those postings (issue 118, item 127).
+     *
+     * The mark is on the device before the swap starts, so a mark that is there when the next start
+     * runs means the swap was not confirmed finished, whatever the staged file says.
+     */
+    private fun markSwapStarted() {
+        swapMark.writeText("the swap was about to run\n", Charsets.UTF_8)
+        syncFile(swapMark)
+        syncDirectory(swapMark.parentFile)
+    }
+
+    /** Drops the mark: the swap is finished or was put back, and the record says which. */
+    private fun clearSwapMark() {
+        if (!swapMark.exists()) return
+        swapMark.delete()
+        syncDirectory(swapMark.parentFile)
+    }
+
+    /** Whether the swap was in flight when the process stopped, or null when that cannot be told. */
+    private fun swapMarkStands(): Boolean? = existsOrNull(swapMark)
 
     /**
      * Writes a backup of [db] to [uri].
@@ -402,12 +440,25 @@ class BackupService(private val context: Context) {
             // 3. Record the transition, then swap. A process that dies from here on is finished or
             //    undone by recoverInterruptedRestore() on the next start.
             record(RestorePhase.REPLACING)
+            // The mark goes on the device before anything moves. If it cannot be written the swap
+            // does not start: the record says REPLACING and the staged file is still there, which
+            // is a state recovery finishes by putting the kept ledger back.
+            runCatching { markSwapStarted() }.onFailure { e ->
+                throw KoshariBackup.BackupException(
+                    "the restore could not be recorded as started, so the ledger was not replaced",
+                    e,
+                )
+            }
             swapFault?.invoke(STEP_BEFORE_REPLACE)
             try {
                 // The old write-ahead log belongs to the file being replaced. The kept copy already holds
                 // everything it had, so removing it first is what lets the swap be one rename.
                 removeLiveSideFiles()
                 replace(tempFile, dbFile)
+                // The rename is done, so the staged file's absence now means a completed swap. The
+                // mark goes before anything else can stop: a mark that outlived the rename would
+                // leave a finished restore looking like one that never ran.
+                clearSwapMark()
             } catch (e: Exception) {
                 // The kept ledger goes back, so a failed swap still leaves the ledger the app had. If
                 // even that fails the record stays, and the next start puts it back before anything
@@ -434,6 +485,7 @@ class BackupService(private val context: Context) {
                     requireLiveLedger()
                     syncDirectory(dbFile.parentFile)
                     deleteDatabaseFiles(tempFile)
+                    clearSwapMark()
                     noteTransition()
                     journal.clear()
                 }.isSuccess
@@ -678,11 +730,54 @@ class BackupService(private val context: Context) {
                 }
 
                 RestorePhase.REPLACING -> {
-                    // Whether the swap ran is read from the staged file, and only a confirmed answer
-                    // is usable: a lookup that fails is not a missing file, and reading it as one
-                    // would take the branch that opens a live file still missing the transactions
-                    // its log held.
-                    when (existsOrNull(tempFile)) {
+                    // The mark is read first. It says the swap was about to run and was not
+                    // confirmed finished, so a staged file that is no longer there is not a
+                    // completed rename: the staged file can also be gone because it was removed
+                    // before a swap that then failed, and a putback that did not complete leaves
+                    // the original ledger live without the log it had while the kept copy holds
+                    // the postings. Reading that as a finished restore wrote REPLACED, so keeping
+                    // the restore deleted the only complete copy (issue 118, item 127). With the
+                    // mark there, the kept ledger goes back, which is the ledger the app had before
+                    // the restore and the only choice that keeps every posting.
+                    when (swapMarkStands()) {
+                        null -> throw KoshariBackup.BackupException(
+                            "whether the restore had started replacing the ledger could not be determined, so nothing was changed",
+                        )
+
+                        true -> {
+                            when (existsOrNull(previousFile)) {
+                                true -> {
+                                    if (!isUsableLedger(previousFile)) {
+                                        throw KoshariBackup.BackupException(
+                                            "the ledger the restore replaced cannot be opened, so nothing was changed",
+                                        )
+                                    }
+                                    removeLiveSideFiles()
+                                    replace(previousFile, dbFile)
+                                }
+                                // The kept copy is gone, so there is nothing left to go back to:
+                                // the putback is the only path that removes it under a REPLACING
+                                // record, and it leaves the live file complete. Nothing is deleted
+                                // here, and the record is cleared so the next start can open.
+                                false -> Unit
+                                null -> throw KoshariBackup.BackupException(
+                                    "whether the ledger the restore replaced is still there could not be determined, so nothing was changed",
+                                )
+                            }
+                            requireLiveLedger()
+                            syncDirectory(dbFile.parentFile)
+                            deleteDatabaseFiles(tempFile)
+                            clearSwapMark()
+                            journal.clear()
+                            noteTransition()
+                        }
+
+                        // No mark: the swap either never started or is finished, and the staged
+                        // file is what tells those apart, so only a confirmed answer is usable.
+                        // A lookup that fails is not a missing file, and reading it as one would
+                        // take the branch that opens a live file still missing the transactions
+                        // its log held.
+                        false -> when (existsOrNull(tempFile)) {
                         true -> {
                             // The rename never ran, so the ledger the app had is the one to keep. A
                             // missing kept copy here means an earlier run of this recovery already
@@ -746,6 +841,7 @@ class BackupService(private val context: Context) {
                         null -> throw KoshariBackup.BackupException(
                             "whether the ledger was replaced could not be determined, so nothing was changed",
                         )
+                        }
                     }
                 }
 
