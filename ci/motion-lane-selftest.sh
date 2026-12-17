@@ -126,6 +126,21 @@ run_case "a still whose pull failed stops the lane even though it is not empty" 
 run_case "a missing recording stops the lane" nonzero FAKE_NO_RECORDING=1
 run_case "a passing pass with no retry count stops the lane" nonzero FAKE_NO_RETRIES=1
 
+# The evidence file has to say which locale each pass ran under. Without it, two passes that swapped
+# locales, or a set-app-locales that quietly did nothing, leave stills nobody can tell apart after the
+# fact (issue 120, item 45).
+envout="$work/out-env"
+mkdir -p "$envout"
+( cd "$work" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work" \
+    FAKE_STATE="$work/state" MOTION_LANE_OUT="$envout" bash "$SCRIPT" ) > "$work/log-env.txt" 2>&1
+for tag in en-US ar-EG; do
+  if grep -q "requested locale: $tag" "$envout/environment.txt" 2>/dev/null; then
+    ok "the evidence file records the locale for the $tag pass"
+  else
+    bad "the evidence file should record the locale for the $tag pass"
+  fi
+done
+
 echo
 echo "motion-lane selftest: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -187,7 +187,19 @@ run_pass() {
   # system settings. The test asserts the direction it was told to expect, so a no-op fails loudly.
   adb shell cmd locale set-app-locales "$PKG" --locales "$tag" || echo "::warning::set-app-locales failed for $tag"
   adb shell am force-stop "$PKG"
-  echo "app locales now: $(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')"
+  # The locale each pass actually ran under goes into the evidence file, not only into the job log:
+  # two passes that swapped locales, or a set that silently did nothing, produced stills nobody could
+  # tell apart after the fact (issue 120, item 45). The reported value is what the device answers, so
+  # it records the locale that was in force rather than the one that was asked for.
+  local observed
+  observed=$(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')
+  echo "app locales now: $observed"
+  {
+    echo "--- pass $tag ---"
+    echo "requested locale: $tag"
+    echo "expected direction: $dir"
+    echo "reported app locale: ${observed:-<none>}"
+  } >> "$OUT/environment.txt"
   ime_state "before $tag"
 
   start_recording "$tag" || true
