@@ -26,6 +26,9 @@ mkdir -p "$work/bin" "$work/state"
 cat > "$work/bin/adb" <<'FAKE'
 #!/usr/bin/env bash
 state=${FAKE_STATE:?}
+# Every call is recorded, so a case can assert what the lane asked the device to do and in what
+# order, not only what the lane exited with.
+printf '%s\n' "$*" >> "$state/calls.log"
 case "$*" in
   # Each refusal is its own switch, so a case can fail on one handler being removed while the
   # other still works. A single switch for both would let one handler cover for the other.
@@ -49,6 +52,8 @@ case "$*" in
     [ "${FAKE_NO_RECORDING:-0}" = 1 ] && exit 1
     printf 'fake mp4' > "${@: -1}"
     exit 0 ;;
+  "shell ime list -s")
+    printf 'com.android.inputmethod.latin/.LatinIME\n' ;;
   "exec-out run-as "*keyboard-retries.txt)
     [ "${FAKE_NO_RETRIES:-0}" = 1 ] && exit 0
     printf 'pass %s retries=0\n' "$(basename "$(dirname "$*")")"
@@ -70,6 +75,8 @@ case "$*" in
     echo "Physical size: 1080x2400" ;;
   "shell wm density")
     echo "Physical density: 420" ;;
+  "shell settings get global animator_duration_scale"|"shell settings get global transition_animation_scale"|"shell settings get global window_animation_scale"|"shell settings get secure show_ime_with_hard_keyboard")
+    echo "0" ;;
   "shell settings get"*)
     echo "1" ;;
   "shell cmd locale get-app-locales"*)
@@ -124,6 +131,18 @@ run_case "a failed test run stops the lane" nonzero FAKE_TEST_FAIL=1
 run_case "a missing still stops the lane" nonzero FAKE_NO_STILL=1
 run_case "a still whose pull failed stops the lane even though it is not empty" nonzero FAKE_STILL_PULL_FAIL=1
 run_case "a missing recording stops the lane" nonzero FAKE_NO_RECORDING=1
+# A recording left by an earlier attempt in the same output directory is not this pass's evidence.
+stale="$work/out-stale"; mkdir -p "$stale"
+printf 'recording from an earlier attempt' > "$stale/motion-en-US.mp4"
+printf 'recording from an earlier attempt' > "$stale/motion-ar-EG.mp4"
+( cd "$work" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work" \
+    FAKE_STATE="$work/state" MOTION_LANE_OUT="$stale" FAKE_NO_RECORDING=1 bash "$SCRIPT" ) > "$work/log-stale.txt" 2>&1
+if [ $? -ne 0 ]; then
+  ok "a stale recording is not read as this pass's recording"
+else
+  bad "a stale recording from an earlier attempt must not satisfy the recording check"
+  sed -n '1,12p' "$work/log-stale.txt" | sed 's/^/      | /'
+fi
 run_case "a passing pass with no retry count stops the lane" nonzero FAKE_NO_RETRIES=1
 
 # The evidence file has to say which locale each pass ran under. Without it, two passes that swapped
@@ -140,6 +159,33 @@ for tag in en-US ar-EG; do
     bad "the evidence file should record the locale for the $tag pass"
   fi
 done
+
+# The device the lane borrowed is put back: the settings it changed are written back with the values
+# it found, and an IME the device came up with disabled is disabled again.
+: > "$work/state/calls.log"
+restoreout="$work/out-restore"; mkdir -p "$restoreout"
+( cd "$work" && env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work" \
+    FAKE_STATE="$work/state" MOTION_LANE_OUT="$restoreout" bash "$SCRIPT" ) > "$work/log-restore.txt" 2>&1
+# The device came up with the three animation scales and the soft-keyboard switch at 0, so a put of
+# 0 is the restore and a put of 1 is the lane's own setup: the two cannot be confused.
+for expected in \
+  "shell settings put global animator_duration_scale 0" \
+  "shell settings put global transition_animation_scale 0" \
+  "shell settings put global window_animation_scale 0" \
+  "shell settings put secure show_ime_with_hard_keyboard 0" \
+  "shell settings put secure lock_screen_lock_after_timeout 1" \
+  "shell settings put secure default_input_method 1"; do
+  if grep -qxF "$expected" "$work/state/calls.log"; then
+    ok "the lane puts back: $expected"
+  else
+    bad "the lane should put back: $expected"
+  fi
+done
+if grep -q "^shell ime disable " "$work/state/calls.log"; then
+  ok "an IME the device had enabled is disabled again before the prior list is restored"
+else
+  bad "the lane should disable the IMEs it enabled before restoring the prior list"
+fi
 
 echo
 echo "motion-lane selftest: $pass passed, $fail failed"
