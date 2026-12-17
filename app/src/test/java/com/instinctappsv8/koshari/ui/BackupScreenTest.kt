@@ -1,6 +1,7 @@
 package com.instinctappsv8.koshari.ui
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -12,10 +13,12 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.runtime.LaunchedEffect
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -181,6 +184,54 @@ class BackupScreenTest {
             rule.onNodeWithText(ctx.getString(R.string.backup_restore)).assertIsNotEnabled()
         } finally {
             io { runCatching { service.confirmRestore() } }
+        }
+    }
+
+    /**
+     * Issue 118, item 65: the path from the picker through the passphrase prompt to the restore had
+     * no test, because the screen launched the system picker itself and a Compose test cannot deliver
+     * its result. The screen now takes the picker as a parameter, and this walks the whole path with
+     * a real encrypted file: the prompt appears because the container says it is encrypted, and the
+     * restore finishes once the passphrase is typed.
+     */
+    @Test
+    fun `the picked file is restored once its passphrase is typed`() {
+        val service = BackupService(ctx)
+        val source = openKoshariDatabase(ctx)
+        val backup = java.io.ByteArrayOutputStream()
+        io { service.exportTo(source, backup, appVersion = "0.1.0-phase1", passphrase = "correct horse".toCharArray()) }
+        source.close()
+        val file = File(ctx.cacheDir, "encrypted-backup.json").apply { writeBytes(backup.toByteArray()) }
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    BackupScreen(
+                        service = service,
+                        db = db(),
+                        appVersion = "0.1.0-phase1",
+                        onClose = {},
+                        pickRestoreFile = { answer -> answer(Uri.fromFile(file)) },
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.backup_save)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.backup_restore)).performScrollTo().performClick()
+
+        // The container says it is encrypted, so nothing is restored until the passphrase is typed.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.backup_restore_passphrase_title))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.backup_passphrase))
+            .performTextInput("correct horse")
+        rule.onAllNodesWithText(ctx.getString(R.string.backup_restore)).onLast().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.backup_restored))
+                .fetchSemanticsNodes().isNotEmpty()
         }
     }
 
