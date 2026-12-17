@@ -198,7 +198,7 @@ fun InsightsScreen(
             val y = yearView
             if (y != null) {
                 Totals(y.spending, y.income)
-                YearStats(y)
+                YearStats(y, arabicDigits)
                 if (y.isEmpty) {
                     Text(stringResource(R.string.insights_empty), style = MaterialTheme.typography.bodyMedium)
                 } else {
@@ -276,6 +276,7 @@ fun InsightsScreen(
                     current.slices.forEachIndexed { index, slice ->
                         SliceRow(
                             slice = slice,
+                            arabicDigits = arabicDigits,
                             color = sliceColor(index),
                             onClick = {
                                 haptics.tap()
@@ -307,7 +308,7 @@ fun InsightsScreen(
  * a year still in progress is an average over the months that have happened, not over twelve.
  */
 @Composable
-private fun YearStats(view: YearInsights) {
+private fun YearStats(view: YearInsights, arabicDigits: Boolean) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column {
             Text(stringResource(R.string.insights_average_month), style = MaterialTheme.typography.labelLarge)
@@ -322,7 +323,11 @@ private fun YearStats(view: YearInsights) {
         Text(stringResource(R.string.insights_savings_rate), style = MaterialTheme.typography.labelLarge)
         val rate = view.savingsRatePercent
         Text(
-            if (rate == null) stringResource(R.string.insights_savings_rate_none) else stringResource(R.string.insights_share, rate),
+            if (rate == null) {
+                stringResource(R.string.insights_savings_rate_none)
+            } else {
+                stringResource(R.string.insights_share, percentText(rate, arabicDigits))
+            },
             style = MaterialTheme.typography.titleMedium,
         )
         Text(
@@ -374,7 +379,12 @@ private fun Pie(slices: List<InsightSlice>) {
 }
 
 @Composable
-private fun SliceRow(slice: InsightSlice, color: Color, onClick: () -> Unit) {
+private fun SliceRow(
+    slice: InsightSlice,
+    arabicDigits: Boolean,
+    color: Color,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -383,7 +393,7 @@ private fun SliceRow(slice: InsightSlice, color: Color, onClick: () -> Unit) {
         Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(color))
         Text(slice.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Text(
-            stringResource(R.string.insights_share, slice.sharePercent),
+            stringResource(R.string.insights_share, percentText(slice.sharePercent, arabicDigits)),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.End,
         )
@@ -446,3 +456,13 @@ private val SLICE_COLORS = listOf(
 )
 
 private fun sliceColor(index: Int): Color = SLICE_COLORS[Math.floorMod(index, SLICE_COLORS.size)]
+
+/**
+ * A whole percent in the digits the user's setting asks for (issue 121, item 55).
+ *
+ * Every other figure on this screen goes through the digit choice, and the percentages did not: in
+ * Arabic they came out in Western digits beside totals written in Arabic-Indic ones. The sign is
+ * kept as it is, so a negative savings rate reads the same way it does everywhere else.
+ */
+internal fun percentText(percent: Int, arabicDigits: Boolean): String =
+    if (arabicDigits) toArabicIndicDigits(percent.toString()) else percent.toString()
