@@ -242,6 +242,9 @@ private fun medianOf(values: List<Money>): Money {
 
 /** [part] as whole percent of [whole], half up, when [whole] is positive. */
 private fun percentOf(part: Money, whole: Money): Int {
+    // The whole is a denominator, so it is stated here rather than assumed: the one caller already
+    // refuses a non-positive income, and a rate over nothing is not zero, it is undefined.
+    require(whole.minor > 0L) { "a percentage needs a positive whole, got ${whole.minor}" }
     // BigDecimal rather than `part.minor * 100`: that multiplication wraps once the amount is large
     // enough, and a wrapped sign reports a saving as a loss (issue 119, item 32). The rate is a
     // percentage of a whole the caller has already established is positive, so the division is
