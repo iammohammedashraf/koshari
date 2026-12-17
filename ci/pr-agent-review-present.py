@@ -86,10 +86,13 @@ def decide(runs, findings, replies, notes):
     ``replies``   ids of comments that are replies (in_reply_to_id)
     ``notes``     conversation comments, as (author, body)
     """
-    if any(r.get("status") != "completed" for r in runs):
-        return "ABSENT-IN-PROGRESS", "a run on this head has not finished"
-    done = [r for r in runs if r.get("conclusion") == "success"]
+    # A completed success is considered first, because a head can carry both: a synchronize push
+    # starts a run while a `/review` run is still going, and reporting that head as in progress would
+    # hide a review that finished (PR-Agent's finding on #380).
+    done = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") == "success"]
     if not done:
+        if any(r.get("status") != "completed" for r in runs):
+            return "ABSENT-IN-PROGRESS", "a run on this head has not finished"
         if runs:
             return "ABSENT-FAILED", "the run on this head completed as %s" % (
                 ", ".join(sorted({str(r.get("conclusion")) for r in runs})),)

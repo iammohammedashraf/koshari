@@ -36,6 +36,9 @@ def main():
     state, _ = G.decide([run(None, status="in_progress")], [], set(), [])
     check("a run still going is in progress", state == "ABSENT-IN-PROGRESS", state)
 
+    state, _ = G.decide([run("success"), run(None, status="in_progress")], [], set(), [])
+    check("a completed success is not hidden by a run still going", state == "PRESENT", state)
+
     state, _ = G.decide([run("failure")], [], set(), [])
     check("a failed run is reported as failed", state == "ABSENT-FAILED", state)
 
