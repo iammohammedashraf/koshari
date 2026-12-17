@@ -377,16 +377,26 @@ class EntryScreenTest {
                 rule.onAllNodesWithText(cashName()).fetchSemanticsNodes().isNotEmpty()
             }
 
-            val cairoLabel = EntryFlow.dateLabel(cairo, java.util.Locale.ENGLISH, false)
+            // The screen reads the Cairo date itself, so a run that crosses Cairo midnight between the
+            // two reads above and the screen's own read would fail on a correct screen. Both readings
+            // are accepted, and the device-date check is skipped only when the rollover has made the
+            // device's date one of them, which is the one case where it is not the wrong answer.
+            val cairoAfter = localDate(Instant.now())
+            val cairoDates = listOf(cairo, cairoAfter).distinct()
             assertTrue(
-                "the form does not show the Cairo date $cairoLabel",
-                rule.onAllNodesWithText(cairoLabel).fetchSemanticsNodes().isNotEmpty(),
+                "the form shows neither Cairo date $cairoDates",
+                cairoDates.any { date ->
+                    rule.onAllNodesWithText(EntryFlow.dateLabel(date, java.util.Locale.ENGLISH, false))
+                        .fetchSemanticsNodes().isNotEmpty()
+                },
             )
-            assertTrue(
-                "the form shows the device's date instead of the Cairo date",
-                rule.onAllNodesWithText(EntryFlow.dateLabel(deviceDate, java.util.Locale.ENGLISH, false))
-                    .fetchSemanticsNodes().isEmpty(),
-            )
+            if (deviceDate !in cairoDates) {
+                assertTrue(
+                    "the form shows the device's date instead of the Cairo date",
+                    rule.onAllNodesWithText(EntryFlow.dateLabel(deviceDate, java.util.Locale.ENGLISH, false))
+                        .fetchSemanticsNodes().isEmpty(),
+                )
+            }
         } finally {
             java.util.TimeZone.setDefault(original)
         }
