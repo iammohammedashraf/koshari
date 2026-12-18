@@ -237,7 +237,11 @@ jobs:
           # the screens, the root package's own files, the locale and screenshot-protection
           # settings, the notification and reminder code, the manifest, the resources, the
           # instrumented tests, and the build and workflow files this lane runs on.
-          if grep -qE '^(app/src/main/java/com/instinctappsv8/koshari/ui/|app/src/main/java/com/instinctappsv8/koshari/settings/|app/src/main/java/com/instinctappsv8/koshari/notifications/|app/src/main/java/com/instinctappsv8/koshari/reminders/|app/src/main/java/com/instinctappsv8/koshari/[^/]*\.kt|app/src/main/res/|app/src/main/AndroidManifest\.xml|app/src/androidTest/|app/build\.gradle\.kts|build\.gradle\.kts|gradle/|gradlew|gradle\.properties|\.github/workflows/ci\.yml|ci/motion-lane\.sh)' /tmp/changed.txt; then
+          #
+          # The manifest is matched at any depth, not only app/src/main: a change to a build-type or
+          # flavour manifest is a manifest change, and matching one path meant a manifest-only change
+          # could skip the lane while the log said nothing needed measuring (issue 120, item 47).
+          if grep -qE '^(app/src/main/java/com/instinctappsv8/koshari/ui/|app/src/main/java/com/instinctappsv8/koshari/settings/|app/src/main/java/com/instinctappsv8/koshari/notifications/|app/src/main/java/com/instinctappsv8/koshari/reminders/|app/src/main/java/com/instinctappsv8/koshari/[^/]*\.kt|app/src/main/res/|.*AndroidManifest\.xml|app/src/androidTest/|app/build\.gradle\.kts|build\.gradle\.kts|gradle/|gradlew|gradle\.properties|\.github/workflows/ci\.yml|ci/motion-lane\.sh)' /tmp/changed.txt; then
             echo "motion=true" >> "$GITHUB_OUTPUT"
           elif [ $? -gt 1 ]; then
             echo "the path filter itself failed; running the lane"
