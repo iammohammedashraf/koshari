@@ -24,6 +24,17 @@ interface LedgerRepository {
     fun load(): Ledger
 
     /**
+     * The categories only, for a caller that needs the tree and nothing else.
+     *
+     * `AddCategory` needs the parent, its kind, the depth below it and the sibling order, and none of
+     * that lives in the event trail: restoring the whole ledger to answer it reads every event the
+     * user has ever posted, twice. The default keeps the old behaviour for a repository that cannot
+     * express the difference; [com.instinctappsv8.koshari.data.LedgerStore] answers it from the
+     * category table alone (issue 119, item 27).
+     */
+    fun loadCategories(): Map<String, Category> = load().categories
+
+    /**
      * Persists the new events posted since [fromSeqExclusive] (inclusive of
      * seq fromSeqExclusive + 1), plus any reversals, protections and snapshot
      * versions the posting changed.

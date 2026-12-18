@@ -233,6 +233,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             )
         }
 
+    /** The category table alone: no event is read to answer a question about the tree. */
+    override fun loadCategories(): Map<String, Category> =
+        db.categoryDao().all().map { it.toModel() }.associateBy { it.id }
+
     override fun saveCategories(categories: Collection<Category>) {
         db.categoryDao().upsertAll(categories.map { it.toEntity() })
     }
