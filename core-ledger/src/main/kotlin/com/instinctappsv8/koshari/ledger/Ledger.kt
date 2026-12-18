@@ -15,9 +15,19 @@ import java.time.LocalDate
  * (Room) persists the same events and legs; every multi-record change there
  * runs in one database transaction.
  *
- * Threading (S-5): this reference model is single-threaded; callers must
- * serialize access. Concurrency safety arrives with the Room data layer,
- * where every multi-record change runs inside one database transaction.
+ * Threading (S-5, B6): this reference model is single-threaded, and the
+ * guarantee is the caller's to keep. Nothing inside the class locks, and the
+ * two halves of a write are separate calls by design: a caller validates
+ * against the state it holds and then publishes what it computed, and another
+ * thread posting in between would have its event overwritten or its validation
+ * invalidated. So one owner per instance, and every use of an instance -
+ * validation, posting and saving - happens on the thread that owns it.
+ *
+ * Concurrency safety arrives with the Room data layer, where every
+ * multi-record change runs inside one database transaction. That transaction
+ * serializes the *database*, not this object: an instance restored before the
+ * transaction does not see what the transaction wrote, so the rule above still
+ * holds for anyone holding a `Ledger`.
  */
 class Ledger(
     accounts: Map<String, Account>,

@@ -13,7 +13,7 @@ Agreed by you in your Telegram approvals (messages 46466729 and 46575898): Kotli
 
 ## 3.2 Layers
 1. `core-money`: Money (minor-unit integer + currency), exact Decimal rates, rounding and splitting. Pure Kotlin, no Android, heavily tested.
-2. `core-ledger`: events, posting rules for each policy (P-01..P-20), balance rebuild, integrity check. Pure Kotlin.
+2. `core-ledger`: events, posting rules for each policy (P-01..P-20), balance rebuild, integrity check. Pure Kotlin. A `Ledger` is single-threaded and owns no lock: validation and publishing are separate calls, so one thread owns an instance for its whole life and nothing else posts through it. The transaction in `data` serializes the database, not the object.
 3. `data`: Room entities, DAOs, migrations, backup format, importer. Every multi-record change runs in one transaction.
 4. `domain`: use cases (add transaction, pay loan instalment, etc.) calling core-ledger and data.
 5. `ui`: Compose screens, one ViewModel per screen, state as immutable data classes. RTL and numerals handled in one typography/format module.
