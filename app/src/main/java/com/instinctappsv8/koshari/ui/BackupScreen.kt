@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,14 @@ fun BackupScreen(
      * restore had no test at all while the screen owned the launcher (issue 118, items 65 and 66).
      */
     pickRestoreFile: (((Uri?) -> Unit) -> Unit)? = null,
+    /**
+     * Whether an operation is running, as state the caller holds (issue 371). The screen used to own
+     * this, which made every guard that depends on it untestable: no test could hold a restore or an
+     * undo open and assert what the controls do while it runs, so the guards could be removed by the
+     * next refactor with nothing noticing. A test now passes its own state, holds it, and reads every
+     * control's enabled state.
+     */
+    busyState: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -84,7 +93,7 @@ fun BackupScreen(
     // passphrase is not, so a recreated screen still knows an encrypted backup was asked for and no
     // longer has the passphrase: the export is refused rather than written in clear.
     val exportShape = rememberExportShape()
-    var busy by remember { mutableStateOf(false) }
+    var busy by busyState
     var message by remember { mutableStateOf<String?>(null) }
     // Whether a restore is waiting to be kept or undone is a question for the disk, so the screen
     // starts by assuming there is nothing to undo and asks once, off the main thread.
