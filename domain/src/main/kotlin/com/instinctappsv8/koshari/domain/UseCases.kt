@@ -936,6 +936,8 @@ class SetBudget(
  * are and the category keeps its spending. Removing a budget that is not there is refused rather than
  * answered with silence, so a screen cannot report a change it did not make.
  */
+enum class BudgetRemoval { END, CANCEL_SCHEDULED }
+
 class RemoveBudget(
     private val repo: LedgerRepository,
     private val today: () -> LocalDate = { localDate(Instant.now()) },
@@ -944,26 +946,29 @@ class RemoveBudget(
      * [from] is the month the removal is made in, and it is the month the budget stops applying: the
      * months behind it keep their limit, because the entry that set it is still there.
      */
-    operator fun invoke(categoryId: String, from: YearMonth) {
+    operator fun invoke(categoryId: String, from: YearMonth, operation: BudgetRemoval = BudgetRemoval.END) {
         val history = repo.loadBudgetHistories().firstOrNull { it.categoryId == categoryId }
         val currentMonth = YearMonth.from(today())
-        require(history != null && canRemoveBudget(history, from, currentMonth)) {
+        require(history != null && canRemoveBudget(history, from, currentMonth, operation)) {
             "a budget can end this month, or be cancelled before it starts"
         }
-        val entry = if (from == currentMonth) {
-            Budgets.end(history, from, currentMonth).entries.last()
-        } else {
-            BudgetCancel(from)
+        val entry = when (operation) {
+            BudgetRemoval.END -> Budgets.end(history, from, currentMonth).entries.last()
+            BudgetRemoval.CANCEL_SCHEDULED -> BudgetCancel(from)
         }
         repo.appendBudgetEntry(categoryId, entry)
     }
 }
 
 /** End the current budget, or cancel only a change scheduled to take effect in the selected future month. */
-fun canRemoveBudget(history: BudgetHistory, from: YearMonth, currentMonth: YearMonth): Boolean = when {
-    from.isBefore(currentMonth) -> false
-    from == currentMonth -> history.inForce(currentMonth) != null
-    else -> history.hasSetAt(from)
+fun canRemoveBudget(
+    history: BudgetHistory,
+    from: YearMonth,
+    currentMonth: YearMonth,
+    operation: BudgetRemoval,
+): Boolean = when (operation) {
+    BudgetRemoval.END -> from == currentMonth && history.inForce(currentMonth) != null
+    BudgetRemoval.CANCEL_SCHEDULED -> from.isAfter(currentMonth) && history.hasSetAt(from)
 }
 
 /**

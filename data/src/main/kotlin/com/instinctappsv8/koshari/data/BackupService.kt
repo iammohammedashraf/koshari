@@ -76,7 +76,7 @@ class BackupService(private val context: Context) {
          * the next start to prove it again, which is the same copy on every start: a device without
          * the room for it could never finish the undo or open the app, with both ledgers readable on
          * the device and a rename that needs no room at all. The fingerprint is what lets the restart
-         * reuse the proof instead: same bytes as the file that passed, same proof.
+         * reuse the proof instead: same bytes and same target schema as the completed check.
          */
         private const val KEPT_PROOF_FILE = "restore-kept-proof"
         /** The snapshot directory of the first F-130 implementation; read once and removed. */
@@ -1181,14 +1181,16 @@ class BackupService(private val context: Context) {
      */
     private fun recordKeptProof() {
         val fingerprint = keptFingerprint() ?: return
-        runCatching { keptProof.writeText(fingerprint) }
+        runCatching { keptProof.writeText("${KoshariDatabase.DB_VERSION}:$fingerprint") }
     }
 
-    /** True when the kept ledger is byte for byte the file that passed the undo's checks. */
+    /** Proof reuse requires both identical bytes and the same target schema. Old untagged proofs re-probe. */
     private fun keptLedgerProofStands(): Boolean {
         val recorded = runCatching { keptProof.readText().trim() }.getOrNull()
-        if (recorded.isNullOrEmpty()) return false
-        return recorded == keptFingerprint()
+        val prefix = "${KoshariDatabase.DB_VERSION}:"
+        if (recorded == null || !recorded.startsWith(prefix)) return false
+        val fingerprint = keptFingerprint() ?: return false
+        return recorded == "$prefix$fingerprint"
     }
 
     /** Drops the recorded proof: there is no kept ledger it can be about any more. */

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.domain.ListBudgetStatuses
+import com.instinctappsv8.koshari.domain.BudgetRemoval
 import com.instinctappsv8.koshari.domain.RemoveBudget
 import com.instinctappsv8.koshari.domain.SetBudget
 import com.instinctappsv8.koshari.ledger.Account
@@ -233,7 +234,7 @@ class BudgetUseCasesTest {
         set(food.id, egp("1500"), false, dec)
         set(food.id, egp("2000"), false, jan)
         set(food.id, egp("2500"), false, feb)
-        remove(food.id, jan)
+        remove(food.id, jan, BudgetRemoval.CANCEL_SCHEDULED)
         assertEquals(egp("1500"), ListBudgetStatuses(store)(jan).single().status.limit)
         assertEquals(egp("2500"), ListBudgetStatuses(store)(feb).single().status.limit)
         remove(food.id, dec)
@@ -251,7 +252,7 @@ class BudgetUseCasesTest {
         val jan = dec.plusMonths(1)
         val set = SetBudget(store) { dec.atDay(1) }
         set(food.id, egp("2000"), false, jan)
-        RemoveBudget(store) { dec.atDay(1) }(food.id, jan)
+        RemoveBudget(store) { dec.atDay(1) }(food.id, jan, BudgetRemoval.CANCEL_SCHEDULED)
         set(food.id, egp("1500"), false, dec)
         assertEquals(egp("1500"), ListBudgetStatuses(store)(jan).single().status.limit)
     }
@@ -265,5 +266,15 @@ class BudgetUseCasesTest {
         RemoveBudget(store) { nov.atDay(1) }(food.id, nov)
         SetBudget(store) { dec.atDay(1) }(food.id, egp("1500"), true, dec)
         assertEquals(egp("0"), ListBudgetStatuses(store)(dec).single().status.carried)
+    }
+    @Test
+    fun `a stale cancel cannot end the active budget at Cairo month rollover`() {
+        val (_, store) = open()
+        seed(store)
+        val jan = dec.plusMonths(1)
+        SetBudget(store) { dec.atDay(1) }(food.id, egp("2000"), false, jan)
+        val stale = RemoveBudget(store) { jan.atDay(1) }
+        assertFailsWith<IllegalArgumentException> { stale(food.id, jan, BudgetRemoval.CANCEL_SCHEDULED) }
+        assertEquals(egp("2000"), ListBudgetStatuses(store)(jan).single().status.limit)
     }
 }

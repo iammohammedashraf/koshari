@@ -1649,7 +1649,7 @@ class BackupServiceTest {
         seed(db, amount = "500.00")
         db.close()
         record(RestorePhase.UNDOING)
-        java.io.File(ctx.filesDir, "restore-kept-proof").writeText(fingerprintOf(kept))
+        java.io.File(ctx.filesDir, "restore-kept-proof").writeText("${KoshariDatabase.DB_VERSION}:${fingerprintOf(kept)}")
         // The full scratch copy of the kept ledger is the cost the proof exists to avoid, and here it
         // cannot be made at all.
         service.swapFault = { step ->
@@ -1697,6 +1697,34 @@ class BackupServiceTest {
         )
     }
 
+    @Test
+    fun `an interrupted undo from a prior schema cannot reuse its proof`() = io {
+        val src = source()
+        seed(src, amount = "1000.00")
+        src.close()
+        val kept = java.io.File(dbDir(), "restore-previous.db")
+        java.io.File(dbDir(), "source.db").copyTo(kept, overwrite = true)
+        val db = live()
+        seed(db, amount = "500.00")
+        db.close()
+        record(RestorePhase.UNDOING)
+        val proof = java.io.File(ctx.filesDir, "restore-kept-proof")
+        val fingerprint = fingerprintOf(kept)
+        service.swapFault = { step ->
+            if (step == BackupService.STEP_PROBE_BEFORE_COPY) throw java.io.IOException("cannot migrate scratch copy")
+        }
+        for (older in listOf(fingerprint, "${KoshariDatabase.DB_VERSION - 1}:$fingerprint")) {
+            proof.writeText(older)
+            assertFailsWith<KoshariBackup.BackupException> { service.recoverInterruptedRestore() }
+            assertTrue(kept.exists(), "the kept ledger was not consumed")
+            assertEquals(egp("475.00"), balanceOfLive(), "the live ledger was not replaced")
+            assertEquals(RestorePhase.UNDOING, RestoreJournal(java.io.File(ctx.filesDir, "restore-journal")).read())
+        }
+        service.swapFault = null
+        service.recoverInterruptedRestore()
+        assertEquals(egp("975.00"), balanceOfLive(), "only a successful new probe allows the exchange")
+    }
+
     /** The SHA-256 the service records for a kept ledger, so a test can stand in for a kill. */
     private fun fingerprintOf(file: java.io.File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -1731,7 +1759,7 @@ class BackupServiceTest {
         db.close()
         record(RestorePhase.UNDOING)
         // The proof the undo wrote, about exactly these bytes.
-        java.io.File(ctx.filesDir, "restore-kept-proof").writeText(fingerprintOf(kept))
+        java.io.File(ctx.filesDir, "restore-kept-proof").writeText("${KoshariDatabase.DB_VERSION}:${fingerprintOf(kept)}")
 
         service.recoverInterruptedRestore()
 
@@ -1759,7 +1787,7 @@ class BackupServiceTest {
         seed(db, amount = "500.00")
         db.close()
         record(RestorePhase.UNDOING)
-        java.io.File(ctx.filesDir, "restore-kept-proof").writeText(fingerprintOf(kept))
+        java.io.File(ctx.filesDir, "restore-kept-proof").writeText("${KoshariDatabase.DB_VERSION}:${fingerprintOf(kept)}")
         // The kept file is damaged after the proof was written: it no longer carries the header a
         // ledger starts with, so it is not the file the proof describes and not one to put back.
         kept.writeBytes(ByteArray(4096) { 9 })

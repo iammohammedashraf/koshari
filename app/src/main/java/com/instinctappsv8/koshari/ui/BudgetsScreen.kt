@@ -38,10 +38,16 @@ import com.instinctappsv8.koshari.domain.ListBudgetStatuses
 import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.domain.canRemoveBudget
+import com.instinctappsv8.koshari.domain.BudgetRemoval
 import com.instinctappsv8.koshari.domain.RemoveBudget
 import com.instinctappsv8.koshari.domain.SetBudget
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.ledger.millisUntilNextCairoMidnight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.BudgetStatus
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
@@ -81,6 +87,7 @@ fun BudgetsScreen(
 ) {
     var month by remember { mutableStateOf(YearMonth.from(today())) }
     var statuses by remember { mutableStateOf<List<BudgetMonthStatus>>(emptyList()) }
+    var loadedForCurrentMonth by remember { mutableStateOf<YearMonth?>(null) }
     var currentBudgetMonth by remember { mutableStateOf(YearMonth.from(today())) }
     var removable by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -101,10 +108,22 @@ fun BudgetsScreen(
 
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(version, month) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, today) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                currentBudgetMonth = YearMonth.from(today())
+                delay(millisUntilNextCairoMidnight(Instant.now()))
+            }
+        }
+    }
+
+    LaunchedEffect(version, month, currentBudgetMonth) {
         // One month for the whole pass: the read and the month it is filed under must be the same
         // value, or a click on Next between them would publish one month's figures under another.
         val reading = month
+        val current = currentBudgetMonth
+        val operation = if (reading == current) BudgetRemoval.END else BudgetRemoval.CANCEL_SCHEDULED
         try {
             val read = withContext(Dispatchers.IO) {
                 val ledger = repo.load()
@@ -118,12 +137,11 @@ fun BudgetsScreen(
             loadedMonth = reading
             statuses = read.first
             val histories = read.third.associateBy { it.categoryId }
-            val current = YearMonth.from(today())
-            currentBudgetMonth = current
+            loadedForCurrentMonth = current
             expenseCategories = read.second.filter { (id, _) ->
                 !reading.isBefore(current) && histories[id]?.inForce(reading) == null
             }
-            removable = read.third.filter { canRemoveBudget(it, reading, current) }.map { it.categoryId }.toSet()
+            removable = read.third.filter { canRemoveBudget(it, reading, current, operation) }.map { it.categoryId }.toSet()
             categoryNames = read.second.toMap()
             loaded = true
             loadFailed = false
@@ -214,12 +232,13 @@ fun BudgetsScreen(
             )
         }
 
-        val shown = loadedMonth == month
+        val shown = loadedMonth == month && loadedForCurrentMonth == currentBudgetMonth
         if (shown && loaded && statuses.isEmpty()) {
             Text(text = stringResource(R.string.budgets_empty))
         }
 
         if (shown) {
+            val operation = if (month == currentBudgetMonth) BudgetRemoval.END else BudgetRemoval.CANCEL_SCHEDULED
             statuses.forEach { entry ->
                 HorizontalDivider()
                 BudgetRow(
@@ -228,7 +247,7 @@ fun BudgetsScreen(
                     busy = busy,
                     removeLabel = if (entry.status.month == currentBudgetMonth) R.string.budgets_remove else R.string.budgets_cancel_scheduled,
                     onRemove = if (entry.categoryId in removable) {
-                        { id -> act(write = { RemoveBudget(repo, today)(id, entry.status.month) }) }
+                        { id -> act(write = { RemoveBudget(repo, today)(id, entry.status.month, operation) }) }
                     } else null,
                     id = entry.categoryId,
                 )
@@ -246,7 +265,9 @@ fun BudgetsScreen(
         // read of the store any more. Offering a chip while that read has not succeeded would offer
         // a category the write may just have given a budget, and a second save on it would replace
         // the budget rather than create one. So no chip is drawn until a read has succeeded.
-        if (shown && loaded && expenseCategories.isEmpty()) {
+        if (shown && loaded && month.isBefore(currentBudgetMonth)) {
+            Text(text = stringResource(R.string.budgets_closed_read_only))
+        } else if (shown && loaded && expenseCategories.isEmpty()) {
             Text(text = stringResource(R.string.budgets_no_categories))
         } else if (shown && loaded) {
             Row(

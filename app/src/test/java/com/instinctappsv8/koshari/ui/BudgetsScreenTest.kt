@@ -213,6 +213,8 @@ class BudgetsScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithText(ctx.getString(R.string.budgets_closed_read_only)).assertIsDisplayed()
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_no_categories)).assertCountEquals(0)
         rule.onAllNodesWithText("Food").assertCountEquals(0)
         rule.onNodeWithText(nextButton).performClick()
         rule.onNodeWithText(nextButton).performClick()
