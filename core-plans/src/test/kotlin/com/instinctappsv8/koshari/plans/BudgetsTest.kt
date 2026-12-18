@@ -39,6 +39,26 @@ class BudgetsTest {
     private val recon = Category("recon", "Reconciliation", CategoryKind.ADJUSTMENT)
     private val noCount = Category("nc", "Not spending", CategoryKind.EXPENSE, countsAsSpending = false)
 
+    /**
+     * The month a budget card is about is the only month summed for it, and the months a status walk
+     * reads are the ones between the budget's first entry and the month on screen. Spending from
+     * years outside that span must not reach either figure (issue 119, item 29).
+     */
+    @Test
+    fun `spending far outside the month asked for does not reach the figure`() {
+        val l = ledger()
+        l.postOpeningBalance(cash.id, egp("5000.00"), open.id, d("2019-01-01"), t0)
+        l.postExpense(cash.id, food.id, egp("10.00"), d("2019-02-01"), t0)
+        l.postExpense(cash.id, food.id, egp("20.00"), d("2020-02-01"), t0)
+        l.postExpense(cash.id, food.id, egp("30.00"), d("2027-02-03"), t0)
+        assertEquals(egp("30.00"), Budgets.spent(l, food.id, feb))
+        assertEquals(egp("0.00"), Budgets.spent(l, food.id, jan))
+        val budget = Budget(food.id, egp("100.00"), rollover = false, startMonth = feb)
+        val status = Budgets.status(l, budget, feb)
+        assertEquals(egp("30.00"), status.spent)
+        assertEquals(egp("70.00"), status.remaining)
+    }
+
     private fun ledger(): Ledger {
         val l = Ledger(
             listOf(cash, bank).associateBy { it.id },
