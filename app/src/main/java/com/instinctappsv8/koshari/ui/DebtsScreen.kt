@@ -128,6 +128,10 @@ fun DebtsScreen(
             repo = repo,
             debtId = debtId,
             onBack = {
+                // A payment on the detail screen can change this row. Do not show the old balance
+                // while the updated hub snapshot is being read.
+                loaded = false
+                summaries = emptyList()
                 selectedDebtId = null
                 today = localDate(Instant.now())
                 version++
