@@ -190,10 +190,16 @@ object KoshariBackup {
             // the group out would be a file that cannot be restored. The export refuses instead of
             // writing it.
             val owners = db.expectedIncomeDao().allOwners()
-            if (!has(Group.EXPECTED_INCOME) && owners.isNotEmpty()) {
+            // A pending registration counts as much as a confirmed one: a selective file that left
+            // it out would restore into a device with the row gone, and nothing downstream could
+            // tell that from a row the user never had (issue 119, item 11; decided by Main on the
+            // Owner's behalf on 18 December 2026, recorded as D-097).
+            val expectedRows = db.expectedIncomeDao().allRows()
+            if (!has(Group.EXPECTED_INCOME) && expectedRows.isNotEmpty()) {
                 throw BackupException(
-                    "this ledger has a confirmed expected income, which is part of the ledger: " +
-                        "expected income cannot be left out of a backup",
+                    "this ledger holds expected income, confirmed or still waiting to be confirmed, " +
+                        "which is part of the ledger: confirm or unconfirm it first, or include " +
+                        "expected income in the backup",
                 )
             }
             Payload(
