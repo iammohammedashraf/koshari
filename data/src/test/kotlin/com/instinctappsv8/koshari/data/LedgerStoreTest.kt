@@ -401,13 +401,56 @@ class LedgerStoreTest {
             count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
             date = LocalDate.of(2026, 1, 1), createdAt = t0,
         )
-        // Rows saved, but the posting (and its version row) never was.
-        store.saveLoan(loan)
+        // Rows written straight to the table, as a database from before versions were persisted
+        // holds them: no version row, so the loan loads and stays unissued. saveLoan cannot produce
+        // this state any more, because it writes the rows and the version in one transaction
+        // (issue 119, item 5).
+        val (loanEntity, loanRowEntities) = loan.toEntities()
+        db.planDao().upsertLoanWithRows(loanEntity, loanRowEntities)
         val loaded = store.load()
         val row = store.loadLoans().single()
         assertFailsWith<IllegalArgumentException> {
             loaded.payLoan(row, egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), t0.plusSeconds(60))
         }
+        db.close()
+    }
+
+    /**
+     * Issue 119, items 5 and 39: a payment's events, its rows and its version land in one
+     * transaction, and a save whose caller read a state that has moved on is refused.
+     */
+    @Test
+    fun `a plan payment saves events rows and version together and refuses a stale caller`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        var loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = -1, expectedVersion = 0)
+        val issuedVersion = loan.snapshotVersion
+
+        loan = ledger.payLoan(loan, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
+        // A caller that read the state before the payment is stale and is refused, and nothing lands.
+        assertFailsWith<IllegalArgumentException> {
+            store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = 0, expectedVersion = 0)
+        }
+        // Only the disbursement is stored: the refused save wrote no event either.
+        assertEquals(1, store.load().events.size)
+        assertEquals(issuedVersion, store.loadLoans().single().snapshotVersion)
+        // The caller that read the issued state saves, and the events, rows and version all land.
+        store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = 0, expectedVersion = issuedVersion)
+        val loaded = store.loadLoans().single()
+        assertEquals(loan.snapshotVersion, loaded.snapshotVersion)
+        assertEquals(loan.rows.map { it.paidPrincipal }, loaded.rows.map { it.paidPrincipal })
+        assertEquals(ledger.events.size, store.load().events.size)
         db.close()
     }
 

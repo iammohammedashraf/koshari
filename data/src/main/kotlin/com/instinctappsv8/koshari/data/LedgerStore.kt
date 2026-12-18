@@ -494,18 +494,80 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     })
 
     /** Persists a loan and its fixed schedule in one transaction. */
-    fun saveLoan(loan: Loan) {
+    /**
+     * Persists a loan, its rows and its version in one transaction.
+     *
+     * [expectedVersion] is the version the caller believes is stored, and the save is refused when
+     * the database disagrees: two saves from copies of the same state would otherwise both land, the
+     * later one silently replacing the earlier one's paid amounts. The rows and the version are
+     * written together so a row state and the version that names it can never be separated by a
+     * failure in between (issue 119, items 5 and 39).
+     */
+    fun saveLoan(loan: Loan, expectedVersion: Int? = null) {
         db.runInTransaction {
             requireIdNotExpectedIncome(loan.id)
+            requireExpectedVersion(loan.id, expectedVersion)
             val (entity, rows) = loan.toEntities()
             db.planDao().upsertLoanWithRows(entity, rows)
         }
     }
 
-    /** Persists an instalment plan and its rows in one transaction. */
-    fun saveInstalmentPlan(plan: InstalmentPlan) {
+    /**
+     * Persists an instalment plan, its rows and its version in one transaction. [expectedVersion]
+     * works exactly as it does for [saveLoan].
+     */
+    fun saveInstalmentPlan(plan: InstalmentPlan, expectedVersion: Int? = null) {
         db.runInTransaction {
             requireIdNotExpectedIncome(plan.id)
+            requireExpectedVersion(plan.id, expectedVersion)
+            val (entity, rows) = plan.toEntities()
+            db.planDao().upsertInstalmentPlanWithRows(entity, rows)
+        }
+    }
+
+    /**
+     * Refuses a save whose caller read a row state that has since moved on.
+     *
+     * [expectedVersion] is the version the caller read before computing the state it is saving, and
+     * the database has to agree. A version that was never stored reads as 0, which is what a
+     * never-posted record carries. Null skips the check for a caller that has nothing to compare
+     * against (issue 119, items 5 and 39).
+     */
+    private fun requireExpectedVersion(entityId: String, expectedVersion: Int?) {
+        if (expectedVersion == null) return
+        val stored = db.versionDao().versionOf(entityId) ?: 0
+        require(expectedVersion == stored) {
+            "stale row state for $entityId: the caller read version $expectedVersion, the database holds $stored"
+        }
+    }
+
+    /**
+     * One transaction for a loan payment: the new events, the loan's rows and the version that names
+     * them all land together, or none of them do. Splitting these across two transactions left a
+     * window where the events were stored and the rows were not, and a retry in that window would
+     * post the payment twice (issue 119, items 5 and 39).
+     */
+    fun saveLoanWithPosting(ledger: Ledger, loan: Loan, fromSeqExclusive: Int, expectedVersion: Int? = null) {
+        db.runInTransaction {
+            requireIdNotExpectedIncome(loan.id)
+            requireExpectedVersion(loan.id, expectedVersion)
+            savePostingInside(ledger, fromSeqExclusive)
+            val (entity, rows) = loan.toEntities()
+            db.planDao().upsertLoanWithRows(entity, rows)
+        }
+    }
+
+    /** The same one transaction for an instalment plan. */
+    fun saveInstalmentPlanWithPosting(
+        ledger: Ledger,
+        plan: InstalmentPlan,
+        fromSeqExclusive: Int,
+        expectedVersion: Int? = null,
+    ) {
+        db.runInTransaction {
+            requireIdNotExpectedIncome(plan.id)
+            requireExpectedVersion(plan.id, expectedVersion)
+            savePostingInside(ledger, fromSeqExclusive)
             val (entity, rows) = plan.toEntities()
             db.planDao().upsertInstalmentPlanWithRows(entity, rows)
         }
