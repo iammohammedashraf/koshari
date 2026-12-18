@@ -59,6 +59,14 @@ import org.junit.runner.RunWith
 @SdkSuppress(minSdkVersion = 36)
 class MotionLaneTest {
 
+    private companion object {
+        /** One still per second of the journey, so the archived sequence has a known cadence. */
+        const val CADENCE_MS = 1_000L
+
+        /** How far past its grid point one capture may land before the gap is no longer a whole interval. */
+        const val CADENCE_SLACK_MS = 400L
+    }
+
     /**
      * Issue 116: the v2 rule, for the same reason the smoke lane moved to it. The v1 rule builds its
      * environment with an UnconfinedTestDispatcher, which can run composition and effect work on the
@@ -72,6 +80,14 @@ class MotionLaneTest {
     private val args = InstrumentationRegistry.getArguments()
     private val localeTag: String = args.getString("motionLane.locale") ?: "en"
     private val expectedDirection: String = args.getString("motionLane.expectedDirection") ?: "ltr"
+
+    /**
+     * The directory this run's evidence goes into, named by the lane with the run and its attempt
+     * (issue 120, item 42). It used to be the locale alone, so a still left by an earlier run of the
+     * same locale sat exactly where this run's still would be written, and a pass that never reached
+     * one could still have an older run's pulled as its evidence.
+     */
+    private val runDir: String = args.getString("motionLane.runDir") ?: "local"
 
     // Each pass names its own account, so neither depends on the database being empty: the APKs stay
     // installed between passes (pm clear is what broke window focus and with it the keyboard).
@@ -116,17 +132,63 @@ class MotionLaneTest {
      * A short text note beside the stills. The lane pulls it the same way it pulls a still, so a
      * number the test knows can be stated in the job log without parsing a report or a logcat.
      */
+    // The stills' cadence (issue 120, item 42): one second between grid points, and one capture may
+    // overshoot its grid point by up to the slack before the gap stops being a whole interval.
+    private var cadenceStartAt = 0L
+    private val shotOffsets = mutableListOf<Pair<String, Long>>()
+
     private fun note(name: String, body: String) {
-        val dir = File(rule.activity.filesDir, "motion-lane/$localeTag").apply { mkdirs() }
+        val dir = File(rule.activity.filesDir, "motion-lane/$runDir/$localeTag").apply { mkdirs() }
         File(dir, name).writeText(body)
     }
 
     private fun shot(name: String) {
+        // A fixed cadence, and the interval actually achieved is asserted and archived with the
+        // stills (issue 120, item 42). The stills are what gets archived and looked at, so the
+        // timing claim belongs on them rather than on the recording's duration, which would only
+        // prove the pass took as long as it took. The wait is to the next point on the grid, so an
+        // action that ran long delays a still to the following grid point instead of moving the
+        // grid with it.
+        if (cadenceStartAt == 0L) cadenceStartAt = SystemClock.uptimeMillis()
+        val elapsed = SystemClock.uptimeMillis() - cadenceStartAt
+        val nextBoundary = ((elapsed / CADENCE_MS) + 1) * CADENCE_MS
+        val wait = cadenceStartAt + nextBoundary - SystemClock.uptimeMillis()
+        if (wait > 0) Thread.sleep(wait)
         // The app's internal files dir, not external storage: the lane pulls these through
         // `run-as`, and adb's shell user cannot read /sdcard/Android/data on Android 11+.
-        val dir = File(rule.activity.filesDir, "motion-lane/$localeTag").apply { mkdirs() }
+        val dir = File(rule.activity.filesDir, "motion-lane/$runDir/$localeTag").apply { mkdirs() }
+        // The capture is the app's own root, not the display: the stills carry the app's surface and
+        // nothing of the system bars or whatever else the device had in front of it. The video
+        // beside them is `screenrecord`, which the platform only offers for the display, and the
+        // lane says so rather than claiming a scoped capture it does not have.
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val offset = SystemClock.uptimeMillis() - cadenceStartAt
+        shotOffsets += name to offset
+        println("motion lane: still $name at ${offset}ms")
+    }
+
+    /**
+     * The cadence the stills were actually taken on, asserted rather than described: every gap
+     * between consecutive stills has to be a whole number of cadence intervals, within the slack one
+     * capture is allowed to overshoot by. A cadence nobody checks is a claim in a comment.
+     */
+    private fun assertCadenceAndArchive() {
+        val gaps = shotOffsets.map { it.second }.zipWithNext { a, b -> b - a }
+        assertTrue("the pass must take at least two stills to have a cadence", gaps.isNotEmpty())
+        val offGrid = gaps.filter { it % CADENCE_MS > CADENCE_SLACK_MS }
+        assertTrue(
+            "every still must land on the ${CADENCE_MS}ms cadence grid within ${CADENCE_SLACK_MS}ms; " +
+                "gaps were $gaps",
+            offGrid.isEmpty(),
+        )
+        note(
+            "cadence.txt",
+            "cadence=${CADENCE_MS}ms slack=${CADENCE_SLACK_MS}ms\n" +
+                shotOffsets.joinToString("") { (name, offset) -> "$name at ${offset}ms\n" } +
+                "gaps=${gaps.joinToString(",")}ms\n",
+        )
+        println("motion lane: stills at ${shotOffsets.joinToString(", ") { "${it.first}=${it.second}ms" }}")
     }
 
     // Platform insets, not the compat library: this lane only ever runs on API 36.
@@ -333,6 +395,7 @@ class MotionLaneTest {
         rule.onNode(hasText(text(R.string.nav_statements)) and isSelectable()).performClick()
         rule.waitForIdle()
         shot("04-statements")
+        assertCadenceAndArchive()
         rule.onNode(hasText(text(R.string.nav_accounts)) and isSelectable()).performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(accountName).fetchSemanticsNodes().isNotEmpty()

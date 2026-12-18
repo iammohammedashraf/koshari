@@ -70,6 +70,12 @@ case "$*" in
     [ "${FAKE_NO_RETRIES:-0}" = 1 ] && exit 0
     printf 'pass %s retries=0\n' "$(basename "$(dirname "${@: -1}")")"
     exit 0 ;;
+  "exec-out run-as "*cadence.txt)
+    # The stills' cadence, pulled beside them (issue 120, item 42). A pass that wrote none must not
+    # be reported as having one.
+    [ "${FAKE_NO_CADENCE:-0}" = 1 ] && exit 0
+    printf 'cadence=1000ms slack=400ms\n'
+    exit 0 ;;
   "exec-out run-as "*)
     # A refused pull that still wrote something: `adb` puts its errors on stdout, so the file is
     # non-empty and a size-only check would count an error message as a still.
@@ -158,6 +164,9 @@ fi
 run_case "a passing pass with no retry count stops the lane" nonzero FAKE_NO_RETRIES=1
 # A pass that wrote no note of its own must not report one an earlier run left on the device.
 run_case "a stale retry count is not this pass's" nonzero FAKE_NO_RETRIES=1 FAKE_STALE_RETRIES=1
+# The stills' cadence is asserted by the test and reported by the lane, so a pass that reports none
+# is not evidence of a cadence (issue 120, item 42).
+run_case "a passing pass with no still cadence stops the lane" nonzero FAKE_NO_CADENCE=1
 
 # The evidence file has to say which locale each pass ran under. Without it, two passes that swapped
 # locales, or a set-app-locales that quietly did nothing, leave stills nobody can tell apart after the

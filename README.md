@@ -146,8 +146,14 @@ non-blocking and a check in it that cannot fire is invisible until the next real
 same fakes it fails on a refused build, a refused install of either APK, a failed test run, a
 missing still, a still whose pull failed while still writing something, a missing recording and a
 missing keyboard retry count, and passes when a pass produces its evidence. The pass directory on the
-device is cleared before each pass, so a retry note or a still an earlier run of the same locale left
-behind cannot be read as this pass's evidence. The evidence file also
+device is this run's own — `files/motion-lane/<run>-<attempt>/<locale>` — and is cleared before each
+pass, so a retry note or a still an earlier run of the same locale left behind cannot be read as this
+pass's evidence. The stills are taken on a fixed one-second cadence and the test asserts the interval
+it actually achieved, writing it beside them as `cadence.txt`, so the archived sequence carries a
+known timing rather than whatever an action happened to leave behind. Each still is captured from the
+app's own root and carries the app's surface alone; the recording beside it is `screenrecord`, which
+the platform offers for the display only, and the lane's evidence file says so rather than claiming a
+scoped capture it does not have. The evidence file also
 records, for each pass, the locale it requested, the direction it expected and the locale the device
 reported, so two passes that swapped locales, or a set that quietly did nothing, cannot leave stills
 nobody can tell apart afterwards. The pull's own exit
