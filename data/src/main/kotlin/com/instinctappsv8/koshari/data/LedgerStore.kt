@@ -602,10 +602,17 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             db.budgetEntryDao().all()
                 .groupBy { it.categoryId }
                 .map { (categoryId, rows) ->
-                    com.instinctappsv8.koshari.plans.BudgetHistory(categoryId, rows.map { it.toModel() })
+                    budgetHistory(categoryId, rows)
                 }
                 .sortedBy { it.categoryId }
         })
+
+    private fun budgetHistory(categoryId: String, rows: List<BudgetEntryEntity>): com.instinctappsv8.koshari.plans.BudgetHistory {
+        require(rows.zipWithNext().all { (a, b) -> a.sequence < b.sequence } && rows.all { it.sequence >= 0 }) {
+            "budget entries on $categoryId have ambiguous order"
+        }
+        return com.instinctappsv8.koshari.plans.BudgetHistory(categoryId, rows.map { it.toModel() })
+    }
 
     /**
      * D-094: appends one entry to a category's history and rewrites none.
@@ -619,9 +626,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     ) {
         db.runInTransaction(java.util.concurrent.Callable {
             val dao = db.budgetEntryDao()
-            val latest = dao.latest(categoryId)
-            require(latest == null || !entry.effectiveFrom.isBefore(java.time.YearMonth.parse(latest.effectiveMonth))) {
-                "budget entry precedes an existing entry"
+            if (entry is com.instinctappsv8.koshari.plans.BudgetCancel) {
+                require(budgetHistory(categoryId, dao.forCategory(categoryId)).hasSetAt(entry.effectiveFrom)) {
+                    "no scheduled budget to cancel"
+                }
             }
             val sequence = Math.addExact(dao.maxSequence(), 1L)
             db.budgetEntryDao().insert(entry.toEntity(id = newId(), categoryId = categoryId, sequence = sequence))

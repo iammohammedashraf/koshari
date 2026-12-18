@@ -193,6 +193,7 @@
     <string name="budgets_rollover">ترحيل المتبقي غير المستخدم إلى الشهر التالي</string>
     <string name="budgets_save">حفظ الميزانية</string>
     <string name="budgets_remove">إزالة</string>
+    <string name="budgets_cancel_scheduled">ألغِ التغيير المجدول</string>
     <string name="budgets_limit">الحد %1$s</string>
     <string name="budgets_carried">مرحّل %1$s</string>
     <string name="budgets_allowance">المتاح %1$s</string>

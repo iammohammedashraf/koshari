@@ -459,11 +459,11 @@ data class IssuedStatementEntity(
  *
  * A budget is a history, not a row that is overwritten. An edit appends an entry from the month it is
  * made in and rewrites none, so a month that has closed keeps the limit it was reported with; a
- * removal appends an [END] entry, so the months behind it still read their own limit.
+ * removal appends an `END` entry, so the months behind it still read their own limit.
  *
- * [kind] is `SET` for a limit in force from [effectiveMonth] or `END` for the month a budget stopped
- * applying. A `SET` row carries the limit, its currency and the roll-over flag; an `END` row carries
- * none of them. [sequence] orders entries made in the same month, so the later one is the one in force.
+ * [kind] is `SET` for a limit from [effectiveMonth], `END` to stop a budget and its pending
+ * changes, or `CANCEL` to drop just the scheduled change in that month. Only `SET` carries a
+ * limit, currency and rollover. [sequence] records write order, independent of the effective month.
  */
 @Entity(
     tableName = "budget_entry",
@@ -478,11 +478,11 @@ data class BudgetEntryEntity(
     @ColumnInfo(name = "category_id") val categoryId: String,
     /** ISO year-month, `2026-12`. */
     @ColumnInfo(name = "effective_month") val effectiveMonth: String,
-    /** `SET` or `END`; see the class comment. */
+    /** `SET`, `END` or `CANCEL`; see the class comment. */
     val kind: String,
     @ColumnInfo(name = "limit_minor") val limitMinor: Long? = null,
     val currency: String? = null,
     val rollover: Int? = null,
-    /** Order within the same month: the higher one was written later and is the one in force. */
+    /** A higher sequence was written later. */
     val sequence: Long,
 )

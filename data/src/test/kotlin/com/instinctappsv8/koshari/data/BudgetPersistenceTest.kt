@@ -147,6 +147,9 @@ class BudgetPersistenceTest {
         store.appendBudgetEntry(food.id, Budget(food.id, egp("2400"), true, january))
         val february = january.plusMonths(1)
         store.appendBudgetEntry(food.id, com.instinctappsv8.koshari.plans.BudgetEnd(february))
+        val march = february.plusMonths(1)
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("2000"), false, march))
+        store.appendBudgetEntry(food.id, com.instinctappsv8.koshari.plans.BudgetCancel(march))
         val before = store.loadBudgetHistories()
 
         val text = KoshariBackup.export(
@@ -162,6 +165,7 @@ class BudgetPersistenceTest {
         assertEquals(before, histories)
         assertEquals(egp("2400"), histories.single().inForce(january)?.limit)
         assertEquals(null, histories.single().inForce(february))
+        assertEquals(null, histories.single().inForce(march))
         val restored = LedgerStore(target).loadBudgetHistories().single().inForce(YearMonth.of(2026, 12))!!
         assertEquals(food.id, restored.categoryId)
         assertEquals(egp("3000.00"), restored.limit)
@@ -347,11 +351,34 @@ class BudgetPersistenceTest {
     }
 
     @Test
-    fun `backup writer rejects a size the reader cannot restore`() {
-        KoshariBackup.requireExportSize(BackupService.MAX_BACKUP_BYTES)
-        assertFailsWith<KoshariBackup.BackupException> {
-            KoshariBackup.requireExportSize(BackupService.MAX_BACKUP_BYTES + 1)
-        }
+    fun `backup writer rejects final UTF8 size the reader cannot restore`() {
+        val (db, store) = open()
+        seed(store)
+        val control = KoshariBackup.export(db, "0.1.0-phase1", 1L)
+        assertTrue(control.toByteArray(Charsets.UTF_8).size < BackupService.MAX_BACKUP_BYTES)
+        // The encoded bytes exceed the ceiling even though the character count does not.
+        val version = "م".repeat((BackupService.MAX_BACKUP_BYTES / 2).toInt())
+        val rejected = assertFailsWith<KoshariBackup.BackupException> { KoshariBackup.export(db, version, 1L) }
+        assertTrue(rejected.message!!.contains("was not written"))
+    }
+
+    @Test
+    fun `a locally malformed end is not read as a valid removal`() {
+        val (db, store) = open()
+        seed(store)
+        db.budgetEntryDao().insert(BudgetEntryEntity("bad-end", food.id, "2026-12", KIND_END, limitMinor = 300_000, sequence = 1))
+        assertFailsWith<IllegalArgumentException> { store.loadBudgetHistories() }
+    }
+
+    @Test
+    fun `a locally ambiguous sequence is refused before choosing a limit`() {
+        val (db, store) = open()
+        seed(store)
+        db.budgetEntryDao().insertAll(listOf(
+            BudgetEntryEntity("first", food.id, "2026-12", KIND_SET, 300_000, "EGP", 0, 1),
+            BudgetEntryEntity("second", food.id, "2026-12", KIND_SET, 250_000, "EGP", 0, 1),
+        ))
+        assertFailsWith<IllegalArgumentException> { store.loadBudgetHistories() }
     }
 
     /** A refused restore must leave the ledger tables empty too, not only the budgets table. */

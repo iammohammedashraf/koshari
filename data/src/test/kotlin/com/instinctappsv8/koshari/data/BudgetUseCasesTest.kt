@@ -95,7 +95,7 @@ class BudgetUseCasesTest {
         seed(store)
         spend(store, food.id, "1200.00", "2026-12-05")
 
-        val saved = SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = dec)
+        val saved = SetBudget(store) { dec.atDay(1) }(food.id, egp("3000.00"), rollover = false, startMonth = dec)
         assertEquals(food.id, saved.categoryId)
 
         val entry = ListBudgetStatuses(store)(dec).single()
@@ -112,7 +112,7 @@ class BudgetUseCasesTest {
         val (_, store) = open()
         seed(store)
         spend(store, food.id, "200.00", "2026-11-10")
-        SetBudget(store)(food.id, egp("1000.00"), rollover = true, startMonth = nov)
+        SetBudget(store) { nov.atDay(1) }(food.id, egp("1000.00"), rollover = true, startMonth = nov)
 
         val carried = ListBudgetStatuses(store)(dec).single().status
         assertEquals(egp("800.00"), carried.carried, "November's unused allowance carries")
@@ -124,7 +124,7 @@ class BudgetUseCasesTest {
     fun `a budget that has not started by the month asked for is not listed`() {
         val (_, store) = open()
         seed(store)
-        SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }(food.id, egp("3000.00"), rollover = false, startMonth = dec)
 
         assertTrue(ListBudgetStatuses(store)(nov).isEmpty(), "a budget does not count before the month it starts")
         assertEquals(listOf(food.id), ListBudgetStatuses(store)(dec).map { it.categoryId })
@@ -134,8 +134,8 @@ class BudgetUseCasesTest {
     fun `the list is ordered by category and holds every budget that has started`() {
         val (_, store) = open()
         seed(store)
-        SetBudget(store)(transport.id, egp("800.00"), rollover = false, startMonth = dec)
-        SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = nov)
+        SetBudget(store) { dec.atDay(1) }(transport.id, egp("800.00"), rollover = false, startMonth = dec)
+        SetBudget(store) { nov.atDay(1) }(food.id, egp("3000.00"), rollover = false, startMonth = nov)
 
         assertEquals(
             listOf(food.id, transport.id),
@@ -148,7 +148,7 @@ class BudgetUseCasesTest {
         val (_, store) = open()
         seed(store)
         spend(store, groceries.id, "450.00", "2026-12-08")
-        SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }(food.id, egp("3000.00"), rollover = false, startMonth = dec)
 
         assertEquals(egp("450.00"), ListBudgetStatuses(store)(dec).single().status.spent)
     }
@@ -158,7 +158,7 @@ class BudgetUseCasesTest {
         val (database, store) = open()
         seed(store)
         val failure = assertFailsWith<IllegalArgumentException> {
-            SetBudget(store)(opening.id, egp("1000.00"), rollover = false, startMonth = dec)
+            SetBudget(store) { dec.atDay(1) }(opening.id, egp("1000.00"), rollover = false, startMonth = dec)
         }
         assertTrue(failure.message!!.contains("expense"), failure.message!!)
         assertEquals(0, database.budgetEntryDao().count())
@@ -169,7 +169,7 @@ class BudgetUseCasesTest {
         val (database, store) = open()
         seed(store)
         assertFailsWith<IllegalArgumentException> {
-            SetBudget(store)(noCount.id, egp("1000.00"), rollover = false, startMonth = dec)
+            SetBudget(store) { dec.atDay(1) }(noCount.id, egp("1000.00"), rollover = false, startMonth = dec)
         }
         assertEquals(0, database.budgetEntryDao().count(), "P-15 counts spending, so this budget could never be read")
     }
@@ -180,8 +180,8 @@ class BudgetUseCasesTest {
         seed(store)
         assertFailsWith<IllegalArgumentException> { RemoveBudget(store) { dec.atDay(1) }(food.id, dec) }
 
-        SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = dec)
-        SetBudget(store)(transport.id, egp("800.00"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }(food.id, egp("3000.00"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }(transport.id, egp("800.00"), rollover = false, startMonth = dec)
         RemoveBudget(store) { dec.atDay(1) }(food.id, dec)
 
         assertEquals(listOf(transport.id), ListBudgetStatuses(store)(dec).map { it.categoryId })
@@ -192,7 +192,7 @@ class BudgetUseCasesTest {
         val (_, store) = open()
         seed(store)
         spend(store, food.id, "1200.00", "2026-12-05")
-        SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }(food.id, egp("3000.00"), rollover = false, startMonth = dec)
         RemoveBudget(store) { dec.atDay(1) }(food.id, dec)
 
         val ledger = store.load()
@@ -204,12 +204,66 @@ class BudgetUseCasesTest {
         val (_, store) = open()
         seed(store)
         val set = SetBudget(store) { dec.atDay(1) }
-        set(food.id, egp("1000"), true, dec.minusMonths(1))
+        SetBudget(store) { nov.atDay(1) }(food.id, egp("1000"), true, nov)
         assertFailsWith<IllegalArgumentException> { set(food.id, egp("2000"), true, dec.minusMonths(1)) }
         assertFailsWith<IllegalArgumentException> { RemoveBudget(store) { dec.atDay(1) }(food.id, dec.minusMonths(1)) }
         set(food.id, egp("2000"), true, dec)
         assertEquals(egp("1000"), ListBudgetStatuses(store)(dec.minusMonths(1)).single().status.limit)
         assertEquals(egp("1000"), ListBudgetStatuses(store)(dec).single().status.carried)
         assertEquals(egp("2000"), ListBudgetStatuses(store)(dec).single().status.limit)
+    }
+    @Test
+    fun `a first budget cannot rewrite a closed month`() {
+        val (db, store) = open()
+        seed(store)
+        assertFailsWith<IllegalArgumentException> { SetBudget(store) { dec.atDay(1) }(food.id, egp("1000"), true, nov) }
+        assertEquals(0, db.budgetEntryDao().count())
+        assertEquals(emptyList(), ListBudgetStatuses(store)(nov))
+    }
+
+    @Test
+    fun `cancelling a future change keeps the active budget and ending it prevents pending changes restarting it`() {
+        val (_, store) = open()
+        seed(store)
+        val jan = dec.plusMonths(1)
+        val feb = jan.plusMonths(1)
+        val set = SetBudget(store) { dec.atDay(1) }
+        val remove = RemoveBudget(store) { dec.atDay(1) }
+        SetBudget(store) { nov.atDay(1) }(food.id, egp("1000"), false, nov)
+        set(food.id, egp("1500"), false, dec)
+        set(food.id, egp("2000"), false, jan)
+        set(food.id, egp("2500"), false, feb)
+        remove(food.id, jan)
+        assertEquals(egp("1500"), ListBudgetStatuses(store)(jan).single().status.limit)
+        assertEquals(egp("2500"), ListBudgetStatuses(store)(feb).single().status.limit)
+        remove(food.id, dec)
+        for (month in listOf(dec, jan, feb)) assertEquals(emptyList(), ListBudgetStatuses(store)(month))
+        assertEquals(egp("1000"), ListBudgetStatuses(store)(nov).single().status.limit)
+        set(food.id, egp("2800"), true, jan)
+        assertEquals(egp("2800"), ListBudgetStatuses(store)(jan).single().status.limit)
+        assertEquals(egp("0"), ListBudgetStatuses(store)(jan).single().status.carried)
+    }
+
+    @Test
+    fun `cancelling a future only budget allows a new start in the current month`() {
+        val (_, store) = open()
+        seed(store)
+        val jan = dec.plusMonths(1)
+        val set = SetBudget(store) { dec.atDay(1) }
+        set(food.id, egp("2000"), false, jan)
+        RemoveBudget(store) { dec.atDay(1) }(food.id, jan)
+        set(food.id, egp("1500"), false, dec)
+        assertEquals(egp("1500"), ListBudgetStatuses(store)(jan).single().status.limit)
+    }
+
+    @Test
+    fun `restarting after a long dormant history does not walk months before removal`() {
+        val (_, store) = open()
+        seed(store)
+        val old = YearMonth.of(1900, 1)
+        SetBudget(store) { old.atDay(1) }(food.id, egp("2000"), true, old)
+        RemoveBudget(store) { nov.atDay(1) }(food.id, nov)
+        SetBudget(store) { dec.atDay(1) }(food.id, egp("1500"), true, dec)
+        assertEquals(egp("0"), ListBudgetStatuses(store)(dec).single().status.carried)
     }
 }

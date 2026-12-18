@@ -308,10 +308,7 @@ interface IssuedStatementDao {
     fun count(): Int
 }
 
-/**
- * D-049 (F-042): one budget per category. Upsert rather than REPLACE so setting a budget twice
- * updates the row the calculation reads instead of deleting and re-inserting it.
- */
+/** D-094: append-only budget history, in the order it was written. */
 @Dao
 interface BudgetEntryDao {
     @Insert
@@ -324,8 +321,8 @@ interface BudgetEntryDao {
     @Query("SELECT * FROM budget_entry ORDER BY category_id, sequence")
     fun all(): List<BudgetEntryEntity>
 
-    @Query("SELECT * FROM budget_entry WHERE category_id = :categoryId ORDER BY sequence DESC LIMIT 1")
-    fun latest(categoryId: String): BudgetEntryEntity?
+    @Query("SELECT * FROM budget_entry WHERE category_id = :categoryId ORDER BY sequence")
+    fun forCategory(categoryId: String): List<BudgetEntryEntity>
 
     @Query("SELECT COALESCE(MAX(sequence), 0) FROM budget_entry")
     fun maxSequence(): Long

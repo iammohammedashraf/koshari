@@ -81,6 +81,7 @@ fun BudgetsScreen(
 ) {
     var month by remember { mutableStateOf(YearMonth.from(today())) }
     var statuses by remember { mutableStateOf<List<BudgetMonthStatus>>(emptyList()) }
+    var currentBudgetMonth by remember { mutableStateOf(YearMonth.from(today())) }
     var removable by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var expenseCategories by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -118,10 +119,9 @@ fun BudgetsScreen(
             statuses = read.first
             val histories = read.third.associateBy { it.categoryId }
             val current = YearMonth.from(today())
+            currentBudgetMonth = current
             expenseCategories = read.second.filter { (id, _) ->
-                val history = histories[id]
-                history == null || (history.inForce(reading) == null && !reading.isBefore(current) &&
-                    history.entries.none { it.effectiveFrom.isAfter(reading) })
+                !reading.isBefore(current) && histories[id]?.inForce(reading) == null
             }
             removable = read.third.filter { canRemoveBudget(it, reading, current) }.map { it.categoryId }.toSet()
             categoryNames = read.second.toMap()
@@ -226,6 +226,7 @@ fun BudgetsScreen(
                     status = entry.status,
                     categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
                     busy = busy,
+                    removeLabel = if (entry.status.month == currentBudgetMonth) R.string.budgets_remove else R.string.budgets_cancel_scheduled,
                     onRemove = if (entry.categoryId in removable) {
                         { id -> act(write = { RemoveBudget(repo, today)(id, entry.status.month) }) }
                     } else null,
@@ -310,6 +311,7 @@ private fun BudgetRow(
     status: BudgetStatus,
     categoryName: String,
     busy: Boolean,
+    removeLabel: Int,
     onRemove: ((String) -> Unit)?,
     id: String,
 ) {
@@ -317,7 +319,7 @@ private fun BudgetRow(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(text = categoryName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (onRemove != null) TextButton(enabled = !busy, onClick = { onRemove(id) }) {
-                Text(stringResource(R.string.budgets_remove))
+                Text(stringResource(removeLabel))
             }
         }
         Text(text = stringResource(R.string.budgets_limit, moneyText(status.limit)))

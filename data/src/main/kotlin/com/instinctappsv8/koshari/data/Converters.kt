@@ -430,11 +430,12 @@ fun com.instinctappsv8.koshari.plans.BudgetEntry.toEntity(
                 sequence = sequence,
             )
         }
-        is com.instinctappsv8.koshari.plans.BudgetEnd -> BudgetEntryEntity(
+        is com.instinctappsv8.koshari.plans.BudgetEnd,
+        is com.instinctappsv8.koshari.plans.BudgetCancel -> BudgetEntryEntity(
             id = id,
             categoryId = categoryId,
             effectiveMonth = effectiveFrom.toString(),
-            kind = KIND_END,
+            kind = if (this is com.instinctappsv8.koshari.plans.BudgetEnd) KIND_END else KIND_CANCEL,
             sequence = sequence,
         )
     }
@@ -455,10 +456,18 @@ fun BudgetEntryEntity.toModel(): com.instinctappsv8.koshari.plans.BudgetEntry = 
             startMonth = java.time.YearMonth.parse(effectiveMonth),
         )
     }
-    KIND_END -> com.instinctappsv8.koshari.plans.BudgetEnd(java.time.YearMonth.parse(effectiveMonth))
+    KIND_END, KIND_CANCEL -> {
+        require(limitMinor == null && currency == null && rollover == null) {
+            "budget entry $id: $kind must not carry a limit, currency or rollover"
+        }
+        val month = java.time.YearMonth.parse(effectiveMonth)
+        if (kind == KIND_END) com.instinctappsv8.koshari.plans.BudgetEnd(month)
+        else com.instinctappsv8.koshari.plans.BudgetCancel(month)
+    }
     else -> throw IllegalArgumentException("budget entry $id: unknown kind '$kind'")
 }
 
-/** The two kinds a stored budget entry can be; see [BudgetEntryEntity]. */
+/** The kinds a stored budget entry can be; see [BudgetEntryEntity]. */
 const val KIND_SET = "SET"
 const val KIND_END = "END"
+const val KIND_CANCEL = "CANCEL"

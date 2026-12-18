@@ -295,8 +295,8 @@ class BackupService(private val context: Context) {
     /**
      * Writes a backup of [db] to [uri].
      *
-     * [groups] is the user's selection; [KoshariBackup.Group.ALL] writes a complete backup, which is
-     * the only shape an older app can read.
+     * [groups] is the user's selection; [KoshariBackup.Group.ALL] writes a complete backup. Both
+     * shapes use the current format and require a reader that supports it.
      *
      * The container is built before the destination is opened: building it is where a selection the
      * ledger cannot survive is refused, and a refusal must not leave the file the user chose already

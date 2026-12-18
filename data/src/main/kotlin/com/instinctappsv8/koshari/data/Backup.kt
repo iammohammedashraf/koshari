@@ -206,7 +206,7 @@ object KoshariBackup {
      * F-130: serializes the ledger plus the chosen optional [groups].
      *
      * Passing [Group.ALL] writes exactly the file [export] writes, with no `groups` field, so a
-     * complete backup keeps its old shape and an older app can still read it.
+     * complete backup omits the selection list. Format 3 still requires the upgraded reader.
      */
     fun export(
         db: KoshariDatabase,
@@ -305,7 +305,7 @@ object KoshariBackup {
         return text
     }
 
-    internal fun requireExportSize(bytes: Long) {
+    private fun requireExportSize(bytes: Long) {
         if (bytes > MAX_BACKUP_BYTES) {
             throw BackupException("this backup exceeds $MAX_BACKUP_MB MB and was not written")
         }
@@ -690,10 +690,10 @@ object KoshariBackup {
                             )
                         }
                     }
-                    KIND_END -> {
+                    KIND_END, KIND_CANCEL -> {
                         if (entry.limitMinor != null || entry.currency != null || entry.rollover != null) {
                             throw BackupException(
-                                "backup carries a budget end on ${entry.categoryId} that carries a limit",
+                                "backup carries a budget ${entry.kind} on ${entry.categoryId} that carries a limit",
                             )
                         }
                     }

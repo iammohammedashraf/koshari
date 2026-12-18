@@ -56,6 +56,9 @@ data class Budget(
 /** The month a budget stopped applying. Nothing is in force from it until a later entry says so. */
 data class BudgetEnd(override val effectiveFrom: YearMonth) : BudgetEntry
 
+/** Cancels a scheduled change at this month, keeping the earlier active budget if there is one. */
+data class BudgetCancel(override val effectiveFrom: YearMonth) : BudgetEntry
+
 /**
  * One category's budget entries, oldest first, in the order they were made.
  *
@@ -63,18 +66,39 @@ data class BudgetEnd(override val effectiveFrom: YearMonth) : BudgetEntry
  * reported with are still there to read after the budget has changed.
  */
 data class BudgetHistory(val categoryId: String, val entries: List<BudgetEntry>) {
-    init {
-        require(entries.zipWithNext().all { (earlier, later) -> !later.effectiveFrom.isBefore(earlier.effectiveFrom) }) {
-            "budget entries on $categoryId are out of order"
+    // Replay in write order. END clears every still-pending change known at removal time. A later
+    // SET can start the budget again. CANCEL clears only the scheduled change in its own month.
+    private val timeline = java.util.TreeMap<YearMonth, BudgetEntry>().apply {
+        for (entry in this@BudgetHistory.entries) {
+            when (entry) {
+                is Budget -> {
+                    require(entry.categoryId == categoryId) { "budget entry is on a different category" }
+                    put(entry.effectiveFrom, entry)
+                }
+                is BudgetEnd -> {
+                    tailMap(entry.effectiveFrom, true).clear()
+                    put(entry.effectiveFrom, entry)
+                }
+                is BudgetCancel -> {
+                    require(remove(entry.effectiveFrom) is Budget) { "no scheduled budget to cancel" }
+                }
+            }
         }
     }
 
-    /** The entry in force in [month]: the last one made effective by then, or null when none is. */
-    fun entryInForce(month: YearMonth): BudgetEntry? =
-        entries.lastOrNull { !it.effectiveFrom.isAfter(month) }
+    /** The entry in force in [month], or null when none is. */
+    fun entryInForce(month: YearMonth): BudgetEntry? = timeline.floorEntry(month)?.value
 
     /** The limit in force in [month], or null when the budget does not apply that month. */
     fun inForce(month: YearMonth): Budget? = entryInForce(month) as? Budget
+
+    fun hasSetAt(month: YearMonth): Boolean = timeline[month] is Budget
+
+    internal fun carryStart(month: YearMonth): YearMonth? {
+        if (inForce(month) == null) return null
+        val lastEnd = timeline.headMap(month, true).descendingMap().entries.firstOrNull { it.value is BudgetEnd }
+        return if (lastEnd == null) timeline.firstKey() else timeline.higherKey(lastEnd.key)
+    }
 
     companion object {
         /** The history of a budget that has never changed. */
@@ -189,8 +213,7 @@ object Budgets {
      * allowance does not survive a removal into a budget set later.
      */
     fun status(ledger: Ledger, history: BudgetHistory, month: YearMonth): BudgetStatus? {
-        val first = history.entries.firstOrNull()?.effectiveFrom ?: return null
-        if (month.isBefore(first)) return null
+        val first = history.carryStart(month) ?: return null
         val cat = ledger.categories[history.categoryId]
             ?: throw IllegalArgumentException("unknown category ${history.categoryId}")
         require(cat.kind == CategoryKind.EXPENSE && cat.countsAsSpending) { "a budget needs a spending category" }

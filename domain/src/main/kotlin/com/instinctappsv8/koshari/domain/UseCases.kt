@@ -23,6 +23,7 @@ import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.plans.Budget
+import com.instinctappsv8.koshari.plans.BudgetCancel
 import com.instinctappsv8.koshari.plans.BudgetHistory
 import com.instinctappsv8.koshari.plans.BudgetStatus
 import com.instinctappsv8.koshari.plans.Budgets
@@ -920,18 +921,9 @@ class SetBudget(
             "a budget is for a category that counts as spending; ${category.id} does not"
         }
         val budget = Budget(categoryId = categoryId, limit = limit, rollover = rollover, startMonth = startMonth)
-        // D-094: an edit applies to the period it is made in and leaves every earlier entry where it
-        // is, so a new entry is only ever appended. An entry that would take effect before one already
-        // in the history is refused rather than reordered, because that would rewrite a month that has
-        // already been reported.
-        val history = repo.loadBudgetHistories().firstOrNull { it.categoryId == categoryId }
-        if (history != null) {
-            require(!startMonth.isBefore(YearMonth.from(today()))) { "a budget edit cannot change a closed month" }
-        }
-        val latest = history?.entries?.lastOrNull()?.effectiveFrom
-        require(latest == null || !startMonth.isBefore(latest)) {
-            "a budget on $categoryId is already in force from $latest; an entry cannot start before it"
-        }
+        // This applies to a first SET as well as an edit. Migrated historical rows are read, not
+        // created via this use case, so an upgrade does not rewrite a closed month.
+        require(!startMonth.isBefore(YearMonth.from(today()))) { "a budget cannot start in a closed month" }
         repo.appendBudgetEntry(categoryId, budget)
         return budget
     }
@@ -958,19 +950,20 @@ class RemoveBudget(
         require(history != null && canRemoveBudget(history, from, currentMonth)) {
             "a budget can end this month, or be cancelled before it starts"
         }
-        val ended = Budgets.end(history, from, currentMonth)
-        repo.appendBudgetEntry(categoryId, ended.entries.last())
+        val entry = if (from == currentMonth) {
+            Budgets.end(history, from, currentMonth).entries.last()
+        } else {
+            BudgetCancel(from)
+        }
+        repo.appendBudgetEntry(categoryId, entry)
     }
 }
 
-/** A future budget that is not active yet can be ended at its start without changing any earlier month. */
-fun canRemoveBudget(history: BudgetHistory, from: YearMonth, currentMonth: YearMonth): Boolean {
-    val budget = history.entries.lastOrNull() as? Budget ?: return false
-    return if (from == currentMonth) {
-        !from.isBefore(budget.startMonth)
-    } else {
-        from.isAfter(currentMonth) && budget.startMonth == from && history.inForce(currentMonth) == null
-    }
+/** End the current budget, or cancel only a change scheduled to take effect in the selected future month. */
+fun canRemoveBudget(history: BudgetHistory, from: YearMonth, currentMonth: YearMonth): Boolean = when {
+    from.isBefore(currentMonth) -> false
+    from == currentMonth -> history.inForce(currentMonth) != null
+    else -> history.hasSetAt(from)
 }
 
 /**
