@@ -119,6 +119,23 @@ data class LedgerEventEntity(
             childColumns = ["event_id"],
             onDelete = ForeignKey.CASCADE,
         ),
+        // Issue 119, item 38: a leg names an account or a category, and until now nothing at the
+        // database level stopped a row naming one that is not there. The ledger refuses such a leg
+        // when it posts, so this only closes the door on a row written by anything else: a restored
+        // or hand-edited database. Accounts are archived rather than deleted, so the cascade never
+        // fires for a real ledger.
+        ForeignKey(
+            entity = AccountEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["account_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["category_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
     ],
     indices = [Index("event_id"), Index("account_id"), Index("category_id")],
 )

@@ -308,9 +308,39 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
     }
 }
 
+/**
+ * Issue 119, item 38: `ledger_leg` gains foreign keys to the account and the category it names.
+ *
+ * SQLite cannot add a constraint to an existing table, so the table is rebuilt: create it with the
+ * constraints, copy every row across, drop the old one, put the indices back. No value changes, and
+ * every existing leg already names a row the ledger held, because the ledger refuses a leg that does
+ * not. Accounts are archived rather than deleted, so the cascade never fires for a real ledger.
+ */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `ledger_leg_new` (`id` TEXT NOT NULL, `event_id` TEXT NOT NULL, " +
+                "`account_id` TEXT, `category_id` TEXT, `amount_minor` INTEGER NOT NULL, `currency` TEXT NOT NULL, " +
+                "PRIMARY KEY(`id`), FOREIGN KEY(`event_id`) REFERENCES `ledger_event`(`id`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`account_id`) REFERENCES `account`(`id`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`category_id`) REFERENCES `category`(`id`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL(
+            "INSERT INTO `ledger_leg_new` (`id`, `event_id`, `account_id`, `category_id`, `amount_minor`, `currency`) " +
+                "SELECT `id`, `event_id`, `account_id`, `category_id`, `amount_minor`, `currency` FROM `ledger_leg`",
+        )
+        db.execSQL("DROP TABLE `ledger_leg`")
+        db.execSQL("ALTER TABLE `ledger_leg_new` RENAME TO `ledger_leg`")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_leg_event_id` ON `ledger_leg` (`event_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_leg_account_id` ON `ledger_leg` (`account_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_leg_category_id` ON `ledger_leg` (`category_id`)")
+    }
+}
+
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 val KOSHARI_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
     MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
-    MIGRATION_14_15, MIGRATION_15_16,
+    MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
 )

@@ -297,11 +297,14 @@ from the default branch and from nowhere else. Its role, scope and exclusions ar
 - Android cloud backup is disabled in the manifest, and data-extraction rules exclude the app's data.
 - No `INTERNET` permission means no sync, no remote crash reporting and no third-party SDK phoning
   home. It also means there is no server-side copy if you lose the phone.
-- The on-device schema is version 16, and every version is a migration in `data/.../Migrations.kt`
+- The on-device schema is version 17, and every version is a migration in `data/.../Migrations.kt`
   with a committed Room schema under `data/schemas/`. An app upgrade migrates an existing database
   forward in place, and a backup written by a newer schema is refused rather than reinterpreted, so
   an older app can never read a file it does not understand. Version 16 added a category's own
-  colour, icon and order, each defaulted so an upgraded ledger reads exactly as it did.
+  colour, icon and order, each defaulted so an upgraded ledger reads exactly as it did. Version 17
+  rebuilds `ledger_leg` so a leg carries foreign keys to the account and the category it names: the
+  ledger already refused such a leg when it posted, and now a database written by anything else
+  cannot hold one either.
 - Koshari does not describe itself as secure, bank-grade or safe, because none of those words would be
   accurate. `docs/04-threat-model.md` states what the protections do and do not cover.
 
