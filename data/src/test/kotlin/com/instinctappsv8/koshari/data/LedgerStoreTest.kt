@@ -249,10 +249,13 @@ class LedgerStoreTest {
 
         val loaded = store.loadLoans().single()
         assertEquals(loan.rows.map { it.paidPrincipal }, loaded.rows.map { it.paidPrincipal })
-        // Interest is not recognised at disbursement, so the 1100 payment is
-        // all principal: 1000 completes row 1, 100 spills into row 2 (P-06).
+        // The payment is dated the first row's due date, so that row's interest is owed on the day
+        // it is paid: 100.00 clears it and 1000.00 clears the row's principal, leaving the next row
+        // untouched (P-06 as corrected by issue 119, item 9: an unrecognised charge past its due date
+        // is owed, not future).
+        assertEquals(egp("100.00"), loaded.rows[0].paidInterest)
         assertEquals(egp("1000.00"), loaded.rows[0].paidPrincipal)
-        assertEquals(egp("100.00"), loaded.rows[1].paidPrincipal)
+        assertEquals(egp("0.00"), loaded.rows[1].paidPrincipal)
         db.close()
     }
 

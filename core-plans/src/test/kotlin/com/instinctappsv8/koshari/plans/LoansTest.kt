@@ -49,6 +49,30 @@ class LoansTest {
         )
     }
 
+    /**
+     * Issue 119, item 9: a charge past its due date is owed, not future. The app had not recognised
+     * it, and the two figures disagreed with each other: the commitment counted it as something that
+     * had not happened while the outstanding figure left it out entirely.
+     */
+    @Test
+    fun `an overdue charge is owed now rather than reported as future interest`() {
+        val loan = standardLoan()
+        // Before the first due date the whole 1,200.00 is ahead of the person.
+        assertEquals(egp("1200.00"), loan.futureInterestCommitment(LocalDate.of(2026, 1, 15)))
+        assertEquals(egp("12000.00"), ledger.loanOutstanding(loan, LocalDate.of(2026, 1, 15)))
+        // Past the first two due dates (1 February and 1 March), with nothing recognised, their
+        // 200.00 is owed: it leaves the future commitment and joins the outstanding figure.
+        assertEquals(egp("1000.00"), loan.futureInterestCommitment(LocalDate.of(2026, 3, 15)))
+        assertEquals(egp("12200.00"), ledger.loanOutstanding(loan, LocalDate.of(2026, 3, 15)))
+        // And a payment can actually clear it: the allocation counts the same rows as the figure.
+        // 200.00 fills the first overdue row's interest and principal and stops there, which it could
+        // not do while that interest was counted as future.
+        val paid = ledger.payLoan(loan, egp("200.00"), bank.id, LocalDate.of(2026, 3, 15), tick(20))
+        assertEquals(egp("100.00"), paid.rows[0].paidInterest)
+        assertEquals(egp("100.00"), paid.rows[0].paidPrincipal)
+        assertEquals(egp("0.00"), paid.rows[1].paidInterest)
+    }
+
     @Test
     fun `P-06 disbursement is not income and posts the principal liability`() {
         val loan = standardLoan()
@@ -58,7 +82,7 @@ class LoansTest {
         assertEquals(12, loan.rows.size)
         assertEquals(egp("1000.00"), loan.rows[0].principalDue)
         assertEquals(egp("100.00"), loan.rows[0].interestDue)
-        assertEquals(egp("1200.00"), loan.futureInterestCommitment())
+        assertEquals(egp("1200.00"), loan.futureInterestCommitment(LocalDate.of(2026, 1, 1)))
     }
 
     @Test
@@ -113,7 +137,7 @@ class LoansTest {
             loan = ledger.payLoan(loan, egp("1100.00"), bank.id, loan.rows[i].dueDate, tick(minute++))
         }
         assertEquals(egp("-9000.00"), ledger.balanceOf(loanAcc.id))
-        assertEquals(egp("900.00"), loan.futureInterestCommitment())
+        assertEquals(egp("900.00"), loan.futureInterestCommitment(LocalDate.of(2026, 1, 1)))
         // Lender quotes 9,300.00 to close: interest expense 300.00, net worth -300.00.
         val netWorthBefore = ledger.netWorth()
         loan = ledger.payoffLoan(loan, egp("9300.00"), bank.id, LocalDate.of(2026, 5, 1), tick(minute))
@@ -132,8 +156,8 @@ class LoansTest {
             loan = ledger.recogniseLoanInterest(loan, loan.rows[i].id, tick(minute++))
             loan = ledger.payLoan(loan, egp("1100.00"), bank.id, loan.rows[i].dueDate, tick(minute++))
         }
-        assertEquals(egp("9000.00"), ledger.loanOutstanding(loan))
-        assertEquals(egp("900.00"), loan.futureInterestCommitment())
+        assertEquals(egp("9000.00"), ledger.loanOutstanding(loan, LocalDate.of(2026, 1, 1)))
+        assertEquals(egp("900.00"), loan.futureInterestCommitment(LocalDate.of(2026, 1, 1)))
     }
 
     @Test
@@ -196,7 +220,7 @@ class LoansTest {
         }
         loan = ledger.payoffLoan(loan, egp("9300.00"), bank.id, LocalDate.of(2026, 5, 1), tick(minute))
         assertTrue(loan.closed)
-        assertEquals(Money.zero(Currency.EGP), loan.futureInterestCommitment())
+        assertEquals(Money.zero(Currency.EGP), loan.futureInterestCommitment(LocalDate.of(2026, 1, 1)))
         assertFailsWith<IllegalArgumentException> {
             ledger.recogniseLoanInterest(loan, loan.rows[5].id, tick(minute + 1))
         }
@@ -237,7 +261,7 @@ class LoansTest {
             ledger.reverseGroup(paymentEvent.groupId, LocalDate.of(2026, 2, 2), tick(12))
         }
         assertEquals(egp("-11000.00"), ledger.balanceOf(loanAcc.id))
-        assertEquals(egp("11000.00"), ledger.loanOutstanding(loan))
+        assertEquals(egp("11000.00"), ledger.loanOutstanding(loan, LocalDate.of(2026, 1, 1)))
         assertTrue(ledger.integrityCheck().isEmpty())
     }
 
@@ -255,7 +279,7 @@ class LoansTest {
             ledger.reverse(payoffEvent.id, LocalDate.of(2026, 5, 2), tick(minute + 1))
         }
         assertEquals(egp("0.00"), ledger.balanceOf(loanAcc.id))
-        assertEquals(Money.zero(Currency.EGP), ledger.loanOutstanding(loan))
+        assertEquals(Money.zero(Currency.EGP), ledger.loanOutstanding(loan, LocalDate.of(2026, 1, 1)))
         assertTrue(ledger.integrityCheck().isEmpty())
     }
 }
@@ -380,7 +404,7 @@ class LoansGuardTest {
         val recognition = ledger.events.first { it.note == "Loan interest" }
         assertFailsWith<IllegalArgumentException> { ledger.reverse(recognition.id, LocalDate.of(2026, 2, 1), tick(11)) }
         assertEquals(egp("-105.00"), ledger.balanceOf(loanAcc.id))
-        assertEquals(egp("105.00"), ledger.loanOutstanding(loan))
+        assertEquals(egp("105.00"), ledger.loanOutstanding(loan, LocalDate.of(2026, 1, 1)))
     }
 }
 
@@ -453,7 +477,7 @@ class LoansPayoffEdgeCasesTest {
         // Lender quotes 11,500.00, so the charge line is -600.00 (a rebate).
         loan = ledger.payoffLoan(loan, egp("11500.00"), bank.id, LocalDate.of(2026, 2, 1), tick(3))
         assertTrue(loan.closed)
-        assertEquals(Money.zero(Currency.EGP), ledger.loanOutstanding(loan))
+        assertEquals(Money.zero(Currency.EGP), ledger.loanOutstanding(loan, LocalDate.of(2026, 1, 1)))
         assertEquals(egp("5500.00"), ledger.balanceOf(bank.id))
         assertEquals(Money.zero(Currency.EGP), ledger.balanceOf(loanAcc.id))
         // 100.00 recognised expense netted against the 600.00 rebate.
@@ -468,7 +492,7 @@ class LoansPayoffEdgeCasesTest {
         loan = ledger.recogniseLoanInterest(loan, loan.rows[0].id, tick(2))
         loan = ledger.payoffLoan(loan, egp("12100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(3))
         assertTrue(loan.closed)
-        assertEquals(Money.zero(Currency.EGP), ledger.loanOutstanding(loan))
+        assertEquals(Money.zero(Currency.EGP), ledger.loanOutstanding(loan, LocalDate.of(2026, 1, 1)))
         assertEquals(egp("4900.00"), ledger.balanceOf(bank.id))
         assertEquals(Money.zero(Currency.EGP), ledger.balanceOf(loanAcc.id))
         assertEquals(egp("100.00"), ledger.spendingByCategory()[interest.id])

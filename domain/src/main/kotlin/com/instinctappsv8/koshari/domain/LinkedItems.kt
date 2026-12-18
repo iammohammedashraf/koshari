@@ -5,6 +5,7 @@ import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.loanOutstanding
+import java.time.LocalDate
 import com.instinctappsv8.koshari.plans.payableOutstanding
 
 /**
@@ -49,7 +50,11 @@ sealed interface LinkedItem {
  */
 class ListLinkedItems(private val repo: LedgerRepository) {
 
-    operator fun invoke(accountId: String): List<LinkedItem> {
+    /**
+     * @param today the app's date, which decides whether an unrecognised interest charge is still
+     *   ahead of the person or already owed by them (issue 119, item 9).
+     */
+    operator fun invoke(accountId: String, today: LocalDate): List<LinkedItem> {
         val ledger = repo.load()
         val debts = repo.loadDebts()
             .filter { it.trackingAccountId == accountId }
@@ -62,7 +67,7 @@ class ListLinkedItems(private val repo: LedgerRepository) {
         val loans = repo.loadLoans()
             .filter { it.loanAccountId == accountId }
             .sortedBy { it.id }
-            .map { LinkedItem.LoanItem(it, ledger.loanOutstanding(it)) }
+            .map { LinkedItem.LoanItem(it, ledger.loanOutstanding(it, today)) }
         return debts + plans + loans
     }
 }

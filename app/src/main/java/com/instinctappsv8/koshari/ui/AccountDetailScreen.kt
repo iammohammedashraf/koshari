@@ -199,7 +199,9 @@ fun AccountDetailScreen(
         // Caught here rather than left to escape: a storage failure on this read must not take the
         // screen down when the history above it is already reporting the same failure recoverably.
         val items = if (rereadLinked) {
-            withContext(Dispatchers.IO) { runCatching { ListLinkedItems(repo)(accountId) } }
+            withContext(Dispatchers.IO) {
+                runCatching { ListLinkedItems(repo)(accountId, localDate(Instant.now())) }
+            }
         } else {
             null
         }

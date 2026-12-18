@@ -114,12 +114,12 @@ class ListLinkedItemsTest {
             loans = listOf(loan(other.id)),
         )
 
-        val onRecv = ListLinkedItems(repo)(recv.id)
+        val onRecv = ListLinkedItems(repo)(recv.id, LocalDate.of(2026, 1, 1))
         assertEquals(1, onRecv.size)
         assertTrue(onRecv.single() is LinkedItem.DebtItem)
         assertEquals(egp("500.00"), onRecv.single().figure)
 
-        val onPlan = ListLinkedItems(repo)(planAccount.id)
+        val onPlan = ListLinkedItems(repo)(planAccount.id, LocalDate.of(2026, 1, 1))
         assertTrue(onPlan.single() is LinkedItem.InstalmentPlanItem)
         // The figure is what the plan can still absorb: unpaid principal plus a fee only once it is
         // recognised. The fixture's fee is unrecognised, so a selector that added it would read 1320
@@ -129,7 +129,7 @@ class ListLinkedItemsTest {
             .copy(rows = (onPlan.single() as LinkedItem.InstalmentPlanItem).plan.rows.map { it.copy(feeRecognised = true) })
         assertEquals(egp("1320.00"), LinkedItem.InstalmentPlanItem(recognised).figure)
 
-        val onOther = ListLinkedItems(repo)(other.id)
+        val onOther = ListLinkedItems(repo)(other.id, LocalDate.of(2026, 1, 1))
         assertTrue(onOther.single() is LinkedItem.LoanItem)
 
         // The figure, not just the type: a selector that returned zero for every loan would pass an
@@ -148,11 +148,11 @@ class ListLinkedItemsTest {
                 ),
             ),
         )
-        val scheduledItem = ListLinkedItems(FakeRepo(loans = listOf(scheduled)))(other.id).single()
+        val scheduledItem = ListLinkedItems(FakeRepo(loans = listOf(scheduled)))(other.id, LocalDate.of(2026, 1, 1)).single()
         assertEquals(egp("11000.00"), scheduledItem.figure)
         // Recognising the interest makes the commitment real, so the figure rises by the interest.
         val recognisedLoan = scheduled.copy(rows = scheduled.rows.map { it.copy(interestRecognised = true) })
-        val recognisedItem = ListLinkedItems(FakeRepo(loans = listOf(recognisedLoan)))(other.id).single()
+        val recognisedItem = ListLinkedItems(FakeRepo(loans = listOf(recognisedLoan)))(other.id, LocalDate.of(2026, 1, 1)).single()
         assertEquals(egp("12200.00"), recognisedItem.figure)
     }
 
@@ -163,7 +163,7 @@ class ListLinkedItemsTest {
             plans = listOf(plan(planAccount.id)),
             loans = listOf(loan(other.id)),
         )
-        assertTrue(ListLinkedItems(repo)(cash.id).isEmpty())
+        assertTrue(ListLinkedItems(repo)(cash.id, LocalDate.of(2026, 1, 1)).isEmpty())
     }
 
     @Test
@@ -181,7 +181,7 @@ class ListLinkedItemsTest {
             plans = listOf(plan(recv.id)),
             loans = listOf(loan(recv.id)),
         )
-        val items = ListLinkedItems(repo)(recv.id)
+        val items = ListLinkedItems(repo)(recv.id, LocalDate.of(2026, 1, 1))
         assertEquals(
             listOf("z-new", "a-old"),
             items.filterIsInstance<LinkedItem.DebtItem>().map { it.debt.id },

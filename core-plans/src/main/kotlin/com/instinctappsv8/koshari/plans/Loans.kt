@@ -65,10 +65,16 @@ data class Loan(
     val snapshotVersion: Int = 0,
 )
 
-/** Interest on rows whose due date has not been recognised yet (P-11's "commitment"). */
-fun Loan.futureInterestCommitment(): Money =
+/**
+ * Interest on rows that are not due yet and have not been recognised (P-11's "commitment").
+ *
+ * A row whose due date has passed is not a future commitment, it is owed now: it used to be counted
+ * here and skipped by [Ledger.loanOutstanding] at the same time, so an overdue interest charge was
+ * reported as something that had not happened and left out of what the loan owes (issue 119, item 9).
+ */
+fun Loan.futureInterestCommitment(today: LocalDate): Money =
     if (closed) Money.zero(principal.currency)
-    else rows.filter { !it.interestRecognised }
+    else rows.filter { !it.interestRecognised && it.dueDate > today }
         .fold(Money.zero(principal.currency)) { acc, r -> acc + (r.interestDue - r.paidInterest) }
 
 /**
@@ -171,11 +177,15 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
  * liability account, so the account balance is NOT a per-loan figure; a paid
  * off loan has no outstanding even while rows record its history.
  */
-fun Ledger.loanOutstanding(loan: Loan): Money {
+fun Ledger.loanOutstanding(loan: Loan, today: LocalDate): Money {
     if (loan.closed) return Money.zero(loan.principal.currency)
     return loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
-        acc + (r.principalDue - r.paidPrincipal) +
-            (if (r.interestRecognised) r.interestDue - r.paidInterest else Money.zero(loan.principal.currency)) +
+        // Interest counts once it is owed: recognised on its due date, or simply past it. A row the
+        // app has not got round to recognising is still money the lender is owed, and leaving it out
+        // understated the loan and let a payment cover less than the person saw (issue 119, item 9).
+        val interestOwed = if (r.interestRecognised || r.dueDate <= today) r.interestDue - r.paidInterest
+            else Money.zero(loan.principal.currency)
+        acc + (r.principalDue - r.paidPrincipal) + interestOwed +
             (r.feesDue - r.paidFees)
     }
 }
@@ -197,7 +207,7 @@ fun Ledger.payLoan(
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
     Koshari10.requireEgp(amount)
     requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
-    val remaining = loanOutstanding(loan)
+    val remaining = loanOutstanding(loan, date)
     require(amount <= remaining) {
         "payment ${amount.format()} exceeds the remaining ${remaining.format()}"
     }
@@ -209,8 +219,9 @@ fun Ledger.payLoan(
         if (left.isZero() || row.complete) return@map row
         val toFees = minOf(row.feesDue - row.paidFees, left)
         left -= toFees
+        // Payable interest is the same set the outstanding figure counts: recognised, or overdue.
         val recognisedInterestLeft =
-            if (row.interestRecognised) row.interestDue - row.paidInterest else zero
+            if (row.interestRecognised || row.dueDate <= date) row.interestDue - row.paidInterest else zero
         val toInterest = minOf(recognisedInterestLeft, left)
         left -= toInterest
         val toPrincipal = minOf(row.principalDue - row.paidPrincipal, left)
