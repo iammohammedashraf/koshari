@@ -83,6 +83,16 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
 
     /** Caller must already be inside a Room transaction. */
     private fun savePostingInside(ledger: Ledger, fromSeqExclusive: Int, checkOwnership: Boolean = true) {
+        // The staleness check comes first. The database is the source of truth for what is already
+        // stored, and a caller whose watermark disagrees with it is refused before this method
+        // converts the whole trail - every event the user has, with its legs - into rows it is about
+        // to throw away. That conversion used to happen inside the write transaction ahead of the
+        // check, so a stale caller paid for the entire ledger and then learned it was stale
+        // (issue 119, item 26).
+        val persistedMax = db.eventDao().maxSeq()
+        require(fromSeqExclusive == persistedMax) {
+            "caller watermark fromSeqExclusive=$fromSeqExclusive does not match persisted maxSeq=$persistedMax"
+        }
         val events = ledger.events
         val reversed = ledger.persistedReversedEventIds
         val nonReversible = ledger.persistedProtectedEventIds
@@ -90,11 +100,6 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             // Event flags persist on the event row; seq comes from the trail position.
             event.toEntities(seq = index, reversed = event.id in reversed,
                 nonReversible = event.id in nonReversible)
-        }
-        // The database is the source of truth for what is already stored.
-        val persistedMax = db.eventDao().maxSeq()
-        require(fromSeqExclusive == persistedMax) {
-            "caller watermark fromSeqExclusive=$fromSeqExclusive does not match persisted maxSeq=$persistedMax"
         }
         val newRows = rows.filter { it.first.seq > persistedMax }
         db.eventDao().insertPosting(
