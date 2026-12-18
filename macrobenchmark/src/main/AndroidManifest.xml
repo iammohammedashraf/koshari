@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The benchmark test APK is instrumentation, never shipped, and it should still not carry a
+     permission nobody asked for. androidx.test:core declares REORDER_TASKS in its own manifest, and
+     the manifest merger puts it on this module's test APK: nothing in these benchmarks reorders
+     activities, so the permission is removed here rather than inherited (issue 120, item 48). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.REORDER_TASKS"
+        tools:node="remove" />
+
+</manifest>
