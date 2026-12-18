@@ -136,21 +136,24 @@ class BackupExpectedIncomeTest {
             )
         }
         assertTrue(
-            failure.message!!.contains("confirmed expected income"),
+            failure.message!!.contains("confirm or unconfirm"),
             failure.message!!,
         )
 
-        // With nothing confirmed the group is genuinely optional, and the file says so.
+        // A pending registration is refused too (issue 119, item 11; D-097): the file that used to
+        // be written here dropped the row, and nothing downstream could tell that from a row the
+        // user never had. The way out is named in the message.
         val (pending, _) = seeded(confirm = false)
-        val text = KoshariBackup.export(
-            pending, appVersion = "", createdAtUtcMs = 0L, passphrase = null,
-            groups = setOf(KoshariBackup.Group.DEBTS),
+        val pendingFailure = assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.export(
+                pending, appVersion = "", createdAtUtcMs = 0L, passphrase = null,
+                groups = setOf(KoshariBackup.Group.DEBTS),
+            )
+        }
+        assertTrue(
+            pendingFailure.message!!.contains("confirm or unconfirm"),
+            pendingFailure.message!!,
         )
-        // The row itself must be gone, not just its owner binding: a file that still carried a
-        // pending expected income under a selection that leaves the group out would be a selective
-        // file the restore would refuse.
-        assertFalse(text.contains("expectedIncomes"))
-        assertFalse(text.contains("protectedEventOwners"))
         confirmed.close()
         pending.close()
     }

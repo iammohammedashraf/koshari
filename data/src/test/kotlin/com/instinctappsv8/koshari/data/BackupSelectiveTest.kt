@@ -12,11 +12,13 @@ import com.instinctappsv8.koshari.ledger.postExpense
 import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.FeeMode
 import com.instinctappsv8.koshari.plans.createInstalmentPlan
 import com.instinctappsv8.koshari.plans.disburseLoan
 import com.instinctappsv8.koshari.plans.InterestTiming
 import com.instinctappsv8.koshari.plans.LoanInterest
+import com.instinctappsv8.koshari.domain.RegisterExpectedIncome
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -167,6 +169,29 @@ class BackupSelectiveTest {
         assertEquals(source.eventDao().maxSeq(), target.eventDao().maxSeq())
         source.close()
         target.close()
+    }
+
+    /**
+     * Issue 119, item 11, and D-097: a selective backup that would leave out expected income is
+     * refused while a registration is still waiting to be confirmed, not only once it is confirmed.
+     * A file that dropped a pending row would restore into a device with the row gone and nothing
+     * downstream could tell that from a row the user never had.
+     */
+    @Test
+    fun `a selective backup is refused while an expected income is still unconfirmed`() {
+        val db = seeded()
+        RegisterExpectedIncome(LedgerStore(db))(
+            ExpectedIncome("ei-pending", LocalDate.of(2026, 3, 1), egp("500.00"), "Salary"),
+        )
+        val e = assertFailsWith<KoshariBackup.BackupException> {
+            export(db, groups = setOf(KoshariBackup.Group.PLANS))
+        }
+        assertTrue(e.message!!.contains("confirm or unconfirm"))
+        // Carrying the group is fine, and so is a full backup.
+        val carried = export(db, groups = setOf(KoshariBackup.Group.EXPECTED_INCOME))
+        assertTrue(container(carried).getValue("payload").jsonObject.containsKey("expectedIncomes"))
+        export(db, groups = KoshariBackup.Group.ALL)
+        db.close()
     }
 
     @Test
