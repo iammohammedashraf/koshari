@@ -146,7 +146,10 @@ records, for each pass, the locale it requested, the direction it expected and t
 reported, so two passes that swapped locales, or a set that quietly did nothing, cannot leave stills
 nobody can tell apart afterwards. The pull's own exit
 status is checked, not only whether the file has bytes: `adb` writes its errors to stdout, so a
-refused pull used to leave a non-empty file that the lane counted as a still.
+refused pull used to leave a non-empty file that the lane counted as a still. The lane also records
+the device it borrowed before it changes it, and puts the display size, density, three animation
+scales, the soft-keyboard switch, the lock timeout and the IME list back afterwards, so a reused
+runner does not end up with animations on and a keyboard setting it did not ask for.
 
 The motion lane's path filter is the list of files whose change makes motion worth re-measuring:
 everything under `ui/`, the manifest, the resources, the instrumented tests, the root package's own

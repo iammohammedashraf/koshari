@@ -16,6 +16,21 @@ SHOTS=(01-accounts-start 02-form-ime 03-after-save 04-statements)
 OUT=${MOTION_LANE_OUT:-$PWD/motion-lane-artifacts}
 mkdir -p "$OUT"
 
+# What the device looked like before this lane touched it. The lane changes the display size, the
+# density, three animation scales, the soft-keyboard switch, the lock timeout and the selected IME,
+# and a runner can be reused: without this, the next lane inherits a 360dp screen and animations
+# turned on, and a device that came up with an IME disabled ends the run with it enabled. Every
+# value here is put back at the end (issue 120, item 46).
+prior_wm_size=$(adb shell wm size 2>/dev/null | tr -d '\r')
+prior_wm_density=$(adb shell wm density 2>/dev/null | tr -d '\r')
+prior_animator=$(adb shell settings get global animator_duration_scale 2>/dev/null | tr -d '\r')
+prior_transition=$(adb shell settings get global transition_animation_scale 2>/dev/null | tr -d '\r')
+prior_window=$(adb shell settings get global window_animation_scale 2>/dev/null | tr -d '\r')
+prior_show_ime=$(adb shell settings get secure show_ime_with_hard_keyboard 2>/dev/null | tr -d '\r')
+prior_lock_timeout=$(adb shell settings get secure lock_screen_lock_after_timeout 2>/dev/null | tr -d '\r')
+prior_ime_list=$(adb shell ime list -s 2>/dev/null | tr -d '\r')
+prior_ime_default=$(adb shell settings get secure default_input_method 2>/dev/null | tr -d '\r')
+
 # The 360dp width, made rather than assumed: 1080px at density 480 is 360dp x 780dp, the reference
 # width motion.md asks for. The test asserts the same number from inside the app.
 adb shell wm size 1080x2340
@@ -220,6 +235,10 @@ run_pass() {
   report_retries "$tag" "$status"
   adb shell pkill -2 screenrecord || true
   wait "$REC_PID" 2>/dev/null || true
+  # The destination is cleared first: a pull that fails used to leave whatever an earlier attempt in
+  # the same output directory had written, and the size check below then read that file as this
+  # pass's recording (issue 120, item 46).
+  rm -f "$OUT/motion-$tag.mp4"
   adb pull "/sdcard/motion-$tag.mp4" "$OUT/motion-$tag.mp4" || true
   pull_stills "$tag"
 
@@ -238,9 +257,43 @@ run_pass() {
 run_pass en-US ltr
 run_pass ar-EG rtl
 
-# Leave the device as the other lanes expect it, in case this runs beside them.
-adb shell wm size reset || true
-adb shell wm density reset || true
+# Put the device back the way it was found, in case the runner is reused or another lane runs beside
+# this one. A value the device did not answer is left alone rather than written: restoring a guessed
+# default would be a change of its own.
+restore_setting() { # restore_setting <namespace> <key> <prior>
+  local ns=$1 key=$2 prior=$3
+  case "$prior" in
+    ""|null|*"Exception"*|*"Error"*) echo "not restoring $key: the device did not report a prior value" ;;
+    *) adb shell settings put "$ns" "$key" "$prior" > /dev/null || true ;;
+  esac
+}
+case "$prior_wm_size" in
+  *"Physical size:"*) adb shell wm size "${prior_wm_size##*Physical size: }" || true ;;
+  *) adb shell wm size reset || true ;;
+esac
+case "$prior_wm_density" in
+  *"Physical density:"*) adb shell wm density "${prior_wm_density##*Physical density: }" || true ;;
+  *) adb shell wm density reset || true ;;
+esac
+restore_setting global animator_duration_scale "$prior_animator"
+restore_setting global transition_animation_scale "$prior_transition"
+restore_setting global window_animation_scale "$prior_window"
+restore_setting secure show_ime_with_hard_keyboard "$prior_show_ime"
+restore_setting secure lock_screen_lock_after_timeout "$prior_lock_timeout"
+# The IME list is put back exactly: one the device had disabled is disabled again, and the selected
+# one is whatever was selected before. Enabling an IME the device came up with disabled is a change
+# to a reused device that nothing else in the run records (issue 120, item 46).
+if [ -n "${prior_ime_list:-}" ]; then
+  while IFS= read -r ime; do
+    [ -n "$ime" ] || continue
+    adb shell ime disable "$ime" > /dev/null || true
+  done < <(adb shell ime list -s 2>/dev/null | tr -d '\r')
+  while IFS= read -r ime; do
+    [ -n "$ime" ] || continue
+    adb shell ime enable "$ime" > /dev/null || true
+  done <<< "$prior_ime_list"
+fi
+restore_setting secure default_input_method "$prior_ime_default"
 
 ls -R "$OUT" | head -60
 exit "$fail"
