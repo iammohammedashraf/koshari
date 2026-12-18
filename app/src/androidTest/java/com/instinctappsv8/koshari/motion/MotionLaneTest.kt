@@ -154,6 +154,12 @@ class MotionLaneTest {
         val nextBoundary = ((elapsed / CADENCE_MS) + 1) * CADENCE_MS
         val wait = cadenceStartAt + nextBoundary - SystemClock.uptimeMillis()
         if (wait > 0) Thread.sleep(wait)
+        // The still's place on the grid is taken here, when the capture begins, and not after it
+        // finishes: a capture takes a few hundred milliseconds on the emulator, and counting that
+        // time as part of the interval would measure the screenshot rather than the spacing the
+        // cadence is about. The first run of this assertion did count it, and reported gaps of
+        // 4760ms and 4505ms for stills that were in fact paced a whole number of intervals apart.
+        val atGridPoint = SystemClock.uptimeMillis()
         // The app's internal files dir, not external storage: the lane pulls these through
         // `run-as`, and adb's shell user cannot read /sdcard/Android/data on Android 11+.
         val dir = File(rule.activity.filesDir, "motion-lane/$runDir/$localeTag").apply { mkdirs() }
@@ -163,9 +169,9 @@ class MotionLaneTest {
         // lane says so rather than claiming a scoped capture it does not have.
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         FileOutputStream(File(dir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val offset = SystemClock.uptimeMillis() - cadenceStartAt
+        val offset = atGridPoint - cadenceStartAt
         shotOffsets += name to offset
-        println("motion lane: still $name at ${offset}ms")
+        println("motion lane: still $name at ${offset}ms (captured in ${SystemClock.uptimeMillis() - atGridPoint}ms)")
     }
 
     /**
