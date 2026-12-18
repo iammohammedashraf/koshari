@@ -133,6 +133,8 @@ non-blocking, and their frame numbers are diagnostic, never a smoothness claim. 
 counts the retries its keyboard step needs, prints each one with the window focus it happened at, and
 states the count per locale in the job log, so a pass that needed none and a pass that needed four
 cannot read alike. `ci/benchmark.sh`
+clears its artifact directory at the start of every run and refuses to run unless the caller declares
+the device disposable, because it changes display size, density, animation scales and the keyguard. It
 asserts the state it measures in, refuses to measure a debuggable app, stops before installing
 anything when the build fails, launches the app inside the measured block so launch frames are in the
 percentiles, keeps each rule's benchmark data before the next rule can overwrite it, quotes the frame

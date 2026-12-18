@@ -37,6 +37,24 @@ ADB=${ADB:-adb}
 GRADLE=${GRADLE:-gradle}
 GIT=${GIT:-git}
 OUT=${BENCHMARK_OUT:-$PWD/benchmark-artifacts}
+# The artifact directory is cleared per run. A reused directory used to keep whatever an earlier run
+# left in it, so a run that produced no metrics of its own could still be read as one that did, and
+# two runs' numbers could sit side by side under one commit (issue 120, item 49).
+if [ -z "$OUT" ] || [ "$OUT" = "/" ] || [ "$OUT" = "." ]; then
+  echo "::error::the benchmark output directory is '$OUT', which is not a directory this script will clear"
+  exit 1
+fi
+rm -rf "$OUT"
+mkdir -p "$OUT"
+
+# This script changes the device it runs on: display size, density, three animation scales, the
+# keep-awake flag and the keyguard. Those are device-wide, and a phone that is somebody's own is not
+# a device to reconfigure for a measurement. So the caller has to say the target is disposable
+# before anything is touched, rather than the script assuming it (issue 120, item 49).
+if [ "${BENCHMARK_DEVICE_DISPOSABLE:-0}" != "1" ]; then
+  echo "::error::refusing to change a device that was not declared disposable: set BENCHMARK_DEVICE_DISPOSABLE=1 for a throwaway emulator or test device"
+  exit 1
+fi
 # Two rules plus the assemble have to fit inside the job's 30-minute ceiling, so each Gradle call is
 # capped well below it, and every adb call is capped too: a wedged adb server is the other way this
 # script can hang without ever failing.
