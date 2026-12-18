@@ -182,7 +182,13 @@ class MotionLaneTest {
     private fun assertCadenceAndArchive() {
         val gaps = shotOffsets.map { it.second }.zipWithNext { a, b -> b - a }
         assertTrue("the pass must take at least two stills to have a cadence", gaps.isNotEmpty())
-        val offGrid = gaps.filter { it % CADENCE_MS > CADENCE_SLACK_MS }
+        // A gap has to be a whole number of intervals within the slack, which is not the same test as
+        // its remainder modulo the interval: a still that lands a few milliseconds before a grid point
+        // has a remainder near the interval itself, and the first version of this check called that a
+        // failure when the still was 3ms from the point it was paced to.
+        val offGrid = gaps.filter {
+            kotlin.math.abs(it - Math.round(it.toDouble() / CADENCE_MS) * CADENCE_MS) > CADENCE_SLACK_MS
+        }
         assertTrue(
             "every still must land on the ${CADENCE_MS}ms cadence grid within ${CADENCE_SLACK_MS}ms; " +
                 "gaps were $gaps",
