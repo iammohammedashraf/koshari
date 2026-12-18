@@ -51,7 +51,8 @@ class Gam3yaTest {
         val reread = requireNotNull(l.reissueSnapshot(issued.id))
         val rebuilt = (reread.state as Gam3ya).copy(snapshotVersion = reread.version)
         val after = l.payGam3yaContribution(rebuilt, "cash", d(2), t0)
-        assertEquals(egp("3000"), after.claim)
+        // Two contributions of 1,000 each; the circle started with none paid.
+        assertEquals(egp("2000"), after.claim)
         assertTrue(l.integrityCheck().isEmpty())
     }
 
