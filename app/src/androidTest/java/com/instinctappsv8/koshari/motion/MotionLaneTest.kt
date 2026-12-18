@@ -3,6 +3,7 @@ package com.instinctappsv8.koshari.motion
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.graphics.Bitmap
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -262,13 +263,23 @@ class MotionLaneTest {
             rule.activity.runOnUiThread { imm.showSoftInput(rule.activity.currentFocus, 0) }
         }
         askForTheKeyboard()
+        // The deadline is a clock, not a count of sleeps. It used to be `waited`, a number the loop
+        // incremented by 250 for each poll, so the time spent inside a retry - bringing the app back
+        // to the front, waiting for focus, asking again, and `waitForIdle` - was outside the budget
+        // and a pass could run far past the deadline it claimed to keep. The retry is now measured
+        // against the same clock, and the number the run reports is the real elapsed time
+        // (issue 120, item 50).
+        val keyboardStartedAt = SystemClock.uptimeMillis()
+        val keyboardDeadline = keyboardStartedAt + 45_000
         var retries = 0
-        var waited = 0L
-        while (!imeVisible() && waited < 45_000) {
-            if (waited > 0 && waited % 10_000L == 0L) {
+        var lastRetryAt = 0L
+        while (!imeVisible() && SystemClock.uptimeMillis() < keyboardDeadline) {
+            val elapsed = SystemClock.uptimeMillis() - keyboardStartedAt
+            if (elapsed - lastRetryAt >= 10_000L) {
                 retries++
+                lastRetryAt = elapsed
                 println(
-                    "motion lane: keyboard retry $retries after ${waited}ms " +
+                    "motion lane: keyboard retry $retries after ${elapsed}ms " +
                         "(window focus: ${rule.activity.hasWindowFocus()}, ${focusedWindow()})",
                 )
                 bringAppToFront()
@@ -277,8 +288,8 @@ class MotionLaneTest {
             }
             rule.waitForIdle()
             Thread.sleep(250)
-            waited += 250
         }
+        val waited = SystemClock.uptimeMillis() - keyboardStartedAt
         println("motion lane: keyboard visible after ${waited}ms, retries: $retries")
         assertTrue(
             "the keyboard must be visible before the form is measured against it " +
