@@ -206,10 +206,12 @@ class ImporterTest {
         val recs = plan.reconciliation.associateBy { it.accountId }
         assertTrue(recs.getValue("a1").matched)
         assertTrue(recs.getValue("a2").matched)
+        // The premise changed on 18 December 2026: the Owner's ruling makes a transfer and its fee one
+        // transaction, so a replayed fee is a leg of the transfer's own event rather than an event of
+        // its own, and there is no TRANSFER_FEE event left to find.
         val transfer = plan.events.single { it.kind == EventKind.TRANSFER }
-        val fee = plan.events.single { it.kind == EventKind.TRANSFER_FEE }
-        assertEquals(transfer.groupId, fee.groupId)
-        assertEquals(Money.ofMajor("2.50", Currency.EGP), fee.legs.first { it.categoryId != null }.amount)
+        assertTrue(plan.events.none { it.kind == EventKind.TRANSFER_FEE })
+        assertEquals(Money.ofMajor("2.50", Currency.EGP), transfer.legs.first { it.categoryId != null }.amount)
         assertTrue(plan.warnings.none { it.code == "reconciliation-mismatch" })
     }
 
@@ -377,9 +379,12 @@ class ImporterCodeRabbitRegressionTest {
               {"id": "t4", "type": "expense", "amount": 1.0, "account_id": "a1", "category_id": "sys_transfer_fee", "date": "2026-01-10", "fee_group_id": "g1"}
             ]}""",
         )
-        val fees = plan.events.filter { it.kind == EventKind.TRANSFER_FEE }
-        assertEquals(1, fees.size)
-        assertEquals(Money.ofMajor("2.50", Currency.EGP), fees.single().legs.first { it.categoryId != null }.amount)
+        // The premise changed on 18 December 2026: the imported fee rides inside the transfer's event,
+        // so the first fee row is the categorized leg of that one event and the second is still listed
+        // as skipped rather than imported.
+        val transfer = plan.events.single { it.kind == EventKind.TRANSFER }
+        assertTrue(plan.events.none { it.kind == EventKind.TRANSFER_FEE })
+        assertEquals(Money.ofMajor("2.50", Currency.EGP), transfer.legs.first { it.categoryId != null }.amount)
         assertTrue(plan.warnings.any { it.code == "transfer-extra-fees" })
         assertEquals(1, plan.preview.skippedTransactions)
     }
