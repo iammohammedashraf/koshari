@@ -34,9 +34,12 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Issue 393's render: one transfer with a 1 EGP fee, in the all-transactions list. The fee row says
  * it is the fee on the transfer above rather than reading as a second, unrelated spending.
+ *
+ * Rendered at 360dp wide, which is one of the two widths the audit covers, so the chips and the
+ * figures are seen at the width a person actually has rather than at Robolectric's 320dp default.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29])
+@Config(sdk = [29], qualifiers = "w360dp-h780dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TransferFeeRenderTest {
 
