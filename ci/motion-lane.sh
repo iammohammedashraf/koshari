@@ -209,6 +209,11 @@ run_pass() {
   local observed
   observed=$(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')
   echo "app locales now: $observed"
+  # The pass directory on the device is cleared before the test runs. The app's data survives between
+  # runs on a reused emulator, so a retry note or a still left by an earlier run of the same locale
+  # would be read as this pass's: a failed pass would report the previous pass's retry count, and a
+  # still nobody took this time would be archived as evidence (issue 120, item 51).
+  adb shell run-as "$PKG" rm -rf "files/motion-lane/$tag" > /dev/null 2>&1 || true
   {
     echo "--- pass $tag ---"
     echo "requested locale: $tag"

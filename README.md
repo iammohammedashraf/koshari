@@ -145,7 +145,9 @@ device and a fake Gradle, so they are tested in the `verify` job on every pull r
 non-blocking and a check in it that cannot fire is invisible until the next real run: against the
 same fakes it fails on a refused build, a refused install of either APK, a failed test run, a
 missing still, a still whose pull failed while still writing something, a missing recording and a
-missing keyboard retry count, and passes when a pass produces its evidence. The evidence file also
+missing keyboard retry count, and passes when a pass produces its evidence. The pass directory on the
+device is cleared before each pass, so a retry note or a still an earlier run of the same locale left
+behind cannot be read as this pass's evidence. The evidence file also
 records, for each pass, the locale it requested, the direction it expected and the locale the device
 reported, so two passes that swapped locales, or a set that quietly did nothing, cannot leave stills
 nobody can tell apart afterwards. The pull's own exit
