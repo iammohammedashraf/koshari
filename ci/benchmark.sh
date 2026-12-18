@@ -44,6 +44,18 @@ if [ -z "$OUT" ] || [ "$OUT" = "/" ] || [ "$OUT" = "." ]; then
   echo "::error::the benchmark output directory is '$OUT', which is not a directory this script will clear"
   exit 1
 fi
+# Clearing a directory is only safe when the directory is one this script owns, so the path has to
+# be inside the working directory it was started in. A `BENCHMARK_OUT` pointing anywhere else is
+# refused rather than deleted: `rm -rf` on a path a caller chose is data loss waiting for a typo.
+OUT_REAL=$(realpath -m "$OUT" 2>/dev/null || printf '%s' "$OUT")
+PWD_REAL=$(realpath -m "$PWD" 2>/dev/null || printf '%s' "$PWD")
+case "$OUT_REAL" in
+  "$PWD_REAL"/*) ;;
+  *)
+    echo "::error::the benchmark output directory '$OUT' resolves to $OUT_REAL, which is outside $PWD_REAL, so it is not cleared"
+    exit 1 ;;
+esac
+OUT=$OUT_REAL
 rm -rf "$OUT"
 mkdir -p "$OUT"
 

@@ -235,6 +235,29 @@ else
   ok "stale output: the directory was cleared before the run"
 fi
 
+# 12. An output directory outside the working directory is refused, not cleared: `rm -rf` on a path a
+#     caller chose is a way to lose something that has nothing to do with the benchmark.
+outside="$work/outside-artifacts"
+mkdir -p "$outside"
+printf 'not the benchmark output' > "$outside/keep.txt"
+( cd "$work" \
+  && env PATH="$work/bin:$PATH" ADB="$work/bin/adb" GRADLE="$work/bin/gradle" \
+         BENCHMARK_OUT="../outside-artifacts" BENCHMARK_DEVICE_DISPOSABLE=1 \
+         FAKE_STATE="$work/state-outside" \
+         FAKE_DATA_ROOT="$work/macrobenchmark/build/outputs/connected_android_test_additional_output/benchmark/connected" \
+         bash "$SCRIPT" > "$work/stdout-outside.txt" 2>&1 )
+outside_exit=$?
+if [ "$outside_exit" -ne 0 ] && grep -qF "which is outside" "$work/stdout-outside.txt"; then
+  ok "output outside the workspace: refused"
+else
+  bad "output outside the workspace: expected a refusal naming the path"
+fi
+if [ -f "$outside/keep.txt" ]; then
+  ok "output outside the workspace: the file was not deleted"
+else
+  bad "output outside the workspace: the directory was cleared anyway"
+fi
+
 echo
 echo "benchmark selftest: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
