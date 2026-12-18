@@ -41,6 +41,12 @@ data class AccountTransaction(
     val reversed: Boolean,
     /** This event is itself a reversal of an earlier one. */
     val isReversal: Boolean,
+    /**
+     * The fee this transaction carries, when it carries one and this account paid it. The amount
+     * above leaves the fee out, so the row keeps the transaction's own figure and the fee is drawn
+     * as its own line; the account's net movement still counts it, because the account is down it.
+     */
+    val fee: CarriedFee? = null,
 )
 
 /** What the money moved against, in ids only: the label is the screen's, in the user's language. */
@@ -156,10 +162,20 @@ private fun LedgerEvent.accountDelta(accountId: String): Money =
     legs.filter { it.accountId == accountId }.fold(zeroEgp()) { acc, leg -> acc + leg.amount }
 
 private fun LedgerEvent.toRow(accountId: String, reversedIds: Set<String>): AccountTransaction {
-    val mine = legs.filter { it.accountId == accountId }
+    // The fee is a leg of this event (the Owner's ruling of 18 December 2026), so it is taken out of
+    // the figure and of the counterpart here: a transfer with a fee moved against the other account,
+    // not against the fee's category, and its own amount is the transfer's.
+    val carried = fee
+    val feeLeg = feeAccountLeg
+    val mine = legs.filter { it.accountId == accountId && it !== feeLeg }
     val amount = mine.fold(zeroEgp()) { acc, leg -> acc + leg.amount }
     val categories = legs.mapNotNull { it.categoryId }.distinct()
-    val otherAccounts = legs.mapNotNull { it.accountId }.filter { it != accountId }.distinct()
+    val otherAccountLegs = legs.filter { it.accountId != null && it.accountId != accountId }
+    // A fee paid from the account on the other end is still that account; only a fee leg from a third
+    // account is left out of the counterpart.
+    val withoutFee = otherAccountLegs.filterNot { it === feeLeg }
+    val otherAccounts = (if (withoutFee.isEmpty()) otherAccountLegs else withoutFee)
+        .mapNotNull { it.accountId }.distinct()
     // An adjustment only moves this account and its reason category is a label, not a counterpart,
     // so it reads as nothing on the other side even though the ledger records a category leg for it.
     // One category is the counterpart even when several accounts paid, because a split paid from two
@@ -167,6 +183,8 @@ private fun LedgerEvent.toRow(accountId: String, reversedIds: Set<String>): Acco
     // to the account on the other end.
     val other = when {
         kind == EventKind.ADJUSTMENT -> OtherSide.None
+        kind == EventKind.TRANSFER && otherAccounts.isNotEmpty() ->
+            if (otherAccounts.size == 1) OtherSide.Account(otherAccounts.single()) else OtherSide.Split(otherAccounts.size)
         categories.size > 1 -> OtherSide.Split(categories.size)
         categories.size == 1 -> OtherSide.Category(categories.single())
         otherAccounts.size == 1 -> OtherSide.Account(otherAccounts.single())
@@ -183,5 +201,6 @@ private fun LedgerEvent.toRow(accountId: String, reversedIds: Set<String>): Acco
         note = note,
         reversed = id in reversedIds,
         isReversal = reversesEventId != null,
+        fee = carried?.takeIf { feeLeg?.accountId == accountId },
     )
 }

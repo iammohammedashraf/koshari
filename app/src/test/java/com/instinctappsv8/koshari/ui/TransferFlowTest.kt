@@ -96,15 +96,13 @@ class TransferFlowTest {
         assertEquals(egp("5500"), ledger.balanceOf(cash))
         assertEquals(before - egp("5"), ledger.netWorth())
 
-        // One fee event, an expense of 5.00 under the chosen category.
-        val fees = ledger.events.filter { it.kind == EventKind.TRANSFER_FEE }
-        assertEquals(1, fees.size)
-        val fee = fees.single()
-        assertEquals("f", fee.legs.first { it.categoryId != null }.categoryId)
-        assertEquals(egp("5"), fee.legs.first { it.categoryId != null }.amount)
-        // The transfer and its fee share one group, which is what lets a delete take both (P-18).
-        val transfer = ledger.events.first { it.kind == EventKind.TRANSFER }
-        assertEquals(transfer.groupId, fee.groupId)
+        // The premise changed on 18 December 2026: the Owner's ruling makes a transfer and its fee one
+        // transaction, so the fee is a categorized leg of the transfer's own event rather than a second
+        // event, and there is no event of kind TRANSFER_FEE left to find.
+        val transfer = ledger.events.single { it.kind == EventKind.TRANSFER }
+        val feeLeg = transfer.legs.single { it.categoryId != null }
+        assertEquals("f", feeLeg.categoryId)
+        assertEquals(egp("5"), feeLeg.amount)
     }
 
     @Test

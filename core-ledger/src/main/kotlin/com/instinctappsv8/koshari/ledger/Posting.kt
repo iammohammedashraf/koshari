@@ -127,6 +127,18 @@ fun Ledger.postTransfer(
         }
     }
     val groupId = newId()
+    // P-18, and the Owner's ruling of 18 December 2026: a transfer and its fee are ONE transaction.
+    // The fee is a categorized leg inside the transfer event, not a second event in the same group,
+    // so the lists draw one row and the fee is part of it. Its category is carried on the leg, which
+    // is what keeps it in the additional-fees total rather than hiding it inside the transfer.
+    val legs = buildList {
+        add(LedgerLeg(id = newId(), accountId = fromAccountId, amount = -amount))
+        add(LedgerLeg(id = newId(), accountId = toAccountId, amount = amount))
+        if (fee != null) {
+            add(LedgerLeg(id = newId(), accountId = feeAccountId, amount = -fee))
+            add(LedgerLeg(id = newId(), categoryId = feeCategoryId, amount = fee))
+        }
+    }
     val transfer = LedgerEvent(
         id = newId(),
         effectiveDate = date,
@@ -134,26 +146,10 @@ fun Ledger.postTransfer(
         kind = EventKind.TRANSFER,
         groupId = groupId,
         note = note,
-        legs = listOf(
-            LedgerLeg(id = newId(), accountId = fromAccountId, amount = -amount),
-            LedgerLeg(id = newId(), accountId = toAccountId, amount = amount),
-        ),
+        legs = legs,
     )
-    if (fee == null) return listOf(post(transfer))
-    val feeEvent = LedgerEvent(
-        id = newId(),
-        effectiveDate = date,
-        createdAt = createdAt,
-        kind = EventKind.TRANSFER_FEE,
-        groupId = groupId,
-        note = note,
-        legs = listOf(
-            LedgerLeg(id = newId(), accountId = feeAccountId, amount = -fee),
-            LedgerLeg(id = newId(), categoryId = feeCategoryId, amount = fee),
-        ),
-    )
-    // P-18: the transfer and its fee commit together or not at all.
-    return postAll(listOf(transfer, feeEvent))
+    // One event, so it is recorded atomically by construction: there is no second write to fail.
+    return listOf(post(transfer))
 }
 
 /**

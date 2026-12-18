@@ -289,7 +289,7 @@ class UseCasesTest {
     }
 
     @Test
-    fun `transfer with fee commits both events atomically in one group`() {
+    fun `transfer with fee posts one event carrying the fee inside it`() {
         val repo = FakeLedgerRepository()
         val cash = Account("acc-cash", "Cash", AccountKind.CASH)
         val bank = Account("acc-bank", "Bank", AccountKind.BANK)
@@ -301,11 +301,14 @@ class UseCasesTest {
             fee = egp(10), feeAccountId = cash.id, feeCategoryId = "cat-fees",
         )
 
-        assertEquals(2, events.size)
-        assertEquals(events[0].groupId, events[1].groupId)
+        // Since the Owner's ruling of 18 December 2026 a transfer and its fee are one transaction,
+        // so there is one event with the fee as a leg inside it rather than two events in a group.
+        assertEquals(1, events.size)
         val ledger = repo.load()
         assertEquals(egp(-1010), ledger.balanceOf(cash.id))
         assertEquals(egp(1000), ledger.balanceOf(bank.id))
+        // The fee is a categorized leg of the transfer itself, not a second event.
+        assertEquals(egp(10), events.single().legs.single { it.categoryId != null }.amount)
     }
 
     @Test
@@ -422,15 +425,17 @@ class UseCasesTest {
 
         val reversals = ReverseTransaction(repo)(events[0].id, date, now, "wrong transfer")
 
-        assertEquals(2, reversals.size)
+        // One event since 18 December 2026, so one reversal undoes the transfer and its fee together
+        // by construction: the fee is a leg of the event that was reversed.
+        assertEquals(1, reversals.size)
         val ledger = repo.load()
         assertEquals(egp(0), ledger.balanceOf(cash.id))
         assertEquals(egp(0), ledger.balanceOf(bank.id))
-        assertTrue(events.all { repo.isReversed(it.id) })
+        assertTrue(repo.isReversed(events.single().id))
     }
 
     @Test
-    fun `reversing via the fee event reverses the whole transfer group`() {
+    fun `the fee cannot be undone on its own, only with its transfer`() {
         val repo = FakeLedgerRepository()
         val cash = Account("acc-cash", "Cash", AccountKind.CASH)
         val bank = Account("acc-bank", "Bank", AccountKind.BANK)
@@ -441,10 +446,13 @@ class UseCasesTest {
             fee = egp(10), feeAccountId = cash.id, feeCategoryId = "cat-fees",
         )
 
-        val reversals = ReverseTransaction(repo)(events[1].id, date, now, "wrong fee")
+        // There is no separate fee event to reverse through since 18 December 2026: the fee rides in
+        // the transfer, so reversing the transfer is the only way to undo the fee, and doing it once
+        // restores both balances.
+        val reversals = ReverseTransaction(repo)(events.single().id, date, now, "wrong fee")
 
-        assertEquals(2, reversals.size)
-        assertTrue(events.all { repo.isReversed(it.id) })
+        assertEquals(1, reversals.size)
+        assertTrue(repo.isReversed(events.single().id))
         assertEquals(egp(0), repo.load().balanceOf(cash.id))
     }
 
@@ -815,7 +823,9 @@ class TrashUseCasesTest {
         val (repo, posted) = seededRepo()
         val entry = DeleteTransaction(repo)(posted.first().id, d1.plusDays(1), now, "deleted")
         val ledger = repo.load()
-        assertEquals(listOf(EventKind.TRANSFER, EventKind.TRANSFER_FEE), entry.events.map { it.kind })
+        // One event since 18 December 2026: the transfer carries its fee, so the trash entry holds
+        // one original and one reversal, and the whole transfer is what gets undone.
+        assertEquals(listOf(EventKind.TRANSFER), entry.events.map { it.kind })
         assertEquals(egp(0), ledger.balanceOf(cash.id))
         assertEquals(egp(0), ledger.balanceOf(bank.id))
         assertTrue(posted.all { repo.isReversed(it.id) })
@@ -831,7 +841,7 @@ class TrashUseCasesTest {
         DeleteTransaction(repo)(posted.first().id, deletedOn, now, "deleted")
         val ledger = repo.load()
         val reversals = ledger.events.filter { it.kind == EventKind.REVERSAL }
-        assertEquals(2, reversals.size)
+        assertEquals(1, reversals.size)
         assertEquals(setOf(deletedOn), reversals.map { it.effectiveDate }.toSet())
         // Read the persisted originals back, not the list returned before the deletion: a deletion that
         // rewrote an original's stored date would leave `posted` untouched and this check would pass for
@@ -861,12 +871,12 @@ class TrashUseCasesTest {
     }
 
     @Test
-    fun `restore re-posts the pair on its original dates and empties the trash`() {
+    fun `restore re-posts the transfer on its original date and empties the trash`() {
         val (repo, posted) = seededRepo()
         val entry = DeleteTransaction(repo)(posted.first().id, d1, now)
         val copies = RestoreTrashEntry(repo)(entry.id, now.plusSeconds(60))
         val ledger = repo.load()
-        assertEquals(2, copies.size)
+        assertEquals(1, copies.size)
         assertEquals(emptyList(), repo.loadTrash())
         assertEquals(egp(-5005), ledger.balanceOf(cash.id))
         assertEquals(egp(5000), ledger.balanceOf(bank.id))

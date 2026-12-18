@@ -104,7 +104,9 @@ class TrashPersistenceTest {
         val loaded = store.load()
         val restored = store.loadTrash().single()
         assertEquals(entry, restored)
-        assertEquals(listOf(EventKind.TRANSFER, EventKind.TRANSFER_FEE), restored.events.map { it.kind })
+        // The premise changed on 18 December 2026: the Owner's ruling makes a transfer and its fee one
+        // transaction, so the trashed entry holds one event, not the two a version-1 ledger wrote.
+        assertEquals(listOf(EventKind.TRANSFER), restored.events.map { it.kind })
         assertEquals(eventCount, loaded.events.size)
         assertEquals(egp("20000.00"), loaded.balanceOf(cash.id))
         assertEquals(emptyList(), loaded.integrityCheck())
