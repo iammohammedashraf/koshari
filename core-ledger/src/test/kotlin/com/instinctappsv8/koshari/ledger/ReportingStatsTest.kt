@@ -91,6 +91,25 @@ class ReportingStatsTest {
         assertEquals(-50, l.spendingStats(listOf(jan)).savingsRatePercent)
     }
 
+    /**
+     * Issue 119, item 31: a month whose income nets below zero gets a rate, not null. A reversal
+     * dated inside the period can leave income negative while spending stays positive, and the
+     * division is defined there; null said "not computable" about a figure the app can compute.
+     */
+    @Test fun `a month whose income nets below zero reports a signed rate rather than none`() {
+        val l = ledger()
+        l.postIncome(bank.id, salary.id, egp("100.00"), LocalDate.of(2027, 1, 1), t())
+        l.postExpense(cash.id, food.id, egp("50.00"), LocalDate.of(2027, 2, 5), t())
+        // The reversal lands in February, so February's own income is -100.00 with 50.00 spent:
+        // (-100 - 50) / -100 is 150%, and the sign is the honest part of it, not a reason for null.
+        l.reverse(l.events.first { it.kind == com.instinctappsv8.koshari.ledger.EventKind.INCOME }.id,
+            LocalDate.of(2027, 2, 20), t())
+        val stats = l.spendingStats(listOf(feb))
+        assertEquals(egp("-100.00"), stats.income)
+        assertEquals(egp("50.00"), stats.spending)
+        assertEquals(150, stats.savingsRatePercent)
+    }
+
     @Test fun `a transfer is neither income nor spending and does not move the rate`() {
         val l = ledger()
         l.postIncome(bank.id, salary.id, egp("1000.00"), LocalDate.of(2027, 1, 1), t())

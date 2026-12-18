@@ -192,6 +192,12 @@ fun Ledger.monthlyTrend(first: YearMonth, last: YearMonth): List<MonthTotal> {
  *   INCOME category. A transfer is neither income nor spending, so moving money between the user's own
  *   accounts never changes the rate. When income is zero the rate is null rather than zero: there is
  *   no denominator, and printing 0% would claim the user saved nothing when nothing came in.
+ *
+ *   A month whose income nets below zero, which a reversal dated inside the period can leave, gets a
+ *   rate rather than null: the division is defined and the figure is meaningful once the sign is
+ *   read, and null there said "not computable" about a figure the app could compute. The sign is
+ *   carried, so a month that took in less than nothing and spent 50 shows a rate above 100 (issue
+ *   119, item 31).
  * - [spending] follows the same rule as [spendingReport]: transfers and loan principal never count,
  *   fees and interest do.
  */
@@ -221,7 +227,14 @@ fun Ledger.spendingStats(months: List<YearMonth>): SpendingStats {
         income = income,
         averagePerMonth = divideRounded(spending, months.size),
         medianPerMonth = medianOf(totals.map { it.first }),
-        savingsRatePercent = if (income.minor > 0L) percentOf(income - spending, income) else null,
+        // Null only when there is no denominator at all. A negative income still divides: both
+        // terms are flipped so the divisor is positive, which leaves the ratio unchanged and its
+        // sign honest, rather than reporting "not computable" about a figure the app can compute.
+        savingsRatePercent = when {
+            income.minor > 0L -> percentOf(income - spending, income)
+            income.minor < 0L -> percentOf(spending - income, Money(-income.minor, income.currency))
+            else -> null
+        },
     )
 }
 
