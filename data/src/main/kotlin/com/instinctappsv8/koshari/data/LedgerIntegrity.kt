@@ -32,6 +32,15 @@ internal fun verifyExpectedIncomeIntegrity(
     }
 
     val expectedById = expectedRows.associateBy { it.id }
+    // How many reversals point at each event, counted once. The loop below asked this per owned
+    // event by scanning the whole trail, so the check cost owners times events on every write that
+    // runs it; the index is built from one pass and the answer is the same (issue 119, item 28).
+    val reversalsByTarget = eventRows
+        .asSequence()
+        .filter { it.kind == EventKind.REVERSAL.name }
+        .mapNotNull { it.reversesEventId }
+        .groupingBy { it }
+        .eachCount()
     for (owner in ownerRows) {
         val event = eventsById[owner.eventId]
             ?: throw LedgerIntegrityException("integrity: owner binding names missing event ${owner.eventId}")
@@ -43,7 +52,7 @@ internal fun verifyExpectedIncomeIntegrity(
             throw LedgerIntegrityException("integrity: owner of event ${owner.eventId} names unknown entity ${owner.entityId}")
         }
         // The reversed flag and the REVERSAL trail must agree for an owned confirmation.
-        val reversals = eventRows.count { it.kind == EventKind.REVERSAL.name && it.reversesEventId == owner.eventId }
+        val reversals = reversalsByTarget[owner.eventId] ?: 0
         if (event.reversed != (reversals == 1) || reversals > 1) {
             throw LedgerIntegrityException("integrity: reversed flag of confirmation ${owner.eventId} disagrees with its reversal events")
         }
