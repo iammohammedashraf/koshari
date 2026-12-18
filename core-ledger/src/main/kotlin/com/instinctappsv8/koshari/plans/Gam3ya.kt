@@ -91,6 +91,7 @@ private fun Ledger.requireSpendable(accountId: String, g: Gam3ya) {
 }
 
 
+@OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
 fun Ledger.startGam3ya(
     claimAccountId: String,
     obligationAccountId: String,
@@ -123,13 +124,16 @@ fun Ledger.startGam3ya(
     val g = Gam3ya(newId(), claimAccountId, obligationAccountId, members, monthly, turnMonth)
     bindEntityAccount(g.claimKey(), claimAccountId, g.fingerprint)
     bindEntityAccount(g.owedKey(), obligationAccountId, g.fingerprint)
-    return g.copy(snapshotVersion = nextSnapshotVersion(g.id))
+    // Issued, not merely versioned: the state is recorded so a caller that loses this object can
+    // read it back and carry on instead of abandoning the circle (issue 119, item 10).
+    return g.copy(snapshotVersion = issueSnapshot(g.id, g.copy(snapshotVersion = 0)))
 }
 
 /**
  * Pay the next monthly contribution. Before you receive the pot it adds to the
  * claim; after, it pays down the obligation. Never an expense (P-09).
  */
+@OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
 fun Ledger.payGam3yaContribution(
     g: Gam3ya,
     fundingAccountId: String,
@@ -146,7 +150,7 @@ fun Ledger.payGam3yaContribution(
     // A reversal would leave the counters claiming a payment the ledger undid.
     events.forEach { protectFromReversal(it.id) }
     return g.copy(contributionsPaid = g.contributionsPaid + 1)
-        .let { it.copy(snapshotVersion = nextSnapshotVersion(g.id)) }
+        .let { updated -> updated.copy(snapshotVersion = issueSnapshot(g.id, updated.copy(snapshotVersion = 0))) }
 }
 
 /**
@@ -154,6 +158,7 @@ fun Ledger.payGam3yaContribution(
  * atomic event: cash up by the pot, claim used up by everything paid in, and
  * the contributions still owed open as the obligation.
  */
+@OptIn(com.instinctappsv8.koshari.ledger.LedgerInternalApi::class)
 fun Ledger.receiveGam3yaPot(
     g: Gam3ya,
     receivingAccountId: String,
@@ -181,7 +186,8 @@ fun Ledger.receiveGam3yaPot(
         )
     }
     protectFromReversal(event.id)
-    return g.copy(received = true).let { it.copy(snapshotVersion = nextSnapshotVersion(g.id)) }
+    return g.copy(received = true)
+        .let { updated -> updated.copy(snapshotVersion = issueSnapshot(g.id, updated.copy(snapshotVersion = 0))) }
 }
 
 /** An admin fee is an expense, never part of a contribution (P-09). */
