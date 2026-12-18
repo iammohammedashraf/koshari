@@ -189,7 +189,6 @@ object KoshariBackup {
             // the integrity check refuses a protected income without its owner, so a file that left
             // the group out would be a file that cannot be restored. The export refuses instead of
             // writing it.
-            val owners = db.expectedIncomeDao().allOwners()
             // A pending registration counts as much as a confirmed one: a selective file that left
             // it out would restore into a device with the row gone, and nothing downstream could
             // tell that from a row the user never had (issue 119, item 11; decided by Main on the
@@ -213,7 +212,7 @@ object KoshariBackup {
                 instalmentPlans = if (has(Group.PLANS)) db.planDao().allInstalmentPlans() else emptyList(),
                 instalmentRows = if (has(Group.PLANS)) db.planDao().allInstalmentRows() else emptyList(),
                 expectedIncomes = if (has(Group.EXPECTED_INCOME)) db.expectedIncomeDao().allRows() else emptyList(),
-                protectedEventOwners = if (has(Group.EXPECTED_INCOME)) owners else emptyList(),
+                protectedEventOwners = if (has(Group.EXPECTED_INCOME)) db.expectedIncomeDao().allOwners() else emptyList(),
                 persons = if (has(Group.DEBTS)) db.personDao().all() else emptyList(),
                 debts = if (has(Group.DEBTS)) db.debtDao().allDebts() else emptyList(),
                 debtSettlements = if (has(Group.DEBTS)) db.debtDao().allSettlements() else emptyList(),
