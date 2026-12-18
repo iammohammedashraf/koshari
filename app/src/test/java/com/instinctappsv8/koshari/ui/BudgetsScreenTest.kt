@@ -45,6 +45,9 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -233,6 +236,72 @@ class BudgetsScreenTest {
             store.loadBudgetHistories().single().entries.size == 2
         }
         org.junit.Assert.assertNull(store.loadBudgetHistories().single().inForce(next))
+    }
+
+    @Test
+    fun `an already open January switches cancel to remove as the Cairo month turns`() {
+        val (store, _) = spent()
+        val jan = dec.plusMonths(1)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), false, jan)
+        val date = AtomicReference(dec.atEndOfMonth())
+        val firstWait = AtomicBoolean(true)
+        val midnight = CompletableDeferred<Unit>()
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    BudgetsScreen(store, {}, today = date::get, waitForNextDay = {
+                        if (firstWait.getAndSet(false)) midnight.await() else awaitCancellation()
+                    })
+                }
+            }
+        }
+        val nextButton = ctx.getString(R.string.budgets_month_next)
+        val cancel = ctx.getString(R.string.budgets_cancel_scheduled)
+        val remove = ctx.getString(R.string.budgets_remove)
+        rule.onNodeWithText(nextButton).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(cancel).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.runOnIdle {
+            date.set(jan.atDay(1))
+            midnight.complete(Unit)
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(remove).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText(cancel).assertCountEquals(0)
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_closed_read_only)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29], qualifiers = "w360dp-h780dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `an unreportable old budget can be ended without hiding a readable one`() {
+        val (store, _) = spent()
+        val old = YearMonth.of(1900, 1)
+        SetBudget(store) { old.atDay(1) }("f", egp("1000"), true, old)
+        SetBudget(store) { dec.atDay(1) }("t", egp("800"), false, dec)
+        show(store)
+        val failure = ctx.getString(R.string.budgets_figures_unavailable)
+        val validLimit = ctx.getString(R.string.budgets_limit, shown(egp("800")))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(validLimit).performScrollTo().assertIsDisplayed()
+        val removeFirst = rule.onAllNodesWithText(ctx.getString(R.string.budgets_remove)).onFirst()
+        removeFirst.performScrollTo()
+        val out = File("build/reports/tests/screenshots/budget-unavailable-recovery.png")
+        out.parentFile?.mkdirs()
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        out.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        removeFirst.performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            store.loadBudgetHistories().single { it.categoryId == "f" }.inForce(dec) == null
+        }
+        assertEquals(egp("800"), store.loadBudgetHistories().single { it.categoryId == "t" }.inForce(dec)?.limit)
     }
 
     @Test

@@ -68,6 +68,7 @@ data class BudgetCancel(override val effectiveFrom: YearMonth) : BudgetEntry
 data class BudgetHistory(val categoryId: String, val entries: List<BudgetEntry>) {
     // Replay in write order. END clears every still-pending change known at removal time. A later
     // SET can start the budget again. CANCEL clears only the scheduled change in its own month.
+    private val carryBoundaries = java.util.TreeSet<YearMonth>()
     private val timeline = java.util.TreeMap<YearMonth, BudgetEntry>().apply {
         for (entry in this@BudgetHistory.entries) {
             when (entry) {
@@ -77,6 +78,8 @@ data class BudgetHistory(val categoryId: String, val entries: List<BudgetEntry>)
                 }
                 is BudgetEnd -> {
                     tailMap(entry.effectiveFrom, true).clear()
+                    carryBoundaries.tailSet(entry.effectiveFrom, true).clear()
+                    carryBoundaries.add(entry.effectiveFrom)
                     put(entry.effectiveFrom, entry)
                 }
                 is BudgetCancel -> {
@@ -96,8 +99,10 @@ data class BudgetHistory(val categoryId: String, val entries: List<BudgetEntry>)
 
     internal fun carryStart(month: YearMonth): YearMonth? {
         if (inForce(month) == null) return null
-        val lastEnd = timeline.headMap(month, true).descendingMap().entries.firstOrNull { it.value is BudgetEnd }
-        return if (lastEnd == null) timeline.firstKey() else timeline.higherKey(lastEnd.key)
+        // A same-month SET can replace the END for lookup, but cannot carry across it.
+        val lastEnd = carryBoundaries.floor(month) ?: return timeline.firstKey()
+        val atBoundary = timeline.ceilingEntry(lastEnd)
+        return if (atBoundary?.value is Budget) atBoundary.key else timeline.higherKey(lastEnd)
     }
 
     companion object {
@@ -209,8 +214,8 @@ object Budgets {
      * The limit and the roll-over flag for [month] are the ones in force in it, and the carry is
      * computed month by month under the entries each of those months was under, so a closed month
      * keeps the figures it was reported with. Null when no limit is in force in [month]: before the
-     * first entry, or after the budget stopped applying. A month with no limit breaks the carry, so
-     * allowance does not survive a removal into a budget set later.
+     * first entry, or after the budget stopped applying. A removal breaks the carry even when the
+     * budget is started again in that same month.
      */
     fun status(ledger: Ledger, history: BudgetHistory, month: YearMonth): BudgetStatus? {
         val first = history.carryStart(month) ?: return null

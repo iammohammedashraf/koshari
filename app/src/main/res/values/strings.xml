@@ -195,6 +195,7 @@
     <string name="budgets_remove">Remove</string>
     <string name="budgets_cancel_scheduled">Cancel scheduled change</string>
     <string name="budgets_closed_read_only">This month is closed. Its budgets are read-only.</string>
+    <string name="budgets_figures_unavailable">The figures for this budget could not be calculated.</string>
     <string name="budgets_limit">Limit %1$s</string>
     <string name="budgets_carried">Carried in %1$s</string>
     <string name="budgets_allowance">Allowance %1$s</string>

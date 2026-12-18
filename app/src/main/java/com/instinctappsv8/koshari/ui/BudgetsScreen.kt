@@ -33,8 +33,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
-import com.instinctappsv8.koshari.domain.BudgetMonthStatus
-import com.instinctappsv8.koshari.domain.ListBudgetStatuses
 import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.domain.canRemoveBudget
@@ -50,6 +48,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.BudgetStatus
+import com.instinctappsv8.koshari.plans.Budgets
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
 import java.time.LocalDate
@@ -84,9 +83,11 @@ fun BudgetsScreen(
      * shrink for the space the keyboard takes rather than for a box the test already shrank.
      */
     keyboardInsets: WindowInsets = WindowInsets.ime,
+    /** Injectable wait so the live Cairo rollover can be exercised without waiting a day. */
+    waitForNextDay: suspend (Long) -> Unit = { delay(it) },
 ) {
     var month by remember { mutableStateOf(YearMonth.from(today())) }
-    var statuses by remember { mutableStateOf<List<BudgetMonthStatus>>(emptyList()) }
+    var statuses by remember { mutableStateOf<List<BudgetDisplayRow>>(emptyList()) }
     var loadedForCurrentMonth by remember { mutableStateOf<YearMonth?>(null) }
     var currentBudgetMonth by remember { mutableStateOf(YearMonth.from(today())) }
     var removable by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -109,11 +110,11 @@ fun BudgetsScreen(
     val scope = rememberCoroutineScope()
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, today) {
+    LaunchedEffect(lifecycle, today, waitForNextDay) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 currentBudgetMonth = YearMonth.from(today())
-                delay(millisUntilNextCairoMidnight(Instant.now()))
+                waitForNextDay(millisUntilNextCairoMidnight(Instant.now()))
             }
         }
     }
@@ -132,7 +133,20 @@ fun BudgetsScreen(
                 // F-040: offered in the order the user arranged in the category screen.
                 val expenses = budgetChoices(ledger.categories.values)
                 val histories = repo.loadBudgetHistories()
-                Triple(ListBudgetStatuses(repo).forSnapshot(ledger, histories, reading), expenses, histories)
+                val rows = histories.mapNotNull { history ->
+                    if (history.inForce(reading) == null) return@mapNotNull null
+                    // An old but still active budget can exceed the calculation span. Keep its
+                    // action and the other rows even when these particular figures can't be read.
+                    val figures = try {
+                        Budgets.status(ledger, history, reading)
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    } catch (_: ArithmeticException) {
+                        null
+                    }
+                    BudgetDisplayRow(history.categoryId, figures)
+                }
+                Triple(rows, expenses, histories)
             }
             loadedMonth = reading
             statuses = read.first
@@ -238,16 +252,17 @@ fun BudgetsScreen(
         }
 
         if (shown) {
-            val operation = if (month == currentBudgetMonth) BudgetRemoval.END else BudgetRemoval.CANCEL_SCHEDULED
+            val target = month
+            val operation = if (target == currentBudgetMonth) BudgetRemoval.END else BudgetRemoval.CANCEL_SCHEDULED
             statuses.forEach { entry ->
                 HorizontalDivider()
                 BudgetRow(
                     status = entry.status,
                     categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
                     busy = busy,
-                    removeLabel = if (entry.status.month == currentBudgetMonth) R.string.budgets_remove else R.string.budgets_cancel_scheduled,
+                    removeLabel = if (month == currentBudgetMonth) R.string.budgets_remove else R.string.budgets_cancel_scheduled,
                     onRemove = if (entry.categoryId in removable) {
-                        { id -> act(write = { RemoveBudget(repo, today)(id, entry.status.month, operation) }) }
+                        { id -> act(write = { RemoveBudget(repo, today)(id, target, operation) }) }
                     } else null,
                     id = entry.categoryId,
                 )
@@ -326,10 +341,12 @@ fun BudgetsScreen(
     }
 }
 
-/** One budget's month: the figures the calculation produced, and nothing recomputed here. */
+private data class BudgetDisplayRow(val categoryId: String, val status: BudgetStatus?)
+
+/** One budget's month, including an action when its figures cannot be drawn. */
 @Composable
 private fun BudgetRow(
-    status: BudgetStatus,
+    status: BudgetStatus?,
     categoryName: String,
     busy: Boolean,
     removeLabel: Int,
@@ -342,6 +359,10 @@ private fun BudgetRow(
             if (onRemove != null) TextButton(enabled = !busy, onClick = { onRemove(id) }) {
                 Text(stringResource(removeLabel))
             }
+        }
+        if (status == null) {
+            Text(text = stringResource(R.string.budgets_figures_unavailable), color = MaterialTheme.colorScheme.error)
+            return@Column
         }
         Text(text = stringResource(R.string.budgets_limit, moneyText(status.limit)))
         // The carried amount is only worth a line when there is one: a zero carry is not a fact the
