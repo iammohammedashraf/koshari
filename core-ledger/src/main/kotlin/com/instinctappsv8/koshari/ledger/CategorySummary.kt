@@ -63,6 +63,50 @@ fun sharePercentOf(amount: Money, total: Money): Int {
     return clamped.toInt()
 }
 
+/**
+ * The shares of a set of amounts as whole percent, rescaled so the set adds up to exactly 100
+ * (Owner, 18 December 2026, in his words: rescale every share so they sum to 100%).
+ *
+ * Rounding each amount on its own is what made the set read wrong: three equal slices came out as
+ * 33, 33, 33 and a slice over a hundred was clamped to it, so a screen could show shares that add up
+ * to 99 or to 101 and a figure the arithmetic had actually produced was thrown away. This is the
+ * largest-remainder rule: every share gets its floor, and the units left over go to the largest
+ * remainders first, so the whole set sums to 100 by construction and the rounding error lands on the
+ * slices it belongs to rather than on all of them.
+ *
+ * Null when the set has no positive total: a period whose spending nets to zero or below has no
+ * shares to rescale, and a screen says that rather than printing 0% for every slice.
+ *
+ * A negative amount (a reversal inside the period) keeps its sign and takes part in the total, so a
+ * set containing one still adds up to 100; the rule does not quietly drop it.
+ */
+fun sharePercentsOf(amounts: List<Money>): List<Int>? {
+    if (amounts.isEmpty()) return null
+    val total = amounts.fold(java.math.BigInteger.ZERO) { acc, money -> acc + java.math.BigInteger.valueOf(money.minor) }
+    if (total.signum() <= 0) return null
+    val hundred = java.math.BigInteger.valueOf(100)
+    data class Part(val index: Int, val floor: Long, val remainder: java.math.BigInteger)
+    val parts = amounts.mapIndexed { index, money ->
+        val scaled = java.math.BigInteger.valueOf(money.minor).multiply(hundred)
+        val (quotient, remainder) = scaled.divideAndRemainder(total)
+        Part(index, quotient.toLong(), remainder)
+    }
+    val assigned = parts.sumOf { it.floor }
+    // The floors can never exceed 100 (each is at most its own share of a positive total), so the
+    // remainder is between 0 and the number of parts.
+    val shortfall = (100L - assigned).toInt()
+    val byRemainder = parts.sortedWith(
+        compareByDescending<Part> { it.remainder }.thenBy { it.index },
+    )
+    val out = IntArray(amounts.size)
+    parts.forEach { out[it.index] = it.floor.toInt() }
+    for (i in 0 until shortfall) {
+        val part = byRemainder[i % byRemainder.size]
+        out[part.index] = out[part.index] + 1
+    }
+    return out.toList()
+}
+
 /** The period's categories as a tree of summary nodes, roots first, each level in tree order. */
 data class CategorySummary(
     val period: ReportPeriod,
