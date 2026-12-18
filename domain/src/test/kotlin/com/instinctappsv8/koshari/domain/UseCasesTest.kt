@@ -39,6 +39,12 @@ internal class FakeLedgerRepository : LedgerRepository {
     val openingEventIds = mutableMapOf<String, String>()
     var savePostingCalls = 0
         private set
+    /** How many times the whole ledger was restored, which adding a category must not do. */
+    var loadCalls = 0
+        private set
+    /** How many times the category tree alone was read. */
+    var loadCategoriesCalls = 0
+        private set
     var lastWatermark: Int? = null
         private set
 
@@ -46,6 +52,7 @@ internal class FakeLedgerRepository : LedgerRepository {
     var afterLoadHook: (() -> Unit)? = null
 
     override fun load(): Ledger {
+        loadCalls++
         val hook = afterLoadHook
         afterLoadHook = null
         val ledger = Ledger.restore(
@@ -53,6 +60,11 @@ internal class FakeLedgerRepository : LedgerRepository {
         )
         hook?.invoke()
         return ledger
+    }
+
+    override fun loadCategories(): Map<String, Category> {
+        loadCategoriesCalls++
+        return categories.toMap()
     }
 
     override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) {
@@ -559,9 +571,13 @@ class UseCasesTest {
             AddCategory(repo)("Bad child", CategoryKind.EXPENSE, parentId = "cat-salary")
         }
         val before = repo.load().categories.size
+        val loadsBefore = repo.loadCalls
 
         val child = AddCategory(repo)("Eating out", CategoryKind.EXPENSE, parentId = "cat-food")
 
+        // Issue 119, item 27: adding a sub-category reads the tree, never the whole ledger.
+        assertEquals(loadsBefore, repo.loadCalls, "adding a category must not restore the ledger")
+        assertTrue(repo.loadCategoriesCalls > 0, "adding a category reads the category tree")
         assertEquals(child, repo.load().categories[child.id])
         assertEquals(before + 1, repo.load().categories.size)
     }
