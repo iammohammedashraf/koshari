@@ -5,7 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-M=app/src/main/AndroidManifest.xml
+# Where the manifest and the rules are read from. The default is the repository this script lives
+# in; the selftest points it at a copy, so a test can change the files it checks without writing to
+# the tracked ones at all (issue 120, item 74).
+ROOT=${MANIFEST_CHECK_ROOT:-$PWD}
+
+M=$ROOT/app/src/main/AndroidManifest.xml
 
 if grep -q 'android.permission.INTERNET' "$M"; then
   echo 'FAIL: INTERNET permission must never be declared' >&2
@@ -15,7 +20,7 @@ if ! grep -q 'android:allowBackup="false"' "$M"; then
   echo 'FAIL: android:allowBackup must be false' >&2
   exit 1
 fi
-XML=app/src/main/res/xml/data_extraction_rules.xml
+XML=$ROOT/app/src/main/res/xml/data_extraction_rules.xml
 if grep -q '<include' "$XML"; then
   echo 'FAIL: data extraction rules must not include any data path' >&2
   exit 1
