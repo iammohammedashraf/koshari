@@ -22,8 +22,15 @@ data class CarriedFee(val amount: Money, val categoryId: String)
  * an income is that entry's own category and never a fee.
  */
 val LedgerEvent.fee: CarriedFee?
-    get() = if (kind != EventKind.TRANSFER) null else legs.firstOrNull { it.categoryId != null }?.let { leg ->
-        CarriedFee(leg.amount, leg.categoryId!!)
+    get() = if (kind != EventKind.TRANSFER) {
+        null
+    } else {
+        legs.firstOrNull { it.categoryId != null }
+            // A fee is a positive charge: postTransfer refuses a non-positive one and the importer
+            // drops a zero one, so a zero-amount categorized leg is not a fee. Reading it as one would
+            // let it match an unrelated zero-amount account leg as the fee's.
+            ?.takeIf { it.amount.minor > 0 }
+            ?.let { CarriedFee(it.amount, it.categoryId!!) }
     }
 
 /**
