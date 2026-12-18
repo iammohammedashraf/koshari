@@ -23,7 +23,6 @@ import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.plans.Budget
-import com.instinctappsv8.koshari.plans.BudgetEnd
 import com.instinctappsv8.koshari.plans.BudgetStatus
 import com.instinctappsv8.koshari.plans.Budgets
 import com.instinctappsv8.koshari.plans.CardCycle
@@ -33,6 +32,7 @@ import com.instinctappsv8.koshari.plans.IssuedStatement
 import java.time.temporal.ChronoUnit
 import com.instinctappsv8.koshari.money.Koshari10
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.ledger.localDate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -897,7 +897,10 @@ class IssueStatement(private val repo: LedgerRepository) {
  * a limit on an income or opening-balance category would be a limit on something the app never spends
  * from. The limit is EGP and positive, which [Budget] itself enforces.
  */
-class SetBudget(private val repo: LedgerRepository) {
+class SetBudget(
+    private val repo: LedgerRepository,
+    private val today: () -> LocalDate = { localDate(Instant.now()) },
+) {
     operator fun invoke(
         categoryId: String,
         limit: Money,
@@ -921,6 +924,9 @@ class SetBudget(private val repo: LedgerRepository) {
         // in the history is refused rather than reordered, because that would rewrite a month that has
         // already been reported.
         val history = repo.loadBudgetHistories().firstOrNull { it.categoryId == categoryId }
+        if (history != null) {
+            require(!startMonth.isBefore(YearMonth.from(today()))) { "a budget edit cannot change a closed month" }
+        }
         val latest = history?.entries?.lastOrNull()?.effectiveFrom
         require(latest == null || !startMonth.isBefore(latest)) {
             "a budget on $categoryId is already in force from $latest; an entry cannot start before it"
@@ -937,7 +943,10 @@ class SetBudget(private val repo: LedgerRepository) {
  * are and the category keeps its spending. Removing a budget that is not there is refused rather than
  * answered with silence, so a screen cannot report a change it did not make.
  */
-class RemoveBudget(private val repo: LedgerRepository) {
+class RemoveBudget(
+    private val repo: LedgerRepository,
+    private val today: () -> LocalDate = { localDate(Instant.now()) },
+) {
     /**
      * [from] is the month the removal is made in, and it is the month the budget stops applying: the
      * months behind it keep their limit, because the entry that set it is still there.
@@ -945,7 +954,9 @@ class RemoveBudget(private val repo: LedgerRepository) {
     operator fun invoke(categoryId: String, from: YearMonth) {
         val history = repo.loadBudgetHistories().firstOrNull { it.categoryId == categoryId }
         require(history != null && history.inForce(from) != null) { "no budget on category $categoryId" }
-        repo.appendBudgetEntry(categoryId, BudgetEnd(from))
+        require(!from.isBefore(history.entries.last().effectiveFrom)) { "removal would precede a scheduled entry" }
+        val ended = Budgets.end(history, from, currentMonth = YearMonth.from(today()))
+        repo.appendBudgetEntry(categoryId, ended.entries.last())
     }
 }
 
@@ -965,8 +976,8 @@ class ListBudgetStatuses(private val repo: LedgerRepository) {
             .mapNotNull { history ->
                 // D-094: the month reads the entry in force in it, so a budget set later never
                 // rewrites a month before it and a removed one stops from the month it was removed.
-                history.inForce(month)?.let { budget ->
-                    BudgetMonthStatus(categoryId = history.categoryId, status = Budgets.status(ledger, budget, month))
+                history.inForce(month)?.let {
+                    BudgetMonthStatus(categoryId = history.categoryId, status = checkNotNull(Budgets.status(ledger, history, month)))
                 }
             }
     }

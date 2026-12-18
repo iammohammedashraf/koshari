@@ -74,7 +74,7 @@ class MigrationV15Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
             .allowMainThreadQueries()
             .build()
         try {
@@ -96,23 +96,26 @@ class MigrationV15Test {
             assertEquals(null, category.parentId)
             assertEquals(true, category.countsAsSpending)
             assertEquals(null, category.systemKey)
-            assertEquals(0, db.budgetDao().count(), "an install that never set a budget has an empty table")
+            assertEquals(0, db.budgetEntryDao().count(), "an install that never set a budget has an empty table")
 
             // And the migrated file takes a budget, which is the only thing the migration adds.
-            db.budgetDao().upsert(
-                BudgetEntity(
+            db.budgetEntryDao().insert(
+                BudgetEntryEntity(
+                    id = "budget-test",
+                    kind = KIND_SET,
+                    sequence = 1,
                     categoryId = "cat-food",
                     limitMinor = 300_000,
                     currency = "EGP",
                     rollover = 1,
-                    startMonth = "2026-12",
+                    effectiveMonth = "2026-12",
                 ),
             )
-            val row = db.budgetDao().find("cat-food")!!
+            val row = db.budgetEntryDao().all().single()
             assertEquals(300_000, row.limitMinor)
             assertEquals(1, row.rollover)
-            assertEquals("2026-12", row.startMonth)
-            assertTrue(db.budgetDao().all().map { it.categoryId } == listOf("cat-food"))
+            assertEquals("2026-12", row.effectiveMonth)
+            assertTrue(db.budgetEntryDao().all().map { it.categoryId } == listOf("cat-food"))
         } finally {
             db.close()
             path.delete()

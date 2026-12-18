@@ -314,10 +314,10 @@ interface IssuedStatementDao {
  */
 @Dao
 interface BudgetEntryDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     fun insertAll(entries: List<BudgetEntryEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     fun insert(entry: BudgetEntryEntity)
 
     /** Every entry, grouped by category and in the order it was made. */

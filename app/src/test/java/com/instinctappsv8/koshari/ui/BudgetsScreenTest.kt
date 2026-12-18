@@ -30,7 +30,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
-import com.instinctappsv8.koshari.plans.Budget
+import com.instinctappsv8.koshari.plans.BudgetEntry
 import com.instinctappsv8.koshari.settings.AppSettings
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
@@ -185,7 +185,7 @@ class BudgetsScreenTest {
         }
         rule.onNodeWithText(limit).assertIsDisplayed()
         // And it is in the store, on the month the screen was showing.
-        val saved = store.loadBudgets().single()
+        val saved = store.loadBudgetHistories().single().inForce(dec)!!
         org.junit.Assert.assertEquals("f", saved.categoryId)
         org.junit.Assert.assertEquals(egp("2500"), saved.limit)
         org.junit.Assert.assertEquals(dec, saved.startMonth)
@@ -273,8 +273,8 @@ class BudgetsScreenTest {
             /** The first read after a budget write fails, which is the reload that follows a save. */
             var failReadAfterWrite = false
 
-            override fun saveBudget(budget: Budget) {
-                store.saveBudget(budget)
+            override fun appendBudgetEntry(categoryId: String, entry: BudgetEntry) {
+                store.appendBudgetEntry(categoryId, entry)
                 failReadAfterWrite = true
             }
 
@@ -301,7 +301,7 @@ class BudgetsScreenTest {
         }
         // The budget is in the store, and Food is not offered: a second save on it would replace
         // this budget instead of creating one.
-        org.junit.Assert.assertEquals("f", store.loadBudgets().single().categoryId)
+        org.junit.Assert.assertEquals("f", store.loadBudgetHistories().single().inForce(dec)!!.categoryId)
         rule.onAllNodesWithText("Food").assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.budgets_save)).assertCountEquals(0)
     }
@@ -384,9 +384,9 @@ class BudgetsScreenTest {
         val release = CountDownLatch(1)
         val hold = AtomicBoolean(false)
         val slow = object : LedgerRepository by store {
-            override fun saveBudget(budget: Budget) {
+            override fun appendBudgetEntry(categoryId: String, entry: BudgetEntry) {
                 if (hold.get()) release.await()
-                store.saveBudget(budget)
+                store.appendBudgetEntry(categoryId, entry)
             }
         }
         show(slow)
@@ -424,9 +424,9 @@ class BudgetsScreenTest {
         val (store, _) = spent()
         val refuse = AtomicBoolean(true)
         val refusing = object : LedgerRepository by store {
-            override fun saveBudget(budget: Budget) {
+            override fun appendBudgetEntry(categoryId: String, entry: BudgetEntry) {
                 if (refuse.get()) throw IllegalStateException("the write was refused")
-                store.saveBudget(budget)
+                store.appendBudgetEntry(categoryId, entry)
             }
         }
         show(refusing)
@@ -446,7 +446,7 @@ class BudgetsScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty()
         }
-        org.junit.Assert.assertEquals(0, store.loadBudgets().count { it.categoryId == "f" })
+        org.junit.Assert.assertEquals(0, store.loadBudgetHistories().count { it.categoryId == "f" })
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).assertIsEnabled()
         rule.onAllNodesWithText(ctx.getString(R.string.budgets_amount_label)).onFirst().assertExists()
 
@@ -454,8 +454,8 @@ class BudgetsScreenTest {
         refuse.set(false)
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            store.loadBudgets().any { it.categoryId == "f" }
+            store.loadBudgetHistories().any { it.categoryId == "f" }
         }
-        org.junit.Assert.assertEquals(1, store.loadBudgets().count { it.categoryId == "f" })
+        org.junit.Assert.assertEquals(1, store.loadBudgetHistories().count { it.categoryId == "f" })
     }
 }

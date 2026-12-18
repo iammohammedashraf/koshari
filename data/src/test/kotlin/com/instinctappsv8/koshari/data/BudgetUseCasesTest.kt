@@ -161,7 +161,7 @@ class BudgetUseCasesTest {
             SetBudget(store)(opening.id, egp("1000.00"), rollover = false, startMonth = dec)
         }
         assertTrue(failure.message!!.contains("expense"), failure.message!!)
-        assertEquals(0, database.budgetDao().count())
+        assertEquals(0, database.budgetEntryDao().count())
     }
 
     @Test
@@ -171,18 +171,18 @@ class BudgetUseCasesTest {
         assertFailsWith<IllegalArgumentException> {
             SetBudget(store)(noCount.id, egp("1000.00"), rollover = false, startMonth = dec)
         }
-        assertEquals(0, database.budgetDao().count(), "P-15 counts spending, so this budget could never be read")
+        assertEquals(0, database.budgetEntryDao().count(), "P-15 counts spending, so this budget could never be read")
     }
 
     @Test
     fun `removing a budget that is not there is refused, and removing one that is takes only it`() {
         val (_, store) = open()
         seed(store)
-        assertFailsWith<IllegalArgumentException> { RemoveBudget(store)(food.id) }
+        assertFailsWith<IllegalArgumentException> { RemoveBudget(store) { dec.atDay(1) }(food.id, dec) }
 
         SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = dec)
         SetBudget(store)(transport.id, egp("800.00"), rollover = false, startMonth = dec)
-        RemoveBudget(store)(food.id)
+        RemoveBudget(store) { dec.atDay(1) }(food.id, dec)
 
         assertEquals(listOf(transport.id), ListBudgetStatuses(store)(dec).map { it.categoryId })
     }
@@ -193,10 +193,23 @@ class BudgetUseCasesTest {
         seed(store)
         spend(store, food.id, "1200.00", "2026-12-05")
         SetBudget(store)(food.id, egp("3000.00"), rollover = false, startMonth = dec)
-        RemoveBudget(store)(food.id)
+        RemoveBudget(store) { dec.atDay(1) }(food.id, dec)
 
         val ledger = store.load()
         assertEquals(1, ledger.events.count { it.kind == EventKind.EXPENSE }, "a budget is not a posting")
         assertEquals(egp("18800.00"), ledger.balanceOf(cash.id))
+    }
+    @Test
+    fun `editing preserves the old month and its rollover while a closed month cannot be edited or removed`() {
+        val (_, store) = open()
+        seed(store)
+        val set = SetBudget(store) { dec.atDay(1) }
+        set(food.id, egp("1000"), true, dec.minusMonths(1))
+        assertFailsWith<IllegalArgumentException> { set(food.id, egp("2000"), true, dec.minusMonths(1)) }
+        assertFailsWith<IllegalArgumentException> { RemoveBudget(store) { dec.atDay(1) }(food.id, dec.minusMonths(1)) }
+        set(food.id, egp("2000"), true, dec)
+        assertEquals(egp("1000"), ListBudgetStatuses(store)(dec.minusMonths(1)).single().status.limit)
+        assertEquals(egp("1000"), ListBudgetStatuses(store)(dec).single().status.carried)
+        assertEquals(egp("2000"), ListBudgetStatuses(store)(dec).single().status.limit)
     }
 }

@@ -109,11 +109,14 @@ fun BudgetsScreen(
                 // on an opening balance would be a limit on something the app never spends from.
                 // F-040: offered in the order the user arranged in the category screen.
                 val expenses = budgetChoices(ledger.categories.values)
-                Triple(ListBudgetStatuses(repo)(reading), expenses, repo.loadBudgets())
+                // D-094: a budget is a history, so what is "already budgeted" this month is the set
+                // of categories with an entry in force in the month being read, not every category
+                // that ever had one.
+                ListBudgetStatuses(repo)(reading) to expenses
             }
             loadedMonth = reading
             statuses = read.first
-            expenseCategories = read.second.filter { (id, _) -> read.third.none { it.categoryId == id } }
+            expenseCategories = read.second.filter { (id, _) -> read.first.none { it.categoryId == id } }
             categoryNames = read.second.toMap()
             loaded = true
             loadFailed = false
@@ -216,7 +219,9 @@ fun BudgetsScreen(
                     status = entry.status,
                     categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
                     busy = busy,
-                    onRemove = { id -> act(write = { RemoveBudget(repo)(id) }) },
+                    onRemove = if (entry.status.month == YearMonth.from(today())) {
+                        { id -> act(write = { RemoveBudget(repo, today)(id, entry.status.month) }) }
+                    } else null,
                     id = entry.categoryId,
                 )
             }
@@ -233,9 +238,9 @@ fun BudgetsScreen(
         // read of the store any more. Offering a chip while that read has not succeeded would offer
         // a category the write may just have given a budget, and a second save on it would replace
         // the budget rather than create one. So no chip is drawn until a read has succeeded.
-        if (loaded && expenseCategories.isEmpty()) {
+        if (shown && loaded && expenseCategories.isEmpty()) {
             Text(text = stringResource(R.string.budgets_no_categories))
-        } else if (loaded) {
+        } else if (shown && loaded) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -268,7 +273,7 @@ fun BudgetsScreen(
             }
 
             Button(
-                enabled = !busy && picked != null && parseBudgetAmount(amountText) != null,
+                enabled = !busy && expenseCategories.any { it.first == picked } && parseBudgetAmount(amountText) != null,
                 onClick = {
                     val id = picked ?: return@Button
                     val limit = parseBudgetAmount(amountText) ?: return@Button
@@ -278,7 +283,7 @@ fun BudgetsScreen(
                     val submittedRollover = rollover
                     val submittedMonth = month
                     act(
-                        write = { SetBudget(repo)(id, limit, submittedRollover, submittedMonth) },
+                        write = { SetBudget(repo, today)(id, limit, submittedRollover, submittedMonth) },
                         onDone = {
                             picked = null
                             amountText = ""
@@ -298,13 +303,13 @@ private fun BudgetRow(
     status: BudgetStatus,
     categoryName: String,
     busy: Boolean,
-    onRemove: (String) -> Unit,
+    onRemove: ((String) -> Unit)?,
     id: String,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(text = categoryName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(enabled = !busy, onClick = { onRemove(id) }) {
+            if (onRemove != null) TextButton(enabled = !busy, onClick = { onRemove(id) }) {
                 Text(stringResource(R.string.budgets_remove))
             }
         }

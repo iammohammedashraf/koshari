@@ -618,7 +618,12 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         entry: com.instinctappsv8.koshari.plans.BudgetEntry,
     ) {
         db.runInTransaction(java.util.concurrent.Callable {
-            val sequence = db.budgetEntryDao().maxSequence() + 1
+            val dao = db.budgetEntryDao()
+            val latest = dao.all().lastOrNull { it.categoryId == categoryId }
+            require(latest == null || !entry.effectiveFrom.isBefore(java.time.YearMonth.parse(latest.effectiveMonth))) {
+                "budget entry precedes an existing entry"
+            }
+            val sequence = Math.addExact(dao.maxSequence(), 1L)
             db.budgetEntryDao().insert(entry.toEntity(id = newId(), categoryId = categoryId, sequence = sequence))
         })
     }

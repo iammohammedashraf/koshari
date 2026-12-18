@@ -195,37 +195,6 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
-/**
- * D-094, the storage half: a budget becomes a history.
- *
- * The single `budget` row per category is replaced by `budget_entry`, which holds one row per entry
- * in that category's history. Every existing row becomes one `SET` entry effective from its own
- * `start_month`, which is exactly what that row meant: a limit in force from that month on. No figure
- * changes, no month loses its limit, and nothing is rewritten that was not a row of the old table.
- * The old table is dropped because the app can no longer write it.
- */
-val MIGRATION_17_18 = object : Migration(17, 18) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-        db.execSQL(
-            "CREATE TABLE IF NOT EXISTS `budget_entry` (`id` TEXT NOT NULL, `category_id` TEXT NOT NULL, " +
-                "`effective_month` TEXT NOT NULL, `kind` TEXT NOT NULL, `limit_minor` INTEGER, `currency` TEXT, " +
-                "`rollover` INTEGER, `sequence` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
-                "FOREIGN KEY(`category_id`) REFERENCES `category`(`id`) " +
-                "ON UPDATE NO ACTION ON DELETE CASCADE )",
-        )
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_budget_entry_category_id` ON `budget_entry` (`category_id`)")
-        // One entry per existing budget, effective from the month it already started at. The id is
-        // derived from the category so a migration run twice on the same file cannot double the rows.
-        db.execSQL(
-            "INSERT OR IGNORE INTO `budget_entry` (`id`, `category_id`, `effective_month`, `kind`, " +
-                "`limit_minor`, `currency`, `rollover`, `sequence`) " +
-                "SELECT 'legacy-' || `category_id`, `category_id`, `start_month`, 'SET', `limit_minor`, " +
-                "`currency`, `rollover`, 0 FROM `budget`",
-        )
-        db.execSQL("DROP TABLE `budget`")
-    }
-}
-
 /** Every migration, in order; pass to Room.databaseBuilder(...).addMigrations(*KOSHARI_MIGRATIONS). */
 /**
  * D-028: one canonical opening-balance category per database, enforced by the database.
@@ -366,6 +335,36 @@ val MIGRATION_16_17 = object : Migration(16, 17) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_leg_event_id` ON `ledger_leg` (`event_id`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_leg_account_id` ON `ledger_leg` (`account_id`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_leg_category_id` ON `ledger_leg` (`category_id`)")
+    }
+}
+
+/**
+ * D-094, the storage half: a budget becomes a history.
+ *
+ * The single `budget` row per category is replaced by `budget_entry`, which holds one row per entry
+ * in that category's history. Every existing row becomes one `SET` entry effective from its own
+ * `start_month`, which is exactly what that row meant: a limit in force from that month on. No figure
+ * changes, no month loses its limit, and nothing is rewritten that was not a row of the old table.
+ * The old table is dropped because the app can no longer write it.
+ */
+val MIGRATION_17_18 = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `budget_entry` (`id` TEXT NOT NULL, `category_id` TEXT NOT NULL, " +
+                "`effective_month` TEXT NOT NULL, `kind` TEXT NOT NULL, `limit_minor` INTEGER, `currency` TEXT, " +
+                "`rollover` INTEGER, `sequence` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                "FOREIGN KEY(`category_id`) REFERENCES `category`(`id`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_budget_entry_category_id` ON `budget_entry` (`category_id`)")
+        // One entry per existing budget, effective from the month it already started at.
+        db.execSQL(
+            "INSERT INTO `budget_entry` (`id`, `category_id`, `effective_month`, `kind`, " +
+                "`limit_minor`, `currency`, `rollover`, `sequence`) " +
+                "SELECT 'legacy-' || `category_id`, `category_id`, `start_month`, 'SET', `limit_minor`, " +
+                "`currency`, `rollover`, 0 FROM `budget`",
+        )
+        db.execSQL("DROP TABLE `budget`")
     }
 }
 

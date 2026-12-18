@@ -80,12 +80,12 @@ class BudgetPersistenceTest {
     fun `a budget keeps every value it had across a close and reopen`() {
         open().let { (_, store) ->
             seed(store)
-            store.saveBudget(Budget(categoryId = food.id, limit = egp("3000.00"), rollover = true, startMonth = YearMonth.of(2026, 12)))
+            store.appendBudgetEntry(food.id, Budget(food.id, limit = egp("3000.00"), rollover = true, startMonth = YearMonth.of(2026, 12)))
         }
         db?.close()
 
         val (_, store) = open()
-        val stored = store.loadBudgets().single()
+        val stored = store.loadBudgetHistories().single().inForce(YearMonth.of(2026, 12))!!
         assertEquals(food.id, stored.categoryId)
         assertEquals(egp("3000.00"), stored.limit)
         assertEquals(Currency.EGP, stored.limit.currency)
@@ -94,14 +94,16 @@ class BudgetPersistenceTest {
     }
 
     @Test
-    fun `saving the same category again replaces its budget rather than adding a second`() {
+    fun `a same month edit appends and the last entry is in force`() {
         val (database, store) = open()
         seed(store)
-        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
-        store.saveBudget(Budget(food.id, egp("2500.00"), rollover = true, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("2500.00"), rollover = true, startMonth = YearMonth.of(2026, 12)))
 
-        assertEquals(1, database.budgetDao().count())
-        val stored = store.loadBudgets().single()
+        assertEquals(2, database.budgetEntryDao().count())
+        val entries = store.loadBudgetHistories().single().entries
+        assertEquals(listOf(egp("3000.00"), egp("2500.00")), entries.filterIsInstance<Budget>().map { it.limit })
+        val stored = store.loadBudgetHistories().single().inForce(YearMonth.of(2026, 12))!!
         assertEquals(egp("2500.00"), stored.limit)
         assertTrue(stored.rollover)
     }
@@ -110,14 +112,17 @@ class BudgetPersistenceTest {
     fun `removing one budget leaves the other categories' budgets alone`() {
         val (database, store) = open()
         seed(store)
-        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
-        store.saveBudget(Budget(transport.id, egp("800.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
-        assertEquals(2, database.budgetDao().count())
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(transport.id, Budget(transport.id, egp("800.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        assertEquals(2, database.budgetEntryDao().count())
 
-        store.deleteBudget(food.id)
+        val jan = YearMonth.of(2027, 1)
+        store.appendBudgetEntry(food.id, com.instinctappsv8.koshari.plans.BudgetEnd(jan))
 
-        assertEquals(listOf(transport.id), store.loadBudgets().map { it.categoryId })
-        assertEquals(1, database.budgetDao().count())
+        val histories = store.loadBudgetHistories()
+        assertEquals(listOf(transport.id), histories.mapNotNull { it.inForce(jan)?.categoryId })
+        assertEquals(egp("3000.00"), histories.single { it.categoryId == food.id }.inForce(jan.minusMonths(1))?.limit)
+        assertEquals(3, database.budgetEntryDao().count())
         // The category a budget was removed from is untouched: a budget is not a posting.
         assertTrue(database.categoryDao().all().any { it.id == food.id })
     }
@@ -127,16 +132,22 @@ class BudgetPersistenceTest {
         val (database, store) = open()
         seed(store)
         assertFailsWith<SQLiteConstraintException> {
-            store.saveBudget(Budget("cat-not-there", egp("100.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+            store.appendBudgetEntry("cat-not-there", Budget("cat-not-there", egp("100.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
         }
-        assertEquals(0, database.budgetDao().count())
+        assertEquals(0, database.budgetEntryDao().count())
     }
 
     @Test
     fun `a backup carries budgets when their group is chosen and brings them back`() {
         val (source, store) = open()
         seed(store)
-        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = true, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000.00"), rollover = true, startMonth = YearMonth.of(2026, 12)))
+
+        val january = YearMonth.of(2027, 1)
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("2400"), true, january))
+        val february = january.plusMonths(1)
+        store.appendBudgetEntry(food.id, com.instinctappsv8.koshari.plans.BudgetEnd(february))
+        val before = store.loadBudgetHistories()
 
         val text = KoshariBackup.export(
             source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L, passphrase = null,
@@ -147,7 +158,11 @@ class BudgetPersistenceTest {
         val target = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java)
             .allowMainThreadQueries().build()
         KoshariBackup.restore(text, null, target)
-        val restored = LedgerStore(target).loadBudgets().single()
+        val histories = LedgerStore(target).loadBudgetHistories()
+        assertEquals(before, histories)
+        assertEquals(egp("2400"), histories.single().inForce(january)?.limit)
+        assertEquals(null, histories.single().inForce(february))
+        val restored = LedgerStore(target).loadBudgetHistories().single().inForce(YearMonth.of(2026, 12))!!
         assertEquals(food.id, restored.categoryId)
         assertEquals(egp("3000.00"), restored.limit)
         assertTrue(restored.rollover)
@@ -159,7 +174,7 @@ class BudgetPersistenceTest {
     fun `a backup without the budgets group leaves them out`() {
         val (source, store) = open()
         seed(store)
-        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
         val text = KoshariBackup.export(
             source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L, passphrase = null,
             groups = setOf(KoshariBackup.Group.PLANS),
@@ -169,7 +184,7 @@ class BudgetPersistenceTest {
         val target = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java)
             .allowMainThreadQueries().build()
         KoshariBackup.restore(text, null, target)
-        assertEquals(0, target.budgetDao().count(), "a group that was not chosen is not in the file")
+        assertEquals(0, target.budgetEntryDao().count(), "a group that was not chosen is not in the file")
         target.close()
     }
 
@@ -177,7 +192,7 @@ class BudgetPersistenceTest {
     fun `a container that claims an older schema while carrying budgets is refused`() {
         val (source, store) = open()
         seed(store)
-        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
         val text = KoshariBackup.export(source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L)
         source.close()
 
@@ -194,7 +209,7 @@ class BudgetPersistenceTest {
             KoshariBackup.restore(older, null, target)
         }
         assertTrue(failure.message!!.contains("budget data"), failure.message!!)
-        assertEquals(0, target.budgetDao().count(), "a refused restore writes nothing")
+        assertEquals(0, target.budgetEntryDao().count(), "a refused restore writes nothing")
         target.close()
     }
 
@@ -219,7 +234,7 @@ class BudgetPersistenceTest {
     fun `a restore refuses a budget on a category that cannot be budgeted`() {
         val (source, store) = open()
         seed(store)
-        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
         val text = KoshariBackup.export(source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L)
         source.close()
 
@@ -228,8 +243,8 @@ class BudgetPersistenceTest {
         val tampered = rewrap(text) { payload ->
             JsonObject(
                 payload.toMutableMap().also { p ->
-                    p["budgets"] = kotlinx.serialization.json.JsonArray(
-                        p.getValue("budgets").jsonArray.map { row ->
+                    p["budgetEntries"] = kotlinx.serialization.json.JsonArray(
+                        p.getValue("budgetEntries").jsonArray.map { row ->
                             JsonObject(row.jsonObject.toMutableMap().also { it["categoryId"] = JsonPrimitive(opening.id) })
                         },
                     )
@@ -250,15 +265,15 @@ class BudgetPersistenceTest {
     fun `a restore refuses a budget whose rollover flag is not a flag`() {
         val (source, store) = open()
         seed(store)
-        store.saveBudget(Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000.00"), rollover = false, startMonth = YearMonth.of(2026, 12)))
         val text = KoshariBackup.export(source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L)
         source.close()
 
         val tampered = rewrap(text) { payload ->
             JsonObject(
                 payload.toMutableMap().also { p ->
-                    p["budgets"] = kotlinx.serialization.json.JsonArray(
-                        p.getValue("budgets").jsonArray.map { row ->
+                    p["budgetEntries"] = kotlinx.serialization.json.JsonArray(
+                        p.getValue("budgetEntries").jsonArray.map { row ->
                             JsonObject(row.jsonObject.toMutableMap().also { it["rollover"] = JsonPrimitive(2) })
                         },
                     )
@@ -275,9 +290,34 @@ class BudgetPersistenceTest {
         target.close()
     }
 
+    @Test
+    fun `a legacy version 2 backup restores the old budget from its start month`() {
+        val (source, store) = open()
+        seed(store)
+        val text = KoshariBackup.export(source, appVersion = "0.1.0-phase1", createdAtUtcMs = 1L)
+        source.close()
+        val legacy = rewrap(text) { payload ->
+            val budgets = Json.parseToJsonElement(
+                """[{"categoryId":"${food.id}","limitMinor":300000,"currency":"EGP","rollover":1,"startMonth":"2026-11"}]""",
+            )
+            JsonObject(payload + ("budgets" to budgets))
+        }.replace("\"dbVersion\":${KoshariDatabase.DB_VERSION}", "\"dbVersion\":17")
+            .replace("\"format\":${KoshariBackup.FORMAT_VERSION}", "\"format\":2")
+        val target = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            KoshariBackup.restore(legacy, null, target)
+            val history = LedgerStore(target).loadBudgetHistories().single()
+            assertEquals(1, history.entries.size)
+            assertEquals(egp("3000"), history.inForce(YearMonth.of(2026, 11))?.limit)
+            assertEquals(null, history.inForce(YearMonth.of(2026, 10)))
+        } finally {
+            target.close()
+        }
+    }
+
     /** A refused restore must leave the ledger tables empty too, not only the budgets table. */
     private fun assertNothingWritten(db: KoshariDatabase) {
-        assertEquals(0, db.budgetDao().count())
+        assertEquals(0, db.budgetEntryDao().count())
         assertEquals(0, db.accountDao().count())
         assertEquals(0, db.categoryDao().count())
         assertEquals(0, db.eventDao().count())
@@ -289,16 +329,19 @@ class BudgetPersistenceTest {
         seed(store)
         // Written straight through the DAO, which is the route the converter has to defend: restore
         // refuses this value, but a row that reached the table another way must not read as "on".
-        database.budgetDao().upsert(
-            BudgetEntity(
+        database.budgetEntryDao().insert(
+            BudgetEntryEntity(
+                id = "flag-test",
+                kind = KIND_SET,
+                sequence = 1,
                 categoryId = food.id,
                 limitMinor = 300_000,
                 currency = "EGP",
                 rollover = 2,
-                startMonth = "2026-12",
+                effectiveMonth = "2026-12",
             ),
         )
-        val failure = assertFailsWith<IllegalArgumentException> { store.loadBudgets() }
+        val failure = assertFailsWith<IllegalArgumentException> { store.loadBudgetHistories() }
         assertTrue(failure.message!!.contains("rollover must be 0 or 1"), failure.message!!)
     }
 }

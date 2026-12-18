@@ -420,7 +420,10 @@ object KoshariBackup {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries statement minimums")
         }
 
-        if (container.dbVersion < 15 && (payload.budgets.isNotEmpty() || payload.budgetEntries.isNotEmpty())) {
+        if ((container.dbVersion < 15 && payload.budgets.isNotEmpty()) ||
+            ((container.dbVersion < 18 || container.format < 3) && payload.budgetEntries.isNotEmpty()) ||
+            (container.dbVersion >= 18 && payload.budgets.isNotEmpty())
+        ) {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries budget data")
         }
 
@@ -640,7 +643,13 @@ object KoshariBackup {
             // of one category on the same month with the same sequence are a file this app cannot
             // write, because the store appends with a sequence it has never used.
             val seenIds = mutableSetOf<String>()
+            val seenSequences = mutableSetOf<Pair<String, Long>>()
             payload.budgetEntries.forEach { entry ->
+                if (entry.sequence < 0 || entry.sequence == Long.MAX_VALUE ||
+                    !seenSequences.add(entry.categoryId to entry.sequence)
+                ) {
+                    throw BackupException("backup carries an invalid or repeated budget sequence on ${entry.categoryId}")
+                }
                 if (!seenIds.add(entry.id)) {
                     throw BackupException("backup carries two budget entries with the same id: ${entry.id}")
                 }
