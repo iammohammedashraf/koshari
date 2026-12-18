@@ -182,8 +182,15 @@ fun KoshariApp(
     // English would keep English category names for good.
     LaunchedEffect(settings.onboardingDone) {
         if (settings.onboardingDone) {
-            withContext(Dispatchers.IO) { SeedDefaultCategories(repo)(defaultCategoryNames) }
-            categoriesSeeded = true
+            // The flag is set whether the seed succeeded or failed (issue 302). It gates the entry
+            // form, and a gate that stays shut when the seed throws would leave a button that does
+            // nothing for the rest of the process. A failed seed leaves the form open against
+            // whatever categories the ledger holds, which is what it did before the gate existed.
+            try {
+                withContext(Dispatchers.IO) { SeedDefaultCategories(repo)(defaultCategoryNames) }
+            } finally {
+                categoriesSeeded = true
+            }
         }
     }
 
