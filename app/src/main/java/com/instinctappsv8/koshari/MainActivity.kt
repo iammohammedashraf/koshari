@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.util.Log
 import android.os.Looper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
@@ -34,6 +35,7 @@ import com.instinctappsv8.koshari.ui.SystemBarSurface
 import com.instinctappsv8.koshari.ui.theme.KoshariTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /**
  * Phase 1 shell: the account list and the card statements, reached from one navigation bar.
@@ -47,6 +49,13 @@ import kotlinx.coroutines.runBlocking
  * resources in attachBaseContext, which is why the store is readable from a context rather than
  * from the database.
  */
+/**
+ * How long the default account seed may hold the first frame. Two seconds is far longer than the
+ * seed needs — one small read and, on a fresh install, one insert — and short enough that a wedged
+ * database cannot leave the app on a blank screen.
+ */
+private const val SEED_TIMEOUT_MILLIS = 2_000L
+
 class MainActivity : ComponentActivity() {
 
     /**
@@ -108,8 +117,19 @@ class MainActivity : ComponentActivity() {
                 //
                 // The cost is one small read per launch and one insert on a fresh install, paid
                 // before the first frame rather than inside the composition that draws the list.
-                runBlocking(Dispatchers.IO) {
-                    SeedDefaultAccount(LedgerStore(opened))(getString(R.string.default_cash_account))
+                runCatching {
+                    runBlocking(Dispatchers.IO) {
+                        withTimeout(SEED_TIMEOUT_MILLIS) {
+                            SeedDefaultAccount(LedgerStore(opened))(getString(R.string.default_cash_account))
+                        }
+                    }
+                }.onFailure { failed ->
+                    // Bounded on purpose. A seed that throws or outruns its bound must not take the
+                    // launch with it: the shell seeds again on its own first composition, which is
+                    // idempotent, so a failure here degrades to exactly the behaviour this change
+                    // replaces — the account appears a moment later — rather than to a blank screen
+                    // or a crash.
+                    Log.w("MainActivity", "the default account seed did not finish before the first frame", failed)
                 }
                 mutableStateOf(opened)
             }
