@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.util.Log
 import android.os.Looper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.data.BackupService
 import com.instinctappsv8.koshari.data.openKoshariDatabase
+import com.instinctappsv8.koshari.domain.SeedDefaultAccount
 import com.instinctappsv8.koshari.notifications.KoshariNotifications
 import com.instinctappsv8.koshari.reminders.DailyReminderScheduler
 import com.instinctappsv8.koshari.ui.DefaultCategoryNames
@@ -31,6 +33,9 @@ import com.instinctappsv8.koshari.ui.KoshariApp
 import com.instinctappsv8.koshari.ui.LocalSettings
 import com.instinctappsv8.koshari.ui.SystemBarSurface
 import com.instinctappsv8.koshari.ui.theme.KoshariTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /**
  * Phase 1 shell: the account list and the card statements, reached from one navigation bar.
@@ -44,6 +49,13 @@ import com.instinctappsv8.koshari.ui.theme.KoshariTheme
  * resources in attachBaseContext, which is why the store is readable from a context rather than
  * from the database.
  */
+/**
+ * How long the default account seed may hold the first frame. Two seconds is far longer than the
+ * seed needs — one small read and, on a fresh install, one insert — and short enough that a wedged
+ * database cannot leave the app on a blank screen.
+ */
+private const val SEED_TIMEOUT_MILLIS = 2_000L
+
 class MainActivity : ComponentActivity() {
 
     /**
@@ -94,7 +106,33 @@ class MainActivity : ComponentActivity() {
         setContent {
             // F-130: a restore replaces the database file, so the open handle is part of the state
             // and is opened again when the data underneath it changes.
-            val db = remember { mutableStateOf(openKoshariDatabase(applicationContext)) }
+            val db = remember {
+                val opened = openKoshariDatabase(applicationContext)
+                // Issue 302: the default account is created before the shell composes, so the first
+                // screen a person sees already has it. It used to run in a coroutine started by the
+                // first composition, which meant the shell could draw before the account existed and
+                // the benchmark journey raced it: the frame-timing lane failed twice waiting 20
+                // seconds for an account the app had not written yet, while the same journey passed
+                // minutes later on the same device once the seed had landed.
+                //
+                // The cost is one small read per launch and one insert on a fresh install, paid
+                // before the first frame rather than inside the composition that draws the list.
+                runCatching {
+                    runBlocking(Dispatchers.IO) {
+                        withTimeout(SEED_TIMEOUT_MILLIS) {
+                            SeedDefaultAccount(LedgerStore(opened))(getString(R.string.default_cash_account))
+                        }
+                    }
+                }.onFailure { failed ->
+                    // Bounded on purpose. A seed that throws or outruns its bound must not take the
+                    // launch with it: the shell seeds again on its own first composition, which is
+                    // idempotent, so a failure here degrades to exactly the behaviour this change
+                    // replaces — the account appears a moment later — rather than to a blank screen
+                    // or a crash.
+                    Log.w("MainActivity", "the default account seed did not finish before the first frame", failed)
+                }
+                mutableStateOf(opened)
+            }
             // F-130: a restore or an undo replaces the file under this handle, and it can finish after
             // the composition that started it is gone: an activity recreated during a restore gets a
             // composition whose handle was opened on the ledger that was just replaced. The count is

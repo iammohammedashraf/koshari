@@ -182,8 +182,15 @@ fun KoshariApp(
     // English would keep English category names for good.
     LaunchedEffect(settings.onboardingDone) {
         if (settings.onboardingDone) {
-            withContext(Dispatchers.IO) { SeedDefaultCategories(repo)(defaultCategoryNames) }
-            categoriesSeeded = true
+            // The flag is set whether the seed succeeded or failed (issue 302). It gates the entry
+            // form, and a gate that stays shut when the seed throws would leave a button that does
+            // nothing for the rest of the process. A failed seed leaves the form open against
+            // whatever categories the ledger holds, which is what it did before the gate existed.
+            try {
+                withContext(Dispatchers.IO) { SeedDefaultCategories(repo)(defaultCategoryNames) }
+            } finally {
+                categoriesSeeded = true
+            }
         }
     }
 
@@ -204,7 +211,9 @@ fun KoshariApp(
         return
     }
 
-    if (showEntry) {
+    // The entry form is the screen that loads categories, and it loads them once, so it opens only
+    // after the category seed has landed (issue 302). The account list no longer waits for them.
+    if (showEntry && categoriesSeeded) {
         EntryScreen(
             repo = repo,
             settingsStore = settingsStore,
@@ -359,9 +368,11 @@ fun KoshariApp(
         },
     ) { inner ->
         Box(modifier = Modifier.fillMaxSize().padding(inner)) {
-            // Both seeds, not just the account one: a form that loads categories once would capture
-            // an empty set if it opened while the category seed was still running.
-            if (seeded && categoriesSeeded) {
+            // The account list waits only on the account seed (issue 302). It does not need the
+            // categories, and waiting for them held a blank screen over the first run until the
+            // category seed landed after onboarding: the list draws as soon as the app has an
+            // account. The screens that do need categories keep their gate below.
+            if (seeded) {
                 when (tab) {
                     0 -> AccountsScreen(
                         repo = repo,
