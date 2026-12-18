@@ -54,9 +54,21 @@ case "$*" in
     exit 0 ;;
   "shell ime list -s")
     printf 'com.android.inputmethod.latin/.LatinIME\n' ;;
+  # Clearing the pass directory on the device is recorded, so a case can tell a note this pass wrote
+  # from one an earlier run left behind.
+  "shell run-as "*" rm -rf files/motion-lane/"*)
+    tag=$(basename "${@: -1}")
+    : > "$state/cleared-$tag"
+    exit 0 ;;
   "exec-out run-as "*keyboard-retries.txt)
+    # A stale note is what a reused emulator holds: the app's data survives, so a pass that wrote
+    # nothing of its own would read the previous run's count unless the lane clears it first.
+    if [ "${FAKE_STALE_RETRIES:-0}" = 1 ] && [ ! -f "$state/cleared-$(basename "$(dirname "${@: -1}")")" ]; then
+      printf 'pass stale retries=7\n'
+      exit 0
+    fi
     [ "${FAKE_NO_RETRIES:-0}" = 1 ] && exit 0
-    printf 'pass %s retries=0\n' "$(basename "$(dirname "$*")")"
+    printf 'pass %s retries=0\n' "$(basename "$(dirname "${@: -1}")")"
     exit 0 ;;
   "exec-out run-as "*)
     # A refused pull that still wrote something: `adb` puts its errors on stdout, so the file is
@@ -144,6 +156,8 @@ else
   sed -n '1,12p' "$work/log-stale.txt" | sed 's/^/      | /'
 fi
 run_case "a passing pass with no retry count stops the lane" nonzero FAKE_NO_RETRIES=1
+# A pass that wrote no note of its own must not report one an earlier run left on the device.
+run_case "a stale retry count is not this pass's" nonzero FAKE_NO_RETRIES=1 FAKE_STALE_RETRIES=1
 
 # The evidence file has to say which locale each pass ran under. Without it, two passes that swapped
 # locales, or a set-app-locales that quietly did nothing, leave stills nobody can tell apart after the
