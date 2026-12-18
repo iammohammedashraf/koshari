@@ -81,6 +81,26 @@ class TransferFeeRenderTest {
 
     @Test
     fun `a transfer with a fee keeps its own figure and draws the fee on its own line`() {
+        render("transfer-fee-360dp")
+        // The fee is drawn inside the transfer's row, under its own category name.
+        rule.onAllNodesWithText("Bank fees", substring = true).onFirst().assertExists()
+    }
+
+    /**
+     * The same row in Arabic, which is the language the Owner reads. The digits, the separator and the
+     * right-to-left placement of the line are what this looks at; a string test cannot.
+     */
+    @Test
+    @Config(sdk = [29], qualifiers = "ar-rEG-w360dp-h780dp-xhdpi")
+    fun `the fee line sits right in Arabic`() {
+        render("transfer-fee-360dp-ar")
+        // The label is ours and is Arabic; the category name beside it is the user's own data, so it
+        // stays in whatever language it was written in.
+        rule.onAllNodesWithText("الرسوم", substring = true).onFirst().assertExists()
+        rule.onAllNodesWithText("Bank fees", substring = true).onFirst().assertExists()
+    }
+
+    private fun render(name: String) {
         val repo = seeded()
         rule.setContent {
             MaterialTheme {
@@ -92,11 +112,8 @@ class TransferFeeRenderTest {
         rule.waitUntil(timeoutMillis = 5_000) {
             rule.onAllNodesWithTag(AllTransactionsTags.list(4)).fetchSemanticsNodes().isNotEmpty()
         }
-        // The fee is drawn inside the transfer's row, under its own category name.
-        rule.onAllNodesWithText("Bank fees", substring = true).onFirst().assertExists()
-
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        val out = File("build/reports/tests/screenshots/transfer-fee-360dp.png")
+        val out = File("build/reports/tests/screenshots/$name.png")
         out.parentFile?.mkdirs()
         FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
