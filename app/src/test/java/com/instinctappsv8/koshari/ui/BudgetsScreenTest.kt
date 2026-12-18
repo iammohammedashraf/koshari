@@ -33,6 +33,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.Budget
 import com.instinctappsv8.koshari.plans.BudgetEntry
 import com.instinctappsv8.koshari.settings.AppSettings
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
@@ -499,6 +500,11 @@ class BudgetsScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             store.loadBudgetHistories().any { it.categoryId == "f" }
         }
-        org.junit.Assert.assertEquals(1, store.loadBudgetHistories().count { it.categoryId == "f" })
+        val savedLimit = ctx.getString(R.string.budgets_limit, shown(egp("2500")))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(savedLimit).fetchSemanticsNodes().isNotEmpty()
+        }
+        val entries = store.loadBudgetHistories().single { it.categoryId == "f" }.entries
+        assertEquals(listOf(Budget("f", egp("2500"), rollover = false, startMonth = dec)), entries)
     }
 }

@@ -317,6 +317,11 @@ from the default branch and from nowhere else. Its role, scope and exclusions ar
   to return to it; work saved after upgrading can only be recovered by a compatible newer build.
   Exports that exceed the reader's 32 MiB limit fail before any file is written. There is no
   full-fidelity export above that limit; a smaller selective export is not a replacement for one.
+  If a restore undo was interrupted just before upgrading, the new build must validate the kept
+  ledger with the new schema before it can finish. If validation cannot run, for example because
+  there is not room for the temporary copy, startup and scheduled backup wait without replacing
+  either ledger. Free space outside the app and retry; do not clear app data. When possible, finish
+  an undo before updating.
 - Koshari does not describe itself as secure, bank-grade or safe, because none of those words would be
   accurate. `docs/04-threat-model.md` states what the protections do and do not cover.
 

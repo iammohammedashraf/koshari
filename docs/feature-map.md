@@ -13,7 +13,9 @@ surfaces that exist recorded and the limits each still has named on its row; the
 against `82c7b00` moves it from Not started to Partial and adds the control that sets the flag it records; and
 this change re-reads F-002 against `6b9eb55`, corrects the link its row denied, and keeps it Partial with the
 gap that is actually open named on it, and re-reads F-006, F-026 and F-042 against the same tree without
-changing any of the three. The counts below are the counts of the rows in this file.
+changing any of the three at that point. PR 424 then updates F-042 against `1c108f4`, which contains
+its budget history, migration, backup coverage and screen behavior. F-042 stays Partial because
+the screen has no edit control. The counts below are the counts of the rows in this file.
 Nothing is inferred from a roadmap, a commit message or an intention.
 
 **Which tree each re-read row was checked against.** The change that corrected the stale rows
@@ -24,8 +26,8 @@ This change re-reads F-029 against its own head, and the change after it re-read
 `a91b4e9` plus its own. The change that corrects F-026 and F-042 read both against `935f0d5`, the
 main it branched from. This change re-reads F-002, F-006, F-026 and F-042 against `6b9eb55`, the main it
 branched from; F-006's row was written against `82c7b00` and F-026's and F-042's against `935f0d5`, and all
-three were found true again at this tree, so F-002 is the only row this change rewrites. Every other row is
-as of `d446d08`.
+three were found true again at this tree, so that earlier change rewrote only F-002. PR 424 rewrites F-042; its implementation and evidence
+are read against `1c108f4`. Other rows retain their prior revisions.
 
 **Which rows were read against that tree, and which were not.** Five rows were re-read against the
 pack's own acceptance items: F-011, F-029 and F-030 by the change that corrected the stale rows, and
