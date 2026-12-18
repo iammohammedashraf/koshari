@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.data.BackupService
 import com.instinctappsv8.koshari.data.openKoshariDatabase
+import com.instinctappsv8.koshari.domain.SeedDefaultAccount
 import com.instinctappsv8.koshari.notifications.KoshariNotifications
 import com.instinctappsv8.koshari.reminders.DailyReminderScheduler
 import com.instinctappsv8.koshari.ui.DefaultCategoryNames
@@ -31,6 +32,8 @@ import com.instinctappsv8.koshari.ui.KoshariApp
 import com.instinctappsv8.koshari.ui.LocalSettings
 import com.instinctappsv8.koshari.ui.SystemBarSurface
 import com.instinctappsv8.koshari.ui.theme.KoshariTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 /**
  * Phase 1 shell: the account list and the card statements, reached from one navigation bar.
@@ -94,7 +97,22 @@ class MainActivity : ComponentActivity() {
         setContent {
             // F-130: a restore replaces the database file, so the open handle is part of the state
             // and is opened again when the data underneath it changes.
-            val db = remember { mutableStateOf(openKoshariDatabase(applicationContext)) }
+            val db = remember {
+                val opened = openKoshariDatabase(applicationContext)
+                // Issue 302: the default account is created before the shell composes, so the first
+                // screen a person sees already has it. It used to run in a coroutine started by the
+                // first composition, which meant the shell could draw before the account existed and
+                // the benchmark journey raced it: the frame-timing lane failed twice waiting 20
+                // seconds for an account the app had not written yet, while the same journey passed
+                // minutes later on the same device once the seed had landed.
+                //
+                // The cost is one small read per launch and one insert on a fresh install, paid
+                // before the first frame rather than inside the composition that draws the list.
+                runBlocking(Dispatchers.IO) {
+                    SeedDefaultAccount(LedgerStore(opened))(getString(R.string.default_cash_account))
+                }
+                mutableStateOf(opened)
+            }
             // F-130: a restore or an undo replaces the file under this handle, and it can finish after
             // the composition that started it is gone: an activity recreated during a restore gets a
             // composition whose handle was opened on the ledger that was just replaced. The count is
