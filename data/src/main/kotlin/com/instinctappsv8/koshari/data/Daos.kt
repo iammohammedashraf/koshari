@@ -120,6 +120,10 @@ interface VersionDao {
 
     @Query("SELECT * FROM entity_version")
     fun all(): List<EntityVersionEntity>
+
+    /** The stored version of one entity, or null when the ledger never issued one. */
+    @Query("SELECT version FROM entity_version WHERE entity_id = :entityId")
+    fun versionOf(entityId: String): Int?
 }
 
 @Dao

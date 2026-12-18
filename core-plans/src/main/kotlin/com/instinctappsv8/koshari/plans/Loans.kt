@@ -158,13 +158,17 @@ fun Ledger.recogniseLoanInterest(loan: Loan, rowId: String, createdAt: Instant):
         ?: throw IllegalArgumentException("unknown loan row $rowId")
     require(!row.interestRecognised) { "row interest already recognised" }
     requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
-    if (!row.interestDue.isZero()) {
-        val posted = postExpense(loan.loanAccountId, loan.interestCategoryId, row.interestDue,
-            row.dueDate, createdAt, note = "Loan interest", source = EventSource.RECURRING)
-        // Reversing the expense would leave the row claiming recognised
-        // interest the ledger no longer owes; correct with a new entry instead.
-        protectFromReversal(posted.id)
+    // A zero-amount recognition posts no event, and a version advance with no event behind it is a
+    // row state nothing can explain: the next caller would be handed a version for a change that
+    // never happened. Refused rather than advanced silently (issue 119, item 39).
+    require(!row.interestDue.isZero()) {
+        "row $rowId has no interest to recognise; a recognition that posts nothing cannot advance the row state"
     }
+    val posted = postExpense(loan.loanAccountId, loan.interestCategoryId, row.interestDue,
+        row.dueDate, createdAt, note = "Loan interest", source = EventSource.RECURRING)
+    // Reversing the expense would leave the row claiming recognised
+    // interest the ledger no longer owes; correct with a new entry instead.
+    protectFromReversal(posted.id)
     val updated = loan.copy(rows = loan.rows.map {
         if (it.id == rowId) it.copy(interestRecognised = true) else it
     })
