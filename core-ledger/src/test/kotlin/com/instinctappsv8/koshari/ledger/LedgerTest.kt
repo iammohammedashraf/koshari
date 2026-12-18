@@ -130,9 +130,14 @@ class LedgerTest {
             date = day1, createdAt = tLater(),
             fee = egp("5.00"), feeAccountId = cib.id, feeCategoryId = fees.id,
         )
-        ledger.reverse(posted[1].id, day2, tLater()) // reverse the fee alone
+        // The premise changed on 18 December 2026: a transfer and its fee are one event now, so a
+        // group cannot be "partially" reversed by reversing its fee alone — reversing the transfer
+        // reverses the fee with it. What the case still guarantees is the other half: a group that
+        // already holds a reversal refuses a second group reversal, which is what stops a transfer
+        // being undone twice.
+        ledger.reverse(posted.single().id, day2, tLater())
         assertFailsWith<IllegalArgumentException> {
-            ledger.reverseGroup(posted.first().groupId, day2, tLater())
+            ledger.reverseGroup(posted.single().groupId, day2, tLater())
         }
     }
 
@@ -605,9 +610,10 @@ class LedgerRobustnessTest {
         }
         assertEquals(egp("895.00"), l.balanceOf(cash.id))
         assertEquals(egp("2100.00"), l.balanceOf(bank.id))
-        // The unprotected fee event can still be reversed on its own.
-        l.reverse(posted[1].id, LocalDate.of(2026, 1, 3), t0)
-        assertEquals(egp("900.00"), l.balanceOf(cash.id))
+        // Since 18 December 2026 the fee is a leg of the transfer rather than an event of its own, so
+        // there is nothing left to reverse separately: protecting the transfer protects its fee,
+        // which is the whole point of putting them in one transaction.
+        assertEquals(1, posted.size)
         assertTrue(l.integrityCheck().isEmpty())
     }
 

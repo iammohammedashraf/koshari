@@ -31,8 +31,15 @@ import kotlinx.serialization.json.JsonObject
  */
 object KoshariBackup {
 
-    /** Version of this container format. Restores reject anything newer. */
-    const val FORMAT_VERSION = 1
+    /**
+     * Version of this container format. Restores reject anything newer.
+     *
+     * 2: a transfer may carry its fee as a categorized leg inside the event (the Owner's ruling of
+     * 18 December 2026). A version-1 install refuses such a leg, so a file carrying one is refused
+     * there rather than restored into a ledger that would reject it — the version says so instead of
+     * leaving it to be discovered at the integrity check.
+     */
+    const val FORMAT_VERSION = 2
 
     private const val KDF = "PBKDF2WithHmacSHA256"
     private const val KDF_ITERATIONS = 210_000

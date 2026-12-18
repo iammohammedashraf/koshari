@@ -576,6 +576,12 @@ private fun HistoryLine(row: HistoryRow, modifier: Modifier = Modifier, onDelete
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
             Text(counterpartText(row.counterpart), style = MaterialTheme.typography.bodyLarge)
             Text(dateText, style = MaterialTheme.typography.bodySmall)
+            row.fee?.let { fee ->
+                Text(
+                    stringResource(R.string.transfer_fee_line, moneyText(fee.amount), fee.categoryName),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (row.reversed) {
                 Text(stringResource(R.string.detail_reversed), style = MaterialTheme.typography.bodySmall)

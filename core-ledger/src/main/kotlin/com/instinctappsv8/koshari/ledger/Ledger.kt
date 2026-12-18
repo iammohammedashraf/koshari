@@ -646,11 +646,30 @@ class Ledger(
                     }
                 }
             }
-            // A transfer is neither income nor expense (P-03): a categorized
-            // transfer leg would move balances while hiding from every report.
-            if (event.kind == EventKind.TRANSFER) {
-                require(leg.categoryId == null) {
-                    "TRANSFER legs must not carry a category, got ${leg.categoryId}"
+            // A transfer is neither income nor expense (P-03): a categorized transfer leg would
+            // move balances while hiding from every report. The one exception is the transfer's own
+            // fee, which is a categorized leg inside the transfer event by the Owner's ruling of
+            // 18 December 2026 — one transaction, with the fee in the additional-fees category it
+            // names. It is checked once, below, so a transfer can carry exactly one such leg and
+            // never a second category hiding in the same event.
+        }
+        if (event.kind == EventKind.TRANSFER) {
+            val categorized = event.legs.filter { it.categoryId != null }
+            require(categorized.size <= 1) {
+                "a transfer carries at most one categorized leg, its fee; got ${categorized.size}"
+            }
+            // A transfer moves value between accounts, so it has at least two account legs. Without
+            // this, dropping the old no-category rule would let a one-legged "transfer" through as
+            // long as its other leg was a category, which is not a transfer at all but an expense
+            // wearing a transfer's kind.
+            val accountLegs = event.legs.count { it.accountId != null }
+            require(accountLegs >= 2) {
+                "a transfer moves between accounts, so it has at least two account legs, got $accountLegs"
+            }
+            categorized.firstOrNull()?.let { feeLeg ->
+                require(categories.getValue(feeLeg.categoryId!!).kind == CategoryKind.EXPENSE) {
+                    "a transfer's fee must be an expense category, got " +
+                        "${categories.getValue(feeLeg.categoryId).kind}"
                 }
             }
         }

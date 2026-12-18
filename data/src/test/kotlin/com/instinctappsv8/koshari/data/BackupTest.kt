@@ -156,13 +156,37 @@ class BackupTest {
         target.close()
     }
 
+    /**
+     * The container version moved to 2 when a transfer began carrying its fee as a leg of its own
+     * event (D-100). A file a version-1 install wrote holds no such leg, so it still restores: the
+     * version gate refuses what is newer than this build, never what is older.
+     */
+    @Test
+    fun `a version 1 container still restores`() {
+        val source = seeded()
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val older = backup.replace("\"format\":${KoshariBackup.FORMAT_VERSION}", "\"format\":1")
+        val target = newDb()
+        KoshariBackup.restore(older, null, target)
+        assertEquals(source.accountDao().count(), target.accountDao().count())
+        assertEquals(source.eventDao().count(), target.eventDao().count())
+        source.close()
+        target.close()
+    }
+
     @Test
     fun `a newer backup format or database schema is rejected`() {
         val source = seeded()
         val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
         val target = newDb()
         val e1 = assertFailsWith<KoshariBackup.BackupException> {
-            KoshariBackup.restore(backup.replace("\"format\":1", "\"format\":99"), null, target)
+            // The container version is read from the writer rather than written out here, so this keeps
+            // testing "a newer container is refused" as the version moves.
+            KoshariBackup.restore(
+                backup.replace("\"format\":${KoshariBackup.FORMAT_VERSION}", "\"format\":99"),
+                null,
+                target,
+            )
         }
         assertTrue(e1.message!!.contains("newer"))
         val e2 = assertFailsWith<KoshariBackup.BackupException> {

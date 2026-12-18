@@ -452,6 +452,15 @@ private fun TransactionLine(row: TransactionRow, modifier: Modifier = Modifier, 
                 Text(accountsText, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(dateText, style = MaterialTheme.typography.bodySmall)
+            // The fee is part of this transaction and counted under its own category, so it is drawn
+            // as its own line rather than folded into the figure above (issue 393, the Owner's ruling
+            // of 18 December 2026).
+            row.fee?.let { fee ->
+                Text(
+                    stringResource(R.string.transfer_fee_line, moneyText(fee.amount), fee.categoryName),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             if (row.reversed) {
                 Text(stringResource(R.string.detail_reversed), style = MaterialTheme.typography.bodySmall)

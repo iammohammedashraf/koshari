@@ -92,6 +92,12 @@ data class HistoryRow(
     val note: String?,
     val reversed: Boolean,
     val isReversal: Boolean,
+    /**
+     * The fee this transaction carries, when it carries one and this account paid it: drawn as its
+     * own line, because [amount] is the transaction's own figure and the fee is counted under its
+     * own category (issue 393, the Owner's ruling of 18 December 2026).
+     */
+    val fee: TransferFee? = null,
 )
 
 data class AccountDetailView(
@@ -179,6 +185,12 @@ object AccountDetailViewBuilder {
                 note = row.note,
                 reversed = row.reversed,
                 isReversal = row.isReversal,
+                fee = row.fee?.let { carried ->
+                    TransferFee(
+                        amount = carried.amount,
+                        categoryName = ledger.categories[carried.categoryId]?.name ?: carried.categoryId,
+                    )
+                },
             )
         }
         return AccountDetailView(

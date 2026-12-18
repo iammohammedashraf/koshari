@@ -384,6 +384,7 @@
     <string name="detail_split_categories">%1$d فئات</string>
     <string name="detail_adjustment">تسوية</string>
     <string name="detail_reversed">معكوسة</string>
+    <string name="transfer_fee_line">الرسوم %1$s · %2$s</string>
     <string name="detail_reversal">قيد عكسي</string>
     <string name="detail_unavailable">هذا الحساب غير موجود في السجل</string>
     <string name="detail_view_transactions">الحركات</string>

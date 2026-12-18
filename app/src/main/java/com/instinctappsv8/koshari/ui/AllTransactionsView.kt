@@ -4,6 +4,8 @@ import com.instinctappsv8.koshari.domain.TransactionSearch
 
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.EventKind
+import com.instinctappsv8.koshari.ledger.fee
+import com.instinctappsv8.koshari.ledger.feeAccountLeg
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.LedgerEvent
 import com.instinctappsv8.koshari.money.Money
@@ -104,7 +106,17 @@ data class TransactionRow(
     val note: String?,
     val reversed: Boolean,
     val isReversal: Boolean,
+    /**
+     * The fee this transaction carries, when it carries one (the Owner's ruling of 18 December 2026:
+     * a transfer and its fee are one transaction). It is drawn as its own line inside the row and is
+     * not part of [amount], so the transfer's figure stays the transfer's and the fee is still
+     * countable in its own category.
+     */
+    val fee: TransferFee? = null,
 )
+
+/** A fee inside the transaction that carries it: the amount and the category it is counted under. */
+data class TransferFee(val amount: Money, val categoryName: String)
 
 /**
  * The list, and enough of the counts around it to say what is being shown.
@@ -307,6 +319,12 @@ object AllTransactionsViewBuilder {
                 .map { ledger.accounts[it]?.name ?: it },
             category = categorySummary(ledger, event),
             note = event.note,
+            fee = event.fee?.let { carried ->
+                TransferFee(
+                    amount = carried.amount,
+                    categoryName = ledger.categories[carried.categoryId]?.name ?: carried.categoryId,
+                )
+            },
             reversed = event.id in reversed,
             isReversal = event.kind == EventKind.REVERSAL || event.reversesEventId != null,
         )
@@ -321,7 +339,11 @@ object AllTransactionsViewBuilder {
      * and it never counts the same money twice.
      */
     private fun amountOf(event: LedgerEvent): Money {
-        val accountLegs = event.legs.filter { it.accountId != null }
+        // The fee is a leg of this event and it moves the fee account too, so it is taken out of the
+        // figure here and drawn as its own line: a row that showed transfer plus fee would hide the
+        // fee from the category it belongs to and overstate the transfer.
+        val feeLeg = event.feeAccountLeg
+        val accountLegs = event.legs.filter { it.accountId != null && it !== feeLeg }
         val currency = (accountLegs.firstOrNull() ?: event.legs.first()).amount.currency
         val debits = accountLegs.filter { it.amount.minor < 0 }
         val credits = accountLegs.filter { it.amount.minor > 0 }
@@ -335,7 +357,10 @@ object AllTransactionsViewBuilder {
     private fun categorySummary(ledger: Ledger, event: LedgerEvent): CategorySummary {
         // Counted on ids for the same reason the accounts are: two categories may share a name, and
         // a split across both is two categories, not one.
+        // A transfer's fee is counted under its own category, but that category is the fee's, not the
+        // row's: the row moved against the other account, and the fee draws on its own line.
         val ids = event.legs.mapNotNull { it.categoryId }.distinct()
+            .let { all -> if (event.kind == EventKind.TRANSFER) all - listOfNotNull(event.fee?.categoryId) else all }
         val names = ids.map { ledger.categories[it]?.name ?: it }
         return when (ids.size) {
             0 -> CategorySummary.None
