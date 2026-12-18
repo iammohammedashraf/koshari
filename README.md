@@ -24,7 +24,9 @@ while the rest of the phone is in English.
 ## Principles
 
 - **Local only.** The manifest declares no `INTERNET` permission, and `ci/manifest-check.sh` fails the
-  build if that permission or cloud auto-backup ever appears. `ci/apk-manifest-check.sh` then reads
+  build if that permission or cloud auto-backup ever appears, reading its two files from
+  `MANIFEST_CHECK_ROOT` so its selftest can run against a temporary copy instead of editing the
+  tracked ones. `ci/apk-manifest-check.sh` then reads
   the built APK: `allowBackup` must be false, and `android:dataExtractionRules` must be declared and
   point at packaged rules that exclude every storage domain from both cloud backup and device
   transfer, so the Android 12+ path is checked and not only the older switch. There is no telemetry
