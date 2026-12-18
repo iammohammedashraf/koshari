@@ -181,6 +181,17 @@ class Ledger(
         return next
     }
 
+    /**
+     * The state and version this ledger last issued for [entityId], or null when it issued none.
+     *
+     * Every posting call refuses a stale copy, which is what stops a double post; but a caller that
+     * loses the object it was handed - a screen rebuilt after a configuration change, a process that
+     * died between the post and the save - had no way back to a state that would be accepted, so its
+     * only options were to give up or to start the record again. This is the way back: the version
+     * to put on the copy and the version-neutral state to put in it (issue 119, item 10).
+     */
+    fun reissueSnapshot(entityId: String): IssuedState? = entityStates[entityId]
+
     /** Advance the version AND record the exact version-neutral row state issued with it. */
     @LedgerInternalApi
     fun issueSnapshot(entityId: String, state: Any): Int {

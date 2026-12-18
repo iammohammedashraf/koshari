@@ -35,6 +35,26 @@ class Gam3yaTest {
         return l
     }
 
+    /**
+     * Issue 119, item 10: a caller that lost the object it was handed can get it back. Every posting
+     * call refuses a stale copy, so before this the only ways out were to give up or to start the
+     * circle again; the ledger hands back the state it issued with the version that goes with it.
+     */
+    @Test fun a_lost_snapshot_can_be_read_back_and_the_next_call_accepted() {
+        val l = ledger()
+        val issued = l.startGam3ya("claim", "owed", 10, egp("1000"), 4)
+        l.payGam3yaContribution(issued, "cash", d(1), t0)
+
+        // The caller's copy is stale now and the next call refuses it, as it must.
+        assertFailsWith<IllegalArgumentException> { l.payGam3yaContribution(issued, "cash", d(2), t0) }
+        // The re-read carries the state and the version; the copy rebuilt from it is accepted.
+        val reread = requireNotNull(l.reissueSnapshot(issued.id))
+        val rebuilt = (reread.state as Gam3ya).copy(snapshotVersion = reread.version)
+        val after = l.payGam3yaContribution(rebuilt, "cash", d(2), t0)
+        assertEquals(egp("3000"), after.claim)
+        assertTrue(l.integrityCheck().isEmpty())
+    }
+
     // P-09 worked example: 10 members, 1,000 a month, turn month 4, no fee.
     // Under B the net worth effect is 0 in every month; asset 4,000 used up and liability 6,000 opens in month 4.
     @Test fun worked_example_net_worth_never_moves() {
