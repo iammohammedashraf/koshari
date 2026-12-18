@@ -164,9 +164,7 @@ class MigrationV3Test {
                 out
             }
             // account gains columns from later migrations; D-028 appends system_key to category and
-            // adds its unique index, so those definitions are expected to differ from the old schema.
-            // account gains columns from later migrations, D-028 appends system_key to category and
-            // adds its unique index, and the 16 to 17 migration rebuilds ledger_leg to give it
+            // adds its unique index; and the 16 to 17 migration rebuilds ledger_leg to give it
             // foreign keys (issue 119, item 38), so those definitions are expected to differ.
             fun noAccount(l: List<String>) = l.filterNot {
                 it.startsWith("table|account|") || it.startsWith("table|category|") ||
