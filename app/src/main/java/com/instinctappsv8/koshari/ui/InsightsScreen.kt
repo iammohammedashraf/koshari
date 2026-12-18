@@ -407,8 +407,12 @@ private fun SliceRow(
     ) {
         Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(color))
         Text(slice.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        // A set with no positive total has no shares; the row says so rather than printing 0%
+        // (issue 121, item 57).
         Text(
-            stringResource(R.string.insights_share, percentText(slice.sharePercent, arabicDigits)),
+            slice.sharePercent
+                ?.let { stringResource(R.string.insights_share, percentText(it, arabicDigits)) }
+                ?: stringResource(R.string.share_not_applicable),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.End,
         )

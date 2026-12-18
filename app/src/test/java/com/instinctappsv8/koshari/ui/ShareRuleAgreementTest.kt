@@ -12,6 +12,7 @@ import com.instinctappsv8.koshari.ledger.postOpeningBalance
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
+import org.junit.Assert.assertNull
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -71,7 +72,8 @@ class ShareRuleAgreementTest {
         assertEquals(setOf(food.id, transport.id), fromSlices.keys)
         for ((categoryId, percent) in fromSlices) {
             assertEquals("share for $categoryId", percent, fromCards[categoryId])
-            assertEquals("bounded share for $categoryId", 0, percent)
+            // A period that nets below zero has no shares at all, on either screen, rather than 0%.
+            assertNull("share for $categoryId", percent)
         }
     }
 

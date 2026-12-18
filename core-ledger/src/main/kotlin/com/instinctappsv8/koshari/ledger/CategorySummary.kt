@@ -29,11 +29,17 @@ data class CategorySummaryNode(
      */
     val share: Double,
     /**
-     * This subtree's share as whole percent, from the single bounded rule [sharePercentOf]: zero when
-     * the period's spending is not positive, and never past the bounds. Both the summary cards and
-     * the insights slices display this, so the two screens cannot disagree.
+     * This subtree's share of the period as whole percent, or null when the period's spending is not
+     * positive and there is no share to print.
+     *
+     * The nodes at one level are rescaled together so they add up to exactly 100 (Owner, 18 December
+     * 2026: rescale every share so they sum to 100%). Rounding each node on its own is what made a
+     * level read 99 or 101, and clamping threw away a figure the arithmetic had produced: a subtree
+     * can be more than the period's net spending when a reversal inside the period leaves the net at
+     * or under zero. Both the summary cards and the insights slices read this field, so the two
+     * screens cannot disagree about a share.
      */
-    val sharePercent: Int,
+    val sharePercent: Int?,
 )
 
 /**
@@ -61,6 +67,50 @@ fun sharePercentOf(amount: Money, total: Money): Int {
     }
     val clamped = rounded.max(java.math.BigInteger.valueOf(-100)).min(java.math.BigInteger.valueOf(100))
     return clamped.toInt()
+}
+
+/**
+ * The shares of a set of amounts as whole percent, rescaled so the set adds up to exactly 100
+ * (Owner, 18 December 2026, in his words: rescale every share so they sum to 100%).
+ *
+ * Rounding each amount on its own is what made the set read wrong: three equal slices came out as
+ * 33, 33, 33 and a slice over a hundred was clamped to it, so a screen could show shares that add up
+ * to 99 or to 101 and a figure the arithmetic had actually produced was thrown away. This is the
+ * largest-remainder rule: every share gets its floor, and the units left over go to the largest
+ * remainders first, so the whole set sums to 100 by construction and the rounding error lands on the
+ * slices it belongs to rather than on all of them.
+ *
+ * Null when the set has no positive total: a period whose spending nets to zero or below has no
+ * shares to rescale, and a screen says that rather than printing 0% for every slice.
+ *
+ * A negative amount (a reversal inside the period) keeps its sign and takes part in the total, so a
+ * set containing one still adds up to 100; the rule does not quietly drop it.
+ */
+fun sharePercentsOf(amounts: List<Money>): List<Int>? {
+    if (amounts.isEmpty()) return null
+    val total = amounts.fold(java.math.BigInteger.ZERO) { acc, money -> acc + java.math.BigInteger.valueOf(money.minor) }
+    if (total.signum() <= 0) return null
+    val hundred = java.math.BigInteger.valueOf(100)
+    data class Part(val index: Int, val floor: Long, val remainder: java.math.BigInteger)
+    val parts = amounts.mapIndexed { index, money ->
+        val scaled = java.math.BigInteger.valueOf(money.minor).multiply(hundred)
+        val (quotient, remainder) = scaled.divideAndRemainder(total)
+        Part(index, quotient.toLong(), remainder)
+    }
+    val assigned = parts.sumOf { it.floor }
+    // The floors can never exceed 100 (each is at most its own share of a positive total), so the
+    // remainder is between 0 and the number of parts.
+    val shortfall = (100L - assigned).toInt()
+    val byRemainder = parts.sortedWith(
+        compareByDescending<Part> { it.remainder }.thenBy { it.index },
+    )
+    val out = IntArray(amounts.size)
+    parts.forEach { out[it.index] = it.floor.toInt() }
+    for (i in 0 until shortfall) {
+        val part = byRemainder[i % byRemainder.size]
+        out[part.index] = out[part.index] + 1
+    }
+    return out.toList()
 }
 
 /** The period's categories as a tree of summary nodes, roots first, each level in tree order. */
@@ -139,12 +189,32 @@ fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
                 ownAmount = own[category.id] ?: zeroEgp(),
                 postingCount = counted[category.id]?.size ?: 0,
                 share = if (total.isZero()) 0.0 else amount.minor.toDouble() / total.minor.toDouble(),
-                sharePercent = sharePercentOf(amount, total),
+                // Filled in below, level by level, so each level is rescaled as a set.
+                sharePercent = null,
             )
         }
         .sortedWith(compareByDescending<CategorySummaryNode> { it.amount.minor }.thenBy { it.categoryId })
+        .let(::rescaleShares)
 
     return CategorySummary(period = period, nodes = nodes, spending = total, income = report.income)
+}
+
+/**
+ * Each level of the tree rescaled so the nodes at that level add up to exactly 100.
+ *
+ * The roots are the set a person compares: they are the pie's slices and the cards at the top. A
+ * container's children are rescaled the same way among themselves, so opening a card shows shares of
+ * the container that also add up, and a share above 100 or below zero is kept rather than clamped
+ * away. A level whose total is not positive has no shares at all, and its nodes carry null.
+ */
+private fun rescaleShares(nodes: List<CategorySummaryNode>): List<CategorySummaryNode> {
+    val byParent = nodes.groupBy { it.parentId }
+    val shares = mutableMapOf<String, Int?>()
+    for ((_, level) in byParent) {
+        val rescaled = sharePercentsOf(level.map { it.amount })
+        level.forEachIndexed { index, node -> shares[node.categoryId] = rescaled?.get(index) }
+    }
+    return nodes.map { node -> node.copy(sharePercent = shares[node.categoryId]) }
 }
 
 /**

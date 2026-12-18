@@ -508,4 +508,12 @@
     <string name="summary_period_month">الشهر</string>
     <string name="summary_period_year">السنة</string>
     <string name="summary_open">الملخص</string>
+    <plurals name="summary_count_only">
+        <item quantity="one">حركة واحدة</item>
+        <item quantity="two">حركتان</item>
+        <item quantity="few">%1$d حركات</item>
+        <item quantity="many">%1$d حركة</item>
+        <item quantity="other">%1$d حركة</item>
+    </plurals>
+    <string name="share_not_applicable">لا ينطبق</string>
 </resources>
