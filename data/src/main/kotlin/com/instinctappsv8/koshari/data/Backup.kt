@@ -38,8 +38,14 @@ object KoshariBackup {
      * 18 December 2026). A version-1 install refuses such a leg, so a file carrying one is refused
      * there rather than restored into a ledger that would reject it — the version says so instead of
      * leaving it to be discovered at the integrity check.
+     *
+     * 3: a budget is a history (D-094), so the container carries `budgetEntries` instead of the
+     * single `budgets` row per category. A version-2 install would read the file, find no budgets in
+     * it and restore a ledger with every budget silently gone, so the version is raised and an older
+     * install refuses the file instead. A version-2 file still restores here: its `budgets` rows are
+     * read and turned into the one entry each of them means.
      */
-    const val FORMAT_VERSION = 2
+    const val FORMAT_VERSION = 3
 
     private const val KDF = "PBKDF2WithHmacSHA256"
     private const val KDF_ITERATIONS = 210_000
@@ -158,8 +164,29 @@ object KoshariBackup {
         val statementMinimums: List<StatementMinimumEntity> = emptyList(),
         /** Added with database schema 8 (D-017); defaulted so older payloads still decode. */
         val issuedStatements: List<IssuedStatementEntity> = emptyList(),
-        /** Added with database schema 15 (D-049, F-042); defaulted so older payloads still decode. */
-        val budgets: List<BudgetEntity> = emptyList(),
+        /**
+         * Added with database schema 15 (D-049, F-042); defaulted so older payloads still decode.
+         *
+         * A file written before the storage half of D-094 carries one budget per category here. It is
+         * read and turned into the one history entry it means, effective from its own start month, so
+         * an older file restores into the history model without losing a limit or a month.
+         */
+        val budgets: List<LegacyBudgetRow> = emptyList(),
+        /** Added with database schema 18 (D-094): a category's budget history, one row per entry. */
+        val budgetEntries: List<BudgetEntryEntity> = emptyList(),
+    )
+
+    /**
+     * One budget as a container written before the storage half of D-094 carries it: a single row per
+     * category, with the limit, its currency, the roll-over flag and the month it starts at.
+     */
+    @Serializable
+    data class LegacyBudgetRow(
+        val categoryId: String,
+        val limitMinor: Long,
+        val currency: String,
+        val rollover: Int,
+        val startMonth: String,
     )
 
     private val json = Json { explicitNulls = false }
@@ -228,7 +255,7 @@ object KoshariBackup {
                 trashEntryEvents = if (has(Group.TRASH)) db.trashDao().allLinks() else emptyList(),
                 statementMinimums = if (has(Group.STATEMENTS)) db.statementMinimumDao().all() else emptyList(),
                 issuedStatements = if (has(Group.STATEMENTS)) db.issuedStatementDao().all() else emptyList(),
-                budgets = if (has(Group.BUDGETS)) db.budgetDao().all() else emptyList(),
+                budgetEntries = if (has(Group.BUDGETS)) db.budgetEntryDao().all() else emptyList(),
             )
         })
         // The payload string is hashed and embedded verbatim (or encrypted),
@@ -393,7 +420,7 @@ object KoshariBackup {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries statement minimums")
         }
 
-        if (container.dbVersion < 15 && payload.budgets.isNotEmpty()) {
+        if (container.dbVersion < 15 && (payload.budgets.isNotEmpty() || payload.budgetEntries.isNotEmpty())) {
             throw BackupException("backup claims database schema ${container.dbVersion} but carries budget data")
         }
 
@@ -453,7 +480,7 @@ object KoshariBackup {
             )
             refuseIfPresent(
                 Group.BUDGETS,
-                payload.budgets.isNotEmpty(),
+                payload.budgets.isNotEmpty() || payload.budgetEntries.isNotEmpty(),
                 "budget data",
             )
         }
@@ -548,34 +575,39 @@ object KoshariBackup {
                 throw BackupException("restored data failed the ledger integrity check: a statement row violates a constraint", e)
             }
 
-            // D-049: budgets restore last of the optional groups, after the categories they point at.
-            // The checksum proves the bytes, not that the rows are ones this app could have written:
-            // a budget is only meaningful on an expense category that counts as spending, with a
-            // positive limit, an EGP currency, a 0/1 flag and an ISO year-month. The foreign key
-            // would accept an opening-balance category, and the budgets screen would then fail on
-            // every read, so the restore refuses the file instead of installing it.
+            // D-049 with D-094: budgets restore last of the optional groups, after the categories
+            // they point at. The checksum proves the bytes, not that the rows are ones this app could
+            // have written: a budget is only meaningful on an expense category that counts as
+            // spending, with a positive limit, an EGP currency, a 0/1 flag and an ISO year-month. The
+            // foreign key would accept an opening-balance category, and the budgets screen would then
+            // fail on every read, so the restore refuses the file instead of installing it.
             val categoriesById = db.categoryDao().all().associateBy { it.id }
-            // One budget row per category is the model: the app cannot write two, so a file that
-            // carries two is not a file this app produced. The insert below is an upsert, which
-            // would silently keep the last one, and the read-back would then see a single row and
-            // report success, so the duplicate is refused here instead.
-            val budgetedCategories = mutableSetOf<String>()
+            fun checkBudgetable(categoryId: String, what: String) {
+                val category = categoriesById[categoryId]
+                    ?: throw BackupException(
+                        "backup carries $what on a category the ledger does not have: $categoryId",
+                    )
+                if (category.kind != "EXPENSE" || !category.countsAsSpending) {
+                    throw BackupException(
+                        "backup carries $what on a category that cannot be budgeted: " +
+                            "$categoryId is ${category.kind}",
+                    )
+                }
+            }
+
+            // A file written before this model carries one row per category; each becomes the one
+            // history entry it meant, effective from its own start month. Two rows on one category
+            // were never something the old app could write, so the file is refused rather than
+            // merged into one history.
+            val legacyCategories = mutableSetOf<String>()
+            val converted = mutableListOf<BudgetEntryEntity>()
             payload.budgets.forEach { budget ->
-                if (!budgetedCategories.add(budget.categoryId)) {
+                if (!legacyCategories.add(budget.categoryId)) {
                     throw BackupException(
                         "backup carries two budgets on the same category: ${budget.categoryId}",
                     )
                 }
-                val category = categoriesById[budget.categoryId]
-                    ?: throw BackupException(
-                        "backup carries a budget on a category the ledger does not have: ${budget.categoryId}",
-                    )
-                if (category.kind != "EXPENSE" || !category.countsAsSpending) {
-                    throw BackupException(
-                        "backup carries a budget on a category that cannot be budgeted: " +
-                            "${budget.categoryId} is ${category.kind}",
-                    )
-                }
+                checkBudgetable(budget.categoryId, "a budget")
                 if (budget.limitMinor <= 0L) {
                     throw BackupException(
                         "backup carries a budget with a limit of ${budget.limitMinor} on ${budget.categoryId}",
@@ -592,9 +624,71 @@ object KoshariBackup {
                             "${budget.startMonth} on ${budget.categoryId}",
                     )
                 }
+                converted += BudgetEntryEntity(
+                    id = "legacy-" + budget.categoryId,
+                    categoryId = budget.categoryId,
+                    effectiveMonth = budget.startMonth,
+                    kind = KIND_SET,
+                    limitMinor = budget.limitMinor,
+                    currency = budget.currency,
+                    rollover = budget.rollover,
+                    sequence = 0,
+                )
+            }
+            // The history rows of this model: one entry per row, each with its own month. A `SET`
+            // entry carries the figures; an `END` entry stops a budget and carries none. Two entries
+            // of one category on the same month with the same sequence are a file this app cannot
+            // write, because the store appends with a sequence it has never used.
+            val seenIds = mutableSetOf<String>()
+            payload.budgetEntries.forEach { entry ->
+                if (!seenIds.add(entry.id)) {
+                    throw BackupException("backup carries two budget entries with the same id: ${entry.id}")
+                }
+                checkBudgetable(entry.categoryId, "a budget entry")
+                if (runCatching { java.time.YearMonth.parse(entry.effectiveMonth) }.isFailure) {
+                    throw BackupException(
+                        "backup carries a budget entry with a month that is not a year-month: " +
+                            "${entry.effectiveMonth} on ${entry.categoryId}",
+                    )
+                }
+                when (entry.kind) {
+                    KIND_SET -> {
+                        val minor = entry.limitMinor
+                        if (minor == null || minor <= 0L) {
+                            throw BackupException(
+                                "backup carries a budget entry with a limit of $minor on ${entry.categoryId}",
+                            )
+                        }
+                        if (entry.currency != "EGP") {
+                            throw BackupException(
+                                "backup carries a budget entry in ${entry.currency} on ${entry.categoryId}",
+                            )
+                        }
+                        if (entry.rollover != 0 && entry.rollover != 1) {
+                            throw BackupException(
+                                "backup carries a budget entry with rollover ${entry.rollover} on ${entry.categoryId}",
+                            )
+                        }
+                    }
+                    KIND_END -> {
+                        if (entry.limitMinor != null || entry.currency != null || entry.rollover != null) {
+                            throw BackupException(
+                                "backup carries a budget end on ${entry.categoryId} that carries a limit",
+                            )
+                        }
+                    }
+                    else -> throw BackupException(
+                        "backup carries a budget entry of unknown kind '${entry.kind}' on ${entry.categoryId}",
+                    )
+                }
+            }
+            val allEntries = converted + payload.budgetEntries
+            val sameId = allEntries.groupBy { it.id }.filterValues { it.size > 1 }
+            if (sameId.isNotEmpty()) {
+                throw BackupException("backup carries two budget entries with the same id: ${sameId.keys.first()}")
             }
             try {
-                db.budgetDao().upsertAll(payload.budgets)
+                db.budgetEntryDao().insertAll(allEntries)
             } catch (e: android.database.sqlite.SQLiteConstraintException) {
                 throw BackupException("restored data failed the ledger integrity check: a budget row violates a constraint", e)
             }
@@ -614,7 +708,7 @@ object KoshariBackup {
                 store.loadExpectedIncomes()
                 store.loadDebts()
                 store.loadTrash()
-                store.loadBudgets()
+                store.loadBudgetHistories()
                 // load() also runs the ownership integrity check (I1-I4, I6): a restored
                 // protected income without its owner, or any broken binding, is rejected here.
                 store.load().integrityCheck()

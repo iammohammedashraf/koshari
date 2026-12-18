@@ -405,29 +405,60 @@ fun TrashEntryEntity.toModel(
     },
 )
 
-/** D-049 (F-042): a budget row is one category's limit for calendar months from [Budget.startMonth]. */
-fun com.instinctappsv8.koshari.plans.Budget.toEntity(): BudgetEntity {
-    requireEgpMoney(limit, "budget limit", categoryId)
-    return BudgetEntity(
-        categoryId = categoryId,
-        limitMinor = limit.minor,
-        currency = Currency.EGP.code,
-        rollover = if (rollover) 1 else 0,
-        startMonth = startMonth.toString(),
-    )
+/**
+ * D-094: one entry in a category's budget history, as the row that stores it.
+ *
+ * A [Budget] is a limit in force from its month; a [BudgetEnd] is the month the budget stopped
+ * applying and carries no figures of its own.
+ */
+fun com.instinctappsv8.koshari.plans.BudgetEntry.toEntity(
+    id: String,
+    categoryId: String,
+    sequence: Long,
+): BudgetEntryEntity =
+    when (this) {
+        is com.instinctappsv8.koshari.plans.Budget -> {
+            requireEgpMoney(limit, "budget limit", categoryId)
+            BudgetEntryEntity(
+                id = id,
+                categoryId = categoryId,
+                effectiveMonth = startMonth.toString(),
+                kind = KIND_SET,
+                limitMinor = limit.minor,
+                currency = Currency.EGP.code,
+                rollover = if (rollover) 1 else 0,
+                sequence = sequence,
+            )
+        }
+        is com.instinctappsv8.koshari.plans.BudgetEnd -> BudgetEntryEntity(
+            id = id,
+            categoryId = categoryId,
+            effectiveMonth = effectiveFrom.toString(),
+            kind = KIND_END,
+            sequence = sequence,
+        )
+    }
+
+fun BudgetEntryEntity.toModel(): com.instinctappsv8.koshari.plans.BudgetEntry = when (kind) {
+    KIND_SET -> {
+        val minor = requireNotNull(limitMinor) { "budget entry $id: a set entry needs a limit" }
+        val code = requireNotNull(currency) { "budget entry $id: a set entry needs a currency" }
+        requireEgp(code, "budget", categoryId)
+        // D-049: the roll-over flag is stored as 0 or 1. Any other value did not come from this app,
+        // so the read fails closed rather than reading 2 as "on" and silently enabling carry.
+        val flag = requireNotNull(rollover) { "budget entry $id: a set entry needs a roll-over flag" }
+        require(flag == 0 || flag == 1) { "budget $categoryId: rollover must be 0 or 1, was $flag" }
+        com.instinctappsv8.koshari.plans.Budget(
+            categoryId = categoryId,
+            limit = Money(minor, Currency.EGP),
+            rollover = flag == 1,
+            startMonth = java.time.YearMonth.parse(effectiveMonth),
+        )
+    }
+    KIND_END -> com.instinctappsv8.koshari.plans.BudgetEnd(java.time.YearMonth.parse(effectiveMonth))
+    else -> throw IllegalArgumentException("budget entry $id: unknown kind '$kind'")
 }
 
-fun BudgetEntity.toModel(): com.instinctappsv8.koshari.plans.Budget {
-    requireEgp(currency, "budget", categoryId)
-    // D-049: the roll-over flag is stored as 0 or 1. Any other value did not come from this app, so
-    // the read fails closed rather than reading 2 as "on" and silently enabling carry.
-    require(rollover == 0 || rollover == 1) {
-        "budget $categoryId: rollover must be 0 or 1, was $rollover"
-    }
-    return com.instinctappsv8.koshari.plans.Budget(
-        categoryId = categoryId,
-        limit = Money(limitMinor, Currency.EGP),
-        rollover = rollover == 1,
-        startMonth = java.time.YearMonth.parse(startMonth),
-    )
-}
+/** The two kinds a stored budget entry can be; see [BudgetEntryEntity]. */
+const val KIND_SET = "SET"
+const val KIND_END = "END"

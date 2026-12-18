@@ -455,25 +455,34 @@ data class IssuedStatementEntity(
 )
 
 /**
- * D-049 (F-042): one budget on one category or sub-category, for calendar months only.
+ * D-049 (F-042) with D-094: one entry in a category's budget history.
  *
- * The period is a calendar month, so the row carries no period setting to read: [startMonth] is the
- * first month the budget applies to, and every month after it has the same shape. [rollover] is the
- * optional carry of unused allowance; an overspend never becomes a negative carry (P-15).
+ * A budget is a history, not a row that is overwritten. An edit appends an entry from the month it is
+ * made in and rewrites none, so a month that has closed keeps the limit it was reported with; a
+ * removal appends an [END] entry, so the months behind it still read their own limit.
+ *
+ * [kind] is `SET` for a limit in force from [effectiveMonth] or `END` for the month a budget stopped
+ * applying. A `SET` row carries the limit, its currency and the roll-over flag; an `END` row carries
+ * none of them. [sequence] orders entries made in the same month, so the later one is the one in force.
  */
 @Entity(
-    tableName = "budget",
+    tableName = "budget_entry",
     foreignKeys = [
         ForeignKey(entity = CategoryEntity::class, parentColumns = ["id"], childColumns = ["category_id"], onDelete = ForeignKey.CASCADE),
     ],
+    indices = [Index("category_id")],
 )
 @Serializable
-data class BudgetEntity(
-    @PrimaryKey @ColumnInfo(name = "category_id") val categoryId: String,
-    @ColumnInfo(name = "limit_minor") val limitMinor: Long,
-    val currency: String,
-    /** 1 when unused allowance carries into the next month, 0 when it does not. */
-    val rollover: Int,
+data class BudgetEntryEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "category_id") val categoryId: String,
     /** ISO year-month, `2026-12`. */
-    @ColumnInfo(name = "start_month") val startMonth: String,
+    @ColumnInfo(name = "effective_month") val effectiveMonth: String,
+    /** `SET` or `END`; see the class comment. */
+    val kind: String,
+    @ColumnInfo(name = "limit_minor") val limitMinor: Long? = null,
+    val currency: String? = null,
+    val rollover: Int? = null,
+    /** Order within the same month: the higher one was written later and is the one in force. */
+    val sequence: Long,
 )

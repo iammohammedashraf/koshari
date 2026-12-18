@@ -313,22 +313,20 @@ interface IssuedStatementDao {
  * updates the row the calculation reads instead of deleting and re-inserting it.
  */
 @Dao
-interface BudgetDao {
-    @Upsert
-    fun upsert(budget: BudgetEntity)
+interface BudgetEntryDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertAll(entries: List<BudgetEntryEntity>)
 
-    @Upsert
-    fun upsertAll(budgets: List<BudgetEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insert(entry: BudgetEntryEntity)
 
-    @Query("SELECT * FROM budget ORDER BY category_id")
-    fun all(): List<BudgetEntity>
+    /** Every entry, grouped by category and in the order it was made. */
+    @Query("SELECT * FROM budget_entry ORDER BY category_id, sequence")
+    fun all(): List<BudgetEntryEntity>
 
-    @Query("SELECT * FROM budget WHERE category_id = :categoryId")
-    fun find(categoryId: String): BudgetEntity?
+    @Query("SELECT COALESCE(MAX(sequence), 0) FROM budget_entry")
+    fun maxSequence(): Long
 
-    @Query("DELETE FROM budget WHERE category_id = :categoryId")
-    fun delete(categoryId: String)
-
-    @Query("SELECT COUNT(*) FROM budget")
+    @Query("SELECT COUNT(*) FROM budget_entry")
     fun count(): Int
 }
