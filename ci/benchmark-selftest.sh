@@ -119,6 +119,7 @@ run_case() {
            BENCHMARK_OUT="$CASE_OUT" FAKE_STATE="$CASE_STATE" \
            FAKE_DATA_ROOT="$CASE_DIR/macrobenchmark/build/outputs/connected_android_test_additional_output/benchmark/connected" \
            FAKE_ADB_LOG="$CASE_ADB_LOG" FAKE_GRADLE_LOG="$CASE_GRADLE_LOG" \
+           BENCHMARK_DEVICE_DISPOSABLE=1 \
            "$@" bash "$SCRIPT" > "$CASE_DIR/stdout.txt" 2>&1 )
   CASE_EXIT=$?
   if [ "$want" = zero ]; then
@@ -206,6 +207,56 @@ expect_contains "rule hang" "$CASE_DIR/stdout.txt" "timed out after 2s"
 #    logcat leaves the run to finish and report what it found.
 run_case "adb hang" zero ADB_TIMEOUT=2 LOGCAT_TIMEOUT=2 FAKE_ADB_HANG_LOGCAT=1
 [ -f "$CASE_OUT/output-baseline-profile.txt" ] && ok "adb hang: both rules still completed" || bad "adb hang: the run did not reach the second rule"
+
+# 10. The device has to be declared disposable before the script changes it. Without the flag the run
+#     stops before anything is written to the device.
+run_case "device not declared disposable" nonzero BENCHMARK_DEVICE_DISPOSABLE=0
+expect_contains "device not declared disposable" "$CASE_DIR/stdout.txt" "not declared disposable"
+# A read is not a change: only the writes that would reconfigure the device count here.
+if grep -qE '^shell (wm size [0-9]|wm density [0-9]|settings put|svc power|input keyevent)' "$CASE_ADB_LOG"; then
+  bad "device not declared disposable: the device was changed anyway"
+else
+  ok "device not declared disposable: nothing was written to the device"
+fi
+
+# 11. A reused output directory is cleared, so an earlier run's artifact cannot be read as this run's.
+stale="$work/out-stale"
+mkdir -p "$stale"
+printf 'an earlier run' > "$stale/output-frame-timing.txt"
+( cd "$work" \
+  && env PATH="$work/bin:$PATH" ADB="$work/bin/adb" GRADLE="$work/bin/gradle" \
+         BENCHMARK_OUT="$stale" FAKE_STATE="$work/state-stale" \
+         BENCHMARK_DEVICE_DISPOSABLE=1 \
+         FAKE_DATA_ROOT="$work/macrobenchmark/build/outputs/connected_android_test_additional_output/benchmark/connected" \
+         bash "$SCRIPT" > "$work/stdout-stale.txt" 2>&1 )
+if grep -q "an earlier run" "$stale/output-frame-timing.txt" 2>/dev/null; then
+  bad "stale output: an earlier run's artifact survived into this run"
+else
+  ok "stale output: the directory was cleared before the run"
+fi
+
+# 12. An output directory outside the working directory is refused, not cleared: `rm -rf` on a path a
+#     caller chose is a way to lose something that has nothing to do with the benchmark.
+outside="$work/outside-artifacts"
+mkdir -p "$outside"
+printf 'not the benchmark output' > "$outside/keep.txt"
+( cd "$work" \
+  && env PATH="$work/bin:$PATH" ADB="$work/bin/adb" GRADLE="$work/bin/gradle" \
+         BENCHMARK_OUT="../outside-artifacts" BENCHMARK_DEVICE_DISPOSABLE=1 \
+         FAKE_STATE="$work/state-outside" \
+         FAKE_DATA_ROOT="$work/macrobenchmark/build/outputs/connected_android_test_additional_output/benchmark/connected" \
+         bash "$SCRIPT" > "$work/stdout-outside.txt" 2>&1 )
+outside_exit=$?
+if [ "$outside_exit" -ne 0 ] && grep -qF "which is outside" "$work/stdout-outside.txt"; then
+  ok "output outside the workspace: refused"
+else
+  bad "output outside the workspace: expected a refusal naming the path"
+fi
+if [ -f "$outside/keep.txt" ]; then
+  ok "output outside the workspace: the file was not deleted"
+else
+  bad "output outside the workspace: the directory was cleared anyway"
+fi
 
 echo
 echo "benchmark selftest: $pass passed, $fail failed"

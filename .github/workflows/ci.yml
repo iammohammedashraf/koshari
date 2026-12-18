@@ -369,6 +369,10 @@ jobs:
           # The commit the event asked for. On a pull request GITHUB_SHA is GitHub's synthetic merge
           # commit, so without this the artifact names a commit that is not the tested one.
           BENCHMARK_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The emulator this job boots is thrown away when the job ends, which is what the script
+          # requires before it changes display size, density, animation scales or the keyguard.
+          BENCHMARK_DEVICE_DISPOSABLE: '1'
+
         with:
           api-level: 36
           target: google_apis
