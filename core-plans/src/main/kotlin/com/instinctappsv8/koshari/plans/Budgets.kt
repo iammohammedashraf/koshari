@@ -139,9 +139,18 @@ object Budgets {
 
     /** Spending in [month] for the category and its sub-categories. */
     fun spent(ledger: Ledger, categoryId: String, month: YearMonth): Money =
-        spentByMonth(ledger, categoryId).getOrDefault(month, Money.zero(Currency.EGP))
+        spentByMonth(ledger, categoryId, month, month).getOrDefault(month, Money.zero(Currency.EGP))
 
-    private fun spentByMonth(ledger: Ledger, categoryId: String): Map<YearMonth, Money> {
+    /**
+     * Spending per month for the category and its sub-categories, over [from]..[to] only.
+     *
+     * Every event used to be walked and totalled into a map for every month the ledger has ever
+     * held, and the caller then read one of them: a budget card for this month paid for every month
+     * before it, and a status walk that needs the months from the budget's first entry to the one on
+     * screen paid for the years outside that span as well. The range is what the caller is going to
+     * read, so nothing outside it is summed (issue 119, item 29).
+     */
+    private fun spentByMonth(ledger: Ledger, categoryId: String, from: YearMonth, to: YearMonth): Map<YearMonth, Money> {
         val ids = subtree(ledger, categoryId)
         val events = ledger.events
         val byId = events.associateBy { it.id }
@@ -154,6 +163,9 @@ object Budgets {
                 val cat = ledger.categories.getValue(catId)
                 if (cat.kind != CategoryKind.EXPENSE || !cat.countsAsSpending) continue
                 val m = month ?: budgetMonthOf(event, byId).also { month = it }
+                // The month is the one the event counts in, which for a reversal is the month of the
+                // event it undoes, so the skip is on that and not on the event's own date.
+                if (m < from || m > to) continue
                 out[m] = (out[m] ?: Money.zero(Currency.EGP)) + leg.amount
             }
         }
@@ -182,7 +194,9 @@ object Budgets {
         val cat = ledger.categories[history.categoryId]
             ?: throw IllegalArgumentException("unknown category ${history.categoryId}")
         require(cat.kind == CategoryKind.EXPENSE && cat.countsAsSpending) { "a budget needs a spending category" }
-        val spentBy = spentByMonth(ledger, history.categoryId)
+        // The walk below reads the months from the first entry to the one on screen, so those are
+        // the only months summed.
+        val spentBy = spentByMonth(ledger, history.categoryId, first, month)
         val zero = Money.zero(Currency.EGP)
         var carried = zero
         var m = first
