@@ -155,7 +155,7 @@ class MigrationV4Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16) // 3 to 4 under test; 4 to 5 only so Room can open the current schema
+            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17) // 3 to 4 under test; 4 to 5 only so Room can open the current schema
             .allowMainThreadQueries()
             .build()
         try {
@@ -174,9 +174,14 @@ class MigrationV4Test {
             }
             // account gains columns from later migrations; D-028 appends system_key to category and
             // adds its unique index, so those definitions are expected to differ from the old schema.
+            // account gains columns from later migrations, D-028 appends system_key to category and
+            // adds its unique index, and the 16 to 17 migration rebuilds ledger_leg to give it
+            // foreign keys (issue 119, item 38), so those definitions are expected to differ.
             fun noAccount(l: List<String>) = l.filterNot {
                 it.startsWith("table|account|") || it.startsWith("table|category|") ||
-                    it.startsWith("index|index_category_system_key|")
+                    it.startsWith("index|index_category_system_key|") ||
+                    it.startsWith("table|ledger_leg|") ||
+                    it.startsWith("index|index_ledger_leg_")
             }
             assertEquals(noAccount(definitionsBefore), noAccount(definitionsAfter), "v3 table and index definitions must be unchanged")
             assertTrue(definitionsAfter.isNotEmpty())

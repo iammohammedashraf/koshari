@@ -159,7 +159,7 @@ class MigrationV5Test {
         raw.close()
 
         val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16) // only the step under test, not the chain; 9 to 10 only so Room can open the current schema
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17) // only the step under test, not the chain; 9 to 10 only so Room can open the current schema
             .allowMainThreadQueries()
             .build()
         try {
@@ -183,7 +183,10 @@ class MigrationV5Test {
                 it.startsWith("table|account|") || it.startsWith("table|category|") ||
                     it.startsWith("index|index_category_system_key|") ||
                     // Chained 9 to 10 appends person_id and due_date to debt; MigrationV10Test owns that.
-                    it.startsWith("table|debt|")
+                    it.startsWith("table|debt|") ||
+                    // The 16 to 17 migration rebuilds ledger_leg to give it foreign keys
+                    // (issue 119, item 38); MigrationV17Test owns that.
+                    it.startsWith("table|ledger_leg|") || it.startsWith("index|index_ledger_leg_")
             }
             assertEquals(noAccount(definitionsBefore), noAccount(definitionsAfter), "v4 table and index definitions must be unchanged")
             assertTrue(definitionsAfter.isNotEmpty())
