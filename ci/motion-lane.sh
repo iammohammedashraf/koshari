@@ -13,6 +13,13 @@ set -uo pipefail
 PKG=com.instinctappsv8.koshari
 CLASS=com.instinctappsv8.koshari.motion.MotionLaneTest
 SHOTS=(01-accounts-start 02-form-ime 03-after-save 04-statements)
+
+# The device directory this run's evidence goes into, named by the run and its attempt (issue 120,
+# item 42). It used to be the locale alone, so a still left by an earlier run of the same locale sat
+# exactly where this run's still would be written: a pass that never reached one could still have an
+# older run's pulled and archived as its evidence. A local run has no run id, so the timestamp stands
+# in for it and two local runs cannot share a directory either.
+RUN_DIR="${GITHUB_RUN_ID:-local-$(date +%Y%m%dT%H%M%S)}-${GITHUB_RUN_ATTEMPT:-0}"
 OUT=${MOTION_LANE_OUT:-$PWD/motion-lane-artifacts}
 mkdir -p "$OUT"
 
@@ -128,7 +135,7 @@ pull_stills() {
     # errors to stdout as well as stderr, so a refused pull could leave a non-empty file that was
     # an error message, and the lane counted it as a still (issue 120, item 44). stderr is left
     # alone so a failure says why in the log.
-    if ! adb exec-out run-as "$PKG" cat "files/motion-lane/$tag/$name.png" > "$dir/$name.png"; then
+    if ! adb exec-out run-as "$PKG" cat "files/motion-lane/$RUN_DIR/$tag/$name.png" > "$dir/$name.png"; then
       echo "::error::could not pull motion-lane still: $tag/$name.png"
       rm -f "$dir/$name.png"
       fail=1
@@ -148,7 +155,7 @@ pull_stills() {
 # a pass that already failed gets a warning instead of a second, less useful error.
 report_retries() {
   local tag=$1 status=$2 file="$OUT/keyboard-retries-$tag.txt" line count
-  adb exec-out run-as "$PKG" cat "files/motion-lane/$tag/keyboard-retries.txt" > "$file" 2>/dev/null || true
+  adb exec-out run-as "$PKG" cat "files/motion-lane/$RUN_DIR/$tag/keyboard-retries.txt" > "$file" 2>/dev/null || true
   line=$(tr -d '\r' < "$file" 2>/dev/null | head -1 || true)
   if [ -z "$line" ]; then
     rm -f "$file"
@@ -163,6 +170,26 @@ report_retries() {
   count=$(printf '%s\n' "$line" | sed -n 's/.*retries=\([0-9]*\).*/\1/p')
   echo "keyboard retries for $tag: ${count:-unknown} ($line)"
   echo "::notice::motion lane $tag: keyboard retries ${count:-unknown}"
+}
+
+# The cadence the stills were actually taken on, pulled and printed beside them: the test asserts it,
+# and a number nobody can see is what this line is here to prevent (issue 120, item 42).
+report_cadence() {
+  local tag=$1 status=$2 file="$OUT/cadence-$tag.txt" line
+  adb exec-out run-as "$PKG" cat "files/motion-lane/$RUN_DIR/$tag/cadence.txt" > "$file" 2>/dev/null || true
+  line=$(tr -d '\r' < "$file" 2>/dev/null | head -1 || true)
+  if [ -z "$line" ]; then
+    rm -f "$file"
+    if [ "$status" -eq 0 ]; then
+      echo "::error::the $tag pass reported no still cadence"
+      fail=1
+    else
+      echo "::warning::the $tag pass reported no still cadence (it failed earlier)"
+    fi
+    return
+  fi
+  echo "still cadence for $tag: $line"
+  echo "::notice::motion lane $tag: $line"
 }
 
 # screenrecord dies occasionally on the emulator's software GPU ("Failed to bind to texture"), and a
@@ -209,16 +236,22 @@ run_pass() {
   local observed
   observed=$(adb shell cmd locale get-app-locales "$PKG" 2>&1 | tr -d '\r')
   echo "app locales now: $observed"
-  # The pass directory on the device is cleared before the test runs. The app's data survives between
-  # runs on a reused emulator, so a retry note or a still left by an earlier run of the same locale
-  # would be read as this pass's: a failed pass would report the previous pass's retry count, and a
-  # still nobody took this time would be archived as evidence (issue 120, item 51).
-  adb shell run-as "$PKG" rm -rf "files/motion-lane/$tag" > /dev/null 2>&1 || true
+  # The pass directory on the device is cleared before the test runs, and it is this run's own
+  # directory: the app's data survives between runs on a reused emulator, so a retry note or a still
+  # left behind would be read as this pass's (issue 120, item 51). The run id in the path is the
+  # second line behind that clear, for the case where the clear itself fails (issue 120, item 42).
+  adb shell run-as "$PKG" rm -rf "files/motion-lane/$RUN_DIR/$tag" > /dev/null 2>&1 || true
   {
     echo "--- pass $tag ---"
     echo "requested locale: $tag"
     echo "expected direction: $dir"
     echo "reported app locale: ${observed:-<none>}"
+    echo "device directory: files/motion-lane/$RUN_DIR/$tag"
+    # What each capture actually is, so a reader does not have to assume: the stills are captured from
+    # the app's own root and carry the app's surface and nothing else, while the recording is
+    # `screenrecord`, which the platform offers for the display only (issue 120, item 42).
+    echo "stills: the app's compose root, not the display"
+    echo "recording: screenrecord, the display"
   } >> "$OUT/environment.txt"
   ime_state "before $tag"
 
@@ -228,6 +261,7 @@ run_pass() {
     -Pandroid.testInstrumentationRunnerArguments.class="$CLASS" \
     -Pandroid.testInstrumentationRunnerArguments.motionLane.locale="$tag" \
     -Pandroid.testInstrumentationRunnerArguments.motionLane.expectedDirection="$dir" \
+    -Pandroid.testInstrumentationRunnerArguments.motionLane.runDir="$RUN_DIR" \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
     2>&1 | tee "$OUT/test-output-$tag.txt"
   local status=${PIPESTATUS[0]}
@@ -238,6 +272,7 @@ run_pass() {
 
   ime_state "after $tag"
   report_retries "$tag" "$status"
+  report_cadence "$tag" "$status"
   adb shell pkill -2 screenrecord || true
   wait "$REC_PID" 2>/dev/null || true
   # The destination is cleared first: a pull that fails used to leave whatever an earlier attempt in
