@@ -9,8 +9,6 @@ import android.os.Looper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +29,7 @@ import com.instinctappsv8.koshari.settings.ScreenshotProtection
 import com.instinctappsv8.koshari.settings.SettingsLocales
 import com.instinctappsv8.koshari.ui.KoshariApp
 import com.instinctappsv8.koshari.ui.LocalSettings
+import com.instinctappsv8.koshari.ui.SystemBarSurface
 import com.instinctappsv8.koshari.ui.theme.KoshariTheme
 
 /**
@@ -148,7 +147,9 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalSettings provides settings) {
                 KoshariTheme(settings = settings) {
-                    Surface(modifier = Modifier.fillMaxSize()) {
+                    // Issue 121 item 53: the surface keeps every screen, shell and route alike,
+                    // inside the system bars. See SystemBarSurface.
+                    SystemBarSurface {
                         KoshariApp(
                             repo = store,
                             defaultCashAccountName = getString(R.string.default_cash_account),
