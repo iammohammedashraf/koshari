@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -108,6 +110,44 @@ class BackupScreenTest {
      * with nothing to restore. The row is asserted both ways here, and the second assertion can only
      * be reached after the first has proved the read completed.
      */
+    /**
+     * Issue 371: the guard that matters on this screen is that nothing which starts or continues an
+     * operation can be pressed while one is running, Close included. It shipped without a test
+     * because the screen owned its own busy state, so no test could hold it. Now one can, and this
+     * is that test: held, every one of those controls is disabled; released, they come back.
+     */
+    @Test
+    fun `every control that starts an operation is disabled while the screen is busy`() {
+        val busy = mutableStateOf(true)
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    BackupScreen(
+                        service = BackupService(ctx),
+                        db = db(),
+                        appVersion = "0.1.0-phase1",
+                        onClose = {},
+                        busyState = busy,
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.backup_save)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        for (label in listOf(R.string.backup_close, R.string.backup_save, R.string.backup_restore)) {
+            rule.onNodeWithText(ctx.getString(label)).assertIsNotEnabled()
+        }
+
+        busy.value = false
+        rule.waitForIdle()
+
+        for (label in listOf(R.string.backup_close, R.string.backup_save, R.string.backup_restore)) {
+            rule.onNodeWithText(ctx.getString(label)).assertIsEnabled()
+        }
+    }
+
     @Test
     fun `undo is offered only when there is a restore to undo`() {
         val service = BackupService(ctx)
