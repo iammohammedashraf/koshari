@@ -116,14 +116,15 @@ class SummaryScreenTest {
     fun `a card in a period that nets below zero reads no share`() {
         open(negativePeriodStore())
         rule.onNodeWithContentDescription("Food").assertIsDisplayed()
-        // The Food card's own label, matched exactly: "0% of the month" is a substring of
-        // "100% of the month", so an unscoped substring check would pass on a wrong figure.
+        // A period with no positive total has no shares to rescale, so the card says what it counted
+        // and no percentage at all rather than "0% of the month" (issue 121, item 57).
         rule.waitUntil(timeoutMillis = 20_000) {
-            rule.onAllNodesWithText("0% of the month, 1 transaction").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("1 transaction").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNode(
-            hasContentDescription("Food") and hasText("0% of the month, 1 transaction"),
+            hasContentDescription("Food") and hasText("1 transaction"),
         ).assertIsDisplayed()
+        rule.onAllNodesWithText("% of the month", substring = true).assertCountEquals(0)
         rule.onAllNodesWithText("67", substring = true).assertCountEquals(0)
     }
 

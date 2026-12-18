@@ -4,7 +4,7 @@ import com.instinctappsv8.koshari.ledger.CategoryPosting
 import com.instinctappsv8.koshari.ledger.CategorySummary
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.ledger.categorySummary
-import com.instinctappsv8.koshari.ledger.sharePercentOf
+import com.instinctappsv8.koshari.ledger.sharePercentsOf
 import com.instinctappsv8.koshari.ledger.summaryPostings
 import com.instinctappsv8.koshari.ledger.ReportPeriod
 import com.instinctappsv8.koshari.ledger.monthlyTrend
@@ -28,7 +28,11 @@ data class InsightSlice(
     val categoryId: String,
     val name: String,
     val amount: Money,
-    val sharePercent: Int,
+    /**
+     * This slice's share of the set it is drawn with, rescaled so the slices add up to 100, or null
+     * when the set has no positive total and there is no share to print (issue 121, item 57).
+     */
+    val sharePercent: Int?,
 )
 
 data class InsightMonth(val month: YearMonth, val spending: Money, val bar: Float)
@@ -59,6 +63,16 @@ data class InsightsView(
     val isEmpty: Boolean get() = slices.isEmpty() && income.minor == 0L
 }
 
+/**
+ * The slices' shares, rescaled so the set adds up to exactly 100 (Owner, 18 December 2026: rescale
+ * every share so they sum to 100%). The rule is the ledger's, so the pie and the summary cards
+ * cannot disagree about what a share means; this only applies it to the slices being drawn.
+ */
+private fun List<InsightSlice>.rescaled(): List<InsightSlice> {
+    val shares = sharePercentsOf(map { it.amount }) ?: return map { it.copy(sharePercent = null) }
+    return mapIndexed { index, slice -> slice.copy(sharePercent = shares[index]) }
+}
+
 object InsightsViewBuilder {
     const val TREND_MONTHS = 6
 
@@ -79,8 +93,8 @@ object InsightsViewBuilder {
         val report = ledger.spendingReport(ReportPeriod.ofMonth(month))
         val slices = report.slices.mapNotNull { slice ->
             val category = ledger.categories[slice.categoryId] ?: return@mapNotNull null
-            InsightSlice(category.id, category.name, slice.amount, sharePercentOf(slice.amount, report.spending))
-        }
+            InsightSlice(category.id, category.name, slice.amount, null)
+        }.rescaled()
         val first = month.minusMonths((TREND_MONTHS - 1).toLong())
         val totals = ledger.monthlyTrend(first, month)
         val drillDown = selectedCategoryId?.let { id ->
@@ -183,8 +197,8 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
     val stats = ledger.spendingStats(counted)
     val slices = report.slices.mapNotNull { slice ->
         val category = ledger.categories[slice.categoryId] ?: return@mapNotNull null
-        InsightSlice(category.id, category.name, slice.amount, sharePercentOf(slice.amount, report.spending))
-    }
+        InsightSlice(category.id, category.name, slice.amount, null)
+    }.rescaled()
     val tree = ledger.categorySummary(period)
     return YearInsights(
         year = year,
@@ -208,7 +222,9 @@ fun InsightsViewBuilder.buildYear(ledger: Ledger, year: Int, today: YearMonth): 
                     categoryId = node.categoryId,
                     name = category.name,
                     amount = node.amount,
-                    sharePercent = sharePercentOf(node.amount, report.spending),
+                    // The ledger already rescaled the roots as a set, so the pie and the cards read
+                    // the same number for the same category.
+                    sharePercent = node.sharePercent,
                 )
             },
     )

@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -49,10 +50,11 @@ class ShareBoundsTest {
         // The ratio itself is outside 0..1 here, which is why the screens must not read it directly.
         assertTrue(summary.node(food.id)!!.share < 0.0, "food's raw ratio is negative")
         assertTrue(summary.node(transport.id)!!.share > 1.0, "transport's raw ratio is past one")
-        // The bounded rule, which both screens now display, says there is no share to divide.
-        assertEquals(0, summary.node(food.id)!!.sharePercent)
-        assertEquals(0, summary.node(transport.id)!!.sharePercent)
-        assertTrue(summary.nodes.all { it.sharePercent == 0 })
+        // A level with no positive total has no shares to rescale, and says so rather than printing
+        // 0% for every node (Owner, 18 December 2026; issue 121, item 57).
+        assertNull(summary.node(food.id)!!.sharePercent)
+        assertNull(summary.node(transport.id)!!.sharePercent)
+        assertTrue(summary.nodes.all { it.sharePercent == null })
     }
 
     @Test
@@ -90,6 +92,6 @@ class ShareBoundsTest {
         val summary = l.categorySummary(december)
         assertEquals(75, summary.node(food.id)!!.sharePercent)
         assertEquals(25, summary.node(transport.id)!!.sharePercent)
-        assertEquals(100, summary.nodes.sumOf { it.sharePercent })
+        assertEquals(100, summary.nodes.sumOf { it.sharePercent ?: 0 })
     }
 }

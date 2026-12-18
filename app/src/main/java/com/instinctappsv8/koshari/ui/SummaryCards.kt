@@ -150,15 +150,26 @@ internal fun CategoryCard(
         Box(modifier = Modifier.size(14.dp).background(colour, CircleShape))
         Column(modifier = Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            // A root's share is read against the month, which is what the donut divides too.
+            // A root's share is read against the month, which is what the donut divides too. A level
+            // with no positive total has no shares, and the card says that rather than 0%
+            // (issue 121, item 57).
+            val share = node.sharePercent
             Text(
-                pluralStringResource(
-                    R.plurals.summary_share_and_count,
-                    node.postingCount,
-                    node.sharePercent,
-                    periodLabel,
-                    node.postingCount,
-                ),
+                if (share == null) {
+                    pluralStringResource(
+                        R.plurals.summary_count_only,
+                        node.postingCount,
+                        node.postingCount,
+                    )
+                } else {
+                    pluralStringResource(
+                        R.plurals.summary_share_and_count,
+                        node.postingCount,
+                        share,
+                        periodLabel,
+                        node.postingCount,
+                    )
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
         }

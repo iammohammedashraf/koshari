@@ -29,11 +29,17 @@ data class CategorySummaryNode(
      */
     val share: Double,
     /**
-     * This subtree's share as whole percent, from the single bounded rule [sharePercentOf]: zero when
-     * the period's spending is not positive, and never past the bounds. Both the summary cards and
-     * the insights slices display this, so the two screens cannot disagree.
+     * This subtree's share of the period as whole percent, or null when the period's spending is not
+     * positive and there is no share to print.
+     *
+     * The nodes at one level are rescaled together so they add up to exactly 100 (Owner, 18 December
+     * 2026: rescale every share so they sum to 100%). Rounding each node on its own is what made a
+     * level read 99 or 101, and clamping threw away a figure the arithmetic had produced: a subtree
+     * can be more than the period's net spending when a reversal inside the period leaves the net at
+     * or under zero. Both the summary cards and the insights slices read this field, so the two
+     * screens cannot disagree about a share.
      */
-    val sharePercent: Int,
+    val sharePercent: Int?,
 )
 
 /**
@@ -183,12 +189,32 @@ fun Ledger.categorySummary(period: ReportPeriod): CategorySummary {
                 ownAmount = own[category.id] ?: zeroEgp(),
                 postingCount = counted[category.id]?.size ?: 0,
                 share = if (total.isZero()) 0.0 else amount.minor.toDouble() / total.minor.toDouble(),
-                sharePercent = sharePercentOf(amount, total),
+                // Filled in below, level by level, so each level is rescaled as a set.
+                sharePercent = null,
             )
         }
         .sortedWith(compareByDescending<CategorySummaryNode> { it.amount.minor }.thenBy { it.categoryId })
+        .let(::rescaleShares)
 
     return CategorySummary(period = period, nodes = nodes, spending = total, income = report.income)
+}
+
+/**
+ * Each level of the tree rescaled so the nodes at that level add up to exactly 100.
+ *
+ * The roots are the set a person compares: they are the pie's slices and the cards at the top. A
+ * container's children are rescaled the same way among themselves, so opening a card shows shares of
+ * the container that also add up, and a share above 100 or below zero is kept rather than clamped
+ * away. A level whose total is not positive has no shares at all, and its nodes carry null.
+ */
+private fun rescaleShares(nodes: List<CategorySummaryNode>): List<CategorySummaryNode> {
+    val byParent = nodes.groupBy { it.parentId }
+    val shares = mutableMapOf<String, Int?>()
+    for ((_, level) in byParent) {
+        val rescaled = sharePercentsOf(level.map { it.amount })
+        level.forEachIndexed { index, node -> shares[node.categoryId] = rescaled?.get(index) }
+    }
+    return nodes.map { node -> node.copy(sharePercent = shares[node.categoryId]) }
 }
 
 /**

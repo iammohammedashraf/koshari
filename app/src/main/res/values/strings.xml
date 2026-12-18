@@ -502,4 +502,9 @@
     <string name="summary_period_month">the month</string>
     <string name="summary_period_year">the year</string>
     <string name="summary_open">Summary</string>
+    <plurals name="summary_count_only">
+        <item quantity="one">%1$d transaction</item>
+        <item quantity="other">%1$d transactions</item>
+    </plurals>
+    <string name="share_not_applicable">not applicable</string>
 </resources>

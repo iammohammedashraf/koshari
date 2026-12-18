@@ -60,7 +60,7 @@ class InsightsViewTest {
         assertEquals(listOf(food.id, fuel.id), view.slices.map { it.categoryId })
         assertEquals(listOf("Food", "Fuel"), view.slices.map { it.name })
         assertEquals(listOf(75, 25), view.slices.map { it.sharePercent })
-        assertEquals(100, view.slices.sumOf { it.sharePercent })
+        assertEquals(100, view.slices.sumOf { it.sharePercent ?: 0 })
         assertFalse(view.isEmpty)
     }
 
