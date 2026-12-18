@@ -37,6 +37,12 @@ data class AccountTransaction(
     val amount: Money,
     val other: OtherSide,
     val note: String?,
+    /**
+     * The group the event belongs to (P-03, P-18): a transfer and its fee share one, which is what
+     * lets a screen say the fee is part of the transfer above it rather than a separate expense
+     * (issue 393). It is the event's own id space, carried rather than inferred.
+     */
+    val groupId: String,
     /** A later event has reversed this one, so it no longer moves the balance. */
     val reversed: Boolean,
     /** This event is itself a reversal of an earlier one. */
@@ -181,6 +187,7 @@ private fun LedgerEvent.toRow(accountId: String, reversedIds: Set<String>): Acco
         amount = amount,
         other = other,
         note = note,
+        groupId = groupId,
         reversed = id in reversedIds,
         isReversal = reversesEventId != null,
     )

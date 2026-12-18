@@ -446,6 +446,12 @@ private fun TransactionLine(row: TransactionRow, modifier: Modifier = Modifier, 
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // Issue 393: a transfer and its fee are one action in the ledger, and a fee drawn as its
+            // own expense reads as a second spending. When the transfer is on this list, the fee
+            // says which row it belongs to, directly under the name so it is read with it.
+            if (row.feeOnTransfer) {
+                Text(stringResource(R.string.transfer_fee_on_transfer), style = MaterialTheme.typography.bodySmall)
+            }
             // The accounts are named on every row: the list is across accounts, so which account
             // moved is part of what the row says, not a detail of the account screen.
             if (categoryText != null && accountsText.isNotEmpty()) {

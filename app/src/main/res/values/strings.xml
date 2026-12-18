@@ -384,6 +384,7 @@
     <string name="detail_split_categories">%1$d categories</string>
     <string name="detail_adjustment">Adjustment</string>
     <string name="detail_reversed">Reversed</string>
+    <string name="transfer_fee_on_transfer">The fee on the transfer above</string>
     <string name="detail_reversal">Reversal</string>
     <string name="detail_unavailable">This account is not in the ledger</string>
     <string name="detail_view_transactions">Transactions</string>

@@ -92,6 +92,10 @@ data class HistoryRow(
     val note: String?,
     val reversed: Boolean,
     val isReversal: Boolean,
+    /** The group the event belongs to, carried from the ledger (issue 393). */
+    val groupId: String = "",
+    /** This row is the fee on a transfer that is also in this list (issue 393). */
+    val feeOnTransfer: Boolean = false,
 )
 
 data class AccountDetailView(
@@ -179,14 +183,25 @@ object AccountDetailViewBuilder {
                 note = row.note,
                 reversed = row.reversed,
                 isReversal = row.isReversal,
+                groupId = row.groupId,
             )
+        }
+        // The fee of a transfer reads as part of it when both rows are on this page (issue 393).
+        val transferGroups = inPeriod.filter { it.kind == EventKind.TRANSFER && it.groupId.isNotEmpty() }
+            .map { it.groupId }.toSet()
+        val linked = inPeriod.map { row ->
+            if (row.kind == EventKind.TRANSFER_FEE && row.groupId in transferGroups) {
+                row.copy(feeOnTransfer = true)
+            } else {
+                row
+            }
         }
         return AccountDetailView(
             accountId = accountId,
             accountName = account.name,
             debitCard = account.debitCard,
             period = history.period,
-            rows = inPeriod.filter { matches(it, filter) && contains(it, query) },
+            rows = linked.filter { matches(it, filter) && contains(it, query) },
             periodRowCount = inPeriod.size,
             netMovement = history.netMovement,
             closingBalance = history.closingBalance,

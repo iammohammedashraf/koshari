@@ -580,6 +580,11 @@ private fun HistoryLine(row: HistoryRow, modifier: Modifier = Modifier, onDelete
             if (row.reversed) {
                 Text(stringResource(R.string.detail_reversed), style = MaterialTheme.typography.bodySmall)
             }
+            // Issue 393: the same sentence as the all-transactions list, so the two screens cannot
+            // disagree about what a fee row is.
+            if (row.feeOnTransfer) {
+                Text(stringResource(R.string.transfer_fee_on_transfer), style = MaterialTheme.typography.bodySmall)
+            }
             if (row.isReversal) {
                 Text(stringResource(R.string.detail_reversal), style = MaterialTheme.typography.bodySmall)
             }

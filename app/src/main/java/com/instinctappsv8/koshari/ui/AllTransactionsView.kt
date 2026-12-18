@@ -104,6 +104,13 @@ data class TransactionRow(
     val note: String?,
     val reversed: Boolean,
     val isReversal: Boolean,
+    /** The group the event belongs to, carried from the ledger (issue 393). */
+    val groupId: String = "",
+    /**
+     * This row is the fee on a transfer that is also in this list, so the screen can say so instead
+     * of drawing it as an unrelated expense (issue 393).
+     */
+    val feeOnTransfer: Boolean = false,
 )
 
 /**
@@ -155,7 +162,9 @@ object AllTransactionsViewBuilder {
         )
         val matching = ordered.filter { matches(ledger, it, filter, wanted) }
         return AllTransactionsView(
-            rows = matching.take(limit).map { row(ledger, it, ledger.persistedReversedEventIds) },
+            rows = linkTransferFees(
+                matching.take(limit).map { row(ledger, it, ledger.persistedReversedEventIds) },
+            ),
             matchingCount = matching.size,
             totalCount = ordered.size,
             truncated = matching.size > limit,
@@ -293,6 +302,23 @@ object AllTransactionsViewBuilder {
         return out
     }
 
+    /**
+     * Marks the fee of a transfer as such when the transfer itself is in the same list (issue 393).
+     * A fee whose transfer is filtered out of this view keeps drawing as its own row, because
+     * "the transfer above" would be a lie when there is no row above it.
+     */
+    private fun linkTransferFees(rows: List<TransactionRow>): List<TransactionRow> {
+        val transfers = rows.filter { it.kind == EventKind.TRANSFER && it.groupId.isNotEmpty() }
+            .map { it.groupId }.toSet()
+        return rows.map { row ->
+            if (row.kind == EventKind.TRANSFER_FEE && row.groupId in transfers) {
+                row.copy(feeOnTransfer = true)
+            } else {
+                row
+            }
+        }
+    }
+
     private fun row(ledger: Ledger, event: LedgerEvent, reversed: Set<String>): TransactionRow =
         TransactionRow(
             eventId = event.id,
@@ -309,6 +335,7 @@ object AllTransactionsViewBuilder {
             note = event.note,
             reversed = event.id in reversed,
             isReversal = event.kind == EventKind.REVERSAL || event.reversesEventId != null,
+            groupId = event.groupId,
         )
 
     /**
