@@ -152,8 +152,8 @@ scales, the soft-keyboard switch, the lock timeout and the IME list back afterwa
 runner does not end up with animations on and a keyboard setting it did not ask for.
 
 The motion lane's path filter is the list of files whose change makes motion worth re-measuring:
-everything under `ui/`, the manifest, the resources, the instrumented tests, the root package's own
-files, the locale and screenshot-protection settings, the notification and reminder code, and the
+everything under `ui/`, any `AndroidManifest.xml` at any depth, the resources, the instrumented
+tests, the root package's own files, the locale and screenshot-protection settings, the notification and reminder code, and the
 build and workflow files the lane itself depends on. A change outside that list skips the lane, and
 the filter runs the lane rather than skipping it whenever it cannot answer, whether the base does not
 resolve, the diff fails, or the match errors. A skipped lane is a lane that measured nothing, so the
