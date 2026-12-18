@@ -77,6 +77,7 @@ fun DebtsScreen(
     var loaded by remember { mutableStateOf(false) }
     var storageFailed by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var selectedDebtId by rememberSaveable { mutableStateOf<String?>(null) }
     // Bumped after a write, so the hub re-reads the ledger.
     var version by remember { mutableStateOf(0) }
     // The app's calendar is Cairo, not the device zone: the overdue flag depends on the user's day.
@@ -101,6 +102,7 @@ fun DebtsScreen(
             people = readPeople
             loans = loanCount
             loaded = true
+            storageFailed = false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -117,6 +119,19 @@ fun DebtsScreen(
                 version++
             },
             onCancel = { adding = false },
+        )
+        return
+    }
+
+    selectedDebtId?.let { debtId ->
+        DebtSettlementScreen(
+            repo = repo,
+            debtId = debtId,
+            onBack = {
+                selectedDebtId = null
+                today = localDate(Instant.now())
+                version++
+            },
         )
         return
     }
@@ -170,6 +185,14 @@ fun DebtsScreen(
                             Text(row.personName ?: "", style = MaterialTheme.typography.bodyLarge)
                             Text(moneyText(row.summary.outstanding), style = MaterialTheme.typography.bodyLarge)
                         }
+                        Text(
+                            stringResource(
+                                R.string.debt_settlement_origin,
+                                stringResource(if (row.summary.debt.direction == DebtDirection.LENT) R.string.debt_entry_lent else R.string.debt_entry_borrowed),
+                                EntryFlow.dateLabel(row.summary.debt.date, locale, arabicDigits),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.summary.dueDate?.let { due ->
                                 Text(
@@ -184,6 +207,10 @@ fun DebtsScreen(
                                 Text(stringResource(R.string.debts_closed), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
+                        TextButton(
+                            enabled = !storageFailed,
+                            onClick = { selectedDebtId = row.summary.debt.id },
+                        ) { Text(stringResource(R.string.debt_settlement_details)) }
                     }
                 }
             }

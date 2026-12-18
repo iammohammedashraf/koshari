@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debt_settlement_details">التفاصيل</string>
+    <string name="debt_settlement_title">تفاصيل الدين</string>
+    <string name="debt_settlement_origin">%1$s · %2$s</string>
+    <string name="debt_settlement_principal">المبلغ الأصلي: %1$s</string>
+    <string name="debt_settlement_retry">أعد المحاولة</string>
+    <string name="debt_settlement_received">تحصيل</string>
+    <string name="debt_settlement_paid">سداد</string>
+    <string name="debt_settlement_written_off">شطب</string>
+    <string name="debt_settlement_history">سجل التسويات</string>
+    <string name="debt_settlement_history_empty">لا توجد دفعات أو مبالغ محصّلة بعد.</string>
+    <string name="debt_settlement_history_line">%1$s · %2$s · %3$s</string>
+    <string name="debt_settlement_corrected">صُحّحت في %1$s. لا تُحتسب ضمن المبلغ المستحق.</string>
+    <string name="debt_settlement_collect_title">سجّل المبلغ المحصّل</string>
+    <string name="debt_settlement_repay_title">سجّل المبلغ المسدّد</string>
+    <string name="debt_settlement_date">تاريخ الدفعة: %1$s</string>
+    <string name="debt_settlement_use_date">اختر التاريخ</string>
+    <string name="debt_settlement_bad_date">اختر تاريخًا بين تاريخ إنشاء الدين واليوم.</string>
+    <string name="debt_settlement_maximum">يمكن تسجيل مبلغ يصل إلى %1$s في هذا التاريخ.</string>
+    <string name="debt_settlement_account_to">حساب التحصيل</string>
+    <string name="debt_settlement_account_from">حساب السداد</string>
+    <string name="debt_settlement_account_label">%1$s · %2$s</string>
+    <string name="debt_settlement_no_accounts">لا يوجد حساب متاح لهذه الدفعة.</string>
+    <string name="debt_settlement_duplicate_accounts">تتشابه أسماء بعض الحسابات وأنواعها. غيّر أسماءها لتمييزها قبل استخدامها هنا.</string>
+    <string name="debt_settlement_save_failed">لم تُسجّل الدفعة. تحقّق من الدين والحساب، ثم أعد المحاولة.</string>
+    <string name="debt_settlement_save_collection">احفظ التحصيل</string>
+    <string name="debt_settlement_save_repayment">احفظ السداد</string>
+</resources>
