@@ -47,6 +47,9 @@ object KoshariBackup {
      */
     const val FORMAT_VERSION = 3
 
+    internal const val MAX_BACKUP_MB = 32
+    internal const val MAX_BACKUP_BYTES = MAX_BACKUP_MB * 1024L * 1024L
+
     private const val KDF = "PBKDF2WithHmacSHA256"
     private const val KDF_ITERATIONS = 210_000
     /** Bound on an imported iteration count: above this a crafted file would
@@ -297,7 +300,15 @@ object KoshariBackup {
                 groups = if (selective) groups.map { it.key }.sorted() else null,
             )
         }
-        return json.encodeToString(Container.serializer(), container)
+        val text = json.encodeToString(Container.serializer(), container)
+        requireExportSize(text.toByteArray(Charsets.UTF_8).size.toLong())
+        return text
+    }
+
+    internal fun requireExportSize(bytes: Long) {
+        if (bytes > MAX_BACKUP_BYTES) {
+            throw BackupException("this backup exceeds $MAX_BACKUP_MB MB and was not written")
+        }
     }
 
     /**
@@ -645,7 +656,7 @@ object KoshariBackup {
             val seenIds = mutableSetOf<String>()
             val seenSequences = mutableSetOf<Pair<String, Long>>()
             payload.budgetEntries.forEach { entry ->
-                if (entry.sequence < 0 || entry.sequence == Long.MAX_VALUE ||
+                if (entry.sequence < 0 ||
                     !seenSequences.add(entry.categoryId to entry.sequence)
                 ) {
                     throw BackupException("backup carries an invalid or repeated budget sequence on ${entry.categoryId}")
@@ -697,7 +708,10 @@ object KoshariBackup {
                 throw BackupException("backup carries two budget entries with the same id: ${sameId.keys.first()}")
             }
             try {
-                db.budgetEntryDao().insertAll(allEntries)
+                // The sequence records precedence, not a historical value. Re-number restored entries
+                // in order so a valid file cannot use up the allocator's range on the next edit.
+                val ordered = allEntries.sortedWith(compareBy<BudgetEntryEntity> { it.categoryId }.thenBy { it.sequence })
+                db.budgetEntryDao().insertAll(ordered.mapIndexed { index, row -> row.copy(sequence = index.toLong()) })
             } catch (e: android.database.sqlite.SQLiteConstraintException) {
                 throw BackupException("restored data failed the ledger integrity check: a budget row violates a constraint", e)
             }

@@ -65,8 +65,8 @@ class BackupService(private val context: Context) {
          */
         private const val SWAP_MARK_FILE = "restore-swap-mark"
         /** The ceiling a file may reach and still be read as a backup: see [readBackupText]. */
-        internal const val MAX_BACKUP_BYTES = 32L * 1024 * 1024
-        internal const val MAX_BACKUP_MB = 32
+        internal const val MAX_BACKUP_BYTES = KoshariBackup.MAX_BACKUP_BYTES
+        internal const val MAX_BACKUP_MB = KoshariBackup.MAX_BACKUP_MB
 
         /**
          * The fingerprint of the kept ledger that passed the undo's own checks.

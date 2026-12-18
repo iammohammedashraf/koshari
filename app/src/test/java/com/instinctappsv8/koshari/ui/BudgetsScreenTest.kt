@@ -192,6 +192,28 @@ class BudgetsScreenTest {
     }
 
     @Test
+    fun `a scheduled budget is not offered twice and can be cancelled before it starts`() {
+        val (store, _) = spent()
+        val next = dec.plusMonths(1)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), false, next)
+        show(store)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText("Food").assertCountEquals(0)
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
+        val remove = ctx.getString(R.string.budgets_remove)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(remove).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(remove).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            store.loadBudgetHistories().single().entries.size == 2
+        }
+        org.junit.Assert.assertNull(store.loadBudgetHistories().single().inForce(next))
+    }
+
+    @Test
     fun `the month at the top moves by calendar months`() {
         val (store, _) = spent()
         show(store)

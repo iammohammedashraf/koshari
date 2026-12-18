@@ -312,7 +312,10 @@ from the default branch and from nowhere else. Its role, scope and exclusions ar
   ledger already refused such a leg when it posted, and now a database written by anything else
   cannot hold one either. Version 18 moves each existing budget into its history, starting at the
   same month and with the same limit and rollover setting. Backup format 3 preserves that history;
-  older Koshari backups with a single row per budget still restore.
+  older Koshari backups with a single row per budget still restore. Format 3 cannot be restored on
+  the previous app, even when no budgets are included. Keep a pre-upgrade backup if you may need
+  to return to it; work saved after upgrading can only be recovered by a compatible newer build.
+  Exports that exceed the reader's 32 MiB limit fail before any file is written.
 - Koshari does not describe itself as secure, bank-grade or safe, because none of those words would be
   accurate. `docs/04-threat-model.md` states what the protections do and do not cover.
 

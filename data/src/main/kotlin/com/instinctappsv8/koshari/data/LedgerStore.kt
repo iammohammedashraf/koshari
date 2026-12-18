@@ -619,7 +619,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     ) {
         db.runInTransaction(java.util.concurrent.Callable {
             val dao = db.budgetEntryDao()
-            val latest = dao.all().lastOrNull { it.categoryId == categoryId }
+            val latest = dao.latest(categoryId)
             require(latest == null || !entry.effectiveFrom.isBefore(java.time.YearMonth.parse(latest.effectiveMonth))) {
                 "budget entry precedes an existing entry"
             }

@@ -23,6 +23,7 @@ import com.instinctappsv8.koshari.ledger.postSplitExpense
 import com.instinctappsv8.koshari.ledger.postTransfer
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.plans.Budget
+import com.instinctappsv8.koshari.plans.BudgetHistory
 import com.instinctappsv8.koshari.plans.BudgetStatus
 import com.instinctappsv8.koshari.plans.Budgets
 import com.instinctappsv8.koshari.plans.CardCycle
@@ -953,10 +954,22 @@ class RemoveBudget(
      */
     operator fun invoke(categoryId: String, from: YearMonth) {
         val history = repo.loadBudgetHistories().firstOrNull { it.categoryId == categoryId }
-        require(history != null && history.inForce(from) != null) { "no budget on category $categoryId" }
-        require(!from.isBefore(history.entries.last().effectiveFrom)) { "removal would precede a scheduled entry" }
-        val ended = Budgets.end(history, from, currentMonth = YearMonth.from(today()))
+        val currentMonth = YearMonth.from(today())
+        require(history != null && canRemoveBudget(history, from, currentMonth)) {
+            "a budget can end this month, or be cancelled before it starts"
+        }
+        val ended = Budgets.end(history, from, currentMonth)
         repo.appendBudgetEntry(categoryId, ended.entries.last())
+    }
+}
+
+/** A future budget that is not active yet can be ended at its start without changing any earlier month. */
+fun canRemoveBudget(history: BudgetHistory, from: YearMonth, currentMonth: YearMonth): Boolean {
+    val budget = history.entries.lastOrNull() as? Budget ?: return false
+    return if (from == currentMonth) {
+        !from.isBefore(budget.startMonth)
+    } else {
+        from.isAfter(currentMonth) && budget.startMonth == from && history.inForce(currentMonth) == null
     }
 }
 
@@ -969,9 +982,11 @@ class RemoveBudget(
  * dated cash timeline under P-16 and are not derived from these figures.
  */
 class ListBudgetStatuses(private val repo: LedgerRepository) {
-    operator fun invoke(month: YearMonth): List<BudgetMonthStatus> {
-        val ledger = repo.load()
-        return repo.loadBudgetHistories()
+    operator fun invoke(month: YearMonth): List<BudgetMonthStatus> =
+        forSnapshot(repo.load(), repo.loadBudgetHistories(), month)
+
+    fun forSnapshot(ledger: Ledger, histories: List<BudgetHistory>, month: YearMonth): List<BudgetMonthStatus> =
+        histories
             .sortedBy { it.categoryId }
             .mapNotNull { history ->
                 // D-094: the month reads the entry in force in it, so a budget set later never
@@ -980,7 +995,6 @@ class ListBudgetStatuses(private val repo: LedgerRepository) {
                     BudgetMonthStatus(categoryId = history.categoryId, status = checkNotNull(Budgets.status(ledger, history, month)))
                 }
             }
-    }
 }
 
 /**

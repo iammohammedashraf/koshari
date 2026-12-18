@@ -37,6 +37,7 @@ import com.instinctappsv8.koshari.domain.BudgetMonthStatus
 import com.instinctappsv8.koshari.domain.ListBudgetStatuses
 import com.instinctappsv8.koshari.domain.treeDepthFirst
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.domain.canRemoveBudget
 import com.instinctappsv8.koshari.domain.RemoveBudget
 import com.instinctappsv8.koshari.domain.SetBudget
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -80,6 +81,7 @@ fun BudgetsScreen(
 ) {
     var month by remember { mutableStateOf(YearMonth.from(today())) }
     var statuses by remember { mutableStateOf<List<BudgetMonthStatus>>(emptyList()) }
+    var removable by remember { mutableStateOf<Set<String>>(emptySet()) }
     var categoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var expenseCategories by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
@@ -109,14 +111,19 @@ fun BudgetsScreen(
                 // on an opening balance would be a limit on something the app never spends from.
                 // F-040: offered in the order the user arranged in the category screen.
                 val expenses = budgetChoices(ledger.categories.values)
-                // D-094: a budget is a history, so what is "already budgeted" this month is the set
-                // of categories with an entry in force in the month being read, not every category
-                // that ever had one.
-                ListBudgetStatuses(repo)(reading) to expenses
+                val histories = repo.loadBudgetHistories()
+                Triple(ListBudgetStatuses(repo).forSnapshot(ledger, histories, reading), expenses, histories)
             }
             loadedMonth = reading
             statuses = read.first
-            expenseCategories = read.second.filter { (id, _) -> read.first.none { it.categoryId == id } }
+            val histories = read.third.associateBy { it.categoryId }
+            val current = YearMonth.from(today())
+            expenseCategories = read.second.filter { (id, _) ->
+                val history = histories[id]
+                history == null || (history.inForce(reading) == null && !reading.isBefore(current) &&
+                    history.entries.none { it.effectiveFrom.isAfter(reading) })
+            }
+            removable = read.third.filter { canRemoveBudget(it, reading, current) }.map { it.categoryId }.toSet()
             categoryNames = read.second.toMap()
             loaded = true
             loadFailed = false
@@ -219,7 +226,7 @@ fun BudgetsScreen(
                     status = entry.status,
                     categoryName = categoryNames[entry.categoryId] ?: entry.categoryId,
                     busy = busy,
-                    onRemove = if (entry.status.month == YearMonth.from(today())) {
+                    onRemove = if (entry.categoryId in removable) {
                         { id -> act(write = { RemoveBudget(repo, today)(id, entry.status.month) }) }
                     } else null,
                     id = entry.categoryId,

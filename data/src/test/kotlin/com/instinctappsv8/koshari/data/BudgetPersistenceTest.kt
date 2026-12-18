@@ -315,6 +315,45 @@ class BudgetPersistenceTest {
         }
     }
 
+    @Test
+    fun `large restored ordering markers cannot exhaust subsequent budget writes`() {
+        val (source, store) = open()
+        seed(store)
+        val dec = YearMonth.of(2026, 12)
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("3000"), false, dec))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("2500"), true, dec))
+        val backup = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val updated = rewrap(backup) { payload ->
+            val rows = payload.getValue("budgetEntries").jsonArray
+            val changed = rows.mapIndexed { index, row ->
+                JsonObject(row.jsonObject + ("sequence" to JsonPrimitive(Long.MAX_VALUE - 2 + index)))
+            }
+            JsonObject(payload + ("budgetEntries" to kotlinx.serialization.json.JsonArray(changed)))
+        }
+        val first = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java).allowMainThreadQueries().build()
+        val second = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            KoshariBackup.restore(updated, null, first)
+            val restored = LedgerStore(first)
+            assertEquals(egp("2500"), restored.loadBudgetHistories().single().inForce(dec)?.limit)
+            restored.appendBudgetEntry(food.id, Budget(food.id, egp("2400"), false, dec))
+            restored.appendBudgetEntry(transport.id, Budget(transport.id, egp("800"), false, dec))
+            KoshariBackup.restore(KoshariBackup.export(first, "0.1.0-phase1", 2L), null, second)
+            assertEquals(restored.loadBudgetHistories(), LedgerStore(second).loadBudgetHistories())
+        } finally {
+            first.close()
+            second.close()
+        }
+    }
+
+    @Test
+    fun `backup writer rejects a size the reader cannot restore`() {
+        KoshariBackup.requireExportSize(BackupService.MAX_BACKUP_BYTES)
+        assertFailsWith<KoshariBackup.BackupException> {
+            KoshariBackup.requireExportSize(BackupService.MAX_BACKUP_BYTES + 1)
+        }
+    }
+
     /** A refused restore must leave the ledger tables empty too, not only the budgets table. */
     private fun assertNothingWritten(db: KoshariDatabase) {
         assertEquals(0, db.budgetEntryDao().count())
