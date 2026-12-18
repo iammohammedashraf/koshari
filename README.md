@@ -81,7 +81,7 @@ core modules and the data layer; the core modules depend on nothing.
 | `data` | Room entities, DAOs, migrations, the backup container, the schema history. |
 | `core-importer` | Reading and validating a backup file for migration. |
 | `app` | Compose screens, the theme and typography, the motion layer, the transition host. |
-| `macrobenchmark` | Instrumentation-only frame timing and baseline-profile generation. Never shipped. |
+| `macrobenchmark` | Instrumentation-only frame timing and baseline-profile generation. Never shipped, and its test APK removes the `REORDER_TASKS` permission that `androidx.test:core` brings in, because nothing here reorders activities. |
 
 Stack: Kotlin, Jetpack Compose with Material 3, Room over SQLite, kotlinx-serialization, Gradle.
 Exact versions, module inventory and SDK levels are generated from the build files into

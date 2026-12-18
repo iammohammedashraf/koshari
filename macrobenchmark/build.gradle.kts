@@ -33,6 +33,10 @@ android {
 // This module has no unit tests, and `gradle test` in the verify job walks every module.
 tasks.withType<Test>().configureEach { enabled = false }
 
+// What these dependencies bring into the test APK's manifest is not automatically wanted:
+// androidx.test:core declares REORDER_TASKS, and src/main/AndroidManifest.xml removes it. A new
+// dependency that adds a permission is a change to read here, not something to inherit quietly
+// (issue 120, item 48).
 dependencies {
     implementation("androidx.test.ext:junit:1.3.0")
     implementation("androidx.test:runner:1.7.0")
