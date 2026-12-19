@@ -1,0 +1,157 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.InterestTiming
+import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.loanOutstanding
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** F-064: the form's rules and the list's order, without a screen in the way. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class LoanFlowTest {
+    private val issued = LocalDate.of(2026, 11, 1)
+    private val now = Instant.parse("2026-12-19T08:00:00Z")
+    private var db: KoshariDatabase? = null
+
+    @After fun closeDatabase() { db?.close() }
+
+    private fun egp(input: String) = Money.ofMajor(input, Currency.EGP)
+
+    private data class Fixture(val store: LedgerStore, val ledger: Ledger, val cash: String, val card: String, val interest: String)
+
+    private fun seed(): Fixture {
+        val store = LedgerStore(Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build().also { db = it })
+        store.saveCategories(listOf(
+            Category("opening", "Opening", CategoryKind.OPENING_BALANCE),
+            Category("interest", "Interest", CategoryKind.EXPENSE),
+        ))
+        val cash = AddAccount(store)("CIB", AccountKind.BANK, egp("5000"), "opening", issued, now).id
+        val card = AddAccount(store)("Car loan", AccountKind.CARD, egp("0"), "opening", issued, now).id
+        return Fixture(store, store.load(), cash, card, "interest")
+    }
+
+    private fun form(f: Fixture, overrides: LoanForm.() -> LoanForm = { this }) = LoanForm(
+        loanAccountId = f.card,
+        fundingAccountId = f.cash,
+        interestCategoryId = f.interest,
+        principalText = "1000",
+        mode = LoanInterestMode.PERCENT,
+        rateText = "10",
+        yearsText = "1",
+        timing = InterestTiming.SPREAD_EVENLY,
+        countText = "12",
+        firstDueDate = LocalDate.of(2026, 12, 1),
+        date = issued,
+    ).overrides()
+
+    private fun accounts(f: Fixture) = f.ledger.accounts.values.toList()
+    private fun categories(f: Fixture) = f.ledger.categories.values.toList()
+
+    @Test
+    fun `a complete form passes and every blank it leaves is named`() {
+        val f = seed()
+        assertEquals(emptyList<LoanError>(), LoanFlow.validate(form(f), accounts(f), categories(f)))
+
+        val blank = LoanForm(date = issued)
+        val errors = LoanFlow.validate(blank, accounts(f), categories(f))
+        assertTrue(errors.contains(LoanError.LOAN_ACCOUNT_MISSING))
+        assertTrue(errors.contains(LoanError.FUNDING_MISSING))
+        assertTrue(errors.contains(LoanError.CATEGORY_MISSING))
+        assertTrue(errors.contains(LoanError.PRINCIPAL_INVALID))
+        assertTrue(errors.contains(LoanError.RATE_INVALID))
+        assertTrue(errors.contains(LoanError.YEARS_INVALID))
+        assertTrue(errors.contains(LoanError.COUNT_INVALID))
+        assertTrue(errors.contains(LoanError.FIRST_DUE_MISSING))
+    }
+
+    @Test
+    fun `a loan cannot arrive in its own account and the first row cannot precede the money`() {
+        val f = seed()
+        val sameAccount = form(f) { copy(fundingAccountId = f.card) }
+        assertTrue(LoanFlow.validate(sameAccount, accounts(f), categories(f)).contains(LoanError.FUNDING_IS_LIABILITY))
+        val early = form(f) { copy(firstDueDate = issued.minusDays(1)) }
+        assertTrue(LoanFlow.validate(early, accounts(f), categories(f)).contains(LoanError.FIRST_DUE_BEFORE_DATE))
+        val zeroPrincipal = form(f) { copy(principalText = "0") }
+        assertTrue(LoanFlow.validate(zeroPrincipal, accounts(f), categories(f)).contains(LoanError.PRINCIPAL_NOT_POSITIVE))
+        val tooManyRows = form(f) { copy(countText = "1201") }
+        assertTrue(LoanFlow.validate(tooManyRows, accounts(f), categories(f)).contains(LoanError.COUNT_INVALID))
+    }
+
+    @Test
+    fun `a saved loan posts the principal, opens the schedule and owes its principal until a row is due`() {
+        val f = seed()
+        val result = LoanFlow.create(f.store, form(f), now)
+        val loan = result.getOrNull() ?: error("the loan was refused: ${result.exceptionOrNull()}")
+        assertEquals(egp("1000"), loan.principal)
+        assertEquals(egp("100"), loan.interestTotal)
+        assertEquals(12, loan.rows.size)
+        assertEquals(LocalDate.of(2026, 12, 1), loan.rows.first().dueDate)
+        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+        // Nothing is due before the first row, so the interest is not owed yet: the principal is.
+        assertEquals(egp("1000"), f.store.load().loanOutstanding(loan, issued))
+        // Past the first row's date its interest is owed too, so the figure moves.
+        assertTrue(f.store.load().loanOutstanding(loan, LocalDate.of(2026, 12, 2)) > egp("1000"))
+    }
+
+    @Test
+    fun `the list puts an open loan before a settled one and orders by the next row due`() {
+        val f = seed()
+        val first = LoanFlow.create(f.store, form(f), now).getOrThrow()
+        val second = LoanFlow.create(
+            f.store,
+            form(f) { copy(principalText = "500", firstDueDate = LocalDate.of(2027, 3, 1)) },
+            now.plusSeconds(1),
+        ).getOrThrow()
+        val rows = LoansView.rows(f.store.load(), listOf(second, first), accounts(f), issued)
+        assertEquals(listOf(first.id, second.id), rows.map { it.loan.id })
+        assertEquals(LocalDate.of(2026, 12, 1), rows.first().next?.dueDate)
+        assertEquals("Car loan", rows.first().accountName)
+        val settled = second.copy(closed = true)
+        val withSettled = LoansView.rows(f.store.load(), listOf(settled, first), accounts(f), issued)
+        assertEquals(listOf(first.id, second.id), withSettled.map { it.loan.id })
+        assertTrue(withSettled.last().loan.closed)
+    }
+
+    @Test
+    fun `a fixed interest amount is carried as the loan's own interest`() {
+        val f = seed()
+        val fixed = form(f) { copy(mode = LoanInterestMode.FIXED, fixedText = "75", timing = InterestTiming.ALL_LAST) }
+        assertEquals(emptyList<LoanError>(), LoanFlow.validate(fixed, accounts(f), categories(f)))
+        val loan: Loan = LoanFlow.create(f.store, fixed, now).getOrThrow()
+        assertEquals(egp("75"), loan.interestTotal)
+        assertEquals(egp("75"), loan.rows.last().interestDue)
+        assertEquals(egp("0"), loan.rows.first().interestDue)
+    }
+
+    /** The list only offers what the ledger will accept: liability accounts for the loan, others for the money. */
+    @Test
+    fun `the form offers the right accounts on each side`() {
+        val f = seed()
+        val all: List<Account> = accounts(f)
+        assertEquals(listOf(f.card), LoanFlow.loanAccounts(all).map { it.id })
+        assertEquals(listOf(f.cash), LoanFlow.fundingAccounts(all).map { it.id })
+        assertEquals(listOf("Interest"), LoanFlow.interestCategories(categories(f)).map { it.name })
+    }
+}

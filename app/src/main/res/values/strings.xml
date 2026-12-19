@@ -318,8 +318,9 @@
     <string name="debts_filter_i_owe">I owe</string>
     <string name="debts_filter_loans">Loans</string>
     <string name="debts_empty">Nothing recorded here yet.</string>
-    <string name="debts_loans_empty">Loans are not shown here yet. A loan you record will appear once the loans screen exists.</string>
-    <string name="debts_loans_waiting">%1$d loans recorded. The loans screen is not built yet, so they are not listed here.</string>
+    <string name="debts_loans_empty">No loans are recorded yet. Add one on the loans screen.</string>
+    <string name="debts_loans_open">Open loans</string>
+    <string name="debts_loans_waiting">%1$d loans recorded. Open the loans screen to see them.</string>
     <string name="debts_total">Still owed: %1$s</string>
     <string name="debts_due">Due %1$s</string>
     <string name="debts_overdue">Late</string>

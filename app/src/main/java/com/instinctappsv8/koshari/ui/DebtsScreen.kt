@@ -59,14 +59,16 @@ import kotlinx.coroutines.withContext
  * is late. The money is never computed here: [ListDebts] derives the outstanding figure and the
  * overdue flag from the ledger, and [DebtsHub] only decides which rows a filter shows.
  *
- * Loans are their own model (F-064) and have no screen yet, so the loans filter says so plainly
- * rather than showing an empty list that would read as "you have no loans".
+ * Loans are their own model (F-064) and are read on their own screen, so the loans filter says how
+ * many are recorded and opens that screen rather than showing an empty list that would read as
+ * "you have no loans".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DebtsScreen(
     repo: LedgerRepository,
     onClose: () -> Unit,
+    onOpenLoans: () -> Unit = {},
 ) {
     var filter by remember { mutableStateOf(DebtFilter.ALL) }
     // The loaded state is kept whole rather than per filter: the rows for a filter are derived from
@@ -168,10 +170,13 @@ fun DebtsScreen(
         }
 
         when {
-            filter == DebtFilter.LOANS -> Text(
-                if (loans == 0) stringResource(R.string.debts_loans_empty) else stringResource(R.string.debts_loans_waiting, loans),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            filter == DebtFilter.LOANS -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (loans == 0) stringResource(R.string.debts_loans_empty) else stringResource(R.string.debts_loans_waiting, loans),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onOpenLoans) { Text(stringResource(R.string.debts_loans_open)) }
+            }
             loaded && rows.isEmpty() -> Text(stringResource(R.string.debts_empty), style = MaterialTheme.typography.bodyMedium)
             else -> {
                 DebtsHub.outstanding(rows).forEach { total ->

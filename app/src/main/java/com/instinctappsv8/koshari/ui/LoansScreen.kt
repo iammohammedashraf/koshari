@@ -1,0 +1,543 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.PayLoan
+import com.instinctappsv8.koshari.domain.PayoffLoan
+import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.localDate
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.InterestTiming
+import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.LoanRow
+import com.instinctappsv8.koshari.plans.loanOutstanding
+import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
+import java.time.Instant
+import java.time.LocalDate
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * F-064 and F-065, the surface: the loans the user carries, a form that opens one, and a loan's own
+ * page with its schedule, a payment and an early payoff.
+ *
+ * The money is never computed here. [LoansView] only decides what the list shows and in which order,
+ * and [loanOutstanding] decides what a loan still owes; a payment and a payoff go through [PayLoan]
+ * and [PayoffLoan], which keep every rule about how a payment lands and what a payoff costs.
+ */
+@Composable
+internal fun LoansScreen(repo: LedgerRepository, onClose: () -> Unit, now: () -> Instant = Instant::now) {
+    val language = LocalConfiguration.current.locales[0].language
+    val locale = Locale.forLanguageTag(language)
+    val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
+    fun dateLabel(date: LocalDate) = EntryFlow.dateLabel(date, locale, arabicDigits)
+
+    var ledger by remember(repo) { mutableStateOf<Ledger?>(null) }
+    var loans by remember(repo) { mutableStateOf<List<Loan>>(emptyList()) }
+    var accounts by remember(repo) { mutableStateOf<List<Account>>(emptyList()) }
+    var categories by remember(repo) { mutableStateOf<List<Category>>(emptyList()) }
+    var readFailed by remember(repo) { mutableStateOf(false) }
+    var version by remember(repo) { mutableStateOf(0) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var openLoanId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(repo, version) {
+        try {
+            val loaded = withContext(Dispatchers.IO) {
+                val read = repo.load()
+                Triple(read, repo.loadLoans(), repo.loadCategories())
+            }
+            ledger = loaded.first
+            loans = loaded.second
+            accounts = loaded.first.accounts.values.toList()
+            categories = loaded.third.values.toList()
+            readFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            readFailed = true
+        }
+    }
+
+    val current = ledger
+    val today = localDate(now())
+
+    if (readFailed) {
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Text(stringResource(R.string.loan_read_failed))
+            TextButton(onClick = { version++ }) { Text(stringResource(R.string.loan_retry)) }
+            TextButton(onClick = onClose) { Text(stringResource(R.string.loan_close)) }
+        }
+        return
+    }
+
+    if (current == null) return
+
+    val open = openLoanId?.let { id -> loans.firstOrNull { it.id == id } }
+
+    when {
+        adding -> LoanFormScreen(
+            accounts = accounts,
+            categories = categories,
+            dateLabel = ::dateLabel,
+            today = today,
+            onCancel = { adding = false },
+            onSaved = { loan ->
+                adding = false
+                openLoanId = loan.id
+                version++
+            },
+            repo = repo,
+            now = now,
+        )
+
+        open != null -> LoanDetailScreen(
+            repo = repo,
+            ledger = current,
+            loan = open,
+            accounts = accounts,
+            today = today,
+            dateLabel = ::dateLabel,
+            onBack = {
+                openLoanId = null
+                version++
+            },
+            onChanged = { version++ },
+            now = now,
+        )
+
+        else -> LoansList(
+            ledger = current,
+            loans = loans,
+            accounts = accounts,
+            today = today,
+            dateLabel = ::dateLabel,
+            onNew = { adding = true },
+            onOpen = { openLoanId = it.id },
+            onClose = onClose,
+        )
+    }
+}
+
+@Composable
+private fun LoansList(
+    ledger: Ledger,
+    loans: List<Loan>,
+    accounts: List<Account>,
+    today: LocalDate,
+    dateLabel: (LocalDate) -> String,
+    onNew: () -> Unit,
+    onOpen: (Loan) -> Unit,
+    onClose: () -> Unit,
+) {
+    val rows = remember(ledger, loans, accounts, today) { LoansView.rows(ledger, loans, accounts, today) }
+    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.loan_title), style = MaterialTheme.typography.headlineSmall)
+            TextButton(onClick = onClose) { Text(stringResource(R.string.loan_close)) }
+        }
+        LoansView.outstanding(rows).forEach { total ->
+            Text(stringResource(R.string.loan_total) + ": " + moneyText(total),
+                style = MaterialTheme.typography.titleMedium)
+        }
+        Button(onClick = onNew) { Text(stringResource(R.string.loan_new)) }
+        if (rows.isEmpty()) Text(stringResource(R.string.loan_empty))
+        rows.forEach { row ->
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onOpen(row.loan) }) {
+                    Text(row.accountName.ifBlank { stringResource(R.string.loan_title) })
+                }
+                Text(stringResource(R.string.loan_principal, moneyText(row.loan.principal)))
+                Text(stringResource(R.string.loan_outstanding, moneyText(row.outstanding)))
+                if (row.loan.closed) {
+                    Text(stringResource(R.string.loan_closed))
+                } else {
+                    val next = row.next
+                    if (next == null) Text(stringResource(R.string.loan_no_next))
+                    else Text(stringResource(R.string.loan_next_due, dateLabel(next.dueDate),
+                        moneyText(next.principalDue - next.paidPrincipal + (next.interestDue - next.paidInterest) + (next.feesDue - next.paidFees))))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun LoanFormScreen(
+    repo: LedgerRepository,
+    accounts: List<Account>,
+    categories: List<Category>,
+    dateLabel: (LocalDate) -> String,
+    today: LocalDate,
+    onCancel: () -> Unit,
+    onSaved: (Loan) -> Unit,
+    now: () -> Instant,
+) {
+    val scope = rememberCoroutineScope()
+    var form by rememberSaveable(stateSaver = LoanFormSaver) { mutableStateOf(LoanForm(date = today)) }
+    var errors by remember { mutableStateOf<List<LoanError>>(emptyList()) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var choosingFirstDue by remember { mutableStateOf(false) }
+    var choosingDate by remember { mutableStateOf(false) }
+
+    val loanAccounts = remember(accounts) { LoanFlow.loanAccounts(accounts) }
+    val fundingAccounts = remember(accounts) { LoanFlow.fundingAccounts(accounts) }
+    val interestCategories = remember(categories) { LoanFlow.interestCategories(categories) }
+
+    fun errorText(error: LoanError): Int = when (error) {
+        LoanError.LOAN_ACCOUNT_MISSING -> R.string.loan_err_loan_account
+        LoanError.LOAN_ACCOUNT_NOT_LIABILITY -> R.string.loan_err_loan_account_kind
+        LoanError.FUNDING_MISSING -> R.string.loan_err_funding
+        LoanError.FUNDING_IS_LIABILITY -> R.string.loan_err_funding_kind
+        LoanError.FUNDING_SAME_AS_LOAN -> R.string.loan_err_funding_same
+        LoanError.CATEGORY_MISSING -> R.string.loan_err_category
+        LoanError.PRINCIPAL_INVALID -> R.string.loan_err_principal
+        LoanError.PRINCIPAL_NOT_POSITIVE -> R.string.loan_err_principal_positive
+        LoanError.RATE_INVALID -> R.string.loan_err_rate
+        LoanError.RATE_NEGATIVE -> R.string.loan_err_rate_negative
+        LoanError.YEARS_INVALID -> R.string.loan_err_years
+        LoanError.YEARS_NOT_POSITIVE -> R.string.loan_err_years_positive
+        LoanError.FIXED_INVALID -> R.string.loan_err_fixed
+        LoanError.FIXED_NEGATIVE -> R.string.loan_err_fixed_negative
+        LoanError.COUNT_INVALID -> R.string.loan_err_count
+        LoanError.FIRST_DUE_MISSING -> R.string.loan_err_first_due
+        LoanError.FIRST_DUE_BEFORE_DATE -> R.string.loan_err_first_due_before
+        LoanError.REFUSED -> R.string.loan_err_refused
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.loan_new), style = MaterialTheme.typography.headlineSmall)
+            TextButton(enabled = !saving, onClick = onCancel) { Text(stringResource(R.string.loan_close)) }
+        }
+        Text(stringResource(R.string.loan_loan_account), style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            loanAccounts.forEach { account ->
+                FilterChip(selected = account.id == form.loanAccountId, enabled = !saving,
+                    onClick = { form = form.copy(loanAccountId = account.id) },
+                    label = { Text(account.name) })
+            }
+        }
+        Text(stringResource(R.string.loan_funding_account), style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fundingAccounts.forEach { account ->
+                FilterChip(selected = account.id == form.fundingAccountId, enabled = !saving,
+                    onClick = { form = form.copy(fundingAccountId = account.id) },
+                    label = { Text(account.name) })
+            }
+        }
+        Text(stringResource(R.string.loan_interest_category), style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            interestCategories.forEach { category ->
+                FilterChip(selected = category.id == form.interestCategoryId, enabled = !saving,
+                    onClick = { form = form.copy(interestCategoryId = category.id) },
+                    label = { Text(category.name) })
+            }
+        }
+        OutlinedTextField(value = form.principalText, enabled = !saving,
+            onValueChange = { form = form.copy(principalText = it) },
+            label = { Text(stringResource(R.string.loan_principal_field)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = form.mode == LoanInterestMode.PERCENT, enabled = !saving,
+                onClick = { form = form.copy(mode = LoanInterestMode.PERCENT) },
+                label = { Text(stringResource(R.string.loan_mode_percent)) })
+            FilterChip(selected = form.mode == LoanInterestMode.FIXED, enabled = !saving,
+                onClick = { form = form.copy(mode = LoanInterestMode.FIXED) },
+                label = { Text(stringResource(R.string.loan_mode_fixed)) })
+        }
+        if (form.mode == LoanInterestMode.PERCENT) {
+            OutlinedTextField(value = form.rateText, enabled = !saving,
+                onValueChange = { form = form.copy(rateText = it) },
+                label = { Text(stringResource(R.string.loan_rate)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            OutlinedTextField(value = form.yearsText, enabled = !saving,
+                onValueChange = { form = form.copy(yearsText = it) },
+                label = { Text(stringResource(R.string.loan_years)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+        } else {
+            OutlinedTextField(value = form.fixedText, enabled = !saving,
+                onValueChange = { form = form.copy(fixedText = it) },
+                label = { Text(stringResource(R.string.loan_fixed)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+        }
+        Text(stringResource(R.string.loan_timing), style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                InterestTiming.SPREAD_EVENLY to R.string.loan_timing_spread,
+                InterestTiming.ALL_FIRST to R.string.loan_timing_first,
+                InterestTiming.ALL_LAST to R.string.loan_timing_last,
+            ).forEach { (timing, label) ->
+                FilterChip(selected = form.timing == timing, enabled = !saving,
+                    onClick = { form = form.copy(timing = timing) },
+                    label = { Text(stringResource(label)) })
+            }
+        }
+        OutlinedTextField(value = form.countText, enabled = !saving,
+            onValueChange = { form = form.copy(countText = it) },
+            label = { Text(stringResource(R.string.loan_count)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        TextButton(enabled = !saving, onClick = { choosingFirstDue = true }) {
+            Text(stringResource(R.string.loan_first_due, dateLabel(form.firstDueDate ?: form.date)))
+        }
+        TextButton(enabled = !saving, onClick = { choosingDate = true }) {
+            Text(stringResource(R.string.loan_date, dateLabel(form.date)))
+        }
+        if (errors.isNotEmpty()) {
+            errors.forEach { Text(stringResource(errorText(it)), color = MaterialTheme.colorScheme.error) }
+        }
+        if (saveFailed) Text(stringResource(R.string.loan_save_failed), color = MaterialTheme.colorScheme.error)
+        Button(enabled = !saving, onClick = {
+            val found = LoanFlow.validate(form, accounts, categories)
+            errors = found
+            if (found.isNotEmpty()) return@Button
+            saving = true
+            saveFailed = false
+            scope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) { LoanFlow.create(repo, form, now()) }
+                    val loan = result.getOrNull()
+                    if (loan == null) {
+                        errors = listOf(LoanError.REFUSED)
+                    } else {
+                        onSaved(loan)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    saveFailed = true
+                } finally {
+                    saving = false
+                }
+            }
+        }) { Text(stringResource(R.string.loan_save)) }
+    }
+
+    if (choosingFirstDue) {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = (form.firstDueDate ?: form.date).toEpochDay() * 86_400_000L)
+        DatePickerDialog(onDismissRequest = { choosingFirstDue = false }, confirmButton = {
+            TextButton(onClick = {
+                picker.selectedDateMillis?.let { millis ->
+                    form = form.copy(firstDueDate = LocalDate.ofEpochDay(millis / 86_400_000L))
+                }
+                choosingFirstDue = false
+            }) { Text(stringResource(R.string.loan_save)) }
+        }, dismissButton = {
+            TextButton(onClick = { choosingFirstDue = false }) { Text(stringResource(R.string.loan_payoff_no)) }
+        }) { DatePicker(state = picker) }
+    }
+    if (choosingDate) {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = form.date.toEpochDay() * 86_400_000L)
+        DatePickerDialog(onDismissRequest = { choosingDate = false }, confirmButton = {
+            TextButton(onClick = {
+                picker.selectedDateMillis?.let { millis ->
+                    form = form.copy(date = LocalDate.ofEpochDay(millis / 86_400_000L))
+                }
+                choosingDate = false
+            }) { Text(stringResource(R.string.loan_save)) }
+        }, dismissButton = {
+            TextButton(onClick = { choosingDate = false }) { Text(stringResource(R.string.loan_payoff_no)) }
+        }) { DatePicker(state = picker) }
+    }
+}
+
+@Composable
+private fun LoanDetailScreen(
+    repo: LedgerRepository,
+    ledger: Ledger,
+    loan: Loan,
+    accounts: List<Account>,
+    today: LocalDate,
+    dateLabel: (LocalDate) -> String,
+    onBack: () -> Unit,
+    onChanged: () -> Unit,
+    now: () -> Instant,
+) {
+    val scope = rememberCoroutineScope()
+    val outstanding = remember(ledger, loan, today) { ledger.loanOutstanding(loan, today) }
+    val fundingAccounts = remember(accounts) { LoanFlow.fundingAccounts(accounts) }
+    var amountText by remember(loan.id) { mutableStateOf("") }
+    var fundingAccountId by rememberSaveable(loan.id) { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var confirmingPayoff by remember { mutableStateOf(false) }
+    val amount = LoanFlow.parseAmount(amountText)
+
+    Column(modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.loan_title), style = MaterialTheme.typography.headlineSmall)
+            TextButton(enabled = !saving, onClick = onBack) { Text(stringResource(R.string.loan_back)) }
+        }
+        Text(stringResource(R.string.loan_principal, moneyText(loan.principal)))
+        Text(stringResource(R.string.loan_outstanding, moneyText(outstanding)),
+            style = MaterialTheme.typography.titleMedium)
+        if (loan.closed) Text(stringResource(R.string.loan_closed))
+        Text(stringResource(R.string.loan_schedule), style = MaterialTheme.typography.titleSmall)
+        loan.rows.forEach { row ->
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.loan_row_due, dateLabel(row.dueDate)))
+                Text(stringResource(R.string.loan_row_amounts, moneyText(row.principalDue), moneyText(row.interestDue)))
+                if (row.complete) {
+                    Text(stringResource(R.string.loan_row_complete))
+                } else if (!(row.paidPrincipal.isZero() && row.paidInterest.isZero() && row.paidFees.isZero())) {
+                    Text(stringResource(R.string.loan_row_paid,
+                        moneyText(row.paidPrincipal + row.paidInterest + row.paidFees),
+                        moneyText(row.principalDue + row.interestDue + row.feesDue)))
+                }
+            }
+        }
+        if (!loan.closed) {
+            OutlinedTextField(value = amountText, enabled = !saving,
+                onValueChange = { amountText = it },
+                label = { Text(stringResource(R.string.loan_pay_amount)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            Text(stringResource(R.string.loan_pay_max, moneyText(outstanding)))
+            Text(stringResource(R.string.loan_pay_from), style = MaterialTheme.typography.titleSmall)
+            if (fundingAccounts.isEmpty()) Text(stringResource(R.string.loan_pay_no_accounts))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                fundingAccounts.forEach { account ->
+                    FilterChip(selected = account.id == fundingAccountId, enabled = !saving,
+                        onClick = { fundingAccountId = account.id },
+                        label = { Text(account.name) })
+                }
+            }
+            if (failed) Text(stringResource(R.string.loan_pay_failed), color = MaterialTheme.colorScheme.error)
+            Button(
+                enabled = !saving && amount != null && amount.minor > 0L && amount <= outstanding &&
+                    fundingAccounts.any { it.id == fundingAccountId },
+                onClick = {
+                    val paid = amount ?: return@Button
+                    val from = fundingAccountId ?: return@Button
+                    saving = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                PayLoan(repo)(loan.id, paid, from, today, now())
+                            }
+                            amountText = ""
+                            onChanged()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            ) { Text(stringResource(R.string.loan_pay_save)) }
+            TextButton(enabled = !saving && outstanding.minor > 0L, onClick = { confirmingPayoff = true }) {
+                Text(stringResource(R.string.loan_payoff))
+            }
+        }
+    }
+
+    if (confirmingPayoff) {
+        AlertDialog(
+            onDismissRequest = { confirmingPayoff = false },
+            text = { Text(stringResource(R.string.loan_payoff_ask, moneyText(outstanding))) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingPayoff = false
+                    val from = fundingAccountId ?: fundingAccounts.firstOrNull()?.id
+                    if (from == null) {
+                        failed = true
+                        return@TextButton
+                    }
+                    saving = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                PayoffLoan(repo)(loan.id, outstanding, from, today, now())
+                            }
+                            onChanged()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }) { Text(stringResource(R.string.loan_payoff_yes)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingPayoff = false }) { Text(stringResource(R.string.loan_payoff_no)) }
+            },
+        )
+    }
+}
+
+/** The form survives a rotation field by field, so a typed figure is not lost to a redraw. */
+private val LoanFormSaver = androidx.compose.runtime.saveable.Saver<LoanForm, List<Any?>>(
+    save = { form ->
+        listOf(
+            form.loanAccountId, form.fundingAccountId, form.interestCategoryId, form.principalText,
+            form.mode.name, form.rateText, form.yearsText, form.fixedText, form.timing.name,
+            form.countText, form.firstDueDate?.toEpochDay(), form.date.toEpochDay(),
+        )
+    },
+    restore = { saved ->
+        LoanForm(
+            loanAccountId = saved[0] as String?,
+            fundingAccountId = saved[1] as String?,
+            interestCategoryId = saved[2] as String?,
+            principalText = saved[3] as String,
+            mode = LoanInterestMode.valueOf(saved[4] as String),
+            rateText = saved[5] as String,
+            yearsText = saved[6] as String,
+            fixedText = saved[7] as String,
+            timing = InterestTiming.valueOf(saved[8] as String),
+            countText = saved[9] as String,
+            firstDueDate = (saved[10] as Long?)?.let { LocalDate.ofEpochDay(it) },
+            date = LocalDate.ofEpochDay(saved[11] as Long),
+        )
+    },
+)
