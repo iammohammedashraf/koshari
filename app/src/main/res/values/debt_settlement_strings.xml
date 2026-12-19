@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debt_settlement_details">Details</string>
+    <string name="debt_settlement_title">Debt details</string>
+    <string name="debt_settlement_origin">%1$s · %2$s</string>
+    <string name="debt_settlement_principal">Original amount: %1$s</string>
+    <string name="debt_settlement_retry">Try again</string>
+    <string name="debt_settlement_received">Received</string>
+    <string name="debt_settlement_paid">Repaid</string>
+    <string name="debt_settlement_written_off">Written off</string>
+    <string name="debt_settlement_history">Settlement history</string>
+    <string name="debt_settlement_history_empty">No payments or collections recorded yet.</string>
+    <string name="debt_settlement_history_line">%1$s · %2$s · %3$s</string>
+    <string name="debt_settlement_corrected">Corrected on %1$s. Not counted in what is owed.</string>
+    <string name="debt_settlement_collect_title">Record money received</string>
+    <string name="debt_settlement_repay_title">Record money repaid</string>
+    <string name="debt_settlement_date">Payment date: %1$s</string>
+    <string name="debt_settlement_use_date">Use date</string>
+    <string name="debt_settlement_bad_date">Choose a date between the start of the debt and today.</string>
+    <string name="debt_settlement_maximum">Up to %1$s can be recorded on this date.</string>
+    <string name="debt_settlement_account_to">Received into</string>
+    <string name="debt_settlement_account_from">Paid from</string>
+    <string name="debt_settlement_account_label">%1$s · %2$s</string>
+    <string name="debt_settlement_no_accounts">No account is available for this payment.</string>
+    <string name="debt_settlement_duplicate_accounts">Some accounts share a name and type. Rename them to tell them apart before using them here.</string>
+    <string name="debt_settlement_save_failed">The payment was not recorded. Check the debt and account, then try again.</string>
+    <string name="debt_settlement_save_collection">Save collection</string>
+    <string name="debt_settlement_save_repayment">Save repayment</string>
+</resources>
