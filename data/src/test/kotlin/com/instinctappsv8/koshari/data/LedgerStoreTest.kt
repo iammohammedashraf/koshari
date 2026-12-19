@@ -552,20 +552,26 @@ class LedgerStoreTest {
         store.saveLoanWithPosting(ledger, paid, fromSeqExclusive = w2)
         assertTrue(store.loadLoans().single().rows.single().complete)
 
-        // Two writers read the loan while it is open and fully paid.
+        // Three writers read the loan while it is open and fully paid: one closes it, one tries a
+        // charged payoff, and one only posts an unrelated expense.
         val closer = store.load()
         val closerCopy = store.loadLoans().single()
         val charger = store.load()
         val chargeCopy = store.loadLoans().single()
+        val poster = store.load()
         assertEquals(closerCopy.snapshotVersion, chargeCopy.snapshotVersion)
         val w3 = closer.events.size - 1
 
-        val closed = closer.payoffLoan(closerCopy, Money.zero(Currency.EGP), cash.id, due, tick(3))
         // A signed quote is never a quote: on a fully paid schedule a negative one would credit the
         // funding account and book a negative expense, so it is refused where the zero close is not.
-        assertFailsWith<IllegalArgumentException> {
+        // Checked on the copy as it was read, before the close moves the version, so a stale-snapshot
+        // refusal cannot stand in for the quote rule.
+        val refusal = assertFailsWith<IllegalArgumentException> {
             closer.payoffLoan(closerCopy, egp("-50.00"), cash.id, due, tick(3))
         }
+        assertTrue(refusal.message.orEmpty().contains("payoff quote must be positive"))
+
+        val closed = closer.payoffLoan(closerCopy, Money.zero(Currency.EGP), cash.id, due, tick(3))
         store.saveLoanWithPosting(
             closer, closed, fromSeqExclusive = w3, expectedVersion = closerCopy.snapshotVersion,
         )
@@ -584,11 +590,15 @@ class LedgerStoreTest {
         assertTrue(store.loadLoans().single().closed)
         assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
 
-        // A posting from that same older snapshot still saves (its watermark is current), and it
-        // must not carry the superseded version of the loan back with it.
-        charger.postExpense(cash.id, food.id, egp("25.00"), due, tick(5))
-        store.savePosting(charger, fromSeqExclusive = w3)
+        // A posting from a third copy read at the same older version still saves (its watermark is
+        // current) and must not carry the superseded version of the loan back with it. A separate
+        // ledger, because `charger` now holds the rejected payoff's event and saving it would
+        // persist the very charge this test says never landed.
+        poster.postExpense(cash.id, food.id, egp("25.00"), due, tick(5))
+        store.savePosting(poster, fromSeqExclusive = w3)
         assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
+        // The refused charge is still absent: only the poster's expense joined the trail.
+        assertEquals(eventsAfterClose + 1, store.load().events.size)
         db.close()
     }
 
