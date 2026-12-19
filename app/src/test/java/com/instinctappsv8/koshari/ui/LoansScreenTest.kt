@@ -188,9 +188,14 @@ class LoansScreenTest {
                 loan: Loan,
                 expectedVersion: Int?,
             ) {
+                // Only the payment waits: the loan the form creates has to land first, or the test
+                // would recreate the screen before there is a payment to lose.
+                val isPayment = f.store.loadLoans().any { it.id == loan.id }
                 f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
-                committed.countDown()
-                release.await(10, TimeUnit.SECONDS)
+                if (isPayment) {
+                    committed.countDown()
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                }
             }
         }
         val restorer = StateRestorationTester(rule)
@@ -214,8 +219,10 @@ class LoansScreenTest {
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         field(0).performScrollTo().performTextReplacement("100")
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        // The retry's own acknowledgement: the amount field clears when the save comes back, which
+        // the unchanged principal figure cannot prove.
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodesWithText(egp("1000").format(), substring = true).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("100").fetchSemanticsNodes().isEmpty()
         }
 
         // One transfer, not two, and the retry was not reported as a failure.

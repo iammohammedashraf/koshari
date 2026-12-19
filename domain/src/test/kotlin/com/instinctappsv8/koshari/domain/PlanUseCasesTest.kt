@@ -168,6 +168,7 @@ class PlanUseCasesTest {
     private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
     private val card = Account("acc-card", "Card", AccountKind.CARD)
     private val valu = Account("acc-valu", "ValU", AccountKind.PAYLATER)
+    private val bank = Account("acc-bank", "CIB", AccountKind.BANK)
     private val interest = Category("cat-int", "Loan interest", CategoryKind.EXPENSE)
     private val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
 
@@ -177,7 +178,7 @@ class PlanUseCasesTest {
 
     private fun seededRepo(): FakePlanRepository {
         val repo = FakePlanRepository()
-        repo.saveAccounts(listOf(cash, card, valu))
+        repo.saveAccounts(listOf(cash, card, valu, bank))
         repo.saveCategories(listOf(interest, food))
         return repo
     }
@@ -248,6 +249,33 @@ class PlanUseCasesTest {
         assertEquals(first.snapshotVersion, retried.snapshotVersion)
         assertEquals(egp("12000.00") - egp("1100.00"), repo.load().balanceOf(cash.id))
         assertTrue(repo.loadLoans().single().rows[0].complete)
+    }
+
+    /**
+     * An id the ledger holds only acknowledges the payment it actually recorded. The same id with a
+     * different amount, or from a different account, is a different payment wearing a used id:
+     * acknowledging that would tell the person their money moved when it did not, so it is refused
+     * instead (issue 426). Scoping an id to its loan is the screen's job - the pending id is kept
+     * per loan - because two loans can share the account the payment touches.
+     */
+    @Test
+    fun `a payment id used with different terms is refused rather than acknowledged`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+        RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+        PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId)
+        val eventsAfterFirst = repo.load().events.size
+
+        // The same id for a different amount.
+        assertFailsWith<IllegalArgumentException> {
+            PayLoan(repo)(loan.id, egp("500.00"), cash.id, LocalDate.of(2026, 2, 1), tick(12), paymentId)
+        }
+        // And the same id from a different account.
+        assertFailsWith<IllegalArgumentException> {
+            PayLoan(repo)(loan.id, egp("1100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(12), paymentId)
+        }
+        assertEquals(eventsAfterFirst, repo.load().events.size)
     }
 
     @Test

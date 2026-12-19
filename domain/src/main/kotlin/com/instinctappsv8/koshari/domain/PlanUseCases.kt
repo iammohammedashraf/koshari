@@ -72,7 +72,19 @@ class PayLoan(private val repo: LedgerRepository) {
         // never reached the screen, so the person is retrying something that is recorded. Nothing is
         // posted and the loan comes back as it now stands, rather than reporting an error for
         // tapping Save twice.
-        if (ledger.events.any { it.id == paymentId }) return loan
+        //
+        // Only the payment this attempt actually made counts. The same id arriving with another
+        // loan, another amount or another account is a different payment wearing a used id, and
+        // acknowledging that would tell the person their money moved when it did not.
+        val recorded = ledger.events.firstOrNull { it.id == paymentId }
+        if (recorded != null) {
+            val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
+            val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
+            require(recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource) {
+                "payment $paymentId is already recorded as a different payment; nothing was posted"
+            }
+            return loan
+        }
         val watermark = ledger.planWatermark
         val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt, paymentId)
         repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)

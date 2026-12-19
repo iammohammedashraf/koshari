@@ -218,15 +218,22 @@ class PrefsSettingsStore(
             edit.apply()
         }
 
-        /** The pending loan payment's id, or null when no payment is waiting to land. */
-        fun pendingLoanPayment(context: Context, fileName: String = FILE): String? =
-            context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
-                .getString(KEY_PENDING_LOAN_PAYMENT, null)
+        /**
+         * The pending payment id for [loanId], or null when no payment on that loan is waiting to
+         * land. The id is kept with its loan: a pending attempt belongs to the payment it was made
+         * for, not to whichever loan screen is open.
+         */
+        fun pendingLoanPayment(context: Context, loanId: String, fileName: String = FILE): String? {
+            val raw = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+                .getString(KEY_PENDING_LOAN_PAYMENT, null) ?: return null
+            val (storedLoan, id) = raw.split(':', limit = 2).let { it.first() to it.getOrNull(1) }
+            return if (storedLoan == loanId) id else null
+        }
 
-        /** Records the payment's id, or clears it with null once the ledger holds the payment. */
-        fun setPendingLoanPayment(context: Context, id: String?, fileName: String = FILE) {
+        /** Records the payment's id for a loan, or clears it with a null id once it has landed. */
+        fun setPendingLoanPayment(context: Context, loanId: String, id: String?, fileName: String = FILE) {
             val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
-            if (id == null) edit.remove(KEY_PENDING_LOAN_PAYMENT) else edit.putString(KEY_PENDING_LOAN_PAYMENT, id)
+            if (id == null) edit.remove(KEY_PENDING_LOAN_PAYMENT) else edit.putString(KEY_PENDING_LOAN_PAYMENT, "$loanId:$id")
             edit.apply()
         }
 

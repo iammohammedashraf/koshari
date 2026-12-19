@@ -523,11 +523,11 @@ private fun LoanDetailScreen(
     // The payment's own id, kept in the app's settings file: a payment can commit after this screen
     // is gone, and a retry has to be recognised as the same payment rather than a second one.
     val context = androidx.compose.ui.platform.LocalContext.current
-    var paymentId by rememberSaveable {
+    var paymentId by rememberSaveable(loan.id) {
         mutableStateOf(
-            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(context)
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(context, loan.id)
                 ?: com.instinctappsv8.koshari.ledger.newId().also {
-                    com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanPayment(context, it)
+                    com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanPayment(context, loan.id, it)
                 },
         )
     }
@@ -593,10 +593,10 @@ private fun LoanDetailScreen(
                             amountText = ""
                             // The payment is recorded, so the next attempt gets its own id.
                             com.instinctappsv8.koshari.settings.PrefsSettingsStore
-                                .setPendingLoanPayment(context, null)
+                                .setPendingLoanPayment(context, loan.id, null)
                             paymentId = com.instinctappsv8.koshari.ledger.newId().also {
                                 com.instinctappsv8.koshari.settings.PrefsSettingsStore
-                                    .setPendingLoanPayment(context, it)
+                                    .setPendingLoanPayment(context, loan.id, it)
                             }
                             onChanged()
                         } catch (e: CancellationException) {
