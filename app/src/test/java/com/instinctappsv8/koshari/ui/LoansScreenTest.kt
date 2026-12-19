@@ -347,6 +347,58 @@ class LoansScreenTest {
         assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
     }
 
+    /**
+     * A creation that commits after the recreated screen has already read the loans. The restored
+     * form has nothing to save, and cancelling it has to show the loan that was stored in the
+     * meantime: without the re-read the list is the one read before the commit, and the loan is
+     * missing until something else causes a read.
+     */
+    @Test
+    fun `a loan that commits before the form is cancelled is listed when the form returns`() {
+        val f = seed()
+        val release = CountDownLatch(1)
+        val repo = object : LedgerRepository by f.store {
+            override fun savePostingWithLoan(
+                ledger: Ledger,
+                fromSeqExclusive: Int,
+                loan: Loan,
+                expectedVersion: Int?,
+            ) {
+                // The write waits, so the recreated screen reads the loans before it lands.
+                release.await(10, TimeUnit.SECONDS)
+                f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
+            }
+        }
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) } }
+        }
+        waitFor(str(R.string.loan_new))
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+
+        // The screen is replaced while the write is still waiting. The restored form is drawn only
+        // after its own read of the loans, which is the read that must not be trusted afterwards.
+        restorer.emulateSavedInstanceStateRestore()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(str(R.string.loan_save)).fetchSemanticsNodes().isNotEmpty()
+        }
+        release.countDown()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().size == 1 }
+
+        rule.onNodeWithText(str(R.string.loan_close)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_new))
+        // The list draws the loan the cancelled form had already stored, not the empty read it
+        // came back with.
+        waitFor("Car loan")
+        rule.onAllNodesWithText(str(R.string.loan_empty)).assertCountEquals(0)
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `render the loans list in English`() = capture("loans-en")

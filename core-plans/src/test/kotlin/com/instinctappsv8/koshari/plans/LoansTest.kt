@@ -41,6 +41,9 @@ class LoansTest {
             categories = listOf(opening, interest, hidden).associateBy { it.id },
         )
         hiddenLedger.postOpeningBalance(bank.id, egp("5000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        // The whole trail before the call, so the assertion is about what the ledger holds rather
+        // than about how any event happens to be worded.
+        val before = hiddenLedger.events.toList()
         assertFailsWith<IllegalArgumentException> {
             hiddenLedger.disburseLoan(
                 loanAccountId = loanAcc.id,
@@ -56,7 +59,7 @@ class LoansTest {
             )
         }
         // Nothing was written: the refusal happens before any posting.
-        assertTrue(hiddenLedger.events.none { it.note?.contains("Loan") == true })
+        assertEquals(before, hiddenLedger.events.toList())
     }
 
     private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
