@@ -1,0 +1,184 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.loanOutstanding
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** F-064 and F-065 from the screen: open a loan, read its schedule, pay it, and pay it off. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], qualifiers = "w360dp-h780dp-xhdpi")
+class LoansScreenTest {
+    @get:Rule val rule = createComposeRule()
+    private val ctx = RuntimeEnvironment.getApplication()
+    private val issued = LocalDate.of(2026, 11, 1)
+    private val now = Instant.parse("2026-12-19T08:00:00Z")
+    private val today = LocalDate.of(2026, 12, 19)
+    private var db: KoshariDatabase? = null
+
+    @After fun closeDatabase() { db?.close() }
+
+    private data class Fixture(val store: LedgerStore, val cash: String, val card: String)
+
+    private fun egp(input: String) = Money.ofMajor(input, Currency.EGP)
+
+    private fun seed(): Fixture {
+        val store = LedgerStore(Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build().also { db = it })
+        store.saveCategories(listOf(
+            Category("opening", "Opening", CategoryKind.OPENING_BALANCE),
+            Category("interest", "Interest", CategoryKind.EXPENSE),
+        ))
+        val cash = AddAccount(store)("CIB", AccountKind.BANK, egp("5000"), "opening", issued, now).id
+        val card = AddAccount(store)("Car loan", AccountKind.CARD, egp("0"), "opening", issued, now).id
+        return Fixture(store, cash, card)
+    }
+
+    private fun str(id: Int, vararg args: Any) = ctx.getString(id, *args)
+
+    private fun render(content: @Composable () -> Unit) = rule.setContent {
+        MaterialTheme { Surface { content() } }
+    }
+
+    private fun waitFor(label: String, substring: Boolean = false) = rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        rule.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun field(index: Int) = rule.onAllNodes(hasSetTextAction())[index]
+
+    /** The form's four figures, in the order the form draws them: principal, rate, years, rows. */
+    private fun fillForm(principal: String = "1000", rate: String = "10", years: String = "1", rows: String = "12") {
+        field(0).performScrollTo().performTextReplacement(principal)
+        field(1).performScrollTo().performTextReplacement(rate)
+        field(2).performScrollTo().performTextReplacement(years)
+        field(3).performScrollTo().performTextReplacement(rows)
+    }
+
+    private fun openLoan(f: Fixture): String {
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().size == 1 }
+        return f.store.loadLoans().single().id
+    }
+
+    @Test
+    fun `a loan opened from the form is listed with what it owes and shows its schedule`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+
+        // The new loan opens on its own page, with the schedule the ledger stored.
+        waitFor(str(R.string.loan_schedule))
+        rule.onAllNodesWithText(str(R.string.loan_row_complete)).assertCountEquals(0)
+        assertEquals(egp("1000"), f.store.loadLoans().single().principal)
+        assertEquals(12, f.store.loadLoans().single().rows.size)
+
+        rule.onNodeWithText(str(R.string.loan_back)).performScrollTo().performClick()
+        waitFor(egp("1000").format(), substring = true)
+        // The money arrives in the funding account: borrowing 1000 adds it to CIB and raises the
+        // liability on the loan account.
+        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+    }
+
+    @Test
+    fun `a payment lowers what the loan owes and a payoff settles it`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        waitFor(str(R.string.loan_new))
+        val loanId = openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor } == 10_000L
+        }
+        waitFor(egp("900").format(), substring = true)
+
+        rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_payoff_yes))
+        rule.onNodeWithText(str(R.string.loan_payoff_yes)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().single { it.id == loanId }.closed }
+        waitFor(str(R.string.loan_closed))
+        assertEquals(egp("0"), f.store.load().loanOutstanding(f.store.loadLoans().single(), today))
+    }
+
+    @Test
+    fun `a payment over what is owed cannot be saved`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("1001")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().assertIsNotEnabled()
+        field(0).performScrollTo().performTextReplacement("1000")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `render the loans list in English`() = capture("loans-en")
+
+    @Test
+    @Config(sdk = [29], qualifiers = "ar-rEG-w360dp-h780dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `render the loans list in Arabic`() = capture("loans-ar")
+
+    private fun capture(name: String) {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+        rule.onNodeWithText(str(R.string.loan_back)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_title))
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

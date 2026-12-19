@@ -216,7 +216,11 @@ private fun LoanFormScreen(
     now: () -> Instant,
 ) {
     val scope = rememberCoroutineScope()
-    var form by rememberSaveable(stateSaver = LoanFormSaver) { mutableStateOf(LoanForm(date = today)) }
+    var form by rememberSaveable(stateSaver = LoanFormSaver) {
+        // A loan is usually entered on the day the money arrived, with the first row a month out;
+        // both stay editable.
+        mutableStateOf(LoanForm(date = today, firstDueDate = today.plusMonths(1)))
+    }
     var errors by remember { mutableStateOf<List<LoanError>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
