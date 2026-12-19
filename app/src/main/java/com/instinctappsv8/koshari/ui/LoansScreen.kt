@@ -174,7 +174,13 @@ internal fun LoansScreen(
             categories = categories,
             dateLabel = ::dateLabel,
             today = todayDate,
-            onCancel = { adding = false },
+            // Cancelling re-reads the list: a save that committed before a recreation reaches the
+            // form as a draft whose loan is already stored, so the list it returns to has to be
+            // read again rather than shown as it was before the save.
+            onCancel = {
+                adding = false
+                version++
+            },
             onSaved = { loan ->
                 adding = false
                 openLoanId = loan.id
@@ -246,7 +252,7 @@ private fun LoansList(
             TextButton(onClick = onClose) { Text(stringResource(R.string.loan_close)) }
         }
         LoansView.outstanding(rows).forEach { total ->
-            Text(stringResource(R.string.loan_total) + ": " + moneyText(total),
+            Text(stringResource(R.string.loan_total, moneyText(total)),
                 style = MaterialTheme.typography.titleMedium)
         }
         Button(onClick = onNew) { Text(stringResource(R.string.loan_new)) }

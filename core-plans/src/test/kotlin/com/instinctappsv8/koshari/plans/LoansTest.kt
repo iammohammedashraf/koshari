@@ -27,6 +27,38 @@ class LoansTest {
         accounts = listOf(bank, loanAcc).associateBy { it.id },
         categories = listOf(opening, interest).associateBy { it.id },
     )
+    /**
+     * P-20: interest is an expense, so it has to land in a category the spending report counts. A
+     * category the report leaves out would take the interest out of every report while the loan
+     * still owed it, so the domain refuses one - which is what a loan restored from a backup meets,
+     * whether or not a screen would have offered it.
+     */
+    @Test
+    fun `a loan whose interest category does not count as spending is refused`() {
+        val hidden = Category("cat-hidden", "Transfer fee", CategoryKind.EXPENSE, countsAsSpending = false)
+        val hiddenLedger = Ledger(
+            accounts = listOf(bank, loanAcc).associateBy { it.id },
+            categories = listOf(opening, interest, hidden).associateBy { it.id },
+        )
+        hiddenLedger.postOpeningBalance(bank.id, egp("5000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        assertFailsWith<IllegalArgumentException> {
+            hiddenLedger.disburseLoan(
+                loanAccountId = loanAcc.id,
+                fundingAccountId = bank.id,
+                interestCategoryId = hidden.id,
+                principal = egp("12000.00"),
+                interest = LoanInterest.Fixed(egp("1200.00")),
+                timing = InterestTiming.SPREAD_EVENLY,
+                count = 12,
+                firstDueDate = LocalDate.of(2026, 2, 1),
+                date = LocalDate.of(2026, 1, 1),
+                createdAt = t0,
+            )
+        }
+        // Nothing was written: the refusal happens before any posting.
+        assertTrue(hiddenLedger.events.none { it.note?.contains("Loan") == true })
+    }
+
     private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
     private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
     private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)

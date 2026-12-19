@@ -113,6 +113,12 @@ fun Ledger.disburseLoan(
     require(interestCategory.kind == CategoryKind.EXPENSE) {
         "interest category must be EXPENSE, got ${interestCategory.kind}"
     }
+    // P-20: interest posted to a category the spending report leaves out would be money the user
+    // paid and never sees in a report, and nothing later repairs that. The form does not offer such
+    // a leaf; this is the rule behind it, so a loan restored from a backup is refused too.
+    require(interestCategory.countsAsSpending) {
+        "interest category ${interestCategory.name} does not count as spending, so its interest would vanish from every report"
+    }
     val interestTotal = when (interest) {
         is LoanInterest.FlatRate -> principal.times(interest.rate.multiply(interest.years))
         is LoanInterest.Fixed -> interest.amount

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="loan_title">Loans</string>
-    <string name="loan_total">Still owed</string>
+    <string name="loan_total">Still owed: %1$s</string>
     <string name="loan_new">New loan</string>
     <string name="loan_empty">No loans yet.</string>
     <string name="loan_closed">Settled</string>

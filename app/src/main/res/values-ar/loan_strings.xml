@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="loan_title">القروض</string>
-    <string name="loan_total">المتبقي عليك</string>
+    <string name="loan_total">المتبقي عليك: %1$s</string>
     <string name="loan_new">أضف قرضًا</string>
     <string name="loan_empty">لا توجد قروض بعد.</string>
     <string name="loan_closed">مسدَّد</string>
