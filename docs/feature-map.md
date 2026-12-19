@@ -13,7 +13,9 @@ surfaces that exist recorded and the limits each still has named on its row; the
 against `82c7b00` moves it from Not started to Partial and adds the control that sets the flag it records; and
 this change re-reads F-002 against `6b9eb55`, corrects the link its row denied, and keeps it Partial with the
 gap that is actually open named on it, and re-reads F-006, F-026 and F-042 against the same tree without
-changing any of the three. The counts below are the counts of the rows in this file.
+changing any of the three at that point. PR 424 then updates F-042 against `1c108f4`, which contains
+its budget history, migration, backup coverage and screen behavior. F-042 stays Partial because
+the screen has no edit control. The counts below are the counts of the rows in this file.
 Nothing is inferred from a roadmap, a commit message or an intention.
 
 **Which tree each re-read row was checked against.** The change that corrected the stale rows
@@ -24,8 +26,8 @@ This change re-reads F-029 against its own head, and the change after it re-read
 `a91b4e9` plus its own. The change that corrects F-026 and F-042 read both against `935f0d5`, the
 main it branched from. This change re-reads F-002, F-006, F-026 and F-042 against `6b9eb55`, the main it
 branched from; F-006's row was written against `82c7b00` and F-026's and F-042's against `935f0d5`, and all
-three were found true again at this tree, so F-002 is the only row this change rewrites. Every other row is
-as of `d446d08`.
+three were found true again at this tree, so that earlier change rewrote only F-002. PR 424 rewrites F-042; its implementation and evidence
+are read against `1c108f4`. Other rows retain their prior revisions.
 
 **Which rows were read against that tree, and which were not.** Five rows were re-read against the
 pack's own acceptance items: F-011, F-029 and F-030 by the change that corrected the stale rows, and
@@ -88,7 +90,7 @@ A pull request that materially changes a feature's implementation or verificatio
 | F-034 | Notes, auto category suggestion, auto icon by name | IN | Not started | No suggestion or icon-scoring code in main | - | Notes exist only as a field where the engine needs one; the suggestion behaviour does not exist. | none stated |
 | F-040 | Category tree, colour, icon, reorder | IN | Done | CategoriesScreen.kt; CategoryEditing.kt (rename, appearance, move, reorder, tree order); categoryTotalsWithRollup in Reporting.kt; MIGRATION_15_16 (colour, icon, sort_order) | - | A container (a category with children) holds no entries; five levels, a sixth refused; reorder by drag handle with move up and move down as accessibility actions. The category screen carries no money: the roll-up exists in the ledger, display only, waiting for the summary screen that will show a period with each category expanding to its subs and their transactions. | none stated |
 | F-041 | Default subcategory seed | IN | Not started | Held by Owner instruction; superseded for 1.0 by D-037, which ships a flat default category set (thirteen expense, four income, Arabic and English names, first run only) in `domain/DefaultCategories.kt`, `domain/SeedDefaultCategories.kt` and `ui/DefaultCategoryNames.kt`, tested by `SeedDefaultCategoriesTest.kt` | `SeedDefaultCategoriesTest.kt`, `BackupTest.kt` | Nested default subcategories are deliberately not built, and D-037 replaces this feature with the flat set rather than extending it. The flat set is not a pack feature, so it has no row of its own here. | none stated |
-| F-042 | Budgets by category, monthly or custom period | IN* | Partial | Budgets.kt; the budget screen's month buttons, ui/BudgetsScreen.kt:181 and :189, and its roll-over switch, :263 | BudgetsTest.kt; BudgetsScreenTest.kt | Calendar-month periods only, and a budget is set, removed and re-created rather than edited in place, both per D-049 and DR-006. Weekly, fortnightly and user-defined cycles are deferred past 1.0. "Not edited in place" is still a property of the screen and not of the store: the screen offers only categories that have no budget (`ui/BudgetsScreen.kt`), while `saveBudget` upserts by category (`data/LedgerStore.kt:524`). The path that made that reachable is closed: a save whose reload failed used to leave the just-saved category on offer, so a second save replaced the budget; the chips are now drawn only from a read that succeeded, and `BudgetsScreenTest` fails the first read after a write and asserts the category is not offered. The store still upserts, which is why the row stays Partial rather than Done. | none stated |
+| F-042 | Budgets by category, monthly or custom period | IN* | Partial | `Budgets.kt` (D-094 month-effective history); `LedgerStore.kt` and `Migrations.kt` (append-only entries and 17→18 upgrade); `Backup.kt` (v3 history, older single-row import); `ui/BudgetsScreen.kt` (monthly status, set and remove) | `BudgetHistoryTest.kt`; `BudgetUseCasesTest.kt`; `BudgetPersistenceTest.kt`; `MigrationV18Test.kt`; `BudgetsScreenTest.kt` | The screen sets and removes a budget; it still does not expose an edit control. Removing it ends it from the current month and leaves closed months intact. Weekly, fortnightly and user-defined periods remain deferred (D-049). | none stated |
 | F-043 | Roll-over of unused budget | IN* | Partial | Budgets.kt | BudgetsTest.kt | Roll-over behaviour not confirmed as implemented; unverified. | none stated |
 | F-044 | Budget pacing and safe-to-spend daily allowance | IN* | Partial | Budgets.kt; Outlook.kt reserve logic | - | No pacing surface; the daily allowance is not a user-visible number yet. | none stated |
 | F-045 | Budget alerts (notification at thresholds) | IN | Not started | No notification code in main | - | Needs notification channels first (F-128). | F-128 |

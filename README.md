@@ -303,14 +303,25 @@ from the default branch and from nowhere else. Its role, scope and exclusions ar
 - Android cloud backup is disabled in the manifest, and data-extraction rules exclude the app's data.
 - No `INTERNET` permission means no sync, no remote crash reporting and no third-party SDK phoning
   home. It also means there is no server-side copy if you lose the phone.
-- The on-device schema is version 17, and every version is a migration in `data/.../Migrations.kt`
+- The on-device schema is version 18, and every version is a migration in `data/.../Migrations.kt`
   with a committed Room schema under `data/schemas/`. An app upgrade migrates an existing database
   forward in place, and a backup written by a newer schema is refused rather than reinterpreted, so
   an older app can never read a file it does not understand. Version 16 added a category's own
   colour, icon and order, each defaulted so an upgraded ledger reads exactly as it did. Version 17
   rebuilds `ledger_leg` so a leg carries foreign keys to the account and the category it names: the
   ledger already refused such a leg when it posted, and now a database written by anything else
-  cannot hold one either.
+  cannot hold one either. Version 18 moves each existing budget into its history, starting at the
+  same month and with the same limit and rollover setting. Backup format 3 preserves that history;
+  older Koshari backups with a single row per budget still restore. Format 3 cannot be restored on
+  the previous app, even when no budgets are included. Keep a pre-upgrade backup if you may need
+  to return to it; work saved after upgrading can only be recovered by a compatible newer build.
+  Exports that exceed the reader's 32 MiB limit fail before any file is written. There is no
+  full-fidelity export above that limit; a smaller selective export is not a replacement for one.
+  If a restore undo was interrupted just before upgrading, the new build must validate the kept
+  ledger with the new schema before it can finish. If validation cannot run, for example because
+  there is not room for the temporary copy, startup and scheduled backup wait without replacing
+  either ledger. Free space outside the app and retry; do not clear app data. When possible, finish
+  an undo before updating.
 - Koshari does not describe itself as secure, bank-grade or safe, because none of those words would be
   accurate. `docs/04-threat-model.md` states what the protections do and do not cover.
 

@@ -18,6 +18,7 @@ import com.instinctappsv8.koshari.plans.verifyRestoredDebt
 import com.instinctappsv8.koshari.ledger.IssuedState
 import com.instinctappsv8.koshari.ledger.TrashEntry
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.ledger.newId
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.LocalDate
@@ -590,19 +591,49 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         db.planDao().allInstalmentPlans().map { it.toModel(rowsByPlan[it.id] ?: emptyList(), versions[it.id] ?: 0) }
     })
 
-    /** D-049 (F-042): every budget the store holds, by category. */
-    override fun loadBudgets(): List<com.instinctappsv8.koshari.plans.Budget> = db.runInTransaction(java.util.concurrent.Callable {
-        db.budgetDao().all().map { it.toModel() }
-    })
+    /**
+     * D-049 with D-094: every category's budget history, oldest entry first.
+     *
+     * A category with no entries is not in the list at all. The entries of one category come back in
+     * the order they were made, so the last one in force in a month is the one that month reads.
+     */
+    override fun loadBudgetHistories(): List<com.instinctappsv8.koshari.plans.BudgetHistory> =
+        db.runInTransaction(java.util.concurrent.Callable {
+            db.budgetEntryDao().all()
+                .groupBy { it.categoryId }
+                .map { (categoryId, rows) ->
+                    budgetHistory(categoryId, rows)
+                }
+                .sortedBy { it.categoryId }
+        })
 
-    /** D-049 (F-042): writes one budget, replacing the one on the same category. */
-    override fun saveBudget(budget: com.instinctappsv8.koshari.plans.Budget) {
-        db.budgetDao().upsert(budget.toEntity())
+    private fun budgetHistory(categoryId: String, rows: List<BudgetEntryEntity>): com.instinctappsv8.koshari.plans.BudgetHistory {
+        require(rows.zipWithNext().all { (a, b) -> a.sequence < b.sequence } && rows.all { it.sequence >= 0 }) {
+            "budget entries on $categoryId have ambiguous order"
+        }
+        return com.instinctappsv8.koshari.plans.BudgetHistory(categoryId, rows.map { it.toModel() })
     }
 
-    /** D-049 (F-042): removes the budget on one category, and nothing else. */
-    override fun deleteBudget(categoryId: String) {
-        db.budgetDao().delete(categoryId)
+    /**
+     * D-094: appends one entry to a category's history and rewrites none.
+     *
+     * The sequence orders entries made in the same month, so an edit in a month is the entry that
+     * month reads: it is written after the one it replaces and neither row is changed.
+     */
+    override fun appendBudgetEntry(
+        categoryId: String,
+        entry: com.instinctappsv8.koshari.plans.BudgetEntry,
+    ) {
+        db.runInTransaction(java.util.concurrent.Callable {
+            val dao = db.budgetEntryDao()
+            if (entry is com.instinctappsv8.koshari.plans.BudgetCancel) {
+                require(budgetHistory(categoryId, dao.forCategory(categoryId)).hasSetAt(entry.effectiveFrom)) {
+                    "no scheduled budget to cancel"
+                }
+            }
+            val sequence = Math.addExact(dao.maxSequence(), 1L)
+            db.budgetEntryDao().insert(entry.toEntity(id = newId(), categoryId = categoryId, sequence = sequence))
+        })
     }
 
     /** P-18: every trash entry with its trashed events in trail order. */

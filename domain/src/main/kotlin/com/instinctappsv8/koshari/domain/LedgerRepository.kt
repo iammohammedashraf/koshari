@@ -267,15 +267,19 @@ interface LedgerRepository {
     fun deleteTrashEntry(trashId: String): Unit =
         throw UnsupportedOperationException("trash is not supported by this repository")
 
-    /** D-049 (F-042): every budget the store holds, by category. */
-    fun loadBudgets(): List<com.instinctappsv8.koshari.plans.Budget> =
+    /**
+     * D-049 with D-094: every category's budget history, oldest entry first.
+     *
+     * A budget is a history rather than one row, so a month that has closed keeps the limit it was
+     * reported with after the budget has changed or been removed.
+     */
+    fun loadBudgetHistories(): List<com.instinctappsv8.koshari.plans.BudgetHistory> =
         throw UnsupportedOperationException("budgets are not supported by this repository")
 
-    /** D-049 (F-042): writes one budget, replacing the one on the same category. */
-    fun saveBudget(budget: com.instinctappsv8.koshari.plans.Budget): Unit =
-        throw UnsupportedOperationException("budgets are not supported by this repository")
-
-    /** D-049 (F-042): removes the budget on one category, and nothing else. */
-    fun deleteBudget(categoryId: String): Unit =
+    /** D-094: appends one entry to a category's history and rewrites none. */
+    fun appendBudgetEntry(
+        categoryId: String,
+        entry: com.instinctappsv8.koshari.plans.BudgetEntry,
+    ): Unit =
         throw UnsupportedOperationException("budgets are not supported by this repository")
 }

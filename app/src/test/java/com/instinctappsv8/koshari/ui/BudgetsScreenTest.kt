@@ -2,6 +2,9 @@ package com.instinctappsv8.koshari.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -31,8 +34,10 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.Budget
+import com.instinctappsv8.koshari.plans.BudgetEntry
 import com.instinctappsv8.koshari.settings.AppSettings
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -40,12 +45,16 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * D-049 (F-042): what the budgets screen actually draws.
@@ -128,7 +137,7 @@ class BudgetsScreenTest {
     @Test
     fun `a budget is drawn with the month's limit, spend and remainder, and removes from the screen`() {
         val (store, _) = spent()
-        SetBudget(store)("f", egp("3000"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), rollover = false, startMonth = dec)
         show(store)
 
         val limit = ctx.getString(R.string.budgets_limit, shown(egp("3000")))
@@ -153,7 +162,7 @@ class BudgetsScreenTest {
     @Test
     fun `an overspent month is drawn as an overrun, not as a negative remainder`() {
         val (store, _) = spent()
-        SetBudget(store)("f", egp("1000"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }("f", egp("1000"), rollover = false, startMonth = dec)
         show(store)
 
         val over = ctx.getString(R.string.budgets_over, shown(egp("200")))
@@ -185,10 +194,136 @@ class BudgetsScreenTest {
         }
         rule.onNodeWithText(limit).assertIsDisplayed()
         // And it is in the store, on the month the screen was showing.
-        val saved = store.loadBudgets().single()
+        val saved = store.loadBudgetHistories().single().inForce(dec)!!
         org.junit.Assert.assertEquals("f", saved.categoryId)
         org.junit.Assert.assertEquals(egp("2500"), saved.limit)
         org.junit.Assert.assertEquals(dec, saved.startMonth)
+    }
+
+    @Test
+    @Config(sdk = [29], qualifiers = "w360dp-h780dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a scheduled budget can be cancelled without making a closed month editable`() {
+        val (store, _) = spent()
+        val next = dec.plusMonths(1)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), false, next)
+        show(store)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val previous = ctx.getString(R.string.budgets_month_previous)
+        val nextButton = ctx.getString(R.string.budgets_month_next)
+        rule.onNodeWithText(previous).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_empty)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(ctx.getString(R.string.budgets_closed_read_only)).assertIsDisplayed()
+        rule.onAllNodesWithText(ctx.getString(R.string.budgets_no_categories)).assertCountEquals(0)
+        rule.onAllNodesWithText("Food").assertCountEquals(0)
+        rule.onNodeWithText(nextButton).performClick()
+        rule.onNodeWithText(nextButton).performClick()
+        val remove = ctx.getString(R.string.budgets_cancel_scheduled)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(remove).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(remove).performScrollTo().assertIsDisplayed()
+        val image = rule.onRoot().captureToImage().asAndroidBitmap()
+        val out = File("build/reports/tests/screenshots/budget-cancel-scheduled.png")
+        out.parentFile?.mkdirs()
+        out.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        rule.onNodeWithText(remove).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            store.loadBudgetHistories().single().entries.size == 2
+        }
+        org.junit.Assert.assertNull(store.loadBudgetHistories().single().inForce(next))
+    }
+
+    @Test
+    fun `a selected category is not saved after navigation makes it unavailable`() {
+        val (store, _) = spent()
+        val jan = dec.plusMonths(1)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), false, jan)
+        show(store)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("1500")
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_cancel_scheduled)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val save = rule.onNodeWithText(ctx.getString(R.string.budgets_save))
+        save.performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Transport").performScrollTo().performClick()
+        save.performScrollTo().assertIsEnabled()
+        assertEquals(1, store.loadBudgetHistories().single().entries.size)
+    }
+
+    @Test
+    fun `an already open January switches cancel to remove as the Cairo month turns`() {
+        val (store, _) = spent()
+        val jan = dec.plusMonths(1)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), false, jan)
+        val date = AtomicReference(dec.atEndOfMonth())
+        val firstWait = AtomicBoolean(true)
+        val midnight = CompletableDeferred<Unit>()
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    BudgetsScreen(store, {}, today = date::get, waitForNextDay = {
+                        if (firstWait.getAndSet(false)) midnight.await() else awaitCancellation()
+                    })
+                }
+            }
+        }
+        val nextButton = ctx.getString(R.string.budgets_month_next)
+        val cancel = ctx.getString(R.string.budgets_cancel_scheduled)
+        val remove = ctx.getString(R.string.budgets_remove)
+        rule.onNodeWithText(nextButton).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(cancel).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.runOnIdle {
+            date.set(jan.atDay(1))
+            midnight.complete(Unit)
+        }
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(remove).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText(cancel).assertCountEquals(0)
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_previous)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_closed_read_only)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29], qualifiers = "w360dp-h780dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `an unreportable old budget can be ended without hiding a readable one`() {
+        val (store, _) = spent()
+        val old = YearMonth.of(1900, 1)
+        SetBudget(store) { old.atDay(1) }("f", egp("1000"), true, old)
+        SetBudget(store) { dec.atDay(1) }("t", egp("800"), false, dec)
+        show(store)
+        val failure = ctx.getString(R.string.budgets_figures_unavailable)
+        val validLimit = ctx.getString(R.string.budgets_limit, shown(egp("800")))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(validLimit).performScrollTo().assertIsDisplayed()
+        val removeFirst = rule.onAllNodesWithText(ctx.getString(R.string.budgets_remove)).onFirst()
+        removeFirst.performScrollTo()
+        val out = File("build/reports/tests/screenshots/budget-unavailable-recovery.png")
+        out.parentFile?.mkdirs()
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        out.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        removeFirst.performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            store.loadBudgetHistories().single { it.categoryId == "f" }.inForce(dec) == null
+        }
+        assertEquals(egp("800"), store.loadBudgetHistories().single { it.categoryId == "t" }.inForce(dec)?.limit)
     }
 
     @Test
@@ -219,7 +354,7 @@ class BudgetsScreenTest {
     fun `a rollover budget draws the amount it carried in`() {
         val (store, _) = spent()
         // Started in November with no November spending, so December carries a whole limit.
-        SetBudget(store)("f", egp("3000"), rollover = true, startMonth = YearMonth.of(2026, 11))
+        SetBudget(store) { dec.minusMonths(1).atDay(1) }("f", egp("3000"), rollover = true, startMonth = YearMonth.of(2026, 11))
         show(store)
 
         val carried = ctx.getString(R.string.budgets_carried, shown(egp("3000")))
@@ -234,7 +369,7 @@ class BudgetsScreenTest {
     @Test
     fun `a month whose read failed does not keep the previous month's figures on screen`() {
         val (store, _) = spent()
-        SetBudget(store)("f", egp("3000"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), rollover = false, startMonth = dec)
         val flaky = object : LedgerRepository by store {
             var fail = false
             override fun load(): Ledger {
@@ -273,8 +408,8 @@ class BudgetsScreenTest {
             /** The first read after a budget write fails, which is the reload that follows a save. */
             var failReadAfterWrite = false
 
-            override fun saveBudget(budget: Budget) {
-                store.saveBudget(budget)
+            override fun appendBudgetEntry(categoryId: String, entry: BudgetEntry) {
+                store.appendBudgetEntry(categoryId, entry)
                 failReadAfterWrite = true
             }
 
@@ -301,7 +436,7 @@ class BudgetsScreenTest {
         }
         // The budget is in the store, and Food is not offered: a second save on it would replace
         // this budget instead of creating one.
-        org.junit.Assert.assertEquals("f", store.loadBudgets().single().categoryId)
+        org.junit.Assert.assertEquals("f", store.loadBudgetHistories().single().inForce(dec)!!.categoryId)
         rule.onAllNodesWithText("Food").assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.budgets_save)).assertCountEquals(0)
     }
@@ -309,7 +444,7 @@ class BudgetsScreenTest {
     @Test
     fun `a month whose read is still running does not show the previous month's figures`() {
         val (store, _) = spent()
-        SetBudget(store)("f", egp("3000"), rollover = false, startMonth = dec)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), rollover = false, startMonth = dec)
         val release = CountDownLatch(1)
         val hold = AtomicBoolean(false)
         val slow = object : LedgerRepository by store {
@@ -384,9 +519,9 @@ class BudgetsScreenTest {
         val release = CountDownLatch(1)
         val hold = AtomicBoolean(false)
         val slow = object : LedgerRepository by store {
-            override fun saveBudget(budget: Budget) {
+            override fun appendBudgetEntry(categoryId: String, entry: BudgetEntry) {
                 if (hold.get()) release.await()
-                store.saveBudget(budget)
+                store.appendBudgetEntry(categoryId, entry)
             }
         }
         show(slow)
@@ -424,9 +559,9 @@ class BudgetsScreenTest {
         val (store, _) = spent()
         val refuse = AtomicBoolean(true)
         val refusing = object : LedgerRepository by store {
-            override fun saveBudget(budget: Budget) {
+            override fun appendBudgetEntry(categoryId: String, entry: BudgetEntry) {
                 if (refuse.get()) throw IllegalStateException("the write was refused")
-                store.saveBudget(budget)
+                store.appendBudgetEntry(categoryId, entry)
             }
         }
         show(refusing)
@@ -446,7 +581,7 @@ class BudgetsScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty()
         }
-        org.junit.Assert.assertEquals(0, store.loadBudgets().count { it.categoryId == "f" })
+        org.junit.Assert.assertEquals(0, store.loadBudgetHistories().count { it.categoryId == "f" })
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).assertIsEnabled()
         rule.onAllNodesWithText(ctx.getString(R.string.budgets_amount_label)).onFirst().assertExists()
 
@@ -454,8 +589,13 @@ class BudgetsScreenTest {
         refuse.set(false)
         rule.onNodeWithText(ctx.getString(R.string.budgets_save)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            store.loadBudgets().any { it.categoryId == "f" }
+            store.loadBudgetHistories().any { it.categoryId == "f" }
         }
-        org.junit.Assert.assertEquals(1, store.loadBudgets().count { it.categoryId == "f" })
+        val savedLimit = ctx.getString(R.string.budgets_limit, shown(egp("2500")))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(savedLimit).fetchSemanticsNodes().isNotEmpty()
+        }
+        val entries = store.loadBudgetHistories().single { it.categoryId == "f" }.entries
+        assertEquals(listOf(Budget("f", egp("2500"), rollover = false, startMonth = dec)), entries)
     }
 }

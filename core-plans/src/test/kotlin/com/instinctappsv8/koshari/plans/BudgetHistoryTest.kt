@@ -128,4 +128,14 @@ class BudgetHistoryTest {
         assertEquals(egp("0"), december?.carried, "allowance does not cross a month with no budget")
         assertEquals(egp("2000"), december?.allowance)
     }
+    @Test
+    fun `end and restart in the same month drops prior allowance but preserves the closed month`() {
+        val ledger = ledger()
+        val original = BudgetHistory.of(Budget("food", egp("1000"), true, nov))
+        val ended = Budgets.end(original, dec, currentMonth = dec)
+        val restarted = Budgets.edit(ended, dec, egp("2000"), true, currentMonth = dec)
+        assertEquals(egp("1000"), Budgets.status(ledger, restarted, nov)?.allowance)
+        assertEquals(egp("0"), Budgets.status(ledger, restarted, dec)?.carried)
+        assertEquals(egp("2000"), Budgets.status(ledger, restarted, dec)?.allowance)
+    }
 }
