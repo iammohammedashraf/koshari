@@ -291,8 +291,8 @@ fun Ledger.payoffLoan(
     // loan in that state locks the missing expense in, because a closed loan refuses the
     // recognition that would repair it, so the close waits for the recognition instead.
     val unpostedInterest = loan.rows.any { !it.interestRecognised && !it.paidInterest.isZero() }
-    require(!(settled && unpostedInterest)) {
-        "a row's interest was paid but never posted; recognise it before closing the loan"
+    require(!unpostedInterest) {
+        "a row's interest was paid but never posted; recognise it before paying the loan off"
     }
     val fullyPaid = settled
     // Exactly zero, never a signed figure: a negative quote would credit the funding account and

@@ -5,9 +5,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
 import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.domain.PayLoan
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
@@ -19,6 +21,7 @@ import java.time.Instant
 import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -209,6 +212,33 @@ class LoanFlowTest {
         assertTrue(second.isFailure)
         assertEquals(1, f.store.loadLoans().size)
         assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+    }
+
+    /**
+     * A restored schedule can hold a row whose interest was paid but never posted, because the paid
+     * amount and the recognition flag are stored separately. The payoff refuses to close a loan in
+     * that state, so the catch-up has to post the missing expense first - and it does, so the loan
+     * closes without another payment and the expense lands.
+     */
+    @Test
+    fun `a payoff recognises interest that was paid but never posted, then closes the loan`() {
+        val f = seed()
+        val loan = LoanFlow.create(
+            f.store, form(f) { copy(countText = "1") }, now, com.instinctappsv8.koshari.ledger.newId(),
+        ).getOrThrow()
+        val due = LocalDate.of(2026, 12, 1)
+        // Paid in full on the due date without recognising the row's interest first.
+        val paid = PayLoan(f.store)(loan.id, egp("1100"), f.cash, due, now.plusSeconds(60))
+        assertTrue(paid.rows.single().complete)
+        assertFalse(paid.rows.single().interestRecognised)
+
+        val closed = LoanFlow.payoff(
+            f.store, loan.id, Money.zero(Currency.EGP), f.cash, due, now.plusSeconds(120),
+        ).getOrThrow()
+
+        assertTrue(closed.closed)
+        assertTrue(f.store.loadLoans().single().rows.single().interestRecognised)
+        assertEquals(1, f.store.load().events.count { it.kind == EventKind.EXPENSE })
     }
 
     @Test

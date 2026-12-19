@@ -223,7 +223,13 @@ internal fun LoansScreen(
             today = todayDate,
             dateLabel = ::dateLabel,
             onNew = {
-                draftLoanId = com.instinctappsv8.koshari.ledger.newId()
+                // The id is kept until a loan is stored under it. A cancelled draft may have had its
+                // save commit while the screen was gone - the cancel read can run before the write
+                // lands - so re-entering the same borrowing keeps the id and the ledger refuses the
+                // second principal instead of posting it under a fresh one.
+                if (draftLoanId.isBlank() || loans.any { it.id == draftLoanId }) {
+                    draftLoanId = com.instinctappsv8.koshari.ledger.newId()
+                }
                 adding = true
             },
             onOpen = { openLoanId = it.id },

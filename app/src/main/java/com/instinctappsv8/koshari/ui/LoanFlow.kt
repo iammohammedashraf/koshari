@@ -242,11 +242,14 @@ object LoanFlow {
      * ledger still has to post for this loan. A payment that took interest without it would leave the
      * liability short by that amount and record no expense at all.
      */
+    /**
+     * The rows whose interest has come due and has not been posted yet. A row whose interest was
+     * already paid still belongs here when it was never recognised: the expense is missing, and the
+     * payoff refuses to close a loan that carries one, so this is the catch-up that repairs it.
+     */
     fun dueInterestRows(loan: Loan, date: LocalDate): List<LoanRow> =
         if (loan.closed) emptyList()
-        else loan.rows.filter {
-            !it.interestRecognised && it.dueDate <= date && (it.interestDue - it.paidInterest).minor > 0L
-        }
+        else loan.rows.filter { !it.interestRecognised && it.dueDate <= date && !it.interestDue.isZero() }
 
     /**
      * Records a payment. The interest that has come due is recognised first, row by row, so the
