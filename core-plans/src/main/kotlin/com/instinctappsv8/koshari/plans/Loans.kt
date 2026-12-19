@@ -285,7 +285,16 @@ fun Ledger.payoffLoan(
     // charge: posting a figure there would invent an expense the lender never made. A zero quote is
     // refused everywhere else, because there it would silently forgive money that is still owed.
     val owed = principalRemaining + recognisedUnpaid
-    val fullyPaid = loan.rows.all { it.complete } && owed.isZero()
+    val settled = loan.rows.all { it.complete } && owed.isZero()
+    // A payment can allocate interest that was never posted - the base payment path could leave that
+    // behind, and a restore keeps the paid amount and the recognition flag separately. Closing a
+    // loan in that state locks the missing expense in, because a closed loan refuses the
+    // recognition that would repair it, so the close waits for the recognition instead.
+    val unpostedInterest = loan.rows.any { !it.interestRecognised && !it.paidInterest.isZero() }
+    require(!(settled && unpostedInterest)) {
+        "a row's interest was paid but never posted; recognise it before closing the loan"
+    }
+    val fullyPaid = settled
     // Exactly zero, never a signed figure: a negative quote would credit the funding account and
     // book a negative expense, inventing a payment the lender never made, so it is refused even on
     // a fully paid schedule.

@@ -357,7 +357,17 @@ class LoansScreenTest {
     fun `a loan that commits before the form is cancelled is listed when the form returns`() {
         val f = seed()
         val release = CountDownLatch(1)
+        var writeProceeded = false
+        // What the screen's reads saw, so the test can prove the restored read happened before the
+        // write landed rather than assuming it.
+        val reads = java.util.Collections.synchronizedList(mutableListOf<Int>())
         val repo = object : LedgerRepository by f.store {
+            override fun loadLoans(): List<Loan> {
+                val loaded = f.store.loadLoans()
+                reads += loaded.size
+                return loaded
+            }
+
             override fun savePostingWithLoan(
                 ledger: Ledger,
                 fromSeqExclusive: Int,
@@ -365,7 +375,7 @@ class LoansScreenTest {
                 expectedVersion: Int?,
             ) {
                 // The write waits, so the recreated screen reads the loans before it lands.
-                release.await(10, TimeUnit.SECONDS)
+                if (release.await(10, TimeUnit.SECONDS)) writeProceeded = true
                 f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
             }
         }
@@ -384,12 +394,16 @@ class LoansScreenTest {
 
         // The screen is replaced while the write is still waiting. The restored form is drawn only
         // after its own read of the loans, which is the read that must not be trusted afterwards.
+        reads.clear()
         restorer.emulateSavedInstanceStateRestore()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(str(R.string.loan_save)).fetchSemanticsNodes().isNotEmpty()
         }
+        // The restored screen read the loans and found none: the commit had not landed yet.
+        assertTrue(reads.isNotEmpty() && reads.all { it == 0 })
         release.countDown()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().size == 1 }
+        assertTrue(writeProceeded)
 
         rule.onNodeWithText(str(R.string.loan_close)).performScrollTo().performClick()
         waitFor(str(R.string.loan_new))
