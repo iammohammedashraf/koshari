@@ -16,6 +16,7 @@ import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.InterestTiming
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.LoanInterest
+import com.instinctappsv8.koshari.plans.loanOutstanding
 import com.instinctappsv8.koshari.plans.payLoan
 import java.time.Instant
 import java.time.LocalDate
@@ -249,6 +250,45 @@ class PlanUseCasesTest {
         assertEquals(first.snapshotVersion, retried.snapshotVersion)
         assertEquals(egp("12000.00") - egp("1100.00"), repo.load().balanceOf(cash.id))
         assertTrue(repo.loadLoans().single().rows[0].complete)
+    }
+
+    /**
+     * An attempt the ledger holds still settles when the loan can no longer absorb it: the limit that
+     * refuses a new payment must not decide whether the app admits one that already left. After the
+     * payment landed the loan owes less than the payment, which is exactly the state a screen that
+     * lost its acknowledgement finds the loan in.
+     */
+    @Test
+    fun `an attempt settles even when its amount exceeds what the loan now owes`() {
+        val repo = seededRepo()
+        // A loan one payment can settle, so the recorded payment is larger than what is left of it.
+        val loan = DisburseLoan(repo)(
+            loanAccountId = card.id,
+            fundingAccountId = cash.id,
+            interestCategoryId = interest.id,
+            principal = egp("1000.00"),
+            interest = LoanInterest.Fixed(egp("100.00")),
+            timing = InterestTiming.SPREAD_EVENLY,
+            count = 1,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 10),
+            createdAt = tick(1),
+        )
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+        val date = LocalDate.of(2026, 2, 1)
+        PayLoan(repo)(loan.id, egp("1100.00"), cash.id, date, tick(11), paymentId)
+
+        val outstanding = repo.load().loanOutstanding(repo.loadLoans().single(), date)
+        assertTrue(egp("1100.00") > outstanding, "the payment must exceed what is left, or this proves nothing")
+
+        val attempt = LoanPaymentAttempt(paymentId, egp("1100.00").minor, cash.id)
+        assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.Recorded)
+
+        // The same id with other terms is still a different payment, and is not admitted.
+        assertTrue(
+            ReconcileLoanPayment(repo)(loan.id, attempt.copy(amountMinor = egp("100.00").minor))
+                is LoanPaymentReconciliation.NotRecorded,
+        )
     }
 
     /**
