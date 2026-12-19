@@ -362,6 +362,9 @@ class LoansScreenTest {
         render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
         waitFor(str(R.string.loan_new))
         openLoan(f)
+        // The loan is in the store before the screen's callback runs; the detail proves the callback
+        // ran, which is what clears the key.
+        waitFor(str(R.string.loan_schedule))
 
         assertEquals(pending, f.store.loadLoans().single().id)
         assertNull(com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanDraft(ctx))
