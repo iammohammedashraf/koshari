@@ -170,6 +170,60 @@ class LoansScreenTest {
         waitFor(egp("900").format(), substring = true)
     }
 
+    /**
+     * A payment whose save commits after the screen is recreated. The transfer is in the ledger and
+     * the screen never heard, so the retry is the same payment arriving twice: it must not move the
+     * money again, and the person must see their payment recorded rather than an error for tapping
+     * Save twice.
+     */
+    @Test
+    fun `a payment that lands while the screen is recreated is not posted twice`() {
+        val f = seed()
+        val committed = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val repo = object : LedgerRepository by f.store {
+            override fun savePostingWithLoan(
+                ledger: Ledger,
+                fromSeqExclusive: Int,
+                loan: Loan,
+                expectedVersion: Int?,
+            ) {
+                f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
+                committed.countDown()
+                release.await(10, TimeUnit.SECONDS)
+            }
+        }
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) } }
+        }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        assertTrue(committed.await(10, TimeUnit.SECONDS))
+        // The composition that asked for the save is replaced before it can acknowledge it.
+        restorer.emulateSavedInstanceStateRestore()
+        release.countDown()
+        waitFor(str(R.string.loan_schedule))
+
+        // The retry, re-entered on the restored detail.
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(egp("1000").format(), substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // One transfer, not two, and the retry was not reported as a failure.
+        assertEquals(1, f.store.load().events.count { it.note == "Loan payment" })
+        assertEquals(10_000L, f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor })
+        rule.onAllNodesWithText(str(R.string.loan_pay_failed)).assertCountEquals(0)
+    }
+
     @Test
     fun `a payoff settles the loan at the quote the user confirms`() {
         val f = seed()
