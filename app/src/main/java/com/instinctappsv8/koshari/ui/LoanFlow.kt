@@ -263,9 +263,11 @@ object LoanFlow {
         fundingAccountId: String,
         date: LocalDate,
         createdAt: Instant,
+        /** The payment's own id, so a retry of the same attempt cannot move the money twice. */
+        paymentId: String = com.instinctappsv8.koshari.ledger.newId(),
     ): Result<Loan> = runCatching {
         recogniseDueInterest(repo, loanId, date, createdAt)
-        PayLoan(repo)(loanId, amount, fundingAccountId, date, createdAt)
+        PayLoan(repo)(loanId, amount, fundingAccountId, date, createdAt, paymentId)
     }
 
     /**

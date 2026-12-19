@@ -198,6 +198,13 @@ class PrefsSettingsStore(
          * loan is stored under it.
          */
         const val KEY_PENDING_LOAN_DRAFT = "pending_loan_draft"
+        /**
+         * The id of a loan payment that has not landed yet. A payment can commit after the screen
+         * that made it is gone, and a retry would then move the money twice; the id is the
+         * payment's own identity, so the ledger refuses the second one. Cleared when a payment
+         * lands, which is when the next attempt gets an id of its own.
+         */
+        const val KEY_PENDING_LOAN_PAYMENT = "pending_loan_payment"
 
         /** The pending loan draft's id, or null when no draft is waiting to be stored. */
         fun pendingLoanDraft(context: Context, fileName: String = FILE): String? =
@@ -208,6 +215,18 @@ class PrefsSettingsStore(
         fun setPendingLoanDraft(context: Context, id: String?, fileName: String = FILE) {
             val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
             if (id == null) edit.remove(KEY_PENDING_LOAN_DRAFT) else edit.putString(KEY_PENDING_LOAN_DRAFT, id)
+            edit.apply()
+        }
+
+        /** The pending loan payment's id, or null when no payment is waiting to land. */
+        fun pendingLoanPayment(context: Context, fileName: String = FILE): String? =
+            context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+                .getString(KEY_PENDING_LOAN_PAYMENT, null)
+
+        /** Records the payment's id, or clears it with null once the ledger holds the payment. */
+        fun setPendingLoanPayment(context: Context, id: String?, fileName: String = FILE) {
+            val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
+            if (id == null) edit.remove(KEY_PENDING_LOAN_PAYMENT) else edit.putString(KEY_PENDING_LOAN_PAYMENT, id)
             edit.apply()
         }
 

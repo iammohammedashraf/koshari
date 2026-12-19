@@ -62,12 +62,19 @@ class PayLoan(private val repo: LedgerRepository) {
         fundingAccountId: String,
         date: LocalDate,
         createdAt: Instant,
+        /** The payment's own id, so a retry of the same attempt cannot move the money twice. */
+        paymentId: String = com.instinctappsv8.koshari.ledger.newId(),
     ): Loan {
         val ledger = repo.load()
         val loan = repo.loadLoans().firstOrNull { it.id == loanId }
             ?: throw IllegalArgumentException("unknown loan $loanId")
+        // The ledger already holds this payment: the first attempt landed and its acknowledgement
+        // never reached the screen, so the person is retrying something that is recorded. Nothing is
+        // posted and the loan comes back as it now stands, rather than reporting an error for
+        // tapping Save twice.
+        if (ledger.events.any { it.id == paymentId }) return loan
         val watermark = ledger.planWatermark
-        val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt)
+        val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt, paymentId)
         repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
     }

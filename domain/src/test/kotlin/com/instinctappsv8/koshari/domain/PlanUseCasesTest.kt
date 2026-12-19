@@ -220,6 +220,36 @@ class PlanUseCasesTest {
         assertEquals(egp("100.00"), ledger.spendingByCategory()[interest.id])
     }
 
+    /**
+     * A payment retried under the id it already used is the same payment arriving twice: the first
+     * attempt landed and the screen never heard, so nothing is posted again and the loan comes back
+     * as it stands rather than reporting an error for tapping Save twice (issue 426).
+     */
+    @Test
+    fun `a payment retried under the same id posts once and does not fail`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+        RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+
+        val first = PayLoan(repo)(
+            loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId,
+        )
+        val eventsAfterFirst = repo.load().events.size
+        val callsAfterFirst = repo.saveWithLoanCalls
+
+        // The retry, as a recreated screen would make it.
+        val retried = PayLoan(repo)(
+            loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(12), paymentId,
+        )
+
+        assertEquals(eventsAfterFirst, repo.load().events.size)
+        assertEquals(callsAfterFirst, repo.saveWithLoanCalls)
+        assertEquals(first.snapshotVersion, retried.snapshotVersion)
+        assertEquals(egp("12000.00") - egp("1100.00"), repo.load().balanceOf(cash.id))
+        assertTrue(repo.loadLoans().single().rows[0].complete)
+    }
+
     @Test
     fun `P-07 payoff quote through the use cases expenses the difference and closes the loan`() {
         val repo = seededRepo()

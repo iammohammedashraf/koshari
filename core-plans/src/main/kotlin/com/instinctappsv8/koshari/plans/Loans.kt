@@ -217,6 +217,12 @@ fun Ledger.payLoan(
     fundingAccountId: String,
     date: LocalDate,
     createdAt: Instant,
+    /**
+     * The id this payment is recorded under. A caller that can be asked to save the same payment
+     * twice - a screen recreated before it heard that the first save landed - passes the same id
+     * both times, so the second attempt is refused here rather than moving the money again.
+     */
+    paymentId: String = newId(),
 ): Loan {
     require(!loan.closed) { "loan is closed" }
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
@@ -249,7 +255,7 @@ fun Ledger.payLoan(
     }
     check(left.isZero()) { "payment allocated beyond the schedule" }
     val posted = postTransfer(fundingAccountId, loan.loanAccountId, amount, date, createdAt,
-        note = "Loan payment")
+        note = "Loan payment", eventId = paymentId)
     // Reversal policy (consistent with instalment payments): loan-payment
     // events are protected from reversal so the rows and the ledger can
     // never disagree; a mistaken payment gets a correcting entry instead.

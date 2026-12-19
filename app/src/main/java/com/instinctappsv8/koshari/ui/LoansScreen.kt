@@ -520,6 +520,17 @@ private fun LoanDetailScreen(
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var confirmingPayoff by remember { mutableStateOf(false) }
+    // The payment's own id, kept in the app's settings file: a payment can commit after this screen
+    // is gone, and a retry has to be recognised as the same payment rather than a second one.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var paymentId by rememberSaveable {
+        mutableStateOf(
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(context)
+                ?: com.instinctappsv8.koshari.ledger.newId().also {
+                    com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanPayment(context, it)
+                },
+        )
+    }
     // P-07: the lender's payoff quote is the user's figure, not the schedule's. It starts at what
     // the loan still owes, which is the usual answer, and stays editable.
     var payoffText by remember(loan.id) { mutableStateOf("") }
@@ -576,10 +587,17 @@ private fun LoanDetailScreen(
                     scope.launch {
                         try {
                             val result = withContext(Dispatchers.IO) {
-                                LoanFlow.pay(repo, loan.id, paid, from, today, now())
+                                LoanFlow.pay(repo, loan.id, paid, from, today, now(), paymentId)
                             }
                             if (result.isFailure) throw result.exceptionOrNull()!!
                             amountText = ""
+                            // The payment is recorded, so the next attempt gets its own id.
+                            com.instinctappsv8.koshari.settings.PrefsSettingsStore
+                                .setPendingLoanPayment(context, null)
+                            paymentId = com.instinctappsv8.koshari.ledger.newId().also {
+                                com.instinctappsv8.koshari.settings.PrefsSettingsStore
+                                    .setPendingLoanPayment(context, it)
+                            }
                             onChanged()
                         } catch (e: CancellationException) {
                             throw e
