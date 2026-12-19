@@ -223,6 +223,20 @@ class LoanFlowTest {
     }
 
     @Test
+    fun `a category the spending report leaves out is not offered for interest and is refused if chosen`() {
+        val f = seed()
+        f.store.saveCategories(listOf(
+            Category("transfer-fee", "Transfer fee", CategoryKind.EXPENSE, countsAsSpending = false),
+        ))
+        val all = f.store.load().categories.values.toList()
+        // Offering it would take the interest out of every spending report while the loan still
+        // owed it, and nothing the user does later repairs that.
+        assertTrue(LoanFlow.interestCategories(all).none { it.id == "transfer-fee" })
+        val refused = form(f) { copy(interestCategoryId = "transfer-fee") }
+        assertTrue(LoanFlow.validate(refused, accounts(f), all).contains(LoanError.CATEGORY_NOT_SPENDING))
+    }
+
+    @Test
     fun `the pickers leave out the accounts a personal debt opened for itself`() {
         val f = seed()
         // A personal debt opens its own tracking account, and only that debt may post to it.

@@ -34,6 +34,7 @@ enum class LoanError {
     FUNDING_SAME_AS_LOAN,
     CATEGORY_MISSING,
     CATEGORY_IS_CONTAINER,
+    CATEGORY_NOT_SPENDING,
     PRINCIPAL_INVALID,
     PRINCIPAL_NOT_POSITIVE,
     RATE_INVALID,
@@ -166,10 +167,18 @@ object LoanFlow {
     fun containerIds(categories: Collection<Category>): Set<String> =
         categories.mapNotNull { it.parentId }.toSet()
 
-    /** The interest categories on offer: expense categories with no children, which is what interest is. */
+    /**
+     * The interest categories on offer: expense categories with no children, which is what interest
+     * is, and only those that count as spending. An expense leaf the spending report leaves out
+     * (P-20) would take the interest out of every report while the loan still owed it, and nothing
+     * the user does later repairs that, so it is not offered and it is refused if it arrives some
+     * other way - a restored backup, for instance.
+     */
     fun interestCategories(categories: Collection<Category>): List<Category> {
         val containers = containerIds(categories)
-        return categories.filter { it.kind == CategoryKind.EXPENSE && it.id !in containers }.sortedBy { it.name }
+        return categories
+            .filter { it.kind == CategoryKind.EXPENSE && it.id !in containers && it.countsAsSpending }
+            .sortedBy { it.name }
     }
 
     /** The screen's own rules, checked before anything is written. Empty means it may be saved. */
@@ -189,6 +198,8 @@ object LoanFlow {
         when {
             categories.none { it.id == form.interestCategoryId } -> errors += LoanError.CATEGORY_MISSING
             form.interestCategoryId in containerIds(categories) -> errors += LoanError.CATEGORY_IS_CONTAINER
+            categories.firstOrNull { it.id == form.interestCategoryId }?.countsAsSpending != true ->
+                errors += LoanError.CATEGORY_NOT_SPENDING
         }
         val principal = parseAmount(form.principalText)
         when {

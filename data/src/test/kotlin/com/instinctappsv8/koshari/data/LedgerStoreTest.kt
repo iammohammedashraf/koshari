@@ -508,9 +508,10 @@ class LedgerStoreTest {
 
         // The charged payoff computed from the older open copy is refused, and none of it lands.
         val charged = charger.payoffLoan(chargeCopy, egp("50.00"), cash.id, due, tick(3))
+        // The production entry point for a payoff, so the regression covers the check the app uses.
         assertFailsWith<IllegalArgumentException> {
-            store.saveLoanWithPosting(
-                charger, charged, fromSeqExclusive = w2, expectedVersion = chargeCopy.snapshotVersion,
+            store.savePostingWithLoan(
+                charger, fromSeqExclusive = w2, loan = charged, expectedVersion = chargeCopy.snapshotVersion,
             )
         }
         assertEquals(eventsAfterClose, store.load().events.size)

@@ -311,6 +311,7 @@ private fun LoanFormScreen(
         LoanError.FUNDING_SAME_AS_LOAN -> R.string.loan_err_funding_same
         LoanError.CATEGORY_MISSING -> R.string.loan_err_category
         LoanError.CATEGORY_IS_CONTAINER -> R.string.loan_err_category_container
+        LoanError.CATEGORY_NOT_SPENDING -> R.string.loan_err_category_not_spending
         LoanError.PRINCIPAL_INVALID -> R.string.loan_err_principal
         LoanError.PRINCIPAL_NOT_POSITIVE -> R.string.loan_err_principal_positive
         LoanError.RATE_INVALID -> R.string.loan_err_rate

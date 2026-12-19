@@ -69,6 +69,7 @@
     <string name="loan_back">رجوع</string>
     <string name="loan_close">إغلاق</string>
     <string name="loan_err_category_container">هذه الفئة تحتوي فئات أخرى. اختر فئة لا تحتوي غيرها.</string>
+    <string name="loan_err_category_not_spending">هذه الفئة لا تُحتسب في تقارير الإنفاق. اختر فئة تُحتسب فيها.</string>
     <string name="loan_recognition_pending">تعذّر تسجيل بعض الفوائد المستحقة بعد. وتبقى محسوبة ضمن المتبقي.</string>
     <string name="loan_close_paid">سُدِّدت كل الأقساط. أغلق القرض، أو أدخل رسم الإغلاق الذي طلبه المُقرض إن وُجد.</string>
     <string name="loan_close_ask">أتُغلق القرض دون رسم؟ لن يُسجَّل أي مبلغ.</string>
