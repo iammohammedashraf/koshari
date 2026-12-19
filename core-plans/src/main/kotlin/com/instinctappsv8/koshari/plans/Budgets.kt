@@ -83,7 +83,10 @@ data class BudgetHistory(val categoryId: String, val entries: List<BudgetEntry>)
                     put(entry.effectiveFrom, entry)
                 }
                 is BudgetCancel -> {
-                    require(remove(entry.effectiveFrom) is Budget) { "no scheduled budget to cancel" }
+                    val month = entry.effectiveFrom
+                    require(remove(month) is Budget) { "no scheduled budget to cancel" }
+                    // Cancelling a replacement is not cancelling the removal it replaced.
+                    if (month in carryBoundaries) put(month, BudgetEnd(month))
                 }
             }
         }

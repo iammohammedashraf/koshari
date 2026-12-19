@@ -320,6 +320,29 @@ class BudgetPersistenceTest {
     }
 
     @Test
+    fun `restore keeps a removal when the replacement in the same month was cancelled`() {
+        val (source, store) = open()
+        seed(store)
+        val dec = YearMonth.of(2026, 12)
+        val nov = dec.minusMonths(1)
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("1000"), true, nov))
+        store.appendBudgetEntry(food.id, com.instinctappsv8.koshari.plans.BudgetEnd(dec))
+        store.appendBudgetEntry(food.id, Budget(food.id, egp("2000"), true, dec))
+        store.appendBudgetEntry(food.id, com.instinctappsv8.koshari.plans.BudgetCancel(dec))
+        val text = KoshariBackup.export(source, "0.1.0-phase1", 1L)
+        val target = Room.inMemoryDatabaseBuilder(ctx, KoshariDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            KoshariBackup.restore(text, null, target)
+            val statuses = com.instinctappsv8.koshari.domain.ListBudgetStatuses(LedgerStore(target))
+            assertEquals(egp("1000"), statuses(nov).single().status.limit)
+            assertEquals(emptyList(), statuses(dec))
+            assertEquals(emptyList(), statuses(dec.plusMonths(1)))
+        } finally {
+            target.close()
+        }
+    }
+
+    @Test
     fun `large restored ordering markers cannot exhaust subsequent budget writes`() {
         val (source, store) = open()
         seed(store)

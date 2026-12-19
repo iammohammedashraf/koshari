@@ -239,6 +239,28 @@ class BudgetsScreenTest {
     }
 
     @Test
+    fun `a selected category is not saved after navigation makes it unavailable`() {
+        val (store, _) = spent()
+        val jan = dec.plusMonths(1)
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), false, jan)
+        show(store)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("Food").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Food").performScrollTo().performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("1500")
+        rule.onNodeWithText(ctx.getString(R.string.budgets_month_next)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(ctx.getString(R.string.budgets_cancel_scheduled)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val save = rule.onNodeWithText(ctx.getString(R.string.budgets_save))
+        save.performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Transport").performScrollTo().performClick()
+        save.performScrollTo().assertIsEnabled()
+        assertEquals(1, store.loadBudgetHistories().single().entries.size)
+    }
+
+    @Test
     fun `an already open January switches cancel to remove as the Cairo month turns`() {
         val (store, _) = spent()
         val jan = dec.plusMonths(1)
