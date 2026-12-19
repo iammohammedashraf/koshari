@@ -198,6 +198,36 @@ class LoanFlowTest {
         assertEquals(0, LoanFlow.dueInterestRows(after, due).size)
     }
 
+    @Test
+    fun `the pickers leave out the accounts a personal debt opened for itself`() {
+        val f = seed()
+        // A personal debt opens its own tracking account, and only that debt may post to it.
+        val tracking = AddAccount(f.store)("Sara", AccountKind.CASH, egp("0"), "opening", issued, now).id
+        val debt = com.instinctappsv8.koshari.domain.LendMoney(f.store)(
+            "Sara", tracking, f.cash, egp("50"), issued, now,
+        )
+        val bound = LoanFlow.boundAccountIds(f.store.loadDebts())
+        assertEquals(setOf(tracking), bound)
+        val all = f.store.load().accounts.values.toList()
+        assertTrue(LoanFlow.loanAccounts(all, bound).none { it.id == tracking })
+        assertTrue(LoanFlow.fundingAccounts(all, bound).none { it.id == tracking })
+        // Without the bound set both pickers would offer it, which is the defect this guards.
+        assertTrue(LoanFlow.fundingAccounts(all).any { it.id == tracking })
+    }
+
+    @Test
+    fun `reading the loans recognises the interest that has come due, once`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now).getOrThrow()
+        val due = LocalDate.of(2026, 12, 19)
+        val first = LoanFlow.recogniseDueInterestForAll(f.store, listOf(loan), due, now)
+        assertEquals(1, first)
+        val reread = f.store.loadLoans().single()
+        assertEquals(0, LoanFlow.dueInterestRows(reread, due).size)
+        // Reading again recognises nothing new: the row is marked, so the expense is posted once.
+        assertEquals(0, LoanFlow.recogniseDueInterestForAll(f.store, listOf(reread), due, now))
+    }
+
     /** The list only offers what the ledger will accept: liability accounts for the loan, others for the money. */
     @Test
     fun `the form offers the right accounts on each side`() {
