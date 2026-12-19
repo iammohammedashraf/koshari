@@ -18,6 +18,7 @@ import com.instinctappsv8.koshari.plans.payLoan
 import com.instinctappsv8.koshari.plans.payoffLoan
 import com.instinctappsv8.koshari.plans.payInstalment
 import com.instinctappsv8.koshari.plans.recogniseInstalmentFee
+import com.instinctappsv8.koshari.plans.recogniseLoanInterest
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -480,10 +481,16 @@ class LedgerStoreTest {
             date = LocalDate.of(2026, 1, 1), createdAt = t0,
         )
         store.saveLoanWithPosting(ledger, disbursed, fromSeqExclusive = w0)
-        // The one row is paid in full, so the schedule has discharged the obligation.
+        // The row's interest is recognised before it is paid, so the schedule is settled with its
+        // expense already posted: a settled schedule whose interest was never posted does not
+        // close, which is its own rule and its own test.
         val w1 = ledger.events.size - 1
-        val paid = ledger.payLoan(disbursed, egp("1100.00"), cash.id, due, tick(1))
-        store.saveLoanWithPosting(ledger, paid, fromSeqExclusive = w1)
+        val recognised = ledger.recogniseLoanInterest(disbursed, disbursed.rows.single().id, tick(1))
+        store.saveLoanWithPosting(ledger, recognised, fromSeqExclusive = w1)
+        // The one row is paid in full, so the schedule has discharged the obligation.
+        val w2 = ledger.events.size - 1
+        val paid = ledger.payLoan(recognised, egp("1100.00"), cash.id, due, tick(2))
+        store.saveLoanWithPosting(ledger, paid, fromSeqExclusive = w2)
         assertTrue(store.loadLoans().single().rows.single().complete)
 
         // Two writers read the loan while it is open and fully paid.
@@ -492,26 +499,26 @@ class LedgerStoreTest {
         val charger = store.load()
         val chargeCopy = store.loadLoans().single()
         assertEquals(closerCopy.snapshotVersion, chargeCopy.snapshotVersion)
-        val w2 = closer.events.size - 1
+        val w3 = closer.events.size - 1
 
-        val closed = closer.payoffLoan(closerCopy, Money.zero(Currency.EGP), cash.id, due, tick(2))
+        val closed = closer.payoffLoan(closerCopy, Money.zero(Currency.EGP), cash.id, due, tick(3))
         // A signed quote is never a quote: on a fully paid schedule a negative one would credit the
         // funding account and book a negative expense, so it is refused where the zero close is not.
         assertFailsWith<IllegalArgumentException> {
-            closer.payoffLoan(closerCopy, egp("-50.00"), cash.id, due, tick(2))
+            closer.payoffLoan(closerCopy, egp("-50.00"), cash.id, due, tick(3))
         }
         store.saveLoanWithPosting(
-            closer, closed, fromSeqExclusive = w2, expectedVersion = closerCopy.snapshotVersion,
+            closer, closed, fromSeqExclusive = w3, expectedVersion = closerCopy.snapshotVersion,
         )
         assertTrue(store.loadLoans().single().closed)
         val eventsAfterClose = store.load().events.size
 
         // The charged payoff computed from the older open copy is refused, and none of it lands.
-        val charged = charger.payoffLoan(chargeCopy, egp("50.00"), cash.id, due, tick(3))
+        val charged = charger.payoffLoan(chargeCopy, egp("50.00"), cash.id, due, tick(4))
         // The production entry point for a payoff, so the regression covers the check the app uses.
         assertFailsWith<IllegalArgumentException> {
             store.savePostingWithLoan(
-                charger, fromSeqExclusive = w2, loan = charged, expectedVersion = chargeCopy.snapshotVersion,
+                charger, fromSeqExclusive = w3, loan = charged, expectedVersion = chargeCopy.snapshotVersion,
             )
         }
         assertEquals(eventsAfterClose, store.load().events.size)
@@ -520,8 +527,8 @@ class LedgerStoreTest {
 
         // A posting from that same older snapshot still saves (its watermark is current), and it
         // must not carry the superseded version of the loan back with it.
-        charger.postExpense(cash.id, food.id, egp("25.00"), due, tick(4))
-        store.savePosting(charger, fromSeqExclusive = w2)
+        charger.postExpense(cash.id, food.id, egp("25.00"), due, tick(5))
+        store.savePosting(charger, fromSeqExclusive = w3)
         assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
         db.close()
     }
