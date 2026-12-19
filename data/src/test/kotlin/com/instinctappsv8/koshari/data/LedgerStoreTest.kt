@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -453,6 +454,33 @@ class LedgerStoreTest {
         assertEquals(loan.snapshotVersion, loaded.snapshotVersion)
         assertEquals(loan.rows.map { it.paidPrincipal }, loaded.rows.map { it.paidPrincipal })
         assertEquals(ledger.events.size, store.load().events.size)
+        db.close()
+    }
+
+    /**
+     * A correction on an archived account still works. The ledger allows a REVERSAL to touch an
+     * archived account on purpose - the money is being undone, not spent - so the commit-time check
+     * must not take that workflow away (issue 426).
+     */
+    @Test
+    fun `a reversal on an archived account is still accepted`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val w0 = ledger.events.size - 1
+        ledger.postOpeningBalance(cash.id, egp("5000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        val expense = ledger.postExpense(card.id, food.id, egp("100.00"), LocalDate.of(2026, 1, 2), t0)
+        store.savePosting(ledger, fromSeqExclusive = w0)
+
+        store.setAccountArchived(card.id, true)
+        val w1 = ledger.events.size - 1
+        ledger.reverse(expense.id, LocalDate.of(2026, 1, 3), tick(1))
+        store.savePosting(ledger, fromSeqExclusive = w1)
+
+        val reversed = store.load().events.filter { it.kind == EventKind.REVERSAL }
+        assertEquals(1, reversed.size)
         db.close()
     }
 

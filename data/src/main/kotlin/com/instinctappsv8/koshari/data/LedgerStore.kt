@@ -107,7 +107,12 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         // can be archived between that read and this write. The archive moves neither the event
         // watermark nor an entity's version, so nothing else here would notice; re-reading the
         // stored rows is what refuses a posting to an account archived in the meantime (issue 426).
-        val touchedAccounts = newRows.flatMap { it.second }.mapNotNull { it.accountId }.toSet()
+        // A REVERSAL copies the original legs, account ids included, and the ledger deliberately
+        // allows a correction on an archived account; refusing those here would take away the
+        // correction workflow the app has at base. Only new postings are checked.
+        val touchedAccounts = newRows
+            .filter { it.first.kind != EventKind.REVERSAL.name }
+            .flatMap { it.second }.mapNotNull { it.accountId }.toSet()
         if (touchedAccounts.isNotEmpty()) {
             val archived = db.accountDao().all()
                 .firstOrNull { it.archived && it.id in touchedAccounts }
