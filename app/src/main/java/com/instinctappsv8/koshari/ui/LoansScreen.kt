@@ -480,6 +480,9 @@ private fun LoanDetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val outstanding = remember(ledger, loan, today) { ledger.loanOutstanding(loan, today) }
+    // Every row paid is a discharged obligation: closing it posts nothing, and the quote field is
+    // only for a closing charge the lender actually made.
+    val fullyPaid = remember(loan) { !loan.closed && loan.rows.all { it.complete } }
     val fundingAccounts = remember(accounts, boundIds) { LoanFlow.fundingAccounts(accounts, boundIds) }
     var amountText by remember(loan.id) { mutableStateOf("") }
     var fundingAccountId by rememberSaveable(loan.id) { mutableStateOf<String?>(null) }
@@ -557,37 +560,43 @@ private fun LoanDetailScreen(
                     }
                 },
             ) { Text(stringResource(R.string.loan_pay_save)) }
+            if (fullyPaid) Text(stringResource(R.string.loan_close_paid))
             OutlinedTextField(value = payoffText, enabled = !saving,
                 onValueChange = { payoffText = it },
                 label = { Text(stringResource(R.string.loan_payoff_amount)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            val charge = LoanFlow.parseAmount(payoffText)?.minor ?: 0L
             TextButton(
                 enabled = !saving && !loan.closed &&
-                    fundingAccounts.any { it.id == fundingAccountId } &&
-                    (LoanFlow.parseAmount(payoffText)?.minor ?: 0L) > 0L,
+                    (charge == 0L || fundingAccounts.any { it.id == fundingAccountId }),
                 onClick = { confirmingPayoff = true },
-            ) { Text(stringResource(R.string.loan_payoff)) }
+            ) { Text(stringResource(if (fullyPaid) R.string.loan_close_loan else R.string.loan_payoff)) }
         }
     }
 
     if (confirmingPayoff) {
         val from = fundingAccountId
         val accountName = fundingAccounts.firstOrNull { it.id == from }?.name.orEmpty()
-        val quote = LoanFlow.parseAmount(payoffText)
+        val quote = LoanFlow.parseAmount(payoffText) ?: Money.zero(loan.principal.currency)
+        val noCharge = quote.minor == 0L
         AlertDialog(
             onDismissRequest = { confirmingPayoff = false },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (quote != null) Text(stringResource(R.string.loan_payoff_ask, moneyText(quote)))
-                    Text(stringResource(R.string.loan_payoff_from, accountName))
+                    if (noCharge) Text(stringResource(R.string.loan_close_ask))
+                    else {
+                        Text(stringResource(R.string.loan_payoff_ask, moneyText(quote)))
+                        Text(stringResource(R.string.loan_payoff_from, accountName))
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !saving && from != null && quote != null && quote.minor > 0L,
+                    enabled = !saving && (noCharge || from != null),
                     onClick = {
-                        val paid = quote ?: return@TextButton
-                        val source = from ?: return@TextButton
+                        val paid = quote
+                        // A closing charge needs an account to come out of; a zero close posts nothing.
+                        val source = if (noCharge) (from ?: loan.loanAccountId) else (from ?: return@TextButton)
                         confirmingPayoff = false
                         saving = true
                         failed = false

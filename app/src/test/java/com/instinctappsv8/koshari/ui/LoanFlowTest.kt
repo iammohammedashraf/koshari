@@ -252,6 +252,23 @@ class LoanFlowTest {
         assertEquals(0, LoanFlow.recogniseDueInterestForAll(f.store, listOf(reread), due, now).recognised)
     }
 
+    @Test
+    fun `a schedule that is fully paid closes at no charge, and a loan that still owes refuses a zero quote`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "1") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
+        val due = LocalDate.of(2026, 12, 19)
+        // A zero quote while the loan still owes would forgive money: refused.
+        assertTrue(LoanFlow.payoff(f.store, loan.id, Money.zero(Currency.EGP), f.cash, due, now).isFailure)
+        val paid = LoanFlow.pay(f.store, loan.id, f.store.load().loanOutstanding(loan, due), f.cash, due, now).getOrThrow()
+        assertTrue(paid.rows.all { it.complete })
+        val adjustmentsBefore = f.store.load().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.ADJUSTMENT }
+        val closed = LoanFlow.payoff(f.store, loan.id, Money.zero(Currency.EGP), f.cash, due, now).getOrThrow()
+        assertTrue(closed.closed)
+        // Nothing was posted to close it: no adjustment, no expense, no charge the lender never made.
+        assertEquals(adjustmentsBefore, f.store.load().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.ADJUSTMENT })
+        assertEquals(egp("0"), f.store.load().loanOutstanding(f.store.loadLoans().single(), due))
+    }
+
     /** The list only offers what the ledger will accept: liability accounts for the loan, others for the money. */
     @Test
     fun `the form offers the right accounts on each side`() {

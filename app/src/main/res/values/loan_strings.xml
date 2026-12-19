@@ -70,4 +70,7 @@
     <string name="loan_close">Close</string>
     <string name="loan_err_category_container">That category holds other categories. Choose one that holds none.</string>
     <string name="loan_recognition_pending">Some interest that has come due could not be recorded yet. It still counts in what is owed.</string>
+    <string name="loan_close_paid">Every row is paid. Close the loan, or enter the lender\'s closing charge if there was one.</string>
+    <string name="loan_close_ask">Close the loan at no charge? Nothing is posted.</string>
+    <string name="loan_close_loan">Close the loan</string>
 </resources>

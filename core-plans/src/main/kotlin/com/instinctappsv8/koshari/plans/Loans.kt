@@ -271,15 +271,26 @@ fun Ledger.payoffLoan(
         "payoff must be funded from another account"
     }
     Koshari10.requireEgp(quotedAmount)
-    require(quotedAmount > Money.zero(loan.principal.currency)) {
-        "a payoff quote must be positive (a zero quote would silently forgive the loan), got ${quotedAmount.format()}"
-    }
     val principalRemaining = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
         acc + (r.principalDue - r.paidPrincipal)
     }
     val recognisedUnpaid = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
         acc + (if (r.interestRecognised) r.interestDue - r.paidInterest else Money.zero(loan.principal.currency)) +
             (r.feesDue - r.paidFees)
+    }
+    // A schedule whose every row is paid has already discharged the obligation, so it closes at no
+    // charge: posting a figure there would invent an expense the lender never made. A zero quote is
+    // refused everywhere else, because there it would silently forgive money that is still owed.
+    val owed = principalRemaining + recognisedUnpaid
+    val fullyPaid = loan.rows.all { it.complete } && owed.isZero()
+    require(quotedAmount > Money.zero(loan.principal.currency) || fullyPaid) {
+        "a payoff quote must be positive (a zero quote would silently forgive the loan), got ${quotedAmount.format()}"
+    }
+    if (quotedAmount.isZero()) {
+        val closedAtZero = loan.copy(closed = true)
+        return closedAtZero.copy(
+            snapshotVersion = issueSnapshot(loan.id, closedAtZero.copy(snapshotVersion = 0, rows = closedAtZero.rows.toList())),
+        )
     }
     // The quote pays off principal plus any already-recognised unpaid interest/fees;
     // what remains of the quote is the explicit interest charge line.
