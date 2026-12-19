@@ -508,12 +508,15 @@ private fun LoanDetailScreen(
                     }
                 },
             ) { Text(stringResource(R.string.loan_pay_save)) }
+            OutlinedTextField(value = payoffText, enabled = !saving,
+                onValueChange = { payoffText = it },
+                label = { Text(stringResource(R.string.loan_payoff_amount)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             TextButton(
-                enabled = !saving && outstanding.minor > 0L && fundingAccounts.any { it.id == fundingAccountId },
-                onClick = {
-                    payoffText = outstanding.format()
-                    confirmingPayoff = true
-                },
+                enabled = !saving && outstanding.minor > 0L &&
+                    fundingAccounts.any { it.id == fundingAccountId } &&
+                    (LoanFlow.parseAmount(payoffText)?.minor ?: 0L) > 0L,
+                onClick = { confirmingPayoff = true },
             ) { Text(stringResource(R.string.loan_payoff)) }
         }
     }
@@ -526,13 +529,8 @@ private fun LoanDetailScreen(
             onDismissRequest = { confirmingPayoff = false },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.loan_payoff_ask, moneyText(outstanding)))
-                    OutlinedTextField(value = payoffText, enabled = !saving,
-                        onValueChange = { payoffText = it },
-                        label = { Text(stringResource(R.string.loan_payoff_amount)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                    Text(stringResource(R.string.loan_payoff_ask, quote?.format().orEmpty()))
                     Text(stringResource(R.string.loan_payoff_from, accountName))
-                    if (failed) Text(stringResource(R.string.loan_pay_failed), color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -550,6 +548,7 @@ private fun LoanDetailScreen(
                                     LoanFlow.payoff(repo, loan.id, paid, source, today, now())
                                 }
                                 if (result.isFailure) throw result.exceptionOrNull()!!
+                                payoffText = ""
                                 onChanged()
                             } catch (e: CancellationException) {
                                 throw e

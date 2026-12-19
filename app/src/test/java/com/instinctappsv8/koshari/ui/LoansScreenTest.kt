@@ -5,7 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -129,11 +131,11 @@ class LoansScreenTest {
     }
 
     @Test
-    fun `a payment lowers what the loan owes and a payoff settles it`() {
+    fun `a payment lowers what the loan owes`() {
         val f = seed()
         render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
         waitFor(str(R.string.loan_new))
-        val loanId = openLoan(f)
+        openLoan(f)
         waitFor(str(R.string.loan_schedule))
 
         rule.onNodeWithText("CIB").performScrollTo().performClick()
@@ -143,7 +145,19 @@ class LoansScreenTest {
             f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor } == 10_000L
         }
         waitFor(egp("900").format(), substring = true)
+    }
 
+    @Test
+    fun `a payoff settles the loan at the quote the user confirms`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        val loanId = openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        // The lender's quote is the user's figure (P-07), typed on the screen and then confirmed.
+        field(1).performScrollTo().performTextReplacement("1000")
         rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().performClick()
         waitFor(str(R.string.loan_payoff_yes))
         rule.onNodeWithText(str(R.string.loan_payoff_yes)).performClick()
@@ -164,6 +178,59 @@ class LoansScreenTest {
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().assertIsNotEnabled()
         field(0).performScrollTo().performTextReplacement("1000")
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo()
+    }
+
+    @Test
+    fun `a recreated form keeps its choices but not the figures, so it cannot post a second loan`() {
+        val f = seed()
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) } }
+        }
+        waitFor(str(R.string.loan_new))
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().assertIsEnabled()
+
+        restorer.emulateSavedInstanceStateRestore()
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(str(R.string.loan_save)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The choices are still there; the figures are not, so Save has nothing to post and says
+        // what is missing rather than posting the loan a second time.
+        rule.onNodeWithText("Car loan").performScrollTo()
+        rule.onNodeWithText("CIB").performScrollTo()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_err_principal))
+        assertEquals(0, f.store.loadLoans().size)
+    }
+
+    @Test
+    fun `a payment after the Cairo day turns is dated the new day`() {
+        val f = seed()
+        var clock = LocalDate.of(2027, 1, 18)
+        var passes = 0
+        // The loop's first pass reads the day it was given; this releases it once with a later day,
+        // so the second pass sees a day that turned and re-reads, exactly as it would at midnight.
+        val turnOnce: suspend (Long) -> Unit = {
+            if (passes++ == 0) clock = LocalDate.of(2027, 1, 20) else kotlinx.coroutines.awaitCancellation()
+        }
+        render { LoansScreen(f.store, onClose = {}, now = { now }, today = { clock }, waitForNextDay = turnOnce) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { passes > 1 }
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.load().events.any { it.note == "Loan payment" } }
+        assertEquals(LocalDate.of(2027, 1, 20), f.store.load().events.last { it.note == "Loan payment" }.effectiveDate)
     }
 
     @Test
