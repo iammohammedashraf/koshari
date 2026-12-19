@@ -90,9 +90,13 @@ internal fun LoansScreen(
     var accounts by remember(repo) { mutableStateOf<List<Account>>(emptyList()) }
     var categories by remember(repo) { mutableStateOf<List<Category>>(emptyList()) }
     var readFailed by remember(repo) { mutableStateOf(false) }
+    var boundIds by remember(repo) { mutableStateOf<Set<String>>(emptySet()) }
     var version by remember(repo) { mutableStateOf(0) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var loansBefore by rememberSaveable { mutableStateOf(-1) }
     var openLoanId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    var todayDate by remember { mutableStateOf(today()) }
 
     LaunchedEffect(repo, version) {
         try {
@@ -104,7 +108,20 @@ internal fun LoansScreen(
             loans = loaded.second
             accounts = loaded.first.accounts.values.toList()
             categories = loaded.third.values.toList()
+            boundIds = withContext(Dispatchers.IO) { LoanFlow.boundAccountIds(repo.loadDebts()) }
             readFailed = false
+            // A row's interest is an expense from its due date, whether or not money moves today, so
+            // the loans are brought up to date when they are read rather than only when they are paid.
+            val recognised = withContext(Dispatchers.IO) {
+                LoanFlow.recogniseDueInterestForAll(repo, loans, todayDate, now())
+            }
+            if (recognised > 0) version++
+            // A loan saved while the screen was being recreated lands here: the form is empty, but the
+            // loan exists, so the screen shows it instead of leaving the user with a blank form.
+            if (adding && loansBefore >= 0 && loans.size > loansBefore) {
+                adding = false
+                openLoanId = loans.lastOrNull()?.id
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -113,7 +130,6 @@ internal fun LoansScreen(
     }
 
     val current = ledger
-    var todayDate by remember { mutableStateOf(today()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, waitForNextDay) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -146,6 +162,7 @@ internal fun LoansScreen(
     when {
         adding -> LoanFormScreen(
             accounts = accounts,
+            boundIds = boundIds,
             categories = categories,
             dateLabel = ::dateLabel,
             today = todayDate,
@@ -164,6 +181,7 @@ internal fun LoansScreen(
             ledger = current,
             loan = open,
             accounts = accounts,
+            boundIds = boundIds,
             today = todayDate,
             dateLabel = ::dateLabel,
             onBack = {
@@ -180,7 +198,10 @@ internal fun LoansScreen(
             accounts = accounts,
             today = todayDate,
             dateLabel = ::dateLabel,
-            onNew = { adding = true },
+            onNew = {
+                loansBefore = loans.size
+                adding = true
+            },
             onOpen = { openLoanId = it.id },
             onClose = onClose,
         )
@@ -236,6 +257,7 @@ private fun LoansList(
 private fun LoanFormScreen(
     repo: LedgerRepository,
     accounts: List<Account>,
+    boundIds: Set<String>,
     categories: List<Category>,
     dateLabel: (LocalDate) -> String,
     today: LocalDate,
@@ -255,8 +277,8 @@ private fun LoanFormScreen(
     var choosingFirstDue by remember { mutableStateOf(false) }
     var choosingDate by remember { mutableStateOf(false) }
 
-    val loanAccounts = remember(accounts) { LoanFlow.loanAccounts(accounts) }
-    val fundingAccounts = remember(accounts) { LoanFlow.fundingAccounts(accounts) }
+    val loanAccounts = remember(accounts, boundIds) { LoanFlow.loanAccounts(accounts, boundIds) }
+    val fundingAccounts = remember(accounts, boundIds) { LoanFlow.fundingAccounts(accounts, boundIds) }
     val interestCategories = remember(categories) { LoanFlow.interestCategories(categories) }
 
     fun errorText(error: LoanError): Int = when (error) {
@@ -423,6 +445,7 @@ private fun LoanDetailScreen(
     ledger: Ledger,
     loan: Loan,
     accounts: List<Account>,
+    boundIds: Set<String>,
     today: LocalDate,
     dateLabel: (LocalDate) -> String,
     onBack: () -> Unit,
@@ -431,7 +454,7 @@ private fun LoanDetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val outstanding = remember(ledger, loan, today) { ledger.loanOutstanding(loan, today) }
-    val fundingAccounts = remember(accounts) { LoanFlow.fundingAccounts(accounts) }
+    val fundingAccounts = remember(accounts, boundIds) { LoanFlow.fundingAccounts(accounts, boundIds) }
     var amountText by remember(loan.id) { mutableStateOf("") }
     var fundingAccountId by rememberSaveable(loan.id) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -513,7 +536,7 @@ private fun LoanDetailScreen(
                 label = { Text(stringResource(R.string.loan_payoff_amount)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             TextButton(
-                enabled = !saving && outstanding.minor > 0L &&
+                enabled = !saving && !loan.closed &&
                     fundingAccounts.any { it.id == fundingAccountId } &&
                     (LoanFlow.parseAmount(payoffText)?.minor ?: 0L) > 0L,
                 onClick = { confirmingPayoff = true },
@@ -529,7 +552,7 @@ private fun LoanDetailScreen(
             onDismissRequest = { confirmingPayoff = false },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.loan_payoff_ask, quote?.format().orEmpty()))
+                    if (quote != null) Text(stringResource(R.string.loan_payoff_ask, moneyText(quote)))
                     Text(stringResource(R.string.loan_payoff_from, accountName))
                 }
             },

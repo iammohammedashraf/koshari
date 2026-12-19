@@ -11,6 +11,7 @@ import com.instinctappsv8.koshari.ledger.CategoryKind
 import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.InterestTiming
+import com.instinctappsv8.koshari.plans.Debt
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.LoanInterest
 import com.instinctappsv8.koshari.plans.LoanRow
@@ -137,11 +138,21 @@ object LoanFlow {
         LoanInterestMode.FIXED -> parseAmount(form.fixedText)?.let { LoanInterest.Fixed(it) }
     }
 
-    /** The loan accounts on offer: the liability kinds, which is what a loan posts to. */
-    fun loanAccounts(accounts: List<Account>): List<Account> = accounts.filter { it.isLiability && !it.archived }
+    /**
+     * The loan accounts on offer: the liability kinds, which is what a loan posts to, minus the
+     * accounts a personal debt opened for itself. The ledger refuses a posting to one of those from
+     * anything but its own debt operation, so offering them would only produce a refusal.
+     */
+    fun loanAccounts(accounts: List<Account>, boundAccountIds: Set<String> = emptySet()): List<Account> =
+        accounts.filter { it.isLiability && !it.archived && it.id !in boundAccountIds }
 
-    /** The accounts the money can arrive in: anything that is not a liability. */
-    fun fundingAccounts(accounts: List<Account>): List<Account> = accounts.filter { !it.isLiability && !it.archived }
+    /** The accounts the money can arrive in or leave from: anything that is not a liability or a bound one. */
+    fun fundingAccounts(accounts: List<Account>, boundAccountIds: Set<String> = emptySet()): List<Account> =
+        accounts.filter { !it.isLiability && !it.archived && it.id !in boundAccountIds }
+
+    /** The accounts a personal debt opened for itself, which only that debt may post to. */
+    fun boundAccountIds(debts: List<Debt>): Set<String> =
+        debts.mapNotNull { it.trackingAccountId }.toSet()
 
     /** The interest categories on offer: expense categories, which is what interest is. */
     fun interestCategories(categories: Collection<Category>): List<Category> =
@@ -240,6 +251,27 @@ object LoanFlow {
     ): Result<Loan> = runCatching {
         recogniseDueInterest(repo, loanId, date, createdAt)
         PayoffLoan(repo)(loanId, quotedAmount, fundingAccountId, date, createdAt)
+    }
+
+    /**
+     * Recognises the interest that has come due on every open loan, which is what the ledger's model
+     * says happens on a row's due date whether or not money moves. Returns how many rows it
+     * recognised, so a caller that wants to re-read knows whether anything changed.
+     */
+    fun recogniseDueInterestForAll(
+        repo: LedgerRepository,
+        loans: List<Loan>,
+        date: LocalDate,
+        createdAt: Instant,
+    ): Int {
+        var recognised = 0
+        loans.forEach { loan ->
+            dueInterestRows(loan, date).forEach { row ->
+                RecogniseLoanInterest(repo)(loan.id, row.id, createdAt)
+                recognised++
+            }
+        }
+        return recognised
     }
 
     private fun recogniseDueInterest(repo: LedgerRepository, loanId: String, date: LocalDate, createdAt: Instant) {
