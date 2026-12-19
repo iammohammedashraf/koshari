@@ -62,6 +62,8 @@
     <string name="loan_pay_no_accounts">No account is available for this payment.</string>
     <string name="loan_payoff">Pay off early</string>
     <string name="loan_payoff_ask">Pay off %1$s now? The whole balance is settled and the schedule closes.</string>
+    <string name="loan_payoff_amount">The lender\'s payoff quote</string>
+    <string name="loan_payoff_from">Paid from: %1$s</string>
     <string name="loan_payoff_yes">Pay off</string>
     <string name="loan_payoff_no">Cancel</string>
     <string name="loan_back">Back</string>

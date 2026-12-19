@@ -76,6 +76,12 @@ class LoansScreenTest {
         MaterialTheme { Surface { content() } }
     }
 
+    /**
+     * The screen's day loop parked for the whole test: it only ever wakes to notice a new day, and a
+     * test that does not move the clock must not leave it spinning against a fixed one.
+     */
+    private val holdDay: suspend (Long) -> Unit = { kotlinx.coroutines.awaitCancellation() }
+
     private fun waitFor(label: String, substring: Boolean = false) = rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
         rule.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isNotEmpty()
     }
@@ -105,7 +111,7 @@ class LoansScreenTest {
     @Test
     fun `a loan opened from the form is listed with what it owes and shows its schedule`() {
         val f = seed()
-        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
         waitFor(str(R.string.loan_new))
         openLoan(f)
 
@@ -125,7 +131,7 @@ class LoansScreenTest {
     @Test
     fun `a payment lowers what the loan owes and a payoff settles it`() {
         val f = seed()
-        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
         waitFor(str(R.string.loan_new))
         val loanId = openLoan(f)
         waitFor(str(R.string.loan_schedule))
@@ -149,7 +155,7 @@ class LoansScreenTest {
     @Test
     fun `a payment over what is owed cannot be saved`() {
         val f = seed()
-        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
         waitFor(str(R.string.loan_new))
         openLoan(f)
         waitFor(str(R.string.loan_schedule))
@@ -171,7 +177,7 @@ class LoansScreenTest {
 
     private fun capture(name: String) {
         val f = seed()
-        render { LoansScreen(f.store, onClose = {}, now = { now }) }
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
         waitFor(str(R.string.loan_new))
         openLoan(f)
         waitFor(str(R.string.loan_schedule))

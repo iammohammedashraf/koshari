@@ -62,6 +62,8 @@
     <string name="loan_pay_no_accounts">لا يوجد حساب متاح لهذه الدفعة.</string>
     <string name="loan_payoff">سدّد مبكرًا</string>
     <string name="loan_payoff_ask">أتسدّد %1$s الآن؟ يُسدَّد الرصيد كله ويُغلق الجدول.</string>
+    <string name="loan_payoff_amount">مبلغ السداد الذي يطلبه المُقرض</string>
+    <string name="loan_payoff_from">يُدفع من: %1$s</string>
     <string name="loan_payoff_yes">سدّد</string>
     <string name="loan_payoff_no">إلغاء</string>
     <string name="loan_back">رجوع</string>

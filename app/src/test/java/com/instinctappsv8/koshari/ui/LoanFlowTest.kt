@@ -145,6 +145,59 @@ class LoanFlowTest {
         assertEquals(egp("0"), loan.rows.first().interestDue)
     }
 
+    @Test
+    fun `a rate typed on an Arabic keyboard is the same rate`() {
+        val f = seed()
+        val arabic = form(f) { copy(rateText = "\u0661\u0660\u066B\u0665", yearsText = "\u0661") }
+        assertEquals(emptyList<LoanError>(), LoanFlow.validate(arabic, accounts(f), categories(f)))
+        val loan = LoanFlow.create(f.store, arabic, now).getOrThrow()
+        // 10.5% of 1000 over one year is 105, whatever digits it was typed in.
+        assertEquals(egp("105"), loan.interestTotal)
+    }
+
+    @Test
+    fun `paying a row whose interest is due recognises the interest and leaves the card at zero`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "1") }, now).getOrThrow()
+        // One row, due on 1 December: by the 19th its interest is owed, and the screen must post it
+        // before the payment or the liability would be short by the interest and no expense at all.
+        val due = LocalDate.of(2026, 12, 19)
+        val owed = f.store.load().loanOutstanding(loan, due)
+        assertEquals(egp("1100"), owed)
+        val paid = LoanFlow.pay(f.store, loan.id, owed, f.cash, due, now).getOrThrow()
+        // A loan paid to its last row is complete; only an early payoff marks it closed.
+        assertTrue(paid.rows.all { it.complete })
+        assertEquals(egp("0"), f.store.load().loanOutstanding(paid, due))
+        assertEquals(egp("0"), f.store.load().balanceOf(f.card))
+        val interestExpense = f.store.load().events
+            .filter { it.kind == com.instinctappsv8.koshari.ledger.EventKind.EXPENSE }
+            .flatMap { it.legs }
+            .filter { leg -> leg.categoryId == "interest" }
+            .fold(0L) { acc, leg -> acc + leg.amount.minor }
+        assertEquals(10_000L, interestExpense)
+    }
+
+    @Test
+    fun `a payoff settles against the quote the lender gave, not the schedule`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "1") }, now).getOrThrow()
+        val due = LocalDate.of(2026, 12, 19)
+        val quote = egp("1150")
+        val settled = LoanFlow.payoff(f.store, loan.id, quote, f.cash, due, now).getOrThrow()
+        assertTrue(settled.closed)
+        assertEquals(egp("0"), f.store.load().balanceOf(f.card))
+    }
+
+    @Test
+    fun `the interest due on a row is named once, and not again after it is recognised`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now).getOrThrow()
+        val due = LocalDate.of(2026, 12, 19)
+        assertEquals(1, LoanFlow.dueInterestRows(loan, due).size)
+        val after = LoanFlow.pay(f.store, loan.id, egp("100"), f.cash, due, now).getOrThrow()
+        assertEquals(0, LoanFlow.dueInterestRows(after, due).size)
+    }
+
     /** The list only offers what the ledger will accept: liability accounts for the loan, others for the money. */
     @Test
     fun `the form offers the right accounts on each side`() {

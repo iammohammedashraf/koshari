@@ -23,6 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import com.instinctappsv8.koshari.ledger.millisUntilNextCairoMidnight
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +71,15 @@ import kotlinx.coroutines.withContext
  * and [PayoffLoan], which keep every rule about how a payment lands and what a payoff costs.
  */
 @Composable
-internal fun LoansScreen(repo: LedgerRepository, onClose: () -> Unit, now: () -> Instant = Instant::now) {
+internal fun LoansScreen(
+    repo: LedgerRepository,
+    onClose: () -> Unit,
+    now: () -> Instant = Instant::now,
+    // The app's day is Cairo's, and a screen left open across midnight must not date a payment to
+    // the day before. Both are parameters so a test can hold the clock still or move it.
+    today: () -> LocalDate = { localDate(Instant.now()) },
+    waitForNextDay: suspend (Long) -> Unit = { delay(it) },
+) {
     val language = LocalConfiguration.current.locales[0].language
     val locale = Locale.forLanguageTag(language)
     val arabicDigits = usesArabicIndicDigits(LocalSettings.current.digits, language)
@@ -100,7 +113,22 @@ internal fun LoansScreen(repo: LedgerRepository, onClose: () -> Unit, now: () ->
     }
 
     val current = ledger
-    val today = localDate(now())
+    var todayDate by remember { mutableStateOf(today()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, waitForNextDay) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                // Only a day that actually turned re-reads: a loop that bumped the version every
+                // pass would reload the ledger on every frame and never let the screen settle.
+                val nowDay = today()
+                if (nowDay != todayDate) {
+                    todayDate = nowDay
+                    version++
+                }
+                waitForNextDay(millisUntilNextCairoMidnight(Instant.now()))
+            }
+        }
+    }
 
     if (readFailed) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -120,7 +148,7 @@ internal fun LoansScreen(repo: LedgerRepository, onClose: () -> Unit, now: () ->
             accounts = accounts,
             categories = categories,
             dateLabel = ::dateLabel,
-            today = today,
+            today = todayDate,
             onCancel = { adding = false },
             onSaved = { loan ->
                 adding = false
@@ -136,7 +164,7 @@ internal fun LoansScreen(repo: LedgerRepository, onClose: () -> Unit, now: () ->
             ledger = current,
             loan = open,
             accounts = accounts,
-            today = today,
+            today = todayDate,
             dateLabel = ::dateLabel,
             onBack = {
                 openLoanId = null
@@ -150,7 +178,7 @@ internal fun LoansScreen(repo: LedgerRepository, onClose: () -> Unit, now: () ->
             ledger = current,
             loans = loans,
             accounts = accounts,
-            today = today,
+            today = todayDate,
             dateLabel = ::dateLabel,
             onNew = { adding = true },
             onOpen = { openLoanId = it.id },
@@ -409,6 +437,9 @@ private fun LoanDetailScreen(
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var confirmingPayoff by remember { mutableStateOf(false) }
+    // P-07: the lender's payoff quote is the user's figure, not the schedule's. It starts at what
+    // the loan still owes, which is the usual answer, and stays editable.
+    var payoffText by remember(loan.id) { mutableStateOf("") }
     val amount = LoanFlow.parseAmount(amountText)
 
     Column(modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -461,9 +492,10 @@ private fun LoanDetailScreen(
                     failed = false
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) {
-                                PayLoan(repo)(loan.id, paid, from, today, now())
+                            val result = withContext(Dispatchers.IO) {
+                                LoanFlow.pay(repo, loan.id, paid, from, today, now())
                             }
+                            if (result.isFailure) throw result.exceptionOrNull()!!
                             amountText = ""
                             onChanged()
                         } catch (e: CancellationException) {
@@ -476,41 +508,59 @@ private fun LoanDetailScreen(
                     }
                 },
             ) { Text(stringResource(R.string.loan_pay_save)) }
-            TextButton(enabled = !saving && outstanding.minor > 0L, onClick = { confirmingPayoff = true }) {
-                Text(stringResource(R.string.loan_payoff))
-            }
+            TextButton(
+                enabled = !saving && outstanding.minor > 0L && fundingAccounts.any { it.id == fundingAccountId },
+                onClick = {
+                    payoffText = outstanding.format()
+                    confirmingPayoff = true
+                },
+            ) { Text(stringResource(R.string.loan_payoff)) }
         }
     }
 
     if (confirmingPayoff) {
+        val from = fundingAccountId
+        val accountName = fundingAccounts.firstOrNull { it.id == from }?.name.orEmpty()
+        val quote = LoanFlow.parseAmount(payoffText)
         AlertDialog(
             onDismissRequest = { confirmingPayoff = false },
-            text = { Text(stringResource(R.string.loan_payoff_ask, moneyText(outstanding))) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.loan_payoff_ask, moneyText(outstanding)))
+                    OutlinedTextField(value = payoffText, enabled = !saving,
+                        onValueChange = { payoffText = it },
+                        label = { Text(stringResource(R.string.loan_payoff_amount)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                    Text(stringResource(R.string.loan_payoff_from, accountName))
+                    if (failed) Text(stringResource(R.string.loan_pay_failed), color = MaterialTheme.colorScheme.error)
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmingPayoff = false
-                    val from = fundingAccountId ?: fundingAccounts.firstOrNull()?.id
-                    if (from == null) {
-                        failed = true
-                        return@TextButton
-                    }
-                    saving = true
-                    failed = false
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                PayoffLoan(repo)(loan.id, outstanding, from, today, now())
+                TextButton(
+                    enabled = !saving && from != null && quote != null && quote.minor > 0L,
+                    onClick = {
+                        val paid = quote ?: return@TextButton
+                        val source = from ?: return@TextButton
+                        confirmingPayoff = false
+                        saving = true
+                        failed = false
+                        scope.launch {
+                            try {
+                                val result = withContext(Dispatchers.IO) {
+                                    LoanFlow.payoff(repo, loan.id, paid, source, today, now())
+                                }
+                                if (result.isFailure) throw result.exceptionOrNull()!!
+                                onChanged()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                failed = true
+                            } finally {
+                                saving = false
                             }
-                            onChanged()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            failed = true
-                        } finally {
-                            saving = false
                         }
-                    }
-                }) { Text(stringResource(R.string.loan_payoff_yes)) }
+                    },
+                ) { Text(stringResource(R.string.loan_payoff_yes)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmingPayoff = false }) { Text(stringResource(R.string.loan_payoff_no)) }
@@ -519,13 +569,19 @@ private fun LoanDetailScreen(
     }
 }
 
-/** The form survives a rotation field by field, so a typed figure is not lost to a redraw. */
+/**
+ * The form keeps the choices a rotation would be annoying to redo — the accounts, the category, the
+ * timing and the dates — and deliberately does not keep the figures. A restored loan is a loan that
+ * could be saved twice: the create commits before the screen can react, so a composition that dies
+ * in between comes back with a draft whose Save would post the same principal a second time. The
+ * figures are retyped instead.
+ */
 private val LoanFormSaver = androidx.compose.runtime.saveable.Saver<LoanForm, List<Any?>>(
     save = { form ->
         listOf(
-            form.loanAccountId, form.fundingAccountId, form.interestCategoryId, form.principalText,
-            form.mode.name, form.rateText, form.yearsText, form.fixedText, form.timing.name,
-            form.countText, form.firstDueDate?.toEpochDay(), form.date.toEpochDay(),
+            form.loanAccountId, form.fundingAccountId, form.interestCategoryId,
+            form.mode.name, form.timing.name,
+            form.firstDueDate?.toEpochDay(), form.date.toEpochDay(),
         )
     },
     restore = { saved ->
@@ -533,15 +589,15 @@ private val LoanFormSaver = androidx.compose.runtime.saveable.Saver<LoanForm, Li
             loanAccountId = saved[0] as String?,
             fundingAccountId = saved[1] as String?,
             interestCategoryId = saved[2] as String?,
-            principalText = saved[3] as String,
-            mode = LoanInterestMode.valueOf(saved[4] as String),
-            rateText = saved[5] as String,
-            yearsText = saved[6] as String,
-            fixedText = saved[7] as String,
-            timing = InterestTiming.valueOf(saved[8] as String),
-            countText = saved[9] as String,
-            firstDueDate = (saved[10] as Long?)?.let { LocalDate.ofEpochDay(it) },
-            date = LocalDate.ofEpochDay(saved[11] as Long),
+            principalText = "",
+            mode = LoanInterestMode.valueOf(saved[3] as String),
+            rateText = "",
+            yearsText = "",
+            fixedText = "",
+            timing = InterestTiming.valueOf(saved[4] as String),
+            countText = "",
+            firstDueDate = (saved[5] as Long?)?.let { LocalDate.ofEpochDay(it) },
+            date = LocalDate.ofEpochDay(saved[6] as Long),
         )
     },
 )

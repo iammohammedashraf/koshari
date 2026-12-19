@@ -1,6 +1,9 @@
 package com.instinctappsv8.koshari.ui
 
 import com.instinctappsv8.koshari.domain.DisburseLoan
+import com.instinctappsv8.koshari.domain.PayLoan
+import com.instinctappsv8.koshari.domain.PayoffLoan
+import com.instinctappsv8.koshari.domain.RecogniseLoanInterest
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
@@ -112,7 +115,13 @@ object LoansView {
 object LoanFlow {
     fun parseAmount(text: String): Money? = AddAccountFlow.parseAmount(text)
 
-    fun parseNumber(text: String): BigDecimal? = text.trim().replace(',', '.').toBigDecimalOrNull()
+    /**
+     * A rate or a term as typed. The keyboard decides the digits: an Arabic one produces Arabic-Indic
+     * digits and the Arabic decimal separator, so the text is normalised before it is parsed
+     * ([toWesternDigits] maps U+066B to a full stop and the digits to ASCII).
+     */
+    fun parseNumber(text: String): BigDecimal? =
+        toWesternDigits(text.trim()).replace(',', '.').toBigDecimalOrNull()
 
     fun parseCount(text: String): Int? = text.trim().toIntOrNull()
 
@@ -187,6 +196,57 @@ object LoanFlow {
             firstDue < form.date -> errors += LoanError.FIRST_DUE_BEFORE_DATE
         }
         return errors
+    }
+
+    /**
+     * The rows whose interest has come due and has not been recognised yet, which is the expense the
+     * ledger still has to post for this loan. A payment that took interest without it would leave the
+     * liability short by that amount and record no expense at all.
+     */
+    fun dueInterestRows(loan: Loan, date: LocalDate): List<LoanRow> =
+        if (loan.closed) emptyList()
+        else loan.rows.filter {
+            !it.interestRecognised && it.dueDate <= date && (it.interestDue - it.paidInterest).minor > 0L
+        }
+
+    /**
+     * Records a payment. The interest that has come due is recognised first, row by row, so the
+     * liability and the expense are in place before the money moves; the payment then goes through
+     * [PayLoan], which keeps the rule about how it lands.
+     */
+    fun pay(
+        repo: LedgerRepository,
+        loanId: String,
+        amount: Money,
+        fundingAccountId: String,
+        date: LocalDate,
+        createdAt: Instant,
+    ): Result<Loan> = runCatching {
+        recogniseDueInterest(repo, loanId, date, createdAt)
+        PayLoan(repo)(loanId, amount, fundingAccountId, date, createdAt)
+    }
+
+    /**
+     * Settles a loan against the amount the lender quoted, which is the figure the user is asked for
+     * rather than the ledger's own outstanding: the quote can carry a charge the schedule does not.
+     */
+    fun payoff(
+        repo: LedgerRepository,
+        loanId: String,
+        quotedAmount: Money,
+        fundingAccountId: String,
+        date: LocalDate,
+        createdAt: Instant,
+    ): Result<Loan> = runCatching {
+        recogniseDueInterest(repo, loanId, date, createdAt)
+        PayoffLoan(repo)(loanId, quotedAmount, fundingAccountId, date, createdAt)
+    }
+
+    private fun recogniseDueInterest(repo: LedgerRepository, loanId: String, date: LocalDate, createdAt: Instant) {
+        var loan = repo.loadLoans().firstOrNull { it.id == loanId } ?: return
+        dueInterestRows(loan, date).forEach { row ->
+            loan = RecogniseLoanInterest(repo)(loanId, row.id, createdAt)
+        }
     }
 
     /**
