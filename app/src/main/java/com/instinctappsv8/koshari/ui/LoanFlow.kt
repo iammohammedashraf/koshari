@@ -19,6 +19,7 @@ import com.instinctappsv8.koshari.plans.MAX_SCHEDULE_ROWS
 import com.instinctappsv8.koshari.plans.loanOutstanding
 import java.math.BigDecimal
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 
 /** F-064: how the interest is quoted on the form, a flat rate or a fixed amount. */
@@ -32,6 +33,7 @@ enum class LoanError {
     FUNDING_IS_LIABILITY,
     FUNDING_SAME_AS_LOAN,
     CATEGORY_MISSING,
+    CATEGORY_IS_CONTAINER,
     PRINCIPAL_INVALID,
     PRINCIPAL_NOT_POSITIVE,
     RATE_INVALID,
@@ -68,6 +70,9 @@ data class LoanForm(
     val firstDueDate: LocalDate? = null,
     val date: LocalDate,
 )
+
+/** What a pass over the loans recognised, and what the ledger refused to recognise. */
+data class RecognitionResult(val recognised: Int, val failed: Int)
 
 /** One loan as the list draws it: whose it is, what is still owed, and the next row due. */
 data class LoanRowView(
@@ -154,9 +159,18 @@ object LoanFlow {
     fun boundAccountIds(debts: List<Debt>): Set<String> =
         debts.mapNotNull { it.trackingAccountId }.toSet()
 
-    /** The interest categories on offer: expense categories, which is what interest is. */
-    fun interestCategories(categories: Collection<Category>): List<Category> =
-        categories.filter { it.kind == CategoryKind.EXPENSE }.sortedBy { it.name }
+    /**
+     * The categories that are only containers: D-090 keeps a category with children free of entries,
+     * so one is never offered for interest and is refused if it is chosen anyway.
+     */
+    fun containerIds(categories: Collection<Category>): Set<String> =
+        categories.mapNotNull { it.parentId }.toSet()
+
+    /** The interest categories on offer: expense categories with no children, which is what interest is. */
+    fun interestCategories(categories: Collection<Category>): List<Category> {
+        val containers = containerIds(categories)
+        return categories.filter { it.kind == CategoryKind.EXPENSE && it.id !in containers }.sortedBy { it.name }
+    }
 
     /** The screen's own rules, checked before anything is written. Empty means it may be saved. */
     fun validate(form: LoanForm, accounts: List<Account>, categories: Collection<Category>): List<LoanError> {
@@ -172,7 +186,10 @@ object LoanFlow {
             funding == null || funding.isLiability -> errors += LoanError.FUNDING_IS_LIABILITY
             form.fundingAccountId == form.loanAccountId -> errors += LoanError.FUNDING_SAME_AS_LOAN
         }
-        if (categories.none { it.id == form.interestCategoryId }) errors += LoanError.CATEGORY_MISSING
+        when {
+            categories.none { it.id == form.interestCategoryId } -> errors += LoanError.CATEGORY_MISSING
+            form.interestCategoryId in containerIds(categories) -> errors += LoanError.CATEGORY_IS_CONTAINER
+        }
         val principal = parseAmount(form.principalText)
         when {
             principal == null -> errors += LoanError.PRINCIPAL_INVALID
@@ -263,15 +280,25 @@ object LoanFlow {
         loans: List<Loan>,
         date: LocalDate,
         createdAt: Instant,
-    ): Int {
+    ): RecognitionResult {
         var recognised = 0
+        var failed = 0
         loans.forEach { loan ->
             dueInterestRows(loan, date).forEach { row ->
-                RecogniseLoanInterest(repo)(loan.id, row.id, createdAt)
-                recognised++
+                // One loan the ledger will not accept a posting for — an archived loan account, for
+                // instance — must not take the whole list down with it. The row keeps counting as owed
+                // in loanOutstanding, so the figures stay right while its expense waits.
+                try {
+                    RecogniseLoanInterest(repo)(loan.id, row.id, createdAt)
+                    recognised++
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failed++
+                }
             }
         }
-        return recognised
+        return RecognitionResult(recognised, failed)
     }
 
     private fun recogniseDueInterest(repo: LedgerRepository, loanId: String, date: LocalDate, createdAt: Instant) {
@@ -286,7 +313,7 @@ object LoanFlow {
      * the liability and stores the schedule in one transaction. A refusal from the ledger comes back
      * as [LoanError.REFUSED] with nothing written.
      */
-    fun create(repo: LedgerRepository, form: LoanForm, createdAt: Instant): Result<Loan> {
+    fun create(repo: LedgerRepository, form: LoanForm, createdAt: Instant, loanId: String): Result<Loan> {
         val principal = parseAmount(form.principalText) ?: return Result.failure(IllegalArgumentException("principal"))
         val interest = interest(form) ?: return Result.failure(IllegalArgumentException("interest"))
         val count = parseCount(form.countText) ?: return Result.failure(IllegalArgumentException("count"))
@@ -306,6 +333,7 @@ object LoanFlow {
                 firstDueDate = firstDue,
                 date = form.date,
                 createdAt = createdAt,
+                loanId = loanId,
             )
         }
     }

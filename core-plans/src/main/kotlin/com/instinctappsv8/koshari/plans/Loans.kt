@@ -93,6 +93,12 @@ fun Ledger.disburseLoan(
     firstDueDate: LocalDate,
     date: LocalDate,
     createdAt: Instant,
+    /**
+     * The id this loan will be stored under. A caller that can be asked to save the same entry twice
+     * — a screen restored after a recreation, for instance — passes the same id both times, so the
+     * second attempt is refused here instead of posting a second principal.
+     */
+    loanId: String = newId(),
 ): Loan {
     require(count in 1..MAX_SCHEDULE_ROWS) { "a loan needs 1..$MAX_SCHEDULE_ROWS schedule rows, got $count" }
     Koshari10.requireEgp(principal)
@@ -139,7 +145,6 @@ fun Ledger.disburseLoan(
             paidFees = zero,
         )
     }
-    val loanId = newId()
     // checked before anything posts, so a refused id leaves the ledger untouched
     require(loanId !in persistedSnapshotVersions) { "id $loanId already belongs to another ledger record" }
     val disbursed = postTransfer(loanAccountId, fundingAccountId, principal, date, createdAt,

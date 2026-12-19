@@ -42,12 +42,13 @@ class DisburseLoan(private val repo: LedgerRepository) {
         firstDueDate: LocalDate,
         date: LocalDate,
         createdAt: Instant,
+        loanId: String = com.instinctappsv8.koshari.ledger.newId(),
     ): Loan {
         val ledger = repo.load()
         val watermark = ledger.planWatermark
         val loan = ledger.disburseLoan(
             loanAccountId, fundingAccountId, interestCategoryId, principal,
-            interest, timing, count, firstDueDate, date, createdAt,
+            interest, timing, count, firstDueDate, date, createdAt, loanId,
         )
         repo.savePostingWithLoan(ledger, watermark, loan)
         return loan

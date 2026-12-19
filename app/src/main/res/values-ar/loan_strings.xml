@@ -68,4 +68,6 @@
     <string name="loan_payoff_no">إلغاء</string>
     <string name="loan_back">رجوع</string>
     <string name="loan_close">إغلاق</string>
+    <string name="loan_err_category_container">هذه الفئة تحتوي فئات أخرى. اختر فئة لا تحتوي غيرها.</string>
+    <string name="loan_recognition_pending">تعذّر تسجيل بعض الفوائد المستحقة بعد. وتبقى محسوبة ضمن المتبقي.</string>
 </resources>

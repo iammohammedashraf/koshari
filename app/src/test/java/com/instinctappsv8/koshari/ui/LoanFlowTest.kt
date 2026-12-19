@@ -102,7 +102,7 @@ class LoanFlowTest {
     @Test
     fun `a saved loan posts the principal, opens the schedule and owes its principal until a row is due`() {
         val f = seed()
-        val result = LoanFlow.create(f.store, form(f), now)
+        val result = LoanFlow.create(f.store, form(f), now, com.instinctappsv8.koshari.ledger.newId())
         val loan = result.getOrNull() ?: error("the loan was refused: ${result.exceptionOrNull()}")
         assertEquals(egp("1000"), loan.principal)
         assertEquals(egp("100"), loan.interestTotal)
@@ -118,11 +118,12 @@ class LoanFlowTest {
     @Test
     fun `the list puts an open loan before a settled one and orders by the next row due`() {
         val f = seed()
-        val first = LoanFlow.create(f.store, form(f), now).getOrThrow()
+        val first = LoanFlow.create(f.store, form(f), now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         val second = LoanFlow.create(
             f.store,
             form(f) { copy(principalText = "500", firstDueDate = LocalDate.of(2027, 3, 1)) },
             now.plusSeconds(1),
+            com.instinctappsv8.koshari.ledger.newId(),
         ).getOrThrow()
         val rows = LoansView.rows(f.store.load(), listOf(second, first), accounts(f), issued)
         assertEquals(listOf(first.id, second.id), rows.map { it.loan.id })
@@ -139,7 +140,7 @@ class LoanFlowTest {
         val f = seed()
         val fixed = form(f) { copy(mode = LoanInterestMode.FIXED, fixedText = "75", timing = InterestTiming.ALL_LAST) }
         assertEquals(emptyList<LoanError>(), LoanFlow.validate(fixed, accounts(f), categories(f)))
-        val loan: Loan = LoanFlow.create(f.store, fixed, now).getOrThrow()
+        val loan: Loan = LoanFlow.create(f.store, fixed, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         assertEquals(egp("75"), loan.interestTotal)
         assertEquals(egp("75"), loan.rows.last().interestDue)
         assertEquals(egp("0"), loan.rows.first().interestDue)
@@ -150,7 +151,7 @@ class LoanFlowTest {
         val f = seed()
         val arabic = form(f) { copy(rateText = "\u0661\u0660\u066B\u0665", yearsText = "\u0661") }
         assertEquals(emptyList<LoanError>(), LoanFlow.validate(arabic, accounts(f), categories(f)))
-        val loan = LoanFlow.create(f.store, arabic, now).getOrThrow()
+        val loan = LoanFlow.create(f.store, arabic, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         // 10.5% of 1000 over one year is 105, whatever digits it was typed in.
         assertEquals(egp("105"), loan.interestTotal)
     }
@@ -158,7 +159,7 @@ class LoanFlowTest {
     @Test
     fun `paying a row whose interest is due recognises the interest and leaves the card at zero`() {
         val f = seed()
-        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "1") }, now).getOrThrow()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "1") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         // One row, due on 1 December: by the 19th its interest is owed, and the screen must post it
         // before the payment or the liability would be short by the interest and no expense at all.
         val due = LocalDate.of(2026, 12, 19)
@@ -180,7 +181,7 @@ class LoanFlowTest {
     @Test
     fun `a payoff settles against the quote the lender gave, not the schedule`() {
         val f = seed()
-        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "1") }, now).getOrThrow()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "1") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         val due = LocalDate.of(2026, 12, 19)
         val quote = egp("1150")
         val settled = LoanFlow.payoff(f.store, loan.id, quote, f.cash, due, now).getOrThrow()
@@ -191,11 +192,34 @@ class LoanFlowTest {
     @Test
     fun `the interest due on a row is named once, and not again after it is recognised`() {
         val f = seed()
-        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now).getOrThrow()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         val due = LocalDate.of(2026, 12, 19)
         assertEquals(1, LoanFlow.dueInterestRows(loan, due).size)
         val after = LoanFlow.pay(f.store, loan.id, egp("100"), f.cash, due, now).getOrThrow()
         assertEquals(0, LoanFlow.dueInterestRows(after, due).size)
+    }
+
+    @Test
+    fun `saving the same form twice is refused by the ledger, so one principal is posted`() {
+        val f = seed()
+        val id = com.instinctappsv8.koshari.ledger.newId()
+        val first = LoanFlow.create(f.store, form(f), now, id).getOrThrow()
+        assertEquals(id, first.id)
+        val second = LoanFlow.create(f.store, form(f), now.plusSeconds(1), id)
+        assertTrue(second.isFailure)
+        assertEquals(1, f.store.loadLoans().size)
+        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+    }
+
+    @Test
+    fun `a category that holds others is not offered for interest and is refused if chosen`() {
+        val f = seed()
+        f.store.saveCategories(listOf(Category("car", "Car", CategoryKind.EXPENSE, parentId = "interest")))
+        val all = f.store.load().categories.values.toList()
+        assertTrue(LoanFlow.interestCategories(all).none { it.id == "interest" })
+        assertTrue(LoanFlow.interestCategories(all).any { it.id == "car" })
+        val container = form(f) { copy(interestCategoryId = "interest") }
+        assertTrue(LoanFlow.validate(container, accounts(f), all).contains(LoanError.CATEGORY_IS_CONTAINER))
     }
 
     @Test
@@ -218,14 +242,14 @@ class LoanFlowTest {
     @Test
     fun `reading the loans recognises the interest that has come due, once`() {
         val f = seed()
-        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now).getOrThrow()
+        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         val due = LocalDate.of(2026, 12, 19)
         val first = LoanFlow.recogniseDueInterestForAll(f.store, listOf(loan), due, now)
-        assertEquals(1, first)
+        assertEquals(1, first.recognised)
         val reread = f.store.loadLoans().single()
         assertEquals(0, LoanFlow.dueInterestRows(reread, due).size)
         // Reading again recognises nothing new: the row is marked, so the expense is posted once.
-        assertEquals(0, LoanFlow.recogniseDueInterestForAll(f.store, listOf(reread), due, now))
+        assertEquals(0, LoanFlow.recogniseDueInterestForAll(f.store, listOf(reread), due, now).recognised)
     }
 
     /** The list only offers what the ledger will accept: liability accounts for the loan, others for the money. */

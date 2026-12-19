@@ -91,9 +91,14 @@ internal fun LoansScreen(
     var categories by remember(repo) { mutableStateOf<List<Category>>(emptyList()) }
     var readFailed by remember(repo) { mutableStateOf(false) }
     var boundIds by remember(repo) { mutableStateOf<Set<String>>(emptySet()) }
+    // True while the ledger has refused to post interest it knows is owed, so the list says so
+    // rather than pretending every row is settled with the books.
+    var recognitionPending by remember(repo) { mutableStateOf(false) }
     var version by remember(repo) { mutableStateOf(0) }
     var adding by rememberSaveable { mutableStateOf(false) }
-    var loansBefore by rememberSaveable { mutableStateOf(-1) }
+    // The id the loan will be stored under, kept across a recreation so a second save of the same
+    // form is refused by the ledger instead of posting a second principal.
+    var draftLoanId by rememberSaveable { mutableStateOf("") }
     var openLoanId by rememberSaveable { mutableStateOf<String?>(null) }
 
     var todayDate by remember { mutableStateOf(today()) }
@@ -112,15 +117,18 @@ internal fun LoansScreen(
             readFailed = false
             // A row's interest is an expense from its due date, whether or not money moves today, so
             // the loans are brought up to date when they are read rather than only when they are paid.
-            val recognised = withContext(Dispatchers.IO) {
-                LoanFlow.recogniseDueInterestForAll(repo, loans, todayDate, now())
-            }
-            if (recognised > 0) version++
-            // A loan saved while the screen was being recreated lands here: the form is empty, but the
-            // loan exists, so the screen shows it instead of leaving the user with a blank form.
-            if (adding && loansBefore >= 0 && loans.size > loansBefore) {
-                adding = false
-                openLoanId = loans.lastOrNull()?.id
+            // This runs in its own guard: a loan the ledger will not accept a posting for must not
+            // turn the whole list into a read failure.
+            try {
+                val recognition = withContext(Dispatchers.IO) {
+                    LoanFlow.recogniseDueInterestForAll(repo, loans, todayDate, now())
+                }
+                recognitionPending = recognition.failed > 0
+                if (recognition.recognised > 0) version++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                recognitionPending = true
             }
         } catch (e: CancellationException) {
             throw e
@@ -172,6 +180,15 @@ internal fun LoansScreen(
                 openLoanId = loan.id
                 version++
             },
+            draftLoanId = draftLoanId,
+            onAlreadySaved = { loanId ->
+                // The save this form was trying to make had already committed — the composition died
+                // between the commit and the callback — so the loan is opened rather than reported
+                // as a refusal the user would not understand.
+                adding = false
+                openLoanId = loanId
+                version++
+            },
             repo = repo,
             now = now,
         )
@@ -194,12 +211,13 @@ internal fun LoansScreen(
 
         else -> LoansList(
             ledger = current,
+            recognitionPending = recognitionPending,
             loans = loans,
             accounts = accounts,
             today = todayDate,
             dateLabel = ::dateLabel,
             onNew = {
-                loansBefore = loans.size
+                draftLoanId = com.instinctappsv8.koshari.ledger.newId()
                 adding = true
             },
             onOpen = { openLoanId = it.id },
@@ -211,6 +229,7 @@ internal fun LoansScreen(
 @Composable
 private fun LoansList(
     ledger: Ledger,
+    recognitionPending: Boolean,
     loans: List<Loan>,
     accounts: List<Account>,
     today: LocalDate,
@@ -231,6 +250,7 @@ private fun LoansList(
                 style = MaterialTheme.typography.titleMedium)
         }
         Button(onClick = onNew) { Text(stringResource(R.string.loan_new)) }
+        if (recognitionPending) Text(stringResource(R.string.loan_recognition_pending))
         if (rows.isEmpty()) Text(stringResource(R.string.loan_empty))
         rows.forEach { row ->
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -258,6 +278,8 @@ private fun LoanFormScreen(
     repo: LedgerRepository,
     accounts: List<Account>,
     boundIds: Set<String>,
+    draftLoanId: String,
+    onAlreadySaved: (String) -> Unit,
     categories: List<Category>,
     dateLabel: (LocalDate) -> String,
     today: LocalDate,
@@ -288,6 +310,7 @@ private fun LoanFormScreen(
         LoanError.FUNDING_IS_LIABILITY -> R.string.loan_err_funding_kind
         LoanError.FUNDING_SAME_AS_LOAN -> R.string.loan_err_funding_same
         LoanError.CATEGORY_MISSING -> R.string.loan_err_category
+        LoanError.CATEGORY_IS_CONTAINER -> R.string.loan_err_category_container
         LoanError.PRINCIPAL_INVALID -> R.string.loan_err_principal
         LoanError.PRINCIPAL_NOT_POSITIVE -> R.string.loan_err_principal_positive
         LoanError.RATE_INVALID -> R.string.loan_err_rate
@@ -393,10 +416,13 @@ private fun LoanFormScreen(
             saveFailed = false
             scope.launch {
                 try {
-                    val result = withContext(Dispatchers.IO) { LoanFlow.create(repo, form, now()) }
+                    val result = withContext(Dispatchers.IO) {
+                        LoanFlow.create(repo, form, now(), draftLoanId)
+                    }
                     val loan = result.getOrNull()
                     if (loan == null) {
-                        errors = listOf(LoanError.REFUSED)
+                        val landed = withContext(Dispatchers.IO) { repo.loadLoans().any { it.id == draftLoanId } }
+                        if (landed) onAlreadySaved(draftLoanId) else errors = listOf(LoanError.REFUSED)
                     } else {
                         onSaved(loan)
                     }

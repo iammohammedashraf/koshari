@@ -68,4 +68,6 @@
     <string name="loan_payoff_no">Cancel</string>
     <string name="loan_back">Back</string>
     <string name="loan_close">Close</string>
+    <string name="loan_err_category_container">That category holds other categories. Choose one that holds none.</string>
+    <string name="loan_recognition_pending">Some interest that has come due could not be recorded yet. It still counts in what is owed.</string>
 </resources>
