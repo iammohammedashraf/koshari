@@ -40,6 +40,8 @@ import com.instinctappsv8.koshari.plans.InterestTiming
 import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,7 +65,7 @@ class LoansScreenTest {
 
     @After fun closeDatabase() { db?.close() }
 
-    private data class Fixture(val store: LedgerStore, val cash: String, val card: String)
+    private data class Fixture(val store: LedgerStore, val cash: String, val card: String, val card2: String)
 
     private fun egp(input: String) = Money.ofMajor(input, Currency.EGP)
 
@@ -77,7 +79,8 @@ class LoansScreenTest {
         ))
         val cash = AddAccount(store)("CIB", AccountKind.BANK, egp("5000"), "opening", issued, now).id
         val card = AddAccount(store)("Car loan", AccountKind.CARD, egp("0"), "opening", issued, now).id
-        return Fixture(store, cash, card)
+        val card2 = AddAccount(store)("Car loan 2", AccountKind.CARD, egp("0"), "opening", issued, now).id
+        return Fixture(store, cash, card, card2)
     }
 
     private fun str(id: Int, vararg args: Any) = ctx.getString(id, *args)
@@ -177,7 +180,7 @@ class LoansScreenTest {
      * Save twice.
      */
     @Test
-    fun `a payment that lands while the screen is recreated is not posted twice`() {
+    fun `a payment that lands while the screen is recreated is shown as recorded, not posted twice`() {
         val f = seed()
         val committed = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -215,20 +218,78 @@ class LoansScreenTest {
         release.countDown()
         waitFor(str(R.string.loan_schedule))
 
-        // The retry, re-entered on the restored detail.
-        rule.onNodeWithText("CIB").performScrollTo().performClick()
-        field(0).performScrollTo().performTextReplacement("100")
-        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
-        // The retry's own acknowledgement: the amount field clears when the save comes back, which
-        // the unchanged principal figure cannot prove.
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            rule.onAllNodesWithText("100").fetchSemanticsNodes().isEmpty()
-        }
+        // The restored detail settles the attempt against the ledger by itself: the person is told
+        // their payment is recorded, without having to tap Save a second time to find out.
+        waitFor(str(R.string.loan_pay_recorded))
 
-        // One transfer, not two, and the retry was not reported as a failure.
+        // One transfer, not two, and the payment was not reported as a failure.
         assertEquals(1, f.store.load().events.count { it.note == "Loan payment" })
         assertEquals(10_000L, f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor })
         rule.onAllNodesWithText(str(R.string.loan_pay_failed)).assertCountEquals(0)
+        // The attempt is finished, so the next payment starts from its own id.
+        val settledAttempt = com.instinctappsv8.koshari.settings.PrefsSettingsStore
+            .pendingLoanPayment(ctx, f.store.loadLoans().single().id)
+        assertNull(settledAttempt?.amountMinor)
+    }
+
+    /**
+     * Two loans on one loan account, opened one after the other. Each loan's payment attempt is its
+     * own: opening the second must not replace the first one's id (which is how a committed payment
+     * lost its id and could be recorded twice), and coming back to the first must find the attempt it
+     * already had rather than mint a second one. The payment that follows is one transfer under the
+     * attempt's own id, not two.
+     */
+    @Test
+    fun `each loan keeps its own payment attempt across opening another loan`() {
+        val f = seed()
+        val a = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow().id
+        val b = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow().id
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+
+        fun attemptFor(id: String) =
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, id)
+
+        fun openRow(index: Int) {
+            rule.onAllNodesWithText("Car loan")[index].performScrollTo().performClick()
+            waitFor(str(R.string.loan_schedule))
+        }
+
+        fun back() {
+            rule.onNodeWithText(str(R.string.loan_back)).performScrollTo().performClick()
+            waitFor(str(R.string.loan_new))
+        }
+
+        openRow(0)
+        val first = listOf(a, b).single { attemptFor(it) != null }
+        val firstId = attemptFor(first)!!.paymentId
+        // Opening the form mints an id, not a payment: no terms are recorded until something is sent.
+        assertNull(attemptFor(first)!!.amountMinor)
+        back()
+
+        openRow(1)
+        val second = listOf(a, b).single { it != first }
+        assertNotNull(attemptFor(second))
+        assertEquals(2, com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayments(ctx).size)
+        assertNotEquals(firstId, attemptFor(second)!!.paymentId)
+        back()
+
+        // Back on the first loan: the attempt it already had, not a second id.
+        openRow(if (first == a) 0 else 1)
+        assertEquals(firstId, attemptFor(first)!!.paymentId)
+        assertEquals(2, com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayments(ctx).size)
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            f.store.load().events.count { it.note == "Loan payment" } == 1
+        }
+        assertEquals(firstId, f.store.load().events.single { it.note == "Loan payment" }.id)
+        // The other loan's attempt is untouched by this loan's payment.
+        assertNull(attemptFor(second)!!.amountMinor)
     }
 
     @Test

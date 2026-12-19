@@ -1,6 +1,8 @@
 package com.instinctappsv8.koshari.domain
 
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.FeeMode
 import com.instinctappsv8.koshari.plans.InstalmentPlan
@@ -80,7 +82,7 @@ class PayLoan(private val repo: LedgerRepository) {
         if (recorded != null) {
             val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
             val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
-            require(recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource) {
+            require(recorded.kind == EventKind.TRANSFER && sameLoan && sameSource) {
                 "payment $paymentId is already recorded as a different payment; nothing was posted"
             }
             return loan
@@ -107,6 +109,47 @@ class PayoffLoan(private val repo: LedgerRepository) {
         val updated = ledger.payoffLoan(loan, quotedAmount, fundingAccountId, date, createdAt)
         repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
+    }
+}
+
+/** What the ledger says about an attempt that may or may not have landed. */
+sealed interface LoanPaymentReconciliation {
+    /** The payment is recorded: the loan is as the ledger holds it, and the attempt is finished. */
+    data class Recorded(val loan: Loan) : LoanPaymentReconciliation
+
+    /** Nothing was recorded under that id, so the attempt is simply abandoned. */
+    data class NotRecorded(val loan: Loan) : LoanPaymentReconciliation
+}
+
+/**
+ * Settles an unresolved payment attempt against the ledger.
+ *
+ * It resolves by id and by the terms the attempt was made for, and it never applies the limit that
+ * governs a *new* payment: that limit exists to stop money leaving, not to stop the app admitting a
+ * payment that already left. A committed payment whose amount is now above what the loan still owes
+ * must still reconcile, or the person is left holding a payment the screen cannot acknowledge.
+ */
+class ReconcileLoanPayment(private val repo: LedgerRepository) {
+    operator fun invoke(
+        loanId: String,
+        attempt: LoanPaymentAttempt,
+    ): LoanPaymentReconciliation {
+        val loan = repo.loadLoans().firstOrNull { it.id == loanId }
+            ?: throw IllegalArgumentException("unknown loan $loanId")
+        // Nothing was ever submitted under that id, so nothing can be recorded under it either.
+        if (!attempt.submitted) return LoanPaymentReconciliation.NotRecorded(loan)
+        val amountMinor = attempt.amountMinor!!
+        val fundingAccountId = attempt.fundingAccountId!!
+        val recorded = repo.load().events.firstOrNull { it.id == attempt.paymentId }
+            ?: return LoanPaymentReconciliation.NotRecorded(loan)
+        val amount = Money.ofMinor(amountMinor, Currency.EGP)
+        val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
+        val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
+        return if (recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource) {
+            LoanPaymentReconciliation.Recorded(loan)
+        } else {
+            LoanPaymentReconciliation.NotRecorded(loan)
+        }
     }
 }
 

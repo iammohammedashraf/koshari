@@ -520,16 +520,41 @@ private fun LoanDetailScreen(
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var confirmingPayoff by remember { mutableStateOf(false) }
-    // The payment's own id, kept in the app's settings file: a payment can commit after this screen
-    // is gone, and a retry has to be recognised as the same payment rather than a second one.
+    // This loan's own payment attempt, kept in the app's settings file per loan: a payment can
+    // commit after this screen is gone, a retry has to be recognised as the same payment rather than
+    // a second one, and another loan's attempt must not replace this one.
     val context = androidx.compose.ui.platform.LocalContext.current
-    var paymentId by rememberSaveable(loan.id) {
+    var attempt by remember(loan.id) {
         mutableStateOf(
             com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(context, loan.id)
-                ?: com.instinctappsv8.koshari.ledger.newId().also {
-                    com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanPayment(context, loan.id, it)
-                },
+                ?: com.instinctappsv8.koshari.domain.LoanPaymentAttempt(com.instinctappsv8.koshari.ledger.newId())
+                    .also { com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(context, loan.id, it) },
         )
+    }
+    // A payment that was submitted and never acknowledged, because the process died between the
+    // commit and this screen hearing about it, is settled against the ledger when the loan is opened
+    // again: the person is told their payment is recorded rather than left to guess or pay twice.
+    // Reconciling is not a new payment, so the limit that governs a new one does not apply to it.
+    var settled by remember(loan.id) { mutableStateOf(false) }
+    LaunchedEffect(loan.id) {
+        val waiting = com.instinctappsv8.koshari.settings.PrefsSettingsStore
+            .pendingLoanPayment(context, loan.id) ?: return@LaunchedEffect
+        if (!waiting.submitted) return@LaunchedEffect
+        val outcome = withContext(Dispatchers.IO) {
+            com.instinctappsv8.koshari.domain.ReconcileLoanPayment(repo)(loan.id, waiting)
+        }
+        val next = if (outcome is com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.Recorded) {
+            // The payment is in the ledger, so this attempt is finished: the next payment gets its
+            // own id, and the loan is re-read to show the payment as made.
+            settled = true
+            onChanged()
+            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(com.instinctappsv8.koshari.ledger.newId())
+        } else {
+            // Nothing was recorded under it, so the attempt is over and its id is free to use again.
+            waiting.copy(amountMinor = null, fundingAccountId = null)
+        }
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(context, loan.id, next)
+        attempt = next
     }
     // P-07: the lender's payoff quote is the user's figure, not the schedule's. It starts at what
     // the loan still owes, which is the usual answer, and stays editable.
@@ -576,12 +601,20 @@ private fun LoanDetailScreen(
                 }
             }
             if (failed) Text(stringResource(R.string.loan_pay_failed), color = MaterialTheme.colorScheme.error)
+            if (settled) Text(stringResource(R.string.loan_pay_recorded))
             Button(
                 enabled = !saving && amount != null && amount.minor > 0L && amount <= outstanding &&
                     fundingAccounts.any { it.id == fundingAccountId },
                 onClick = {
                     val paid = amount ?: return@Button
                     val from = fundingAccountId ?: return@Button
+                    val paymentId = attempt.paymentId
+                    // The terms go into the attempt before the post, so a payment that commits while
+                    // this screen is gone can be matched to it when the loan is opened again.
+                    val sending = com.instinctappsv8.koshari.domain.LoanPaymentAttempt(paymentId, paid.minor, from)
+                    com.instinctappsv8.koshari.settings.PrefsSettingsStore
+                        .putPendingLoanPayment(context, loan.id, sending)
+                    attempt = sending
                     saving = true
                     failed = false
                     scope.launch {
@@ -591,13 +624,14 @@ private fun LoanDetailScreen(
                             }
                             if (result.isFailure) throw result.exceptionOrNull()!!
                             amountText = ""
-                            // The payment is recorded, so the next attempt gets its own id.
+                            // The payment is recorded, so this attempt is finished and the next one
+                            // gets its own id.
+                            val next = com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
+                                com.instinctappsv8.koshari.ledger.newId(),
+                            )
                             com.instinctappsv8.koshari.settings.PrefsSettingsStore
-                                .setPendingLoanPayment(context, loan.id, null)
-                            paymentId = com.instinctappsv8.koshari.ledger.newId().also {
-                                com.instinctappsv8.koshari.settings.PrefsSettingsStore
-                                    .setPendingLoanPayment(context, loan.id, it)
-                            }
+                                .putPendingLoanPayment(context, loan.id, next)
+                            attempt = next
                             onChanged()
                         } catch (e: CancellationException) {
                             throw e

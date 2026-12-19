@@ -204,7 +204,7 @@ class PrefsSettingsStore(
          * payment's own identity, so the ledger refuses the second one. Cleared when a payment
          * lands, which is when the next attempt gets an id of its own.
          */
-        const val KEY_PENDING_LOAN_PAYMENT = "pending_loan_payment"
+        const val KEY_PENDING_LOAN_PAYMENTS = "pending_loan_payments"
 
         /** The pending loan draft's id, or null when no draft is waiting to be stored. */
         fun pendingLoanDraft(context: Context, fileName: String = FILE): String? =
@@ -219,21 +219,70 @@ class PrefsSettingsStore(
         }
 
         /**
-         * The pending payment id for [loanId], or null when no payment on that loan is waiting to
-         * land. The id is kept with its loan: a pending attempt belongs to the payment it was made
-         * for, not to whichever loan screen is open.
+         * Every unresolved loan payment attempt, by loan id.
+         *
+         * One value cannot hold them: an attempt belongs to the payment it was made for, and a person
+         * can open another loan, leave it, and come back to the first with its attempt still waiting.
+         * Replacing the stored value on navigation is what let a committed payment lose its id and
+         * be recorded twice, so the attempts are kept independently.
          */
-        fun pendingLoanPayment(context: Context, loanId: String, fileName: String = FILE): String? {
+        fun pendingLoanPayments(
+            context: Context,
+            fileName: String = FILE,
+        ): Map<String, com.instinctappsv8.koshari.domain.LoanPaymentAttempt> {
             val raw = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
-                .getString(KEY_PENDING_LOAN_PAYMENT, null) ?: return null
-            val (storedLoan, id) = raw.split(':', limit = 2).let { it.first() to it.getOrNull(1) }
-            return if (storedLoan == loanId) id else null
+                .getString(KEY_PENDING_LOAN_PAYMENTS, null) ?: return emptyMap()
+            return raw.split('\n').mapNotNull { line ->
+                val parts = line.split('\t')
+                if (parts.size != 4) return@mapNotNull null
+                parts[0] to com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
+                    paymentId = parts[1],
+                    amountMinor = parts[2].toLongOrNull(),
+                    fundingAccountId = parts[3].ifEmpty { null },
+                )
+            }.toMap()
         }
 
-        /** Records the payment's id for a loan, or clears it with a null id once it has landed. */
-        fun setPendingLoanPayment(context: Context, loanId: String, id: String?, fileName: String = FILE) {
+        /** The unresolved attempt for [loanId], or null when that loan has none. */
+        fun pendingLoanPayment(
+            context: Context,
+            loanId: String,
+            fileName: String = FILE,
+        ): com.instinctappsv8.koshari.domain.LoanPaymentAttempt? =
+            pendingLoanPayments(context, fileName)[loanId]
+
+        /** Records an unresolved attempt for a loan. */
+        fun putPendingLoanPayment(
+            context: Context,
+            loanId: String,
+            attempt: com.instinctappsv8.koshari.domain.LoanPaymentAttempt,
+            fileName: String = FILE,
+        ) {
+            val attempts = pendingLoanPayments(context, fileName) + (loanId to attempt)
+            writePendingLoanPayments(context, attempts, fileName)
+        }
+
+        /** Forgets a loan's attempt once it has been reconciled or abandoned. */
+        fun removePendingLoanPayment(context: Context, loanId: String, fileName: String = FILE) {
+            val attempts = pendingLoanPayments(context, fileName) - loanId
+            writePendingLoanPayments(context, attempts, fileName)
+        }
+
+        private fun writePendingLoanPayments(
+            context: Context,
+            attempts: Map<String, com.instinctappsv8.koshari.domain.LoanPaymentAttempt>,
+            fileName: String,
+        ) {
+            val raw = attempts.entries.joinToString("\n") { (loanId, attempt) ->
+                listOf(
+                    loanId,
+                    attempt.paymentId,
+                    attempt.amountMinor?.toString() ?: "",
+                    attempt.fundingAccountId ?: "",
+                ).joinToString("\t")
+            }
             val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
-            if (id == null) edit.remove(KEY_PENDING_LOAN_PAYMENT) else edit.putString(KEY_PENDING_LOAN_PAYMENT, "$loanId:$id")
+            if (raw.isEmpty()) edit.remove(KEY_PENDING_LOAN_PAYMENTS) else edit.putString(KEY_PENDING_LOAN_PAYMENTS, raw)
             edit.apply()
         }
 
