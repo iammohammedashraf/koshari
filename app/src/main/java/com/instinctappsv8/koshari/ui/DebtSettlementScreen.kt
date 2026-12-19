@@ -74,7 +74,10 @@ internal fun DebtSettlementScreen(
     var reload by remember(repo, debtId) { mutableStateOf(0) }
     var saving by remember(repo, debtId) { mutableStateOf(false) }
     var saveFailed by remember(repo, debtId) { mutableStateOf(false) }
-    var amountText by rememberSaveable(debtId) { mutableStateOf("") }
+    // Deliberately not saveable. A draft amount that survived recreation could be recorded a second
+    // time after the first write had already reduced the balance, and this screen cannot delete a
+    // settlement. Losing the typed amount on a rotation is the smaller cost.
+    var amountText by remember(debtId) { mutableStateOf("") }
     var accountId by rememberSaveable(debtId) { mutableStateOf<String?>(null) }
     var dateEpoch by rememberSaveable(debtId) { mutableStateOf(localDate(now()).toEpochDay()) }
     var choosingDate by rememberSaveable(debtId) { mutableStateOf(false) }

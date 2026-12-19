@@ -5,7 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -116,6 +118,29 @@ class DebtSettlementScreenTest {
         assertEquals(listOf(EventKind.TRANSFER, EventKind.TRANSFER), f.store.load().events.drop(before).map { it.kind })
         rule.onNodeWithText(text(R.string.detail_close)).performScrollTo().performClick()
         waitFor(text(R.string.debts_closed))
+    }
+
+    @Test
+    fun `a recreated screen carries no amount, so the same payment cannot be recorded twice`() {
+        val f = seed()
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { DebtSettlementScreen(f.store, f.debt.id, onBack = {}, now = { now }) } }
+        }
+        waitFor(text(R.string.debt_settlement_title))
+        waitFor(text(R.string.debt_settlement_history_empty))
+        rule.onNodeWithText("CIB", substring = true).performScrollTo().performClick()
+        enterAmount("40")
+        rule.onNodeWithText(text(R.string.debt_settlement_save_collection)).performScrollTo().assertIsEnabled()
+
+        restorer.emulateSavedInstanceStateRestore()
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(text(R.string.debt_settlement_save_collection)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The premise of the guard: the account choice survives recreation, so an amount that
+        // survived with it would leave Save enabled against the already reduced balance.
+        rule.onNodeWithText(text(R.string.debt_settlement_save_collection)).performScrollTo().assertIsNotEnabled()
     }
 
     @Test
