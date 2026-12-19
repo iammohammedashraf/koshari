@@ -42,14 +42,15 @@ class DisburseLoan(private val repo: LedgerRepository) {
         firstDueDate: LocalDate,
         date: LocalDate,
         createdAt: Instant,
+        loanId: String = com.instinctappsv8.koshari.ledger.newId(),
     ): Loan {
         val ledger = repo.load()
         val watermark = ledger.planWatermark
         val loan = ledger.disburseLoan(
             loanAccountId, fundingAccountId, interestCategoryId, principal,
-            interest, timing, count, firstDueDate, date, createdAt,
+            interest, timing, count, firstDueDate, date, createdAt, loanId,
         )
-        repo.savePostingWithLoan(ledger, watermark, loan)
+        repo.savePostingWithLoan(ledger, watermark, loan, expectedVersion = 0)
         return loan
     }
 }
@@ -61,13 +62,32 @@ class PayLoan(private val repo: LedgerRepository) {
         fundingAccountId: String,
         date: LocalDate,
         createdAt: Instant,
+        /** The payment's own id, so a retry of the same attempt cannot move the money twice. */
+        paymentId: String = com.instinctappsv8.koshari.ledger.newId(),
     ): Loan {
         val ledger = repo.load()
         val loan = repo.loadLoans().firstOrNull { it.id == loanId }
             ?: throw IllegalArgumentException("unknown loan $loanId")
+        // The ledger already holds this payment: the first attempt landed and its acknowledgement
+        // never reached the screen, so the person is retrying something that is recorded. Nothing is
+        // posted and the loan comes back as it now stands, rather than reporting an error for
+        // tapping Save twice.
+        //
+        // Only the payment this attempt actually made counts. The same id arriving with another
+        // loan, another amount or another account is a different payment wearing a used id, and
+        // acknowledging that would tell the person their money moved when it did not.
+        val recorded = ledger.events.firstOrNull { it.id == paymentId }
+        if (recorded != null) {
+            val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
+            val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
+            require(recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource) {
+                "payment $paymentId is already recorded as a different payment; nothing was posted"
+            }
+            return loan
+        }
         val watermark = ledger.planWatermark
-        val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt)
-        repo.savePostingWithLoan(ledger, watermark, updated)
+        val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt, paymentId)
+        repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
     }
 }
@@ -85,7 +105,7 @@ class PayoffLoan(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown loan $loanId")
         val watermark = ledger.planWatermark
         val updated = ledger.payoffLoan(loan, quotedAmount, fundingAccountId, date, createdAt)
-        repo.savePostingWithLoan(ledger, watermark, updated)
+        repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
     }
 }
@@ -97,7 +117,7 @@ class RecogniseLoanInterest(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown loan $loanId")
         val watermark = ledger.planWatermark
         val updated = ledger.recogniseLoanInterest(loan, rowId, createdAt)
-        repo.savePostingWithLoan(ledger, watermark, updated)
+        repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
     }
 }
@@ -123,7 +143,7 @@ class CreateInstalmentPlan(private val repo: LedgerRepository) {
             price, feeMode, count, firstDueDate, purchaseDate, createdAt,
             downPayment, downPaymentAccountId,
         )
-        repo.savePostingWithInstalmentPlan(ledger, watermark, plan)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, plan, expectedVersion = 0)
         return plan
     }
 }
@@ -141,7 +161,7 @@ class PayInstalment(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown instalment plan $planId")
         val watermark = ledger.planWatermark
         val updated = ledger.payInstalment(plan, amount, fundingAccountId, date, createdAt)
-        repo.savePostingWithInstalmentPlan(ledger, watermark, updated)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, updated, expectedVersion = plan.snapshotVersion)
         return updated
     }
 }
@@ -153,7 +173,7 @@ class RecogniseInstalmentFee(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown instalment plan $planId")
         val watermark = ledger.planWatermark
         val updated = ledger.recogniseInstalmentFee(plan, rowId, createdAt)
-        repo.savePostingWithInstalmentPlan(ledger, watermark, updated)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, updated, expectedVersion = plan.snapshotVersion)
         return updated
     }
 }

@@ -93,6 +93,12 @@ fun Ledger.disburseLoan(
     firstDueDate: LocalDate,
     date: LocalDate,
     createdAt: Instant,
+    /**
+     * The id this loan will be stored under. A caller that can be asked to save the same entry twice
+     * — a screen restored after a recreation, for instance — passes the same id both times, so the
+     * second attempt is refused here instead of posting a second principal.
+     */
+    loanId: String = newId(),
 ): Loan {
     require(count in 1..MAX_SCHEDULE_ROWS) { "a loan needs 1..$MAX_SCHEDULE_ROWS schedule rows, got $count" }
     Koshari10.requireEgp(principal)
@@ -106,6 +112,12 @@ fun Ledger.disburseLoan(
         ?: throw IllegalArgumentException("unknown interest category $interestCategoryId")
     require(interestCategory.kind == CategoryKind.EXPENSE) {
         "interest category must be EXPENSE, got ${interestCategory.kind}"
+    }
+    // P-20: interest posted to a category the spending report leaves out would be money the user
+    // paid and never sees in a report, and nothing later repairs that. The form does not offer such
+    // a leaf; this is the rule behind it, so a loan restored from a backup is refused too.
+    require(interestCategory.countsAsSpending) {
+        "interest category ${interestCategory.name} does not count as spending, so its interest would vanish from every report"
     }
     val interestTotal = when (interest) {
         is LoanInterest.FlatRate -> principal.times(interest.rate.multiply(interest.years))
@@ -139,7 +151,6 @@ fun Ledger.disburseLoan(
             paidFees = zero,
         )
     }
-    val loanId = newId()
     // checked before anything posts, so a refused id leaves the ledger untouched
     require(loanId !in persistedSnapshotVersions) { "id $loanId already belongs to another ledger record" }
     val disbursed = postTransfer(loanAccountId, fundingAccountId, principal, date, createdAt,
@@ -206,6 +217,12 @@ fun Ledger.payLoan(
     fundingAccountId: String,
     date: LocalDate,
     createdAt: Instant,
+    /**
+     * The id this payment is recorded under. A caller that can be asked to save the same payment
+     * twice - a screen recreated before it heard that the first save landed - passes the same id
+     * both times, so the second attempt is refused here rather than moving the money again.
+     */
+    paymentId: String = newId(),
 ): Loan {
     require(!loan.closed) { "loan is closed" }
     require(amount > Money.zero(amount.currency)) { "payment must be positive" }
@@ -238,7 +255,7 @@ fun Ledger.payLoan(
     }
     check(left.isZero()) { "payment allocated beyond the schedule" }
     val posted = postTransfer(fundingAccountId, loan.loanAccountId, amount, date, createdAt,
-        note = "Loan payment")
+        note = "Loan payment", eventId = paymentId)
     // Reversal policy (consistent with instalment payments): loan-payment
     // events are protected from reversal so the rows and the ledger can
     // never disagree; a mistaken payment gets a correcting entry instead.
@@ -262,19 +279,45 @@ fun Ledger.payoffLoan(
 ): Loan {
     require(!loan.closed) { "loan is closed" }
     requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
-    require(fundingAccountId != loan.loanAccountId) {
-        "payoff must be funded from another account"
-    }
     Koshari10.requireEgp(quotedAmount)
-    require(quotedAmount > Money.zero(loan.principal.currency)) {
-        "a payoff quote must be positive (a zero quote would silently forgive the loan), got ${quotedAmount.format()}"
-    }
     val principalRemaining = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
         acc + (r.principalDue - r.paidPrincipal)
     }
     val recognisedUnpaid = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
         acc + (if (r.interestRecognised) r.interestDue - r.paidInterest else Money.zero(loan.principal.currency)) +
             (r.feesDue - r.paidFees)
+    }
+    // A schedule whose every row is paid has already discharged the obligation, so it closes at no
+    // charge: posting a figure there would invent an expense the lender never made. A zero quote is
+    // refused everywhere else, because there it would silently forgive money that is still owed.
+    val owed = principalRemaining + recognisedUnpaid
+    val settled = loan.rows.all { it.complete } && owed.isZero()
+    // A payment can allocate interest that was never posted - the base payment path could leave that
+    // behind, and a restore keeps the paid amount and the recognition flag separately. Closing a
+    // loan in that state locks the missing expense in, because a closed loan refuses the
+    // recognition that would repair it, so the close waits for the recognition instead.
+    val unpostedInterest = loan.rows.any { !it.interestRecognised && !it.paidInterest.isZero() }
+    require(!unpostedInterest) {
+        "a row's interest was paid but never posted; recognise it before paying the loan off"
+    }
+    val fullyPaid = settled
+    // Exactly zero, never a signed figure: a negative quote would credit the funding account and
+    // book a negative expense, inventing a payment the lender never made, so it is refused even on
+    // a fully paid schedule.
+    val zeroClose = fullyPaid && quotedAmount.isZero()
+    require(quotedAmount > Money.zero(loan.principal.currency) || zeroClose) {
+        "a payoff quote must be positive (a zero quote would silently forgive the loan), got ${quotedAmount.format()}"
+    }
+    if (zeroClose) {
+        val closedAtZero = loan.copy(closed = true)
+        return closedAtZero.copy(
+            snapshotVersion = issueSnapshot(loan.id, closedAtZero.copy(snapshotVersion = 0, rows = closedAtZero.rows.toList())),
+        )
+    }
+    // A charged payoff moves money out of another account, so that is where the funding account
+    // becomes a requirement. The state-only close above posts nothing and never reads it.
+    require(fundingAccountId != loan.loanAccountId) {
+        "payoff must be funded from another account"
     }
     // The quote pays off principal plus any already-recognised unpaid interest/fees;
     // what remains of the quote is the explicit interest charge line.

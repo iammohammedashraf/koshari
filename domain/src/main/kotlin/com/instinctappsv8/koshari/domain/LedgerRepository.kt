@@ -176,10 +176,27 @@ interface LedgerRepository {
      * persist ledger events without the plan rows they came from, or the
      * reverse: a mid-flight failure leaves the store untouched.
      */
-    fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan)
+    fun savePostingWithLoan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        loan: Loan,
+        /**
+         * The snapshot version the caller read before it computed [loan], or null for a caller with
+         * nothing to compare against. The store refuses the save when the database disagrees, which
+         * is what stops a write computed from a superseded copy - a charged payoff from the copy a
+         * caller read while the loan was still open - from landing after another write moved the
+         * loan on (issue 426).
+         */
+        expectedVersion: Int? = null,
+    )
 
     /** The instalment-plan twin of [savePostingWithLoan]. */
-    fun savePostingWithInstalmentPlan(ledger: Ledger, fromSeqExclusive: Int, plan: InstalmentPlan)
+    fun savePostingWithInstalmentPlan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        plan: InstalmentPlan,
+        expectedVersion: Int? = null,
+    )
 
     /** Loads every expected-income row with its ledger-issued snapshot version. */
     fun loadExpectedIncomes(): List<ExpectedIncome> =

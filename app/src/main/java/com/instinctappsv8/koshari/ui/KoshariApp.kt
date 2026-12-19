@@ -97,6 +97,7 @@ internal object Routes {
     const val RECONCILE = "reconcile"
     const val PEOPLE = "people"
     const val DEBTS = "debts"
+    const val LOANS = "loans"
     const val ALL_TRANSACTIONS = "all-transactions"
 }
 
@@ -148,6 +149,7 @@ fun KoshariApp(
     val showReconcile = Routes.RECONCILE in routes
     val showPeople = Routes.PEOPLE in routes
     val showDebts = Routes.DEBTS in routes
+    val showLoans = Routes.LOANS in routes
     val showAllTransactions = Routes.ALL_TRANSACTIONS in routes
 
     var editAccountId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -236,8 +238,17 @@ fun KoshariApp(
         return
     }
 
+    if (showLoans) {
+        LoansScreen(repo = repo, onClose = { close(Routes.LOANS) })
+        return
+    }
+
     if (showDebts) {
-        DebtsScreen(repo = repo, onClose = { close(Routes.DEBTS) })
+        DebtsScreen(
+            repo = repo,
+            onClose = { close(Routes.DEBTS) },
+            onOpenLoans = { open(Routes.LOANS) },
+        )
         return
     }
 

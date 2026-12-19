@@ -27,6 +27,76 @@ class LoansTest {
         accounts = listOf(bank, loanAcc).associateBy { it.id },
         categories = listOf(opening, interest).associateBy { it.id },
     )
+    /**
+     * P-20: interest is an expense, so it has to land in a category the spending report counts. A
+     * category the report leaves out would take the interest out of every report while the loan
+     * still owed it, so the domain refuses one - which is what a loan restored from a backup meets,
+     * whether or not a screen would have offered it.
+     */
+    /**
+     * A payment can allocate due interest without it ever being posted (the base payment path could
+     * leave that behind, and a restore keeps the paid amount and the recognition flag apart). A
+     * fully paid schedule in that state must not close: the expense is missing, and a closed loan
+     * refuses the recognition that would post it. Recognising first, then closing, works.
+     */
+    @Test
+    fun `a fully paid loan with interest that was never posted cannot close until it is recognised`() {
+        val single = ledger.disburseLoan(
+            loanAccountId = loanAcc.id,
+            fundingAccountId = bank.id,
+            interestCategoryId = interest.id,
+            principal = egp("1000.00"),
+            interest = LoanInterest.Fixed(egp("100.00")),
+            timing = InterestTiming.ALL_FIRST,
+            count = 1,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1),
+            createdAt = t0,
+        )
+        ledger.postOpeningBalance(bank.id, egp("5000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        // Paid in full on the due date, without recognising the row's interest first.
+        val paid = ledger.payLoan(single, egp("1100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(1))
+        assertTrue(paid.rows.single().complete)
+        assertFalse(paid.rows.single().interestRecognised)
+        assertFailsWith<IllegalArgumentException> {
+            ledger.payoffLoan(paid, Money.zero(Currency.EGP), bank.id, LocalDate.of(2026, 2, 1), tick(2))
+        }
+        // Recognising posts the missing expense, and then the loan closes at no charge.
+        val recognised = ledger.recogniseLoanInterest(paid, paid.rows.single().id, tick(3))
+        assertTrue(recognised.rows.single().interestRecognised)
+        val closed = ledger.payoffLoan(recognised, Money.zero(Currency.EGP), bank.id, LocalDate.of(2026, 2, 1), tick(4))
+        assertTrue(closed.closed)
+    }
+
+    @Test
+    fun `a loan whose interest category does not count as spending is refused`() {
+        val hidden = Category("cat-hidden", "Transfer fee", CategoryKind.EXPENSE, countsAsSpending = false)
+        val hiddenLedger = Ledger(
+            accounts = listOf(bank, loanAcc).associateBy { it.id },
+            categories = listOf(opening, interest, hidden).associateBy { it.id },
+        )
+        hiddenLedger.postOpeningBalance(bank.id, egp("5000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        // The whole trail before the call, so the assertion is about what the ledger holds rather
+        // than about how any event happens to be worded.
+        val before = hiddenLedger.events.toList()
+        assertFailsWith<IllegalArgumentException> {
+            hiddenLedger.disburseLoan(
+                loanAccountId = loanAcc.id,
+                fundingAccountId = bank.id,
+                interestCategoryId = hidden.id,
+                principal = egp("12000.00"),
+                interest = LoanInterest.Fixed(egp("1200.00")),
+                timing = InterestTiming.SPREAD_EVENLY,
+                count = 12,
+                firstDueDate = LocalDate.of(2026, 2, 1),
+                date = LocalDate.of(2026, 1, 1),
+                createdAt = t0,
+            )
+        }
+        // Nothing was written: the refusal happens before any posting.
+        assertEquals(before, hiddenLedger.events.toList())
+    }
+
     private val t0: Instant = Instant.parse("2026-01-01T10:00:00Z")
     private fun tick(minutes: Long): Instant = t0.plusSeconds(minutes * 60)
     private fun egp(major: String) = Money.ofMajor(major, Currency.EGP)

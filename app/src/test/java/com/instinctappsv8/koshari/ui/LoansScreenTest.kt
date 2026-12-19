@@ -1,0 +1,521 @@
+package com.instinctappsv8.koshari.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.data.KoshariDatabase
+import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.AddAccount
+import com.instinctappsv8.koshari.ledger.AccountKind
+import com.instinctappsv8.koshari.ledger.Category
+import com.instinctappsv8.koshari.ledger.CategoryKind
+import com.instinctappsv8.koshari.money.Currency
+import com.instinctappsv8.koshari.money.Money
+import com.instinctappsv8.koshari.plans.loanOutstanding
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.InterestTiming
+import java.time.LocalDate
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** F-064 and F-065 from the screen: open a loan, read its schedule, pay it, and pay it off. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], qualifiers = "w360dp-h780dp-xhdpi")
+class LoansScreenTest {
+    @get:Rule val rule = createComposeRule()
+    private val ctx = RuntimeEnvironment.getApplication()
+    private val issued = LocalDate.of(2026, 11, 1)
+    private val now = Instant.parse("2026-12-19T08:00:00Z")
+    private val today = LocalDate.of(2026, 12, 19)
+    private var db: KoshariDatabase? = null
+
+    @After fun closeDatabase() { db?.close() }
+
+    private data class Fixture(val store: LedgerStore, val cash: String, val card: String)
+
+    private fun egp(input: String) = Money.ofMajor(input, Currency.EGP)
+
+    private fun seed(): Fixture {
+        val store = LedgerStore(Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), KoshariDatabase::class.java,
+        ).allowMainThreadQueries().build().also { db = it })
+        store.saveCategories(listOf(
+            Category("opening", "Opening", CategoryKind.OPENING_BALANCE),
+            Category("interest", "Interest", CategoryKind.EXPENSE),
+        ))
+        val cash = AddAccount(store)("CIB", AccountKind.BANK, egp("5000"), "opening", issued, now).id
+        val card = AddAccount(store)("Car loan", AccountKind.CARD, egp("0"), "opening", issued, now).id
+        return Fixture(store, cash, card)
+    }
+
+    private fun str(id: Int, vararg args: Any) = ctx.getString(id, *args)
+
+    private fun render(content: @Composable () -> Unit) = rule.setContent {
+        MaterialTheme { Surface { content() } }
+    }
+
+    /**
+     * The screen's day loop parked for the whole test: it only ever wakes to notice a new day, and a
+     * test that does not move the clock must not leave it spinning against a fixed one.
+     */
+    private val holdDay: suspend (Long) -> Unit = { kotlinx.coroutines.awaitCancellation() }
+
+    private fun waitFor(label: String, substring: Boolean = false) = rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        rule.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun field(index: Int) = rule.onAllNodes(hasSetTextAction())[index]
+
+    /** The form the screen would build, for the cases that need a loan to exist before it renders. */
+    private fun loanForm(f: Fixture) = LoanForm(
+        loanAccountId = f.card,
+        fundingAccountId = f.cash,
+        interestCategoryId = "interest",
+        principalText = "1000",
+        mode = LoanInterestMode.PERCENT,
+        rateText = "10",
+        yearsText = "1",
+        timing = InterestTiming.SPREAD_EVENLY,
+        countText = "12",
+        firstDueDate = LocalDate.of(2026, 12, 1),
+        date = issued,
+    )
+
+    /** The form's four figures, in the order the form draws them: principal, rate, years, rows. */
+    private fun fillForm(principal: String = "1000", rate: String = "10", years: String = "1", rows: String = "12") {
+        field(0).performScrollTo().performTextReplacement(principal)
+        field(1).performScrollTo().performTextReplacement(rate)
+        field(2).performScrollTo().performTextReplacement(years)
+        field(3).performScrollTo().performTextReplacement(rows)
+    }
+
+    private fun openLoan(f: Fixture): String {
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().size == 1 }
+        return f.store.loadLoans().single().id
+    }
+
+    @Test
+    fun `a loan opened from the form is listed with what it owes and shows its schedule`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+
+        // The new loan opens on its own page, with the schedule the ledger stored.
+        waitFor(str(R.string.loan_schedule))
+        rule.onAllNodesWithText(str(R.string.loan_row_complete)).assertCountEquals(0)
+        assertEquals(egp("1000"), f.store.loadLoans().single().principal)
+        assertEquals(12, f.store.loadLoans().single().rows.size)
+
+        rule.onNodeWithText(str(R.string.loan_back)).performScrollTo().performClick()
+        waitFor(egp("1000").format(), substring = true)
+        // The money arrives in the funding account: borrowing 1000 adds it to CIB and raises the
+        // liability on the loan account.
+        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+    }
+
+    @Test
+    fun `a payment lowers what the loan owes`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor } == 10_000L
+        }
+        waitFor(egp("900").format(), substring = true)
+    }
+
+    /**
+     * A payment whose save commits after the screen is recreated. The transfer is in the ledger and
+     * the screen never heard, so the retry is the same payment arriving twice: it must not move the
+     * money again, and the person must see their payment recorded rather than an error for tapping
+     * Save twice.
+     */
+    @Test
+    fun `a payment that lands while the screen is recreated is not posted twice`() {
+        val f = seed()
+        val committed = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val repo = object : LedgerRepository by f.store {
+            override fun savePostingWithLoan(
+                ledger: Ledger,
+                fromSeqExclusive: Int,
+                loan: Loan,
+                expectedVersion: Int?,
+            ) {
+                // Only the payment waits: the loan the form creates has to land first, or the test
+                // would recreate the screen before there is a payment to lose.
+                val isPayment = f.store.loadLoans().any { it.id == loan.id }
+                f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
+                if (isPayment) {
+                    committed.countDown()
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                }
+            }
+        }
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) } }
+        }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        assertTrue(committed.await(10, TimeUnit.SECONDS))
+        // The composition that asked for the save is replaced before it can acknowledge it.
+        restorer.emulateSavedInstanceStateRestore()
+        release.countDown()
+        waitFor(str(R.string.loan_schedule))
+
+        // The retry, re-entered on the restored detail.
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        // The retry's own acknowledgement: the amount field clears when the save comes back, which
+        // the unchanged principal figure cannot prove.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("100").fetchSemanticsNodes().isEmpty()
+        }
+
+        // One transfer, not two, and the retry was not reported as a failure.
+        assertEquals(1, f.store.load().events.count { it.note == "Loan payment" })
+        assertEquals(10_000L, f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor })
+        rule.onAllNodesWithText(str(R.string.loan_pay_failed)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a payoff settles the loan at the quote the user confirms`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        val loanId = openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        // The lender's quote is the user's figure (P-07), typed on the screen and then confirmed.
+        // It is deliberately not what the loan still owes, so a screen that ignored the typed figure
+        // and paid the outstanding amount could not pass this test.
+        field(1).performScrollTo().performTextReplacement("1150")
+        rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_payoff_yes))
+        // The confirmation says the figure it is about to pay, and it is the typed one.
+        waitFor(egp("1150").format(), substring = true)
+        rule.onNodeWithText(str(R.string.loan_payoff_yes)).performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().single { it.id == loanId }.closed }
+        waitFor(str(R.string.loan_closed))
+        assertEquals(egp("0"), f.store.load().loanOutstanding(f.store.loadLoans().single(), today))
+        // The quote left the funding account: 5000 opening plus the 1000 principal, less 1150.
+        assertEquals(egp("4850"), f.store.load().balanceOf(f.cash))
+    }
+
+    @Test
+    fun `a payment over what is owed cannot be saved`() {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("1001")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().assertIsNotEnabled()
+        field(0).performScrollTo().performTextReplacement("1000")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo()
+    }
+
+    @Test
+    fun `a recreated form keeps its choices but not the figures, so it cannot post a second loan`() {
+        val f = seed()
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) } }
+        }
+        waitFor(str(R.string.loan_new))
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().assertIsEnabled()
+
+        restorer.emulateSavedInstanceStateRestore()
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(str(R.string.loan_save)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The choices are still there; the figures are not, so Save has nothing to post and says
+        // what is missing rather than posting the loan a second time.
+        rule.onNodeWithText("Car loan").performScrollTo()
+        rule.onNodeWithText("CIB").performScrollTo()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_err_principal))
+        assertEquals(0, f.store.loadLoans().size)
+    }
+
+    @Test
+    fun `a payment after the Cairo day turns is dated the new day`() {
+        val f = seed()
+        var clock = LocalDate.of(2027, 1, 18)
+        var passes = 0
+        // The day loop is released only once the detail is open, so the detail captures the day it
+        // was opened on and the turn happens underneath it. Releasing it during startup would let a
+        // detail that never re-reads the day pass this test.
+        val detailOpen = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val turnOnce: suspend (Long) -> Unit = {
+            detailOpen.await()
+            if (passes++ == 0) clock = LocalDate.of(2027, 1, 20) else kotlinx.coroutines.awaitCancellation()
+        }
+        render { LoansScreen(f.store, onClose = {}, now = { now }, today = { clock }, waitForNextDay = turnOnce) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+        detailOpen.complete(Unit)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { passes > 1 }
+
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.load().events.any { it.note == "Loan payment" } }
+        assertEquals(LocalDate.of(2027, 1, 20), f.store.load().events.last { it.note == "Loan payment" }.effectiveDate)
+    }
+
+    /**
+     * The list must survive a loan the ledger will not post interest for. An archived loan account is
+     * the case that proves it: the row's interest is still owed, so it must count, and the list must
+     * say so rather than turning the whole read into a failure.
+     */
+    @Test
+    fun `an archived loan account leaves the list readable and says the interest is still owed`() {
+        val f = seed()
+        val loan = LoanFlow.create(
+            f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId(),
+        ).getOrThrow()
+        f.store.setAccountArchived(f.card, true)
+        val due = LocalDate.of(2026, 12, 19)
+
+        render { LoansScreen(f.store, onClose = {}, now = { now }, today = { due }, waitForNextDay = holdDay) }
+
+        waitFor(str(R.string.loan_new))
+        waitFor(str(R.string.loan_recognition_pending))
+        // The list draws what is still owed, not the principal: 1100, not 1000.
+        waitFor(egp("1100").format(), substring = true)
+        rule.onAllNodesWithText(str(R.string.loan_read_failed)).assertCountEquals(0)
+        // Nothing was posted, and the interest still counts in what the loan owes.
+        assertEquals(0, f.store.load().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.EXPENSE })
+        assertEquals(egp("1100"), f.store.load().loanOutstanding(f.store.loadLoans().single(), due))
+        assertEquals(loan.id, f.store.loadLoans().single().id)
+    }
+
+    /**
+     * A save that commits after the recreated screen has already read the loans. The callback cannot
+     * run — the composition it belonged to is gone — so the form comes back empty. Re-entering the
+     * figures must not post a second principal: the form keeps the id the loan is stored under, and
+     * the ledger refuses an id it already holds.
+     */
+    @Test
+    fun `a save that commits while the screen is recreated cannot post the principal twice`() {
+        val f = seed()
+        val committed = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val repo = object : LedgerRepository by f.store {
+            override fun savePostingWithLoan(
+                ledger: Ledger,
+                fromSeqExclusive: Int,
+                loan: Loan,
+                expectedVersion: Int?,
+            ) {
+                f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
+                committed.countDown()
+                release.await(10, TimeUnit.SECONDS)
+            }
+        }
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) } }
+        }
+        waitFor(str(R.string.loan_new))
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+
+        // The write is in the ledger; the screen that asked for it is replaced before it can react.
+        assertTrue(committed.await(10, TimeUnit.SECONDS))
+        restorer.emulateSavedInstanceStateRestore()
+        release.countDown()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(str(R.string.loan_save)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // The restored form has no figures; re-enter them and save again.
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(str(R.string.loan_schedule)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, f.store.loadLoans().size)
+        // The funding account moved once: 5,000 plus the single principal of 1,000.
+        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+    }
+
+    /**
+     * A borrowing attempt's id belongs to the attempt, not to the screen: it is read from the app's
+     * settings file, so a save that committed while the screen was gone is matched by the next form
+     * instead of posting the principal again under a fresh id. It is cleared once a loan is stored.
+     */
+    @Test
+    fun `a new form uses the draft id the settings file holds, and clears it once stored`() {
+        val f = seed()
+        val pending = com.instinctappsv8.koshari.ledger.newId()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanDraft(ctx, pending)
+
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        // The loan is in the store before the screen's callback runs; the detail proves the callback
+        // ran, which is what clears the key.
+        waitFor(str(R.string.loan_schedule))
+
+        assertEquals(pending, f.store.loadLoans().single().id)
+        assertNull(com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanDraft(ctx))
+    }
+
+    /**
+     * A creation that commits after the recreated screen has already read the loans. The restored
+     * form has nothing to save, and cancelling it has to show the loan that was stored in the
+     * meantime: without the re-read the list is the one read before the commit, and the loan is
+     * missing until something else causes a read.
+     */
+    @Test
+    fun `a loan that commits before the form is cancelled is listed when the form returns`() {
+        val f = seed()
+        val release = CountDownLatch(1)
+        var writeProceeded = false
+        // What the screen's reads saw, so the test can prove the restored read happened before the
+        // write landed rather than assuming it.
+        val reads = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val repo = object : LedgerRepository by f.store {
+            override fun loadLoans(): List<Loan> {
+                val loaded = f.store.loadLoans()
+                reads += loaded.size
+                return loaded
+            }
+
+            override fun savePostingWithLoan(
+                ledger: Ledger,
+                fromSeqExclusive: Int,
+                loan: Loan,
+                expectedVersion: Int?,
+            ) {
+                // The write waits, so the recreated screen reads the loans before it lands.
+                if (release.await(10, TimeUnit.SECONDS)) writeProceeded = true
+                f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
+            }
+        }
+        val restorer = StateRestorationTester(rule)
+        restorer.setContent {
+            MaterialTheme { Surface { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) } }
+        }
+        waitFor(str(R.string.loan_new))
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+
+        // The screen is replaced while the write is still waiting. The restored form is drawn only
+        // after its own read of the loans, which is the read that must not be trusted afterwards.
+        reads.clear()
+        restorer.emulateSavedInstanceStateRestore()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText(str(R.string.loan_save)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The restored screen read the loans and found none: the commit had not landed yet.
+        assertTrue(reads.isNotEmpty() && reads.all { it == 0 })
+        release.countDown()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().size == 1 }
+        assertTrue(writeProceeded)
+
+        rule.onNodeWithText(str(R.string.loan_close)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_new))
+        // The list draws the loan the cancelled form had already stored, not the empty read it
+        // came back with.
+        waitFor("Car loan")
+        rule.onAllNodesWithText(str(R.string.loan_empty)).assertCountEquals(0)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `render the loans list in English`() = capture("loans-en")
+
+    @Test
+    @Config(sdk = [29], qualifiers = "ar-rEG-w360dp-h780dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `render the loans list in Arabic`() = capture("loans-ar")
+
+    private fun capture(name: String) {
+        val f = seed()
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+        waitFor(str(R.string.loan_schedule))
+        rule.onNodeWithText(str(R.string.loan_back)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_title))
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}
