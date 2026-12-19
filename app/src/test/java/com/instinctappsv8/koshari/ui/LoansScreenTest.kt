@@ -179,13 +179,19 @@ class LoansScreenTest {
 
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         // The lender's quote is the user's figure (P-07), typed on the screen and then confirmed.
-        field(1).performScrollTo().performTextReplacement("1000")
+        // It is deliberately not what the loan still owes, so a screen that ignored the typed figure
+        // and paid the outstanding amount could not pass this test.
+        field(1).performScrollTo().performTextReplacement("1150")
         rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().performClick()
         waitFor(str(R.string.loan_payoff_yes))
+        // The confirmation says the figure it is about to pay, and it is the typed one.
+        waitFor(egp("1150").format(), substring = true)
         rule.onNodeWithText(str(R.string.loan_payoff_yes)).performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().single { it.id == loanId }.closed }
         waitFor(str(R.string.loan_closed))
         assertEquals(egp("0"), f.store.load().loanOutstanding(f.store.loadLoans().single(), today))
+        // The quote left the funding account: 5000 opening plus the 1000 principal, less 1150.
+        assertEquals(egp("4850"), f.store.load().balanceOf(f.cash))
     }
 
     @Test
@@ -237,15 +243,19 @@ class LoansScreenTest {
         val f = seed()
         var clock = LocalDate.of(2027, 1, 18)
         var passes = 0
-        // The loop's first pass reads the day it was given; this releases it once with a later day,
-        // so the second pass sees a day that turned and re-reads, exactly as it would at midnight.
+        // The day loop is released only once the detail is open, so the detail captures the day it
+        // was opened on and the turn happens underneath it. Releasing it during startup would let a
+        // detail that never re-reads the day pass this test.
+        val detailOpen = kotlinx.coroutines.CompletableDeferred<Unit>()
         val turnOnce: suspend (Long) -> Unit = {
+            detailOpen.await()
             if (passes++ == 0) clock = LocalDate.of(2027, 1, 20) else kotlinx.coroutines.awaitCancellation()
         }
         render { LoansScreen(f.store, onClose = {}, now = { now }, today = { clock }, waitForNextDay = turnOnce) }
         waitFor(str(R.string.loan_new))
         openLoan(f)
         waitFor(str(R.string.loan_schedule))
+        detailOpen.complete(Unit)
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { passes > 1 }
 
         rule.onNodeWithText("CIB").performScrollTo().performClick()
@@ -273,6 +283,8 @@ class LoansScreenTest {
 
         waitFor(str(R.string.loan_new))
         waitFor(str(R.string.loan_recognition_pending))
+        // The list draws what is still owed, not the principal: 1100, not 1000.
+        waitFor(egp("1100").format(), substring = true)
         rule.onAllNodesWithText(str(R.string.loan_read_failed)).assertCountEquals(0)
         // Nothing was posted, and the interest still counts in what the loan owes.
         assertEquals(0, f.store.load().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.EXPENSE })
@@ -292,8 +304,13 @@ class LoansScreenTest {
         val committed = CountDownLatch(1)
         val release = CountDownLatch(1)
         val repo = object : LedgerRepository by f.store {
-            override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) {
-                f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan)
+            override fun savePostingWithLoan(
+                ledger: Ledger,
+                fromSeqExclusive: Int,
+                loan: Loan,
+                expectedVersion: Int?,
+            ) {
+                f.store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
                 committed.countDown()
                 release.await(10, TimeUnit.SECONDS)
             }

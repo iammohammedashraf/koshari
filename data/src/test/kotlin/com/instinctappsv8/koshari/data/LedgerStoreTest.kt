@@ -15,6 +15,7 @@ import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.createInstalmentPlan
 import com.instinctappsv8.koshari.plans.disburseLoan
 import com.instinctappsv8.koshari.plans.payLoan
+import com.instinctappsv8.koshari.plans.payoffLoan
 import com.instinctappsv8.koshari.plans.payInstalment
 import com.instinctappsv8.koshari.plans.recogniseInstalmentFee
 import com.instinctappsv8.koshari.money.Currency
@@ -451,6 +452,76 @@ class LedgerStoreTest {
         assertEquals(loan.snapshotVersion, loaded.snapshotVersion)
         assertEquals(loan.rows.map { it.paidPrincipal }, loaded.rows.map { it.paidPrincipal })
         assertEquals(ledger.events.size, store.load().events.size)
+        db.close()
+    }
+
+    /**
+     * Issue 426: a loan closed at no charge posts no event, so the event watermark cannot refuse a
+     * writer that read the loan while it was still open - and such a writer's charged payoff would
+     * append its charge to a closed loan. The version the close advanced is what refuses it, and a
+     * posting from an older snapshot must never put the superseded version back either.
+     */
+    @Test
+    fun `a charged payoff from a copy read before a zero close cannot land`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val due = LocalDate.of(2026, 2, 1)
+
+        val w0 = ledger.events.size - 1
+        val disbursed = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("1000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("100.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.ALL_FIRST,
+            count = 1, firstDueDate = due,
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.saveLoanWithPosting(ledger, disbursed, fromSeqExclusive = w0)
+        // The one row is paid in full, so the schedule has discharged the obligation.
+        val w1 = ledger.events.size - 1
+        val paid = ledger.payLoan(disbursed, egp("1100.00"), cash.id, due, tick(1))
+        store.saveLoanWithPosting(ledger, paid, fromSeqExclusive = w1)
+        assertTrue(store.loadLoans().single().rows.single().complete)
+
+        // Two writers read the loan while it is open and fully paid.
+        val closer = store.load()
+        val closerCopy = store.loadLoans().single()
+        val charger = store.load()
+        val chargeCopy = store.loadLoans().single()
+        assertEquals(closerCopy.snapshotVersion, chargeCopy.snapshotVersion)
+        val w2 = closer.events.size - 1
+
+        val closed = closer.payoffLoan(closerCopy, Money.zero(Currency.EGP), cash.id, due, tick(2))
+        // A signed quote is never a quote: on a fully paid schedule a negative one would credit the
+        // funding account and book a negative expense, so it is refused where the zero close is not.
+        assertFailsWith<IllegalArgumentException> {
+            closer.payoffLoan(closerCopy, egp("-50.00"), cash.id, due, tick(2))
+        }
+        store.saveLoanWithPosting(
+            closer, closed, fromSeqExclusive = w2, expectedVersion = closerCopy.snapshotVersion,
+        )
+        assertTrue(store.loadLoans().single().closed)
+        val eventsAfterClose = store.load().events.size
+
+        // The charged payoff computed from the older open copy is refused, and none of it lands.
+        val charged = charger.payoffLoan(chargeCopy, egp("50.00"), cash.id, due, tick(3))
+        assertFailsWith<IllegalArgumentException> {
+            store.saveLoanWithPosting(
+                charger, charged, fromSeqExclusive = w2, expectedVersion = chargeCopy.snapshotVersion,
+            )
+        }
+        assertEquals(eventsAfterClose, store.load().events.size)
+        assertTrue(store.loadLoans().single().closed)
+        assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
+
+        // A posting from that same older snapshot still saves (its watermark is current), and it
+        // must not carry the superseded version of the loan back with it.
+        charger.postExpense(cash.id, food.id, egp("25.00"), due, tick(4))
+        store.savePosting(charger, fromSeqExclusive = w2)
+        assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
         db.close()
     }
 

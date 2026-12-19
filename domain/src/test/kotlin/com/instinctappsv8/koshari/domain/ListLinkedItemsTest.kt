@@ -99,10 +99,18 @@ class ListLinkedItemsTest {
         override fun saveCategories(categories: Collection<Category>) = throw UnsupportedOperationException()
         override fun loadLoans(): List<Loan> = loans
         override fun loadInstalmentPlans(): List<InstalmentPlan> = plans
-        override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) =
-            throw UnsupportedOperationException()
-        override fun savePostingWithInstalmentPlan(ledger: Ledger, fromSeqExclusive: Int, plan: InstalmentPlan) =
-            throw UnsupportedOperationException()
+        override fun savePostingWithLoan(
+            ledger: Ledger,
+            fromSeqExclusive: Int,
+            loan: Loan,
+            expectedVersion: Int?,
+        ) = throw UnsupportedOperationException()
+        override fun savePostingWithInstalmentPlan(
+            ledger: Ledger,
+            fromSeqExclusive: Int,
+            plan: InstalmentPlan,
+            expectedVersion: Int?,
+        ) = throw UnsupportedOperationException()
         override fun loadDebts(): List<Debt> = debts
     }
 

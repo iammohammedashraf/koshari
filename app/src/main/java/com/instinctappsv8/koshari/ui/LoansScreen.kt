@@ -566,8 +566,13 @@ private fun LoanDetailScreen(
                 label = { Text(stringResource(R.string.loan_payoff_amount)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             val charge = LoanFlow.parseAmount(payoffText)?.minor ?: 0L
+            // A quote is a figure the lender gave: either a positive amount, or exactly zero when
+            // the schedule is already paid and the loan closes at no charge. A negative figure is
+            // not a quote, and a zero one on a loan that still owes would forgive what is owed.
+            val typedQuote = LoanFlow.parseAmount(payoffText)
+            val quoteUsable = typedQuote != null && charge >= 0L && (charge > 0L || fullyPaid)
             TextButton(
-                enabled = !saving && !loan.closed &&
+                enabled = !saving && !loan.closed && quoteUsable &&
                     (charge == 0L || fundingAccounts.any { it.id == fundingAccountId }),
                 onClick = { confirmingPayoff = true },
             ) { Text(stringResource(if (fullyPaid) R.string.loan_close_loan else R.string.loan_payoff)) }
@@ -595,7 +600,10 @@ private fun LoanDetailScreen(
                     enabled = !saving && (noCharge || from != null),
                     onClick = {
                         val paid = quote
-                        // A closing charge needs an account to come out of; a zero close posts nothing.
+                        // A zero close posts nothing and moves no money, so it has no account to
+                        // come from; the loan's own account is passed only because the call needs
+                        // one, and the ledger does not read it on that path. A charge does need an
+                        // account, and the confirm button is disabled without one.
                         val source = if (noCharge) (from ?: loan.loanAccountId) else (from ?: return@TextButton)
                         confirmingPayoff = false
                         saving = true

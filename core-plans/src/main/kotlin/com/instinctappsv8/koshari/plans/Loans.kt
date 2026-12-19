@@ -267,9 +267,6 @@ fun Ledger.payoffLoan(
 ): Loan {
     require(!loan.closed) { "loan is closed" }
     requireIssuedSnapshot(loan.id, loan.snapshotVersion, loan.copy(snapshotVersion = 0))
-    require(fundingAccountId != loan.loanAccountId) {
-        "payoff must be funded from another account"
-    }
     Koshari10.requireEgp(quotedAmount)
     val principalRemaining = loan.rows.fold(Money.zero(loan.principal.currency)) { acc, r ->
         acc + (r.principalDue - r.paidPrincipal)
@@ -283,14 +280,23 @@ fun Ledger.payoffLoan(
     // refused everywhere else, because there it would silently forgive money that is still owed.
     val owed = principalRemaining + recognisedUnpaid
     val fullyPaid = loan.rows.all { it.complete } && owed.isZero()
-    require(quotedAmount > Money.zero(loan.principal.currency) || fullyPaid) {
+    // Exactly zero, never a signed figure: a negative quote would credit the funding account and
+    // book a negative expense, inventing a payment the lender never made, so it is refused even on
+    // a fully paid schedule.
+    val zeroClose = fullyPaid && quotedAmount.isZero()
+    require(quotedAmount > Money.zero(loan.principal.currency) || zeroClose) {
         "a payoff quote must be positive (a zero quote would silently forgive the loan), got ${quotedAmount.format()}"
     }
-    if (quotedAmount.isZero()) {
+    if (zeroClose) {
         val closedAtZero = loan.copy(closed = true)
         return closedAtZero.copy(
             snapshotVersion = issueSnapshot(loan.id, closedAtZero.copy(snapshotVersion = 0, rows = closedAtZero.rows.toList())),
         )
+    }
+    // A charged payoff moves money out of another account, so that is where the funding account
+    // becomes a requirement. The state-only close above posts nothing and never reads it.
+    require(fundingAccountId != loan.loanAccountId) {
+        "payoff must be funded from another account"
     }
     // The quote pays off principal plus any already-recognised unpaid interest/fees;
     // what remains of the quote is the explicit interest charge line.

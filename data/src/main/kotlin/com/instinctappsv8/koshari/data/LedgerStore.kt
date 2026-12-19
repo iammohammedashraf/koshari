@@ -112,8 +112,14 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             flags = rows.filter { it.first.reversed || it.first.nonReversible || it.first.seq > persistedMax }
                 .map { it.first },
         )
+        // Only ever raise a stored version. A ledger restored before another writer closed a loan
+        // at zero still carries that loan's older version, and republishing the whole map would put
+        // the superseded version back - re-opening the window the close had shut (issue 426).
+        val storedVersions = db.versionDao().all().associate { it.entityId to it.version }
         db.versionDao().upsertAll(
-            ledger.persistedSnapshotVersions.map { (id, v) -> EntityVersionEntity(id, v) },
+            ledger.persistedSnapshotVersions
+                .filter { (id, v) -> v > (storedVersions[id] ?: 0) }
+                .map { (id, v) -> EntityVersionEntity(id, v) },
         )
         // Verified whenever a protected INCOME event is posted or any owner exists (an unconfirm
         // through a plain path would otherwise leave a reversed confirmation the row still names).
@@ -269,8 +275,17 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      * (LedgerRepository contract): a rejected watermark or a failing upsert
      * rolls back both sides, so events and plan rows never diverge.
      */
-    override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) {
+    override fun savePostingWithLoan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        loan: Loan,
+        expectedVersion: Int?,
+    ) {
         db.runInTransaction {
+            // The version the caller read is checked before anything is written: a copy that has
+            // been superseded - a charged payoff from the loan as it was before another writer
+            // closed it - must not append its events or its rows (issue 426).
+            requireExpectedVersion(loan.id, expectedVersion)
             savePostingInside(ledger, fromSeqExclusive)
             requireIdNotExpectedIncome(loan.id)
             val (entity, rows) = loan.toEntities()
@@ -282,8 +297,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         ledger: Ledger,
         fromSeqExclusive: Int,
         plan: InstalmentPlan,
+        expectedVersion: Int?,
     ) {
         db.runInTransaction {
+            requireExpectedVersion(plan.id, expectedVersion)
             savePostingInside(ledger, fromSeqExclusive)
             requireIdNotExpectedIncome(plan.id)
             val (entity, rows) = plan.toEntities()

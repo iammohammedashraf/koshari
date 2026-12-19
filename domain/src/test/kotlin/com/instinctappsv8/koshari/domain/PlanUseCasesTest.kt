@@ -111,7 +111,12 @@ private class FakePlanRepository : LedgerRepository {
 
     override fun loadInstalmentPlans(): List<InstalmentPlan> = plans.values.toList()
 
-    override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) {
+    override fun savePostingWithLoan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        loan: Loan,
+        expectedVersion: Int?,
+    ) {
         lastWatermark = fromSeqExclusive
         require(fromSeqExclusive == events.size - 1) {
             "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
@@ -130,6 +135,7 @@ private class FakePlanRepository : LedgerRepository {
         ledger: Ledger,
         fromSeqExclusive: Int,
         plan: InstalmentPlan,
+        expectedVersion: Int?,
     ) {
         lastWatermark = fromSeqExclusive
         require(fromSeqExclusive == events.size - 1) {

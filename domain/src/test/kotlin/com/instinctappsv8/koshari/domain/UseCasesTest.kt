@@ -177,12 +177,14 @@ internal class FakeLedgerRepository : LedgerRepository {
         ledger: Ledger,
         fromSeqExclusive: Int,
         loan: com.instinctappsv8.koshari.plans.Loan,
+        expectedVersion: Int?,
     ): Unit = throw UnsupportedOperationException("not used by UseCasesTest")
 
     override fun savePostingWithInstalmentPlan(
         ledger: Ledger,
         fromSeqExclusive: Int,
         plan: com.instinctappsv8.koshari.plans.InstalmentPlan,
+        expectedVersion: Int?,
     ): Unit = throw UnsupportedOperationException("not used by UseCasesTest")
 
     fun eventCount(): Int = events.size

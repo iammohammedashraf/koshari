@@ -50,7 +50,7 @@ class DisburseLoan(private val repo: LedgerRepository) {
             loanAccountId, fundingAccountId, interestCategoryId, principal,
             interest, timing, count, firstDueDate, date, createdAt, loanId,
         )
-        repo.savePostingWithLoan(ledger, watermark, loan)
+        repo.savePostingWithLoan(ledger, watermark, loan, expectedVersion = 0)
         return loan
     }
 }
@@ -68,7 +68,7 @@ class PayLoan(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown loan $loanId")
         val watermark = ledger.planWatermark
         val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt)
-        repo.savePostingWithLoan(ledger, watermark, updated)
+        repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
     }
 }
@@ -86,7 +86,7 @@ class PayoffLoan(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown loan $loanId")
         val watermark = ledger.planWatermark
         val updated = ledger.payoffLoan(loan, quotedAmount, fundingAccountId, date, createdAt)
-        repo.savePostingWithLoan(ledger, watermark, updated)
+        repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
     }
 }
@@ -98,7 +98,7 @@ class RecogniseLoanInterest(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown loan $loanId")
         val watermark = ledger.planWatermark
         val updated = ledger.recogniseLoanInterest(loan, rowId, createdAt)
-        repo.savePostingWithLoan(ledger, watermark, updated)
+        repo.savePostingWithLoan(ledger, watermark, updated, expectedVersion = loan.snapshotVersion)
         return updated
     }
 }
@@ -124,7 +124,7 @@ class CreateInstalmentPlan(private val repo: LedgerRepository) {
             price, feeMode, count, firstDueDate, purchaseDate, createdAt,
             downPayment, downPaymentAccountId,
         )
-        repo.savePostingWithInstalmentPlan(ledger, watermark, plan)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, plan, expectedVersion = 0)
         return plan
     }
 }
@@ -142,7 +142,7 @@ class PayInstalment(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown instalment plan $planId")
         val watermark = ledger.planWatermark
         val updated = ledger.payInstalment(plan, amount, fundingAccountId, date, createdAt)
-        repo.savePostingWithInstalmentPlan(ledger, watermark, updated)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, updated, expectedVersion = plan.snapshotVersion)
         return updated
     }
 }
@@ -154,7 +154,7 @@ class RecogniseInstalmentFee(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown instalment plan $planId")
         val watermark = ledger.planWatermark
         val updated = ledger.recogniseInstalmentFee(plan, rowId, createdAt)
-        repo.savePostingWithInstalmentPlan(ledger, watermark, updated)
+        repo.savePostingWithInstalmentPlan(ledger, watermark, updated, expectedVersion = plan.snapshotVersion)
         return updated
     }
 }
