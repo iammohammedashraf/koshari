@@ -40,6 +40,7 @@ import com.instinctappsv8.koshari.plans.InterestTiming
 import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -345,6 +346,25 @@ class LoansScreenTest {
         assertEquals(1, f.store.loadLoans().size)
         // The funding account moved once: 5,000 plus the single principal of 1,000.
         assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+    }
+
+    /**
+     * A borrowing attempt's id belongs to the attempt, not to the screen: it is read from the app's
+     * settings file, so a save that committed while the screen was gone is matched by the next form
+     * instead of posting the principal again under a fresh id. It is cleared once a loan is stored.
+     */
+    @Test
+    fun `a new form uses the draft id the settings file holds, and clears it once stored`() {
+        val f = seed()
+        val pending = com.instinctappsv8.koshari.ledger.newId()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanDraft(ctx, pending)
+
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        openLoan(f)
+
+        assertEquals(pending, f.store.loadLoans().single().id)
+        assertNull(com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanDraft(ctx))
     }
 
     /**

@@ -98,7 +98,14 @@ internal fun LoansScreen(
     var adding by rememberSaveable { mutableStateOf(false) }
     // The id the loan will be stored under, kept across a recreation so a second save of the same
     // form is refused by the ledger instead of posting a second principal.
-    var draftLoanId by rememberSaveable { mutableStateOf("") }
+    // The draft's id lives in the app's settings file, not only in this composition: a save can
+    // commit after the screen that asked for it is gone, so the id has to survive leaving Loans.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var draftLoanId by rememberSaveable {
+        mutableStateOf(
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanDraft(context) ?: "",
+        )
+    }
     var openLoanId by rememberSaveable { mutableStateOf<String?>(null) }
 
     var todayDate by remember { mutableStateOf(today()) }
@@ -184,6 +191,9 @@ internal fun LoansScreen(
             onSaved = { loan ->
                 adding = false
                 openLoanId = loan.id
+                // Stored under its id, so the attempt is over and the next one starts fresh.
+                com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanDraft(context, null)
+                draftLoanId = ""
                 version++
             },
             draftLoanId = draftLoanId,
@@ -193,6 +203,8 @@ internal fun LoansScreen(
                 // as a refusal the user would not understand.
                 adding = false
                 openLoanId = loanId
+                com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanDraft(context, null)
+                draftLoanId = ""
                 version++
             },
             repo = repo,
@@ -223,12 +235,18 @@ internal fun LoansScreen(
             today = todayDate,
             dateLabel = ::dateLabel,
             onNew = {
-                // The id is kept until a loan is stored under it. A cancelled draft may have had its
-                // save commit while the screen was gone - the cancel read can run before the write
-                // lands - so re-entering the same borrowing keeps the id and the ledger refuses the
-                // second principal instead of posting it under a fresh one.
-                if (draftLoanId.isBlank() || loans.any { it.id == draftLoanId }) {
-                    draftLoanId = com.instinctappsv8.koshari.ledger.newId()
+                // The id is kept until a loan is stored under it, across leaving the screen too. A
+                // cancelled draft may have had its save commit while the screen was gone - the
+                // cancel read can run before the write lands - so re-entering the same borrowing
+                // keeps the id and the ledger refuses the second principal instead of posting it
+                // under a fresh one. A borrowing whose loan is already stored gets a fresh id.
+                val kept = com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanDraft(context)
+                draftLoanId = if (kept.isNullOrBlank() || loans.any { it.id == kept }) {
+                    com.instinctappsv8.koshari.ledger.newId().also {
+                        com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanDraft(context, it)
+                    }
+                } else {
+                    kept
                 }
                 adding = true
             },

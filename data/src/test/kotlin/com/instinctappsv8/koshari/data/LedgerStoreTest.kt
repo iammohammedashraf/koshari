@@ -457,6 +457,37 @@ class LedgerStoreTest {
     }
 
     /**
+     * F-001 at commit: an account archived after the caller read it cannot take a posting. The
+     * archive moves neither the event watermark nor the loan version, so the only place that can
+     * notice is the save, which re-reads the stored accounts before it writes (issue 426).
+     */
+    @Test
+    fun `a posting is refused when its account was archived after the caller read it`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        // The ledger was read while the card was active; the card is archived underneath it.
+        store.setAccountArchived(card.id, true)
+        val loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("1000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("100.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.ALL_FIRST,
+            count = 1, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        assertFailsWith<IllegalArgumentException> {
+            store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = -1)
+        }
+        // Nothing landed: no event, and no loan.
+        assertEquals(0, store.load().events.size)
+        assertEquals(0, store.loadLoans().size)
+        db.close()
+    }
+
+    /**
      * Issue 426: a loan closed at no charge posts no event, so the event watermark cannot refuse a
      * writer that read the loan while it was still open - and such a writer's charged payoff would
      * append its charge to a closed loan. The version the close advanced is what refuses it, and a

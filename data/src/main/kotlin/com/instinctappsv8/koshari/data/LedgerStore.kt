@@ -103,6 +103,18 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 nonReversible = event.id in nonReversible)
         }
         val newRows = rows.filter { it.first.seq > persistedMax }
+        // F-001 at commit: the caller read the accounts when it built this posting, and an account
+        // can be archived between that read and this write. The archive moves neither the event
+        // watermark nor an entity's version, so nothing else here would notice; re-reading the
+        // stored rows is what refuses a posting to an account archived in the meantime (issue 426).
+        val touchedAccounts = newRows.flatMap { it.second }.mapNotNull { it.accountId }.toSet()
+        if (touchedAccounts.isNotEmpty()) {
+            val archived = db.accountDao().all()
+                .firstOrNull { it.archived && it.id in touchedAccounts }
+            require(archived == null) {
+                "account ${archived?.name} is archived; nothing can be posted to it"
+            }
+        }
         db.eventDao().insertPosting(
             newRows.map { it.first },
             newRows.flatMap { it.second },

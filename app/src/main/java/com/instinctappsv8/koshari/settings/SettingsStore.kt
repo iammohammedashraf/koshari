@@ -190,6 +190,26 @@ class PrefsSettingsStore(
         const val KEY_AUTO_BACKUP_MINUTE = "auto_backup_minute"
         const val KEY_AUTO_BACKUP_LAST_SUCCESS = "auto_backup_last_success"
         const val KEY_AUTO_BACKUP_LAST_FAILURE = "auto_backup_last_failure"
+        /**
+         * The id of a loan draft that has not been stored yet. A borrowing attempt needs an identity
+         * that belongs to the attempt rather than to the screen: a save can commit after the screen
+         * that asked for it is gone, so an id kept only in the composition would let the same
+         * borrowing be entered again under a fresh id and post its principal twice. Cleared when a
+         * loan is stored under it.
+         */
+        const val KEY_PENDING_LOAN_DRAFT = "pending_loan_draft"
+
+        /** The pending loan draft's id, or null when no draft is waiting to be stored. */
+        fun pendingLoanDraft(context: Context, fileName: String = FILE): String? =
+            context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+                .getString(KEY_PENDING_LOAN_DRAFT, null)
+
+        /** Records the draft id, or clears it with null once a loan is stored under it. */
+        fun setPendingLoanDraft(context: Context, id: String?, fileName: String = FILE) {
+            val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
+            if (id == null) edit.remove(KEY_PENDING_LOAN_DRAFT) else edit.putString(KEY_PENDING_LOAN_DRAFT, id)
+            edit.apply()
+        }
 
         /** The saved language, readable before the store is built (see SettingsLocales). */
         fun savedLanguage(context: Context, fileName: String = FILE): LanguageChoice {
