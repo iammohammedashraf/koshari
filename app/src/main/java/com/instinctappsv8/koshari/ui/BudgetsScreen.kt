@@ -106,7 +106,23 @@ fun BudgetsScreen(
 
     var picked by remember { mutableStateOf<String?>(null) }
     var amountText by remember { mutableStateOf("") }
+    // Issue 443: the limit each category already has this month, so a category that is already
+    // budgeted can be offered with its figure filled in instead of being hidden from the picker.
+    // The set dialog overwrites - SetBudget appends a version - so the only thing missing was a way
+    // to reach it without removing the budget first.
+    var existingLimits by remember { mutableStateOf<Map<String, com.instinctappsv8.koshari.plans.Budget>>(emptyMap()) }
+
     var rollover by remember { mutableStateOf(false) }
+    // A draft belongs to the month it was typed in. Moving to another month drops it, because the
+    // category the person picked may mean something different there - it can have a budget in force
+    // in one month and none in the other - and carrying the amount across would save a figure nobody
+    // entered for that month (issue 443; the old rule reached the same place by making the category
+    // unavailable instead, which also hid the change the person wanted to make).
+    LaunchedEffect(month) {
+        picked = null
+        amountText = ""
+        rollover = false
+    }
 
     val scope = rememberCoroutineScope()
 
@@ -156,9 +172,13 @@ fun BudgetsScreen(
             statuses = read.first
             val histories = read.third.associateBy { it.categoryId }
             loadedForCurrentMonth = current
-            expenseCategories = read.second.filter { (id, _) ->
-                !reading.isBefore(current) && histories[id]?.inForce(reading) == null
-            }
+            // Every expense category is offered in the current month or later, including the ones
+            // that already have a budget: changing a limit is a thing the person does on their
+            // second visit, and hiding the category left removing the budget as the only way (443).
+            expenseCategories = read.second.filter { !reading.isBefore(current) }
+            existingLimits = read.third.mapNotNull { history ->
+                history.inForce(reading)?.let { history.categoryId to it }
+            }.toMap()
             removable = read.third.filter { canRemoveBudget(it, reading, current, operation) }.map { it.categoryId }.toSet()
             categoryNames = read.second.toMap()
             loaded = true
@@ -294,11 +314,24 @@ fun BudgetsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 expenseCategories.forEach { (id, name) ->
+                    val existing = existingLimits[id]
                     FilterChip(
                         selected = picked == id,
                         enabled = !busy,
-                        onClick = { picked = id },
-                        label = { Text(name) },
+                        onClick = {
+                            picked = id
+                            // A category that already has a limit opens with that limit in the
+                            // field, so "change" starts from the figure in force rather than from
+                            // an empty box the person has to remember.
+                            amountText = existing?.limit?.let { budgetAmountText(it) } ?: ""
+                            rollover = existing?.rollover ?: false
+                        },
+                        label = {
+                            Text(
+                                if (existing == null) name
+                                else stringResource(R.string.budgets_chip_change, name),
+                            )
+                        },
                     )
                 }
             }
@@ -340,7 +373,14 @@ fun BudgetsScreen(
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.budgets_save)) }
+            ) {
+                Text(
+                    stringResource(
+                        if (picked != null && existingLimits.containsKey(picked)) R.string.budgets_save_change
+                        else R.string.budgets_save,
+                    ),
+                )
+            }
         }
     }
 }
@@ -392,6 +432,10 @@ private fun BudgetRow(
  * positive amount. The parsing is the app's own, so an Arabic keyboard types the same number as an
  * English one (Director Entry 013).
  */
+/** A stored limit as the field takes it: plain major units, Western digits, no symbol. */
+fun budgetAmountText(money: Money): String =
+    java.lang.String.format(java.util.Locale.ROOT, "%d.%02d", money.minor / 100, money.minor % 100)
+
 fun parseBudgetAmount(text: String): Money? {
     val money = AddAccountFlow.parseAmount(text) ?: return null
     return if (money.minor > 0L) money else null

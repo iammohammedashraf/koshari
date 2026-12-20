@@ -542,4 +542,6 @@
     <string name="auto_backup_age_hours">%1$d ساعة</string>
     <string name="auto_backup_age_days">%1$d يوم</string>
     <string name="auto_backup_clear_help">تُكتب النسخ المجدولة بدون تشفير، في المجلد الذي تختاره. لا يحذف كشري ملفًا لم يكتبه، فتبقى النسخ القديمة حتى تزيلها.</string>
+    <string name="budgets_chip_change">%1$s (تغيير)</string>
+    <string name="budgets_save_change">تغيير الميزانية</string>
 </resources>
