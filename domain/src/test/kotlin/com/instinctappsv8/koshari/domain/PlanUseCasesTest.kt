@@ -53,7 +53,7 @@ private class FakePlanRepository : LedgerRepository {
      * check, before the commit point (Room would roll the transaction back). */
     var failNextPlanSave = false
 
-    override fun loadStored(): Ledger = Ledger.restoreWithIssuedStates(
+    override fun load(): Ledger = Ledger.restoreWithIssuedStates(
         accounts, categories, events.toList(), reversed.toSet(), protectedIds.toSet(),
         snapshotVersions.toMap(),
         // Mirrors LedgerStore.load: the stored loan/plan rows are the issued state.

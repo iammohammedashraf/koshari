@@ -45,6 +45,7 @@ import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.settings.usesArabicIndicDigits
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,8 @@ fun InsightsScreen(
     repo: LedgerRepository,
     onClose: () -> Unit,
     today: YearMonth = YearMonth.from(localDate(Instant.now())),
+    /** The Cairo date the snapshot is built as of, which is what the read boundary is given. */
+    todayDate: LocalDate = localDate(Instant.now()),
 ) {
     val settings = LocalSettings.current
     val haptics = rememberHaptics(settings)
@@ -103,13 +106,15 @@ fun InsightsScreen(
         try {
             if (yearMode) {
                 val read = withContext(Dispatchers.IO) {
-                    val ledger = repo.load()
+                    // The boundary read, so the report includes interest that has come due whether
+                    // or not the Loans screen has been opened (issue 430).
+                    val ledger = repo.loadAsOf(todayDate)
                     InsightsViewBuilder.buildYear(ledger, year, today) to ledger.categories.values.toList()
                 }
                 yearView = read.first
                 yearCategories = read.second
             } else {
-                view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.load(), month, today, selected) }
+                view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.loadAsOf(todayDate), month, today, selected) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

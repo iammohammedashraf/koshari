@@ -24,41 +24,48 @@ import java.util.concurrent.CancellationException
  */
 interface LedgerRepository {
     /**
-     * The ledger exactly as it is stored: accounts, categories and every event, with nothing caught
-     * up. This is the raw read, and [load] is the one callers use.
+     * Restores the full ledger: accounts, categories, and every event, exactly as stored.
+     *
+     * A caller that is about to build a figure the person reads uses [loadAsOf] instead: that read
+     * carries the interest that has come due, and this one does not.
      */
-    fun loadStored(): Ledger
+    fun load(): Ledger
 
     /**
-     * The ledger every financial snapshot is built from: the stored ledger, with the interest that
-     * has come due on every open loan recognised first, and re-read so the snapshot carries it.
+     * The ledger a financial snapshot is built from: the stored ledger, with the interest that has
+     * come due on every open loan recognised first, and re-read so the snapshot carries it.
      *
      * A loan's interest is an expense from the row's due date whether or not money moves, and
      * whether or not anyone opens the Loans screen. Recognising it in that screen's composition is
-     * what made the account balances and the spending report miss it until someone happened to open
-     * Loans (issue 430), so the catch-up lives here, at the read every snapshot passes through,
-     * rather than in each screen that reads one.
+     * what made the account balances and the spending report short by it until someone happened to
+     * open Loans (issue 430), so the catch-up lives at the read the snapshots are built from rather
+     * than in each screen that builds one.
      *
-     * The rule is the schedule's: a row is caught up when its due date has arrived, and the expense
-     * is posted dated the row's due date, not the day of the read. Nothing is recognised for a
-     * closed loan, for a row already recognised, or for a row with no interest.
+     * [today] is the app's Cairo date and is required rather than defaulted: this read can write,
+     * and a write behind an implicit clock is one a caller cannot reason about. The rule is the
+     * schedule's - a row is caught up when its due date has arrived, and the expense is posted dated
+     * the row's due date, not the day of the read. Nothing is recognised for a closed loan, for a
+     * row already recognised, or for a row with no interest.
      *
-     * This read can write, and that is deliberate: a snapshot that cannot be built without the
-     * catch-up must not be buildable without it. It is bounded to the rows that have come due and it
-     * is idempotent. It reads through [loadStored] rather than [load] so the catch-up cannot recurse
-     * into itself.
+     * A repository that does not carry plans has nothing to catch up and answers with the ledger it
+     * has. The catch-up reads through [load] so it cannot recurse into itself.
      */
-    fun load(today: LocalDate = com.instinctappsv8.koshari.ledger.localDate(java.time.Instant.now())): Ledger {
-        var ledger = loadStored()
+    fun loadAsOf(today: LocalDate): Ledger {
+        var ledger = load()
+        val openLoans = try {
+            loadLoans()
+        } catch (_: UnsupportedOperationException) {
+            emptyList()
+        }
         var caughtUp = false
-        for (loan in loadLoans()) {
+        for (loan in openLoans) {
             if (loan.closed) continue
             var current = loan
             for (row in loan.rows) {
                 if (row.interestRecognised || row.dueDate.isAfter(today) || row.interestDue.isZero()) continue
-                // The same guard the loans screen carried: one loan the ledger will not accept a
-                // posting for must not take the whole read down with it. Its row keeps counting as
-                // owed in loanOutstanding, so the figures stay right while its expense waits.
+                // One loan the ledger will not accept a posting for must not take the whole read
+                // down with it: its row keeps counting as owed in loanOutstanding, so the figures
+                // stay right while its expense waits.
                 val updated = try {
                     ledger.recogniseLoanInterest(current, row.id, java.time.Instant.now())
                 } catch (e: CancellationException) {
@@ -77,7 +84,7 @@ interface LedgerRepository {
                 caughtUp = true
             }
         }
-        return if (caughtUp) loadStored() else ledger
+        return if (caughtUp) load() else ledger
     }
 
     /**

@@ -81,12 +81,12 @@ class OpeningCategoryTransactionTest {
      */
     private class StaleRead(private val delegate: LedgerStore, private val snapshot: Ledger) :
         LedgerRepository by delegate {
-        override fun loadStored(): Ledger = snapshot
+        override fun load(): Ledger = snapshot
     }
 
     /** A ledger that fails its own integrity check when anything reads it. */
     private class FailingLoad(private val delegate: LedgerStore) : LedgerRepository by delegate {
-        override fun loadStored(): Ledger = throw LedgerIntegrityException("ledger integrity")
+        override fun load(): Ledger = throw LedgerIntegrityException("ledger integrity")
     }
 
     @Test

@@ -289,12 +289,12 @@ class LoanFlowTest {
         LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
         val due = LocalDate.of(2026, 12, 19)
         // The catch-up is the read boundary's now, so reading the ledger is what recognises it.
-        val interestAfterRead = f.store.load(due).events.count { it.note == "Loan interest" }
+        val interestAfterRead = f.store.loadAsOf(due).events.count { it.note == "Loan interest" }
         assertEquals(1, interestAfterRead)
         val reread = f.store.loadLoans().single()
         assertEquals(0, LoanFlow.dueInterestRows(reread, due).size)
         // Reading again recognises nothing new: the row is marked, so the expense is posted once.
-        assertEquals(1, f.store.load(due).events.count { it.note == "Loan interest" })
+        assertEquals(1, f.store.loadAsOf(due).events.count { it.note == "Loan interest" })
     }
 
     @Test

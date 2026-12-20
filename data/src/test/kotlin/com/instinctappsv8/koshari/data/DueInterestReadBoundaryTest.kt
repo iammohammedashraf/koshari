@@ -81,9 +81,9 @@ class DueInterestReadBoundaryTest {
 
         // The stored ledger, with nothing caught up: this is what the boundary exists to stop a
         // snapshot being built from.
-        assertEquals(0, interestEvents(store.loadStored()).size)
+        assertEquals(0, interestEvents(store.load()).size)
 
-        val read = store.load(LocalDate.of(2026, 3, 1))
+        val read = store.loadAsOf(LocalDate.of(2026, 3, 1))
         val posted = interestEvents(read)
         assertEquals(1, posted.size)
         // Dated the schedule's due date, not the day of the read: the expense lands in the month the
@@ -105,7 +105,7 @@ class DueInterestReadBoundaryTest {
     fun `a row that has not come due is not recognised`() {
         val (db, store) = newStore()
         seedLoan(store)
-        val read = store.load(LocalDate.of(2026, 1, 20))
+        val read = store.loadAsOf(LocalDate.of(2026, 1, 20))
         assertEquals(0, interestEvents(read).size)
         db.close()
     }
@@ -114,8 +114,8 @@ class DueInterestReadBoundaryTest {
     fun `reading again recognises nothing new`() {
         val (db, store) = newStore()
         seedLoan(store)
-        val first = interestEvents(store.load(LocalDate.of(2026, 3, 1))).size
-        val second = interestEvents(store.load(LocalDate.of(2026, 3, 1))).size
+        val first = interestEvents(store.loadAsOf(LocalDate.of(2026, 3, 1))).size
+        val second = interestEvents(store.loadAsOf(LocalDate.of(2026, 3, 1))).size
         assertEquals(1, first)
         assertEquals(1, second)
         db.close()

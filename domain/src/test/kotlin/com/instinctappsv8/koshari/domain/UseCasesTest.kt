@@ -51,7 +51,7 @@ internal class FakeLedgerRepository : LedgerRepository {
     /** One-shot test hook: runs after the next load, before the caller saves. */
     var afterLoadHook: (() -> Unit)? = null
 
-    override fun loadStored(): Ledger {
+    override fun load(): Ledger {
         loadCalls++
         val hook = afterLoadHook
         afterLoadHook = null
