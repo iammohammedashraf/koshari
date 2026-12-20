@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.loadAsOf
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.money.Money

@@ -1,0 +1,67 @@
+package com.instinctappsv8.koshari.domain
+
+import com.instinctappsv8.koshari.ledger.Ledger
+import com.instinctappsv8.koshari.plans.recogniseLoanInterest
+import java.time.LocalDate
+import java.util.concurrent.CancellationException
+
+/**
+ * The ledger a financial snapshot is built from: the stored ledger, with the interest that has
+ * come due on every open loan recognised first, and re-read so the snapshot carries it.
+ *
+ * A loan's interest is an expense from the row's due date whether or not money moves, and
+ * whether or not anyone opens the Loans screen. Recognising it in that screen's composition is
+ * what made the account balances and the spending report short by it until someone happened to
+ * open Loans (issue 430), so the catch-up lives at the read the snapshots are built from rather
+ * than in each screen that builds one.
+ *
+ * [today] is the app's Cairo date and is required rather than defaulted: this read can write,
+ * and a write behind an implicit clock is one a caller cannot reason about. The rule is the
+ * schedule's - a row is caught up when its due date has arrived, and the expense is posted dated
+ * the row's due date, not the day of the read. Nothing is recognised for a closed loan, for a
+ * row already recognised, or for a row with no interest.
+ *
+ * A repository that does not carry plans has nothing to catch up and answers with the ledger it
+ * has. The catch-up reads through [LedgerRepository.readStored] so it cannot recurse into itself.
+ *
+ * This is an extension rather than a member so that it always resolves against the receiver's own
+ * [LedgerRepository.readStored] and [LedgerRepository.loadLoans]. A member with a default body is
+ * forwarded to the delegate by Kotlin's `by` delegation, which would silently bypass a decorator
+ * that overrides the raw read - a failure a test injects, for instance.
+ */
+fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
+    var ledger = readStored()
+    val openLoans = try {
+        loadLoans()
+    } catch (_: UnsupportedOperationException) {
+        emptyList()
+    }
+    var caughtUp = false
+    for (loan in openLoans) {
+        if (loan.closed) continue
+        var current = loan
+        for (row in loan.rows) {
+            if (row.interestRecognised || row.dueDate.isAfter(today) || row.interestDue.isZero()) continue
+            // One loan the ledger will not accept a posting for must not take the whole read
+            // down with it: its row keeps counting as owed in loanOutstanding, so the figures
+            // stay right while its expense waits.
+            val updated = try {
+                ledger.recogniseLoanInterest(current, row.id, java.time.Instant.now())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+            try {
+                savePostingWithLoan(ledger, ledger.events.size - 1, updated, expectedVersion = current.snapshotVersion)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+            current = updated
+            caughtUp = true
+        }
+    }
+    return if (caughtUp) readStored() else ledger
+}
