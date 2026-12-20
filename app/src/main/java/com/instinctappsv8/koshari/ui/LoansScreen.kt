@@ -536,25 +536,43 @@ private fun LoanDetailScreen(
     // again: the person is told their payment is recorded rather than left to guess or pay twice.
     // Reconciling is not a new payment, so the limit that governs a new one does not apply to it.
     var settled by remember(loan.id) { mutableStateOf(false) }
+    // True while an unacknowledged attempt is being settled. The form stays closed until the ledger
+    // has answered: a payment made underneath the reconcile would replace the terms of the attempt it
+    // is settling, and that is how a committed payment loses the id it was recorded under.
+    var reconciling by remember(loan.id) {
+        mutableStateOf(
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore
+                .pendingLoanPayment(context, loan.id)?.submitted == true,
+        )
+    }
     LaunchedEffect(loan.id) {
         val waiting = com.instinctappsv8.koshari.settings.PrefsSettingsStore
             .pendingLoanPayment(context, loan.id) ?: return@LaunchedEffect
         if (!waiting.submitted) return@LaunchedEffect
-        val outcome = withContext(Dispatchers.IO) {
-            com.instinctappsv8.koshari.domain.ReconcileLoanPayment(repo)(loan.id, waiting)
+        try {
+            val outcome = withContext(Dispatchers.IO) {
+                com.instinctappsv8.koshari.domain.ReconcileLoanPayment(repo)(loan.id, waiting)
+            }
+            val next = if (outcome is com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.Recorded) {
+                // The payment is in the ledger, so this attempt is finished: the next payment gets
+                // its own id, and the loan is re-read to show the payment as made.
+                settled = true
+                onChanged()
+                com.instinctappsv8.koshari.domain.LoanPaymentAttempt(com.instinctappsv8.koshari.ledger.newId())
+            } else {
+                // Nothing was recorded under it, so the attempt is over and its id is free to use again.
+                waiting.copy(amountMinor = null, fundingAccountId = null)
+            }
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(context, loan.id, next)
+            attempt = next
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The ledger did not answer. The attempt keeps its terms, so opening the loan again asks
+            // it again, and the form opens rather than leaving the loan unusable.
+        } finally {
+            reconciling = false
         }
-        val next = if (outcome is com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.Recorded) {
-            // The payment is in the ledger, so this attempt is finished: the next payment gets its
-            // own id, and the loan is re-read to show the payment as made.
-            settled = true
-            onChanged()
-            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(com.instinctappsv8.koshari.ledger.newId())
-        } else {
-            // Nothing was recorded under it, so the attempt is over and its id is free to use again.
-            waiting.copy(amountMinor = null, fundingAccountId = null)
-        }
-        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(context, loan.id, next)
-        attempt = next
     }
     // P-07: the lender's payoff quote is the user's figure, not the schedule's. It starts at what
     // the loan still owes, which is the usual answer, and stays editable.
@@ -595,7 +613,7 @@ private fun LoanDetailScreen(
             if (fundingAccounts.isEmpty()) Text(stringResource(R.string.loan_pay_no_accounts))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fundingAccounts.forEach { account ->
-                    FilterChip(selected = account.id == fundingAccountId, enabled = !saving,
+                    FilterChip(selected = account.id == fundingAccountId, enabled = !saving && !reconciling,
                         onClick = { fundingAccountId = account.id },
                         label = { Text(account.name) })
                 }
@@ -603,8 +621,8 @@ private fun LoanDetailScreen(
             if (failed) Text(stringResource(R.string.loan_pay_failed), color = MaterialTheme.colorScheme.error)
             if (settled) Text(stringResource(R.string.loan_pay_recorded))
             Button(
-                enabled = !saving && amount != null && amount.minor > 0L && amount <= outstanding &&
-                    fundingAccounts.any { it.id == fundingAccountId },
+                enabled = !saving && !reconciling && amount != null && amount.minor > 0L &&
+                    amount <= outstanding && fundingAccounts.any { it.id == fundingAccountId },
                 onClick = {
                     val paid = amount ?: return@Button
                     val from = fundingAccountId ?: return@Button

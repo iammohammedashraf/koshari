@@ -233,6 +233,67 @@ class LoansScreenTest {
     }
 
     /**
+     * The reconcile runs when the loan opens, and a payment must not be made underneath it: a
+     * submission made while it is in flight would replace the terms of the attempt it is settling,
+     * which is how a committed payment loses its id. So the form is closed until it settles, and
+     * opens again afterwards.
+     */
+    @Test
+    fun `a payment cannot be saved while an unacknowledged attempt is still being reconciled`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        // An attempt that was submitted and never acknowledged. The ledger does not hold it, so the
+        // reconcile finishes by clearing its terms - but not before this test lets it.
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
+            ctx,
+            loan.id,
+            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
+                com.instinctappsv8.koshari.ledger.newId(), egp("100").minor, f.cash,
+            ),
+        )
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val repo = object : LedgerRepository by f.store {
+            override fun loadLoans(): List<Loan> {
+                val loans = f.store.loadLoans()
+                if (armed.get()) {
+                    entered.countDown()
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                }
+                return loans
+            }
+        }
+        render { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+
+        armed.set(true)
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        assertTrue(entered.await(10, TimeUnit.SECONDS))
+
+        // The reconcile is in flight: nothing can be submitted underneath it.
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText("CIB").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().assertIsNotEnabled()
+
+        release.countDown()
+        // Once it has settled, the form opens and the payment posts under the attempt's own id.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)
+                ?.amountMinor == null
+        }
+        val attemptId = com.instinctappsv8.koshari.settings.PrefsSettingsStore
+            .pendingLoanPayment(ctx, loan.id)!!.paymentId
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            f.store.load().events.count { it.note == "Loan payment" } == 1
+        }
+        assertEquals(attemptId, f.store.load().events.single { it.note == "Loan payment" }.id)
+    }
+
+    /**
      * Two loans on one loan account, opened one after the other. Each loan's payment attempt is its
      * own: opening the second must not replace the first one's id (which is how a committed payment
      * lost its id and could be recorded twice), and coming back to the first must find the attempt it
