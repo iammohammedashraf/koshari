@@ -271,3 +271,19 @@ The required set is six checks, not five: `verdict/gemini-approval` joined `veri
 CodeRabbit is reserved for important changes. The Owner's decision of 16 December 2026 narrowed the standing hand request to important changes only, because the free plan allows one review per hour per repository and the repository needs a manual trigger at all under ten stars. A pull request that carries no pass states that in its body and gives the reason, and the triage step then has nothing to disposition there. A pass that did not run is never treated as a pass that found nothing.
 
 Two further differences were found in the same reading and are now recorded rather than left implicit. The approval rule is stated above as it actually operates: a required approval count of zero, code-owner review required, and in practice no merge without the reviewer account approving the exact head. And the delegation in D-039 is unchanged while the merge word moved: D-092, added on 16 December 2026, records that the Owner moved the merge word from himself to Main, that D-039's three conditions now govern who may merge, and the four things that still go to the Owner.
+
+## The Model line is a declaration; the platform's statement is what gates
+
+Ruled by Mohamed Ashraf as Owner on 20 December 2026.
+
+Until this section, the gate required the `Model:` line to name the approved reviewer model, and read anything else as INVALID. That rule was written on the assumption that a model can say which model it is. On 20 December that assumption failed in a way the gate could not survive: three runs of one pack, on one head, on the configured selector `gemini-3.5-flash-lite`, produced three complete verdicts that each named a different model in the `Model:` line - two of them naming a model from another vendor entirely - while AI Studio's own run settings named `gemini-3.5-flash-lite` for every one of them. A field that behaves that way cannot distinguish "another model ran" from "the approved model cannot name itself", so it is not evidence about which model answered. It is a guess, and the gate was reading the guess as the fact.
+
+The rule now:
+
+- The answer form carries a `PLATFORM:` line beside `Model:`. It holds the model the platform itself reported for the run, copied from the run record and the response header that came with it.
+- `PLATFORM` is what the gate checks, against the same approved-model list it has always used. A verdict whose platform statement names an unapproved route is INVALID.
+- `Model:` is still required, and it is recorded and audited. It no longer decides whether a verdict counts.
+- A verdict whose `Model:` line names an unapproved model is accepted when its `PLATFORM:` line names an approved one, and the disagreement between the two lines is part of the record rather than a reason to discard the review.
+- The change is not retroactive. A verdict posted before this section carries no `PLATFORM:` line, so it still needs an approved `Model:` line; only verdicts written against the current answer form can rely on the platform statement.
+
+What this trades, stated plainly: the `PLATFORM:` line is filled in by the person or agent who ran the review, so it is as forgeable as the `Model:` line was. It is better in one specific way and no other - it records what the platform said rather than what the model said about itself, so an honest run cannot be blocked by a model that misreports itself. It is not proof of which model answered, and nothing on this route is. A future change that moves the verdict out of the implementer's hands, so that the gate reads comment authorship instead of any field, would be proof; that is not this change and would replace the approved route.

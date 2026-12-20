@@ -90,7 +90,7 @@ FENCE = re.compile(r"```[A-Za-z0-9_+-]*\r?\n(.*?)```", re.S)
 # space, tab, ">", "*", "_", "#", "-"; an optional run of asterisks; optional spaces and tabs; the
 # key in either spelling; optional asterisks; a colon; the value.
 KEYLINE = re.compile(r"^(VERDICT|HEAD|BASE|MERGE-BASE|MERGE BASE|"
-                     r"DIFF-SHA256|DIFF SHA256|FINDINGS)\s*\**\s*:\s*(.*)$", re.I)
+                     r"DIFF-SHA256|DIFF SHA256|FINDINGS|PLATFORM)\s*\**\s*:\s*(.*)$", re.I)
 MODELLINE = re.compile(r"^Model\s*\**\s*:\s*(.+)$", re.I)
 KEY_DECORATION = " \t>*_#-"
 
@@ -237,7 +237,8 @@ def parse(body):
         return None
     m, keys = block
     out = {"verdict": None, "head": None, "base": None, "merge_base": None,
-           "diff_sha": None, "findings": None, "model": None, "model_id": None}
+           "diff_sha": None, "findings": None, "model": None, "model_id": None,
+           "platform": None, "platform_id": None}
 
     inner = m.group(1).replace("\r\n", "\n")
     lines, found = key_lines(inner)
@@ -245,6 +246,14 @@ def parse(body):
     if fm is not None:
         index, _, _, value = fm
         out["findings"] = "\n".join([value] + lines[index + 1:]).strip()
+
+    # The platform's own statement of which model served the run, copied from the run record and
+    # the response header. This is what the gate checks; the Model line is the reviewer's
+    # declaration and is recorded beside it.
+    pl = (keys.get("PLATFORM") or "").strip().strip("`")
+    if pl:
+        out["platform"] = pl
+        out["platform_id"] = approved_model(pl)
 
     mm = model_line(body)
     if mm:
@@ -349,7 +358,16 @@ def classify(c, head_sha):
     if not c["model"]:
         return "INVALID", "no Model line"
     if not c["model_id"]:
-        return "INVALID", "Model line is not the approved reviewer line"
+        # The reviewer named a model that is not the approved one. That is a declaration, not
+        # proof: a model that cannot name itself is indistinguishable from another model running,
+        # so the line is recorded and the platform's own statement decides. Verdicts posted
+        # before the Platform line existed still need an approved Model line, which is why this
+        # is the only path that requires one.
+        if not c["platform"]:
+            return "INVALID", ("Model line is not the approved reviewer line, and no Platform "
+                              "line records the model the platform reported")
+        if not c["platform_id"]:
+            return "INVALID", "Platform line does not name an approved reviewer route"
     return ("CURRENT" if c["head"] == head_sha else "STALE"), None
 
 
@@ -555,6 +573,7 @@ def evaluate(comments, head_sha, live=None):
             "diff_sha": p["diff_sha"],
             "findings": p["findings"],
             "model": p["model"],
+            "platform": p["platform"],
             "state": state,
             "reason": reason,
             "url": c.get("html_url") or "",
@@ -879,15 +898,18 @@ def print_scope(number):
     print("\n".join([
         "# Verdict pack scope for #%d, from one pull request snapshot taken %s" % (number, taken),
         "# Target branch: %s" % target,
-        "# The block below is the pack's answer form. Fill in VERDICT, Model and FINDINGS; every",
-        "# SHA is the value the gate checks, so none of them is copied or rebuilt by hand.",
+        "# The block below is the pack's answer form. Fill in VERDICT, Platform, Model and",
+        "# FINDINGS; every SHA is the value the gate checks, so none of them is copied or rebuilt",
+        "# by hand. Platform is the model the platform itself reported for this run, copied from",
+        "# the run record and the response header; Model is the reviewer's own declaration.",
         "```",
         "VERDICT: <APPROVE or REJECT>",
         "HEAD: %s" % live["head"],
         "BASE: %s" % live["base"],
         "MERGE-BASE: %s" % live["merge_base"],
         "DIFF-SHA256: %s" % live["diff_sha"],
-        "Model: <the selector the review ran under>",
+        "PLATFORM: <the model the platform reported for this run>",
+        "Model: <the selector the review ran under, as the reviewer states it>",
         "FINDINGS: <one short line per finding, or \"none\">",
         "```",
     ]))

@@ -404,6 +404,19 @@ def parser_tests():
         ("route swapped, id smuggled", verdict(model="ChatGPT (`gemini-3.5-flash-lite`) through Google AI Studio"), "iammohammedashraf", "INVALID"),
         ("display name wrong, id right", verdict(model="Gemini 3 Pro (`gemini-3.5-flash-lite`) through Google AI Studio"), "iammohammedashraf", "INVALID"),
         ("no Model line", "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\nFINDINGS: none\n```\n" % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "INVALID"),
+        ("a Model line that names another model, with the platform statement beside it",
+         "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\n"
+         "PLATFORM: Gemini 3.5 Flash Lite (gemini-3.5-flash-lite), run settings and response header\n"
+         "Model: anthropic/claude-3.5-sonnet\nFINDINGS: none\n```\n"
+         % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "CURRENT"),
+        ("a Model line that names another model and no platform statement",
+         "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\n"
+         "Model: anthropic/claude-3.5-sonnet\nFINDINGS: none\n```\n"
+         % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "INVALID"),
+        ("a platform statement that names an unapproved route",
+         "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\n"
+         "PLATFORM: anthropic/claude-3.5-sonnet\nModel: anthropic/claude-3.5-sonnet\n"
+         "FINDINGS: none\n```\n" % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "INVALID"),
         ("outsider, perfect format", verdict(), "random-contributor", "INVALID"),
         ("lookalike login", verdict(), "iammohammedashraff", "INVALID"),
         # CodeRabbit on PR 181: GEMINI_NAME required whitespace after "gemini", so a hyphenated
@@ -419,7 +432,7 @@ def parser_tests():
     for name, body, author, want in cases:
         got, reason = state_for(body, author)
         check("parser: %s" % name, got == want, "got %s (%s)" % (got, reason))
-    check("parser: %d cases executed" % len(cases), len(cases) == 32, "count %d" % len(cases))
+    check("parser: %d cases executed" % len(cases), len(cases) == 35, "count %d" % len(cases))
 
     # The scope comparison on its own, so a change to it is caught without a comment body.
     p = g.parse(verdict())
@@ -1194,8 +1207,10 @@ def print_scope_tests():
         """The printed block with the reviewer's own lines filled in and every SHA as printed."""
         return (block
                 .replace("<APPROVE or REJECT>", word)
-                .replace("<the selector the review ran under>",
+                .replace("<the selector the review ran under, as the reviewer states it>",
                          "Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio, 9 December 2026")
+                .replace("<the model the platform reported for this run>",
+                         "Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`)")
                 .replace('<one short line per finding, or "none">', findings))
 
     fake = Fake()
@@ -1210,7 +1225,8 @@ def print_scope_tests():
           "```" in out and "BASE: %s" % BASE in out and "MERGE-BASE: %s" % MERGE_BASE in out
           and "DIFF-SHA256: %s" % DIFF in out, out[:400])
     check("scope print: the reviewer's own lines are placeholders",
-          "<APPROVE or REJECT>" in out and "Model: <" in out and "FINDINGS: <" in out, out[:500])
+          "<APPROVE or REJECT>" in out and "Model: <" in out and "PLATFORM: <" in out and
+          "FINDINGS: <" in out, out[:500])
     check("scope print: the block names the target branch it was read for",
           "Target branch: main" in out, out[:400])
 
