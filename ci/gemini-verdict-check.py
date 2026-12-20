@@ -90,7 +90,7 @@ FENCE = re.compile(r"```[A-Za-z0-9_+-]*\r?\n(.*?)```", re.S)
 # space, tab, ">", "*", "_", "#", "-"; an optional run of asterisks; optional spaces and tabs; the
 # key in either spelling; optional asterisks; a colon; the value.
 KEYLINE = re.compile(r"^(VERDICT|HEAD|BASE|MERGE-BASE|MERGE BASE|"
-                     r"DIFF-SHA256|DIFF SHA256|FINDINGS)\s*\**\s*:\s*(.*)$", re.I)
+                     r"DIFF-SHA256|DIFF SHA256|FINDINGS|PLATFORM)\s*\**\s*:\s*(.*)$", re.I)
 MODELLINE = re.compile(r"^Model\s*\**\s*:\s*(.+)$", re.I)
 KEY_DECORATION = " \t>*_#-"
 
@@ -237,7 +237,8 @@ def parse(body):
         return None
     m, keys = block
     out = {"verdict": None, "head": None, "base": None, "merge_base": None,
-           "diff_sha": None, "findings": None, "model": None, "model_id": None}
+           "diff_sha": None, "findings": None, "model": None, "model_id": None,
+           "platform": None, "platform_id": None}
 
     inner = m.group(1).replace("\r\n", "\n")
     lines, found = key_lines(inner)
@@ -245,6 +246,14 @@ def parse(body):
     if fm is not None:
         index, _, _, value = fm
         out["findings"] = "\n".join([value] + lines[index + 1:]).strip()
+
+    # The platform's own statement of which model served the run, copied from the run record and
+    # the response header. This is what the gate checks; the Model line is the reviewer's
+    # declaration and is recorded beside it.
+    pl = (keys.get("PLATFORM") or "").strip().strip("`")
+    if pl:
+        out["platform"] = pl
+        out["platform_id"] = approved_model(pl)
 
     mm = model_line(body)
     if mm:
@@ -330,7 +339,23 @@ def approved_model(line):
     return None
 
 
-def classify(c, head_sha):
+PLATFORM_RULE_EFFECTIVE = datetime(2026, 12, 19, 22, tzinfo=timezone.utc)
+
+
+def _platform_rule_applies(created_at):
+    """Unknown or malformed GitHub creation times take the new, fail-closed rule."""
+    if not created_at:
+        return True
+    try:
+        created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        if created.tzinfo is None:
+            return True
+        return created.astimezone(timezone.utc) >= PLATFORM_RULE_EFFECTIVE
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
+def classify(c, head_sha, created_at=None):
     if c["verdict"] is None:
         return "INVALID", "verdict word is not APPROVE or REJECT"
     if c["head"] is None:
@@ -348,8 +373,13 @@ def classify(c, head_sha):
         return "INCOMPLETE", "no FINDINGS section"
     if not c["model"]:
         return "INVALID", "no Model line"
-    if not c["model_id"]:
-        return "INVALID", "Model line is not the approved reviewer line"
+    if _platform_rule_applies(created_at):
+        if not c["platform"]:
+            return "INVALID", "no PLATFORM line for a verdict created on or after 2026-12-19T22:00:00Z"
+        if not c["platform_id"]:
+            return "INVALID", "PLATFORM line does not name an approved reviewer route"
+    elif not c["model_id"]:
+        return "INVALID", "pre-2026-12-20-Africa/Cairo verdict does not name an approved Model"
     return ("CURRENT" if c["head"] == head_sha else "STALE"), None
 
 
@@ -461,7 +491,8 @@ def live_scope(pr, comments, api_fn=None, clock=None):
         if author not in ALLOWED_AUTHORS or (STICKY_MARKER in body and author == STICKY_AUTHOR):
             continue
         p = parse(body)
-        if p is None or classify(p, head_sha)[0] != "CURRENT" or p["verdict"] == "REJECT":
+        if (p is None or classify(p, head_sha, c.get("created_at"))[0] != "CURRENT"
+                or p["verdict"] == "REJECT"):
             continue  # a rejection is not placed by its scope, so its base is never looked up
         base = p["base"]
         if base in live["ancestors"]:
@@ -533,7 +564,7 @@ def evaluate(comments, head_sha, live=None):
         p = parse(body)
         if p is None:
             continue
-        state, reason = classify(p, head_sha)
+        state, reason = classify(p, head_sha, c.get("created_at"))
         # A rejection is never dropped for its scope. It can only make the status more
         # restrictive, so honouring one written against another base costs a fresh review, and
         # dropping one leaves an approval standing that somebody had already withdrawn.
@@ -555,6 +586,7 @@ def evaluate(comments, head_sha, live=None):
             "diff_sha": p["diff_sha"],
             "findings": p["findings"],
             "model": p["model"],
+            "platform": p["platform"],
             "state": state,
             "reason": reason,
             "url": c.get("html_url") or "",
@@ -879,15 +911,18 @@ def print_scope(number):
     print("\n".join([
         "# Verdict pack scope for #%d, from one pull request snapshot taken %s" % (number, taken),
         "# Target branch: %s" % target,
-        "# The block below is the pack's answer form. Fill in VERDICT, Model and FINDINGS; every",
-        "# SHA is the value the gate checks, so none of them is copied or rebuilt by hand.",
+        "# The block below is the pack's answer form. Fill in VERDICT, Platform, Model and",
+        "# FINDINGS; every SHA is the value the gate checks, so none of them is copied or rebuilt",
+        "# by hand. Platform is the model the platform itself reported for this run, copied from",
+        "# the run record and the response header; Model is the reviewer's own declaration.",
         "```",
         "VERDICT: <APPROVE or REJECT>",
         "HEAD: %s" % live["head"],
         "BASE: %s" % live["base"],
         "MERGE-BASE: %s" % live["merge_base"],
         "DIFF-SHA256: %s" % live["diff_sha"],
-        "Model: <the selector the review ran under>",
+        "PLATFORM: <the model the platform reported for this run>",
+        "Model: <the selector the review ran under, as the reviewer states it>",
         "FINDINGS: <one short line per finding, or \"none\">",
         "```",
     ]))

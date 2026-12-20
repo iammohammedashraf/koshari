@@ -16,6 +16,7 @@ import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.InterestTiming
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.LoanInterest
+import com.instinctappsv8.koshari.plans.loanOutstanding
 import com.instinctappsv8.koshari.plans.payLoan
 import java.time.Instant
 import java.time.LocalDate
@@ -111,7 +112,12 @@ private class FakePlanRepository : LedgerRepository {
 
     override fun loadInstalmentPlans(): List<InstalmentPlan> = plans.values.toList()
 
-    override fun savePostingWithLoan(ledger: Ledger, fromSeqExclusive: Int, loan: Loan) {
+    override fun savePostingWithLoan(
+        ledger: Ledger,
+        fromSeqExclusive: Int,
+        loan: Loan,
+        expectedVersion: Int?,
+    ) {
         lastWatermark = fromSeqExclusive
         require(fromSeqExclusive == events.size - 1) {
             "watermark $fromSeqExclusive does not match persisted ${events.size - 1}"
@@ -130,6 +136,7 @@ private class FakePlanRepository : LedgerRepository {
         ledger: Ledger,
         fromSeqExclusive: Int,
         plan: InstalmentPlan,
+        expectedVersion: Int?,
     ) {
         lastWatermark = fromSeqExclusive
         require(fromSeqExclusive == events.size - 1) {
@@ -162,6 +169,7 @@ class PlanUseCasesTest {
     private val cash = Account("acc-cash", "Cash", AccountKind.CASH)
     private val card = Account("acc-card", "Card", AccountKind.CARD)
     private val valu = Account("acc-valu", "ValU", AccountKind.PAYLATER)
+    private val bank = Account("acc-bank", "CIB", AccountKind.BANK)
     private val interest = Category("cat-int", "Loan interest", CategoryKind.EXPENSE)
     private val food = Category("cat-food", "Food", CategoryKind.EXPENSE)
 
@@ -171,7 +179,7 @@ class PlanUseCasesTest {
 
     private fun seededRepo(): FakePlanRepository {
         val repo = FakePlanRepository()
-        repo.saveAccounts(listOf(cash, card, valu))
+        repo.saveAccounts(listOf(cash, card, valu, bank))
         repo.saveCategories(listOf(interest, food))
         return repo
     }
@@ -212,6 +220,103 @@ class PlanUseCasesTest {
         val ledger = repo.load()
         assertEquals(egp("12000.00") - egp("1100.00"), ledger.balanceOf(cash.id))
         assertEquals(egp("100.00"), ledger.spendingByCategory()[interest.id])
+    }
+
+    /**
+     * A payment retried under the id it already used is the same payment arriving twice: the first
+     * attempt landed and the screen never heard, so nothing is posted again and the loan comes back
+     * as it stands rather than reporting an error for tapping Save twice (issue 426).
+     */
+    @Test
+    fun `a payment retried under the same id posts once and does not fail`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+        RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+
+        val first = PayLoan(repo)(
+            loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId,
+        )
+        val eventsAfterFirst = repo.load().events.size
+        val callsAfterFirst = repo.saveWithLoanCalls
+
+        // The retry, as a recreated screen would make it.
+        val retried = PayLoan(repo)(
+            loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(12), paymentId,
+        )
+
+        assertEquals(eventsAfterFirst, repo.load().events.size)
+        assertEquals(callsAfterFirst, repo.saveWithLoanCalls)
+        assertEquals(first.snapshotVersion, retried.snapshotVersion)
+        assertEquals(egp("12000.00") - egp("1100.00"), repo.load().balanceOf(cash.id))
+        assertTrue(repo.loadLoans().single().rows[0].complete)
+    }
+
+    /**
+     * An attempt the ledger holds still settles when the loan can no longer absorb it: the limit that
+     * refuses a new payment must not decide whether the app admits one that already left. After the
+     * payment landed the loan owes less than the payment, which is exactly the state a screen that
+     * lost its acknowledgement finds the loan in.
+     */
+    @Test
+    fun `an attempt settles even when its amount exceeds what the loan now owes`() {
+        val repo = seededRepo()
+        // A loan one payment can settle, so the recorded payment is larger than what is left of it.
+        val loan = DisburseLoan(repo)(
+            loanAccountId = card.id,
+            fundingAccountId = cash.id,
+            interestCategoryId = interest.id,
+            principal = egp("1000.00"),
+            interest = LoanInterest.Fixed(egp("100.00")),
+            timing = InterestTiming.SPREAD_EVENLY,
+            count = 1,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 10),
+            createdAt = tick(1),
+        )
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+        val date = LocalDate.of(2026, 2, 1)
+        PayLoan(repo)(loan.id, egp("1100.00"), cash.id, date, tick(11), paymentId)
+
+        val outstanding = repo.load().loanOutstanding(repo.loadLoans().single(), date)
+        assertTrue(egp("1100.00") > outstanding, "the payment must exceed what is left, or this proves nothing")
+
+        val attempt = LoanPaymentAttempt(paymentId, egp("1100.00").minor, cash.id)
+        assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.Recorded)
+
+        // The same id under other terms is a different payment occupying it: not this attempt, and
+        // not something the id may be reused for.
+        assertTrue(
+            ReconcileLoanPayment(repo)(loan.id, attempt.copy(amountMinor = egp("100.00").minor))
+                is LoanPaymentReconciliation.IdTakenByAnotherPayment,
+        )
+    }
+
+    /**
+     * An id the ledger holds only acknowledges the payment it actually recorded. The same id with a
+     * different amount, or from a different account, is a different payment wearing a used id:
+     * acknowledging that would tell the person their money moved when it did not, so it is refused
+     * instead (issue 426). Scoping an id to its loan is the screen's job - the pending id is kept
+     * per loan - because two loans can share the account the payment touches.
+     */
+    @Test
+    fun `a payment id used with different terms is refused rather than acknowledged`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+        RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+        PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId)
+        val eventsAfterFirst = repo.load().events.size
+
+        // The same id for a different amount.
+        assertFailsWith<IllegalArgumentException> {
+            PayLoan(repo)(loan.id, egp("500.00"), cash.id, LocalDate.of(2026, 2, 1), tick(12), paymentId)
+        }
+        // And the same id from a different account.
+        assertFailsWith<IllegalArgumentException> {
+            PayLoan(repo)(loan.id, egp("1100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(12), paymentId)
+        }
+        assertEquals(eventsAfterFirst, repo.load().events.size)
     }
 
     @Test

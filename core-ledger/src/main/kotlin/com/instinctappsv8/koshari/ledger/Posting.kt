@@ -109,6 +109,12 @@ fun Ledger.postTransfer(
     feeAccountId: String? = null,
     feeCategoryId: String? = null,
     note: String? = null,
+    /**
+     * The event's id. A caller that can be asked to record the same transfer twice - a payment
+     * retried after the screen that made it was recreated - passes the id it already used, so the
+     * ledger refuses the second one instead of recording the money again.
+     */
+    eventId: String = newId(),
 ): List<LedgerEvent> {
     // Validate everything before recording anything: a fee problem must not
     // leave the transfer half-posted (P-03/P-18 atomic group).
@@ -140,7 +146,7 @@ fun Ledger.postTransfer(
         }
     }
     val transfer = LedgerEvent(
-        id = newId(),
+        id = eventId,
         effectiveDate = date,
         createdAt = createdAt,
         kind = EventKind.TRANSFER,

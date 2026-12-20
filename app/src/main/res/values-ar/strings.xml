@@ -318,8 +318,9 @@
     <string name="debts_filter_i_owe">عليّ للناس</string>
     <string name="debts_filter_loans">القروض</string>
     <string name="debts_empty">لا يوجد شيء مسجل هنا بعد.</string>
-    <string name="debts_loans_empty">القروض لا تظهر هنا بعد. القرض الذي تسجله سيظهر عندما تصبح شاشة القروض موجودة.</string>
-    <string name="debts_loans_waiting">عدد القروض المسجلة: %1$d. شاشة القروض لم تُبنَ بعد، لذلك لا تُعرض هنا.</string>
+    <string name="debts_loans_empty">لا توجد قروض مسجلة بعد. أضف قرضًا من شاشة القروض.</string>
+    <string name="debts_loans_open">افتح القروض</string>
+    <string name="debts_loans_waiting">عدد القروض المسجلة: %1$d. افتح شاشة القروض لعرضها.</string>
     <string name="debts_total">المتبقي: %1$s</string>
     <string name="debts_due">الاستحقاق %1$s</string>
     <string name="debts_overdue">متأخر</string>

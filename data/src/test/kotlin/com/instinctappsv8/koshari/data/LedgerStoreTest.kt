@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.ledger.Account
+import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.ledger.AccountKind
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.CategoryKind
@@ -15,8 +16,10 @@ import com.instinctappsv8.koshari.plans.IssuedStatement
 import com.instinctappsv8.koshari.plans.createInstalmentPlan
 import com.instinctappsv8.koshari.plans.disburseLoan
 import com.instinctappsv8.koshari.plans.payLoan
+import com.instinctappsv8.koshari.plans.payoffLoan
 import com.instinctappsv8.koshari.plans.payInstalment
 import com.instinctappsv8.koshari.plans.recogniseInstalmentFee
+import com.instinctappsv8.koshari.plans.recogniseLoanInterest
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import java.time.Instant
@@ -451,6 +454,151 @@ class LedgerStoreTest {
         assertEquals(loan.snapshotVersion, loaded.snapshotVersion)
         assertEquals(loan.rows.map { it.paidPrincipal }, loaded.rows.map { it.paidPrincipal })
         assertEquals(ledger.events.size, store.load().events.size)
+        db.close()
+    }
+
+    /**
+     * A correction on an archived account still works. The ledger allows a REVERSAL to touch an
+     * archived account on purpose - the money is being undone, not spent - so the commit-time check
+     * must not take that workflow away (issue 426).
+     */
+    @Test
+    fun `a reversal on an archived account is still accepted`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val w0 = ledger.events.size - 1
+        ledger.postOpeningBalance(cash.id, egp("5000.00"), opening.id, LocalDate.of(2026, 1, 1), t0)
+        val expense = ledger.postExpense(card.id, food.id, egp("100.00"), LocalDate.of(2026, 1, 2), t0)
+        store.savePosting(ledger, fromSeqExclusive = w0)
+
+        store.setAccountArchived(card.id, true)
+        val w1 = ledger.events.size - 1
+        ledger.reverse(expense.id, LocalDate.of(2026, 1, 3), tick(1))
+        store.savePosting(ledger, fromSeqExclusive = w1)
+
+        val reversed = store.load().events.filter { it.kind == EventKind.REVERSAL }
+        assertEquals(1, reversed.size)
+        db.close()
+    }
+
+    /**
+     * F-001 at commit: an account archived after the caller read it cannot take a posting. The
+     * archive moves neither the event watermark nor the loan version, so the only place that can
+     * notice is the save, which re-reads the stored accounts before it writes (issue 426).
+     */
+    @Test
+    fun `a posting is refused when its account was archived after the caller read it`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        // The ledger was read while the card was active; the card is archived underneath it.
+        store.setAccountArchived(card.id, true)
+        val loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("1000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("100.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.ALL_FIRST,
+            count = 1, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        assertFailsWith<IllegalArgumentException> {
+            store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = -1)
+        }
+        // Nothing landed: no event, and no loan.
+        assertEquals(0, store.load().events.size)
+        assertEquals(0, store.loadLoans().size)
+        db.close()
+    }
+
+    /**
+     * Issue 426: a loan closed at no charge posts no event, so the event watermark cannot refuse a
+     * writer that read the loan while it was still open - and such a writer's charged payoff would
+     * append its charge to a closed loan. The version the close advanced is what refuses it, and a
+     * posting from an older snapshot must never put the superseded version back either.
+     */
+    @Test
+    fun `a charged payoff from a copy read before a zero close cannot land`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val due = LocalDate.of(2026, 2, 1)
+
+        val w0 = ledger.events.size - 1
+        val disbursed = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("1000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("100.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.ALL_FIRST,
+            count = 1, firstDueDate = due,
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.saveLoanWithPosting(ledger, disbursed, fromSeqExclusive = w0)
+        // The row's interest is recognised before it is paid, so the schedule is settled with its
+        // expense already posted: a settled schedule whose interest was never posted does not
+        // close, which is its own rule and its own test.
+        val w1 = ledger.events.size - 1
+        val recognised = ledger.recogniseLoanInterest(disbursed, disbursed.rows.single().id, tick(1))
+        store.saveLoanWithPosting(ledger, recognised, fromSeqExclusive = w1)
+        // The one row is paid in full, so the schedule has discharged the obligation.
+        val w2 = ledger.events.size - 1
+        val paid = ledger.payLoan(recognised, egp("1100.00"), cash.id, due, tick(2))
+        store.saveLoanWithPosting(ledger, paid, fromSeqExclusive = w2)
+        assertTrue(store.loadLoans().single().rows.single().complete)
+
+        // Three writers read the loan while it is open and fully paid: one closes it, one tries a
+        // charged payoff, and one only posts an unrelated expense.
+        val closer = store.load()
+        val closerCopy = store.loadLoans().single()
+        val charger = store.load()
+        val chargeCopy = store.loadLoans().single()
+        val poster = store.load()
+        assertEquals(closerCopy.snapshotVersion, chargeCopy.snapshotVersion)
+        val w3 = closer.events.size - 1
+
+        // A signed quote is never a quote: on a fully paid schedule a negative one would credit the
+        // funding account and book a negative expense, so it is refused where the zero close is not.
+        // Checked on the copy as it was read, before the close moves the version, so a stale-snapshot
+        // refusal cannot stand in for the quote rule.
+        val refusal = assertFailsWith<IllegalArgumentException> {
+            closer.payoffLoan(closerCopy, egp("-50.00"), cash.id, due, tick(3))
+        }
+        assertTrue(refusal.message.orEmpty().contains("payoff quote must be positive"))
+
+        val closed = closer.payoffLoan(closerCopy, Money.zero(Currency.EGP), cash.id, due, tick(3))
+        store.saveLoanWithPosting(
+            closer, closed, fromSeqExclusive = w3, expectedVersion = closerCopy.snapshotVersion,
+        )
+        assertTrue(store.loadLoans().single().closed)
+        val eventsAfterClose = store.load().events.size
+
+        // The charged payoff computed from the older open copy is refused, and none of it lands.
+        val charged = charger.payoffLoan(chargeCopy, egp("50.00"), cash.id, due, tick(4))
+        // The production entry point for a payoff, so the regression covers the check the app uses.
+        assertFailsWith<IllegalArgumentException> {
+            store.savePostingWithLoan(
+                charger, fromSeqExclusive = w3, loan = charged, expectedVersion = chargeCopy.snapshotVersion,
+            )
+        }
+        assertEquals(eventsAfterClose, store.load().events.size)
+        assertTrue(store.loadLoans().single().closed)
+        assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
+
+        // A posting from a third copy read at the same older version still saves (its watermark is
+        // current) and must not carry the superseded version of the loan back with it. A separate
+        // ledger, because `charger` now holds the rejected payoff's event and saving it would
+        // persist the very charge this test says never landed.
+        poster.postExpense(cash.id, food.id, egp("25.00"), due, tick(5))
+        store.savePosting(poster, fromSeqExclusive = w3)
+        assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
+        // The refused charge is still absent: only the poster's expense joined the trail.
+        assertEquals(eventsAfterClose + 1, store.load().events.size)
         db.close()
     }
 
