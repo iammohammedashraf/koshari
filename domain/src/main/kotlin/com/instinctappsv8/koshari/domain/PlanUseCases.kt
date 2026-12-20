@@ -46,7 +46,7 @@ class DisburseLoan(private val repo: LedgerRepository) {
         createdAt: Instant,
         loanId: String = com.instinctappsv8.koshari.ledger.newId(),
     ): Loan {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.planWatermark
         val loan = ledger.disburseLoan(
             loanAccountId, fundingAccountId, interestCategoryId, principal,
@@ -67,7 +67,7 @@ class PayLoan(private val repo: LedgerRepository) {
         /** The payment's own id, so a retry of the same attempt cannot move the money twice. */
         paymentId: String = com.instinctappsv8.koshari.ledger.newId(),
     ): Loan {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val loan = repo.loadLoans().firstOrNull { it.id == loanId }
             ?: throw IllegalArgumentException("unknown loan $loanId")
         // The ledger already holds this payment: the first attempt landed and its acknowledgement
@@ -103,7 +103,7 @@ class PayoffLoan(private val repo: LedgerRepository) {
         date: LocalDate,
         createdAt: Instant,
     ): Loan {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val loan = repo.loadLoans().firstOrNull { it.id == loanId }
             ?: throw IllegalArgumentException("unknown loan $loanId")
         val watermark = ledger.planWatermark
@@ -166,7 +166,7 @@ class ReconcileLoanPayment(private val repo: LedgerRepository) {
 
 class RecogniseLoanInterest(private val repo: LedgerRepository) {
     operator fun invoke(loanId: String, rowId: String, createdAt: Instant): Loan {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val loan = repo.loadLoans().firstOrNull { it.id == loanId }
             ?: throw IllegalArgumentException("unknown loan $loanId")
         val watermark = ledger.planWatermark
@@ -190,7 +190,7 @@ class CreateInstalmentPlan(private val repo: LedgerRepository) {
         downPayment: Money = Money.zero(price.currency),
         downPaymentAccountId: String? = null,
     ): InstalmentPlan {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.planWatermark
         val plan = ledger.createInstalmentPlan(
             paylaterAccountId, purchaseCategoryId, financeChargeCategoryId,
@@ -210,7 +210,7 @@ class PayInstalment(private val repo: LedgerRepository) {
         date: LocalDate,
         createdAt: Instant,
     ): InstalmentPlan {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val plan = repo.loadInstalmentPlans().firstOrNull { it.id == planId }
             ?: throw IllegalArgumentException("unknown instalment plan $planId")
         val watermark = ledger.planWatermark
@@ -222,7 +222,7 @@ class PayInstalment(private val repo: LedgerRepository) {
 
 class RecogniseInstalmentFee(private val repo: LedgerRepository) {
     operator fun invoke(planId: String, rowId: String, createdAt: Instant): InstalmentPlan {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val plan = repo.loadInstalmentPlans().firstOrNull { it.id == planId }
             ?: throw IllegalArgumentException("unknown instalment plan $planId")
         val watermark = ledger.planWatermark

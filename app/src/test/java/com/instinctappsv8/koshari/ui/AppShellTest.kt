@@ -119,7 +119,7 @@ class AppShellTest {
         // The ids, not only the count: two different events with the same net effect would satisfy a
         // count, and the claim is that the purge leaves the original and its reversal exactly where
         // they are.
-        val eventsBefore = repo.load().events.map { it.id }
+        val eventsBefore = repo.readStored().events.map { it.id }
 
         val s = store(onboardingDone = true)
         rule.setContent {
@@ -145,8 +145,8 @@ class AppShellTest {
         // it read before the expense was ever posted, and the ledger still holds the same events.
         // Both expenses are deleted, so both reversals stand and the account reads what it read
         // before either was posted. The purge removes recoverability metadata and moves no money.
-        assertEquals(Money.ofMajor("1000", Currency.EGP), repo.load().balanceOf(cash.id))
-        assertEquals(eventsBefore, repo.load().events.map { it.id })
+        assertEquals(Money.ofMajor("1000", Currency.EGP), repo.readStored().balanceOf(cash.id))
+        assertEquals(eventsBefore, repo.readStored().events.map { it.id })
     }
 
     /**
@@ -425,12 +425,12 @@ class AppShellTest {
         rule.onNodeWithText(ctx.getString(R.string.onboarding_title)).assertExists()
         assertTrue(
             "nothing may be seeded while the onboarding is still on screen",
-            repo.load().categories.isEmpty(),
+            repo.readStored().categories.isEmpty(),
         )
 
         s.finishOnboarding()
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { repo.load().categories.size == 17 }
-        assertEquals(17, repo.load().categories.size)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { repo.readStored().categories.size == 17 }
+        assertEquals(17, repo.readStored().categories.size)
     }
 
     /**

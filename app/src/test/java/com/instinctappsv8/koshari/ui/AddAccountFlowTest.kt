@@ -62,13 +62,13 @@ class AddAccountFlowTest {
         assertEquals("CIB", created.name)
         assertEquals(AccountKind.BANK, created.kind)
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(egp("10000"), ledger.balanceOf(created.id))
         assertEquals(1, ledger.categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
 
         // A second account reuses the same opening category rather than creating another.
         submit(s, name = "Cash", kind = AccountKind.CASH, opening = "500")
-        val after = s.load()
+        val after = s.readStored()
         assertEquals(1, after.categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
         val cash = after.accounts.values.first { it.name == "Cash" }
         assertEquals(egp("500"), after.balanceOf(cash.id))
@@ -82,7 +82,7 @@ class AddAccountFlowTest {
         assertTrue(outcome is AddAccountOutcome.Created)
         val id = (outcome as AddAccountOutcome.Created).account.id
         // Trimmed, not reformatted: a plain text field does not impose a shape on the number.
-        assertEquals("0100 123 4567", s.load().accounts.getValue(id).phoneNumber)
+        assertEquals("0100 123 4567", s.readStored().accounts.getValue(id).phoneNumber)
     }
 
     /** A blank phone number is absent, and the number never becomes a posting. */
@@ -91,8 +91,8 @@ class AddAccountFlowTest {
         val s = store()
         val outcome = submit(s, name = "Vodafone Cash", kind = AccountKind.WALLET, phone = "   ")
         val created = (outcome as AddAccountOutcome.Created).account
-        assertNull(s.load().accounts.getValue(created.id).phoneNumber)
-        assertTrue("a phone number posts nothing", s.load().events.isEmpty())
+        assertNull(s.readStored().accounts.getValue(created.id).phoneNumber)
+        assertTrue("a phone number posts nothing", s.readStored().events.isEmpty())
     }
 
     /**
@@ -104,7 +104,7 @@ class AddAccountFlowTest {
         val s = store()
         val outcome = submit(s, name = "CIB", kind = AccountKind.BANK, phone = "01001234567")
         val created = (outcome as AddAccountOutcome.Created).account
-        assertNull(s.load().accounts.getValue(created.id).phoneNumber)
+        assertNull(s.readStored().accounts.getValue(created.id).phoneNumber)
     }
 
     @Test
@@ -113,8 +113,8 @@ class AddAccountFlowTest {
         val outcome = submit(s)
         assertTrue(outcome is AddAccountOutcome.Created)
         val id = (outcome as AddAccountOutcome.Created).account.id
-        assertEquals(egp("0"), s.load().balanceOf(id))
-        assertEquals(0, s.load().events.size)
+        assertEquals(egp("0"), s.readStored().balanceOf(id))
+        assertEquals(0, s.readStored().events.size)
     }
 
     @Test
@@ -149,8 +149,8 @@ class AddAccountFlowTest {
         assertTrue(badLimit is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.LIMIT_INVALID, (badLimit as AddAccountOutcome.Refused).error)
 
-        assertTrue(s.load().accounts.isEmpty())
-        assertTrue(s.load().categories.isEmpty())
+        assertTrue(s.readStored().accounts.isEmpty())
+        assertTrue(s.readStored().categories.isEmpty())
     }
 
     @Test
@@ -172,7 +172,7 @@ class AddAccountFlowTest {
             today = today, createdAt = t, openingCategoryName = "رصيد افتتاحي",
         )
         assertTrue(first is AddAccountOutcome.Created)
-        val opening = s.load().categories.values.single { it.kind == CategoryKind.OPENING_BALANCE }
+        val opening = s.readStored().categories.values.single { it.kind == CategoryKind.OPENING_BALANCE }
         assertEquals("رصيد افتتاحي", opening.name)
 
         // A second account reuses that category rather than adding another one.
@@ -182,8 +182,8 @@ class AddAccountFlowTest {
             today = today, createdAt = t, openingCategoryName = "Opening balance",
         )
         assertTrue(second is AddAccountOutcome.Created)
-        assertEquals(1, s.load().categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
-        assertEquals("رصيد افتتاحي", s.load().categories.values.single { it.kind == CategoryKind.OPENING_BALANCE }.name)
+        assertEquals(1, s.readStored().categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
+        assertEquals("رصيد افتتاحي", s.readStored().categories.values.single { it.kind == CategoryKind.OPENING_BALANCE }.name)
     }
 
     @Test
@@ -191,7 +191,7 @@ class AddAccountFlowTest {
         val s = store()
         val outcome = submit(s, name = "Cash", kind = AccountKind.CASH)
         assertTrue(outcome is AddAccountOutcome.Created)
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(1, ledger.accounts.size)
         assertTrue(ledger.categories.isEmpty())
         assertEquals(0, ledger.events.size)
@@ -200,12 +200,12 @@ class AddAccountFlowTest {
     @Test
     fun a_refused_submission_leaves_the_ledger_exactly_as_it_was() {
         val s = store()
-        val before = s.load()
+        val before = s.readStored()
         val badDays = submit(s, name = "Visa", kind = AccountKind.CARD, statementDay = "15")
         assertTrue(badDays is AddAccountOutcome.Refused)
         val badLimit = submit(s, name = "Visa", kind = AccountKind.CARD, limit = "lots")
         assertTrue(badLimit is AddAccountOutcome.Refused)
-        val after = s.load()
+        val after = s.readStored()
         assertEquals(before.accounts, after.accounts)
         assertEquals(before.categories, after.categories)
         assertEquals(before.events.size, after.events.size)
@@ -219,12 +219,12 @@ class AddAccountFlowTest {
         val plain = submit(s, name = "CIB", opening = "10 000")
         assertTrue(plain is AddAccountOutcome.Created)
         val id = (plain as AddAccountOutcome.Created).account.id
-        assertEquals(egp("10000"), s.load().balanceOf(id))
+        assertEquals(egp("10000"), s.readStored().balanceOf(id))
 
         val nbsp = submit(s, name = "Wallet", kind = AccountKind.WALLET, opening = "2\u00A0500")
         assertTrue(nbsp is AddAccountOutcome.Created)
         val walletId = (nbsp as AddAccountOutcome.Created).account.id
-        assertEquals(egp("2500"), s.load().balanceOf(walletId))
+        assertEquals(egp("2500"), s.readStored().balanceOf(walletId))
     }
 
     @Test
@@ -247,6 +247,6 @@ class AddAccountFlowTest {
         val outcome = submit(s, name = "   ", opening = "not a number")
         assertTrue(outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.NAME_BLANK, (outcome as AddAccountOutcome.Refused).error)
-        assertTrue(s.load().accounts.isEmpty())
+        assertTrue(s.readStored().accounts.isEmpty())
     }
 }

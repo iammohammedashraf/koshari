@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.domain.loadAsOf
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.ReconcileAccount
 import com.instinctappsv8.koshari.ledger.Account
@@ -101,7 +102,10 @@ object ReconcileFlow {
     }
 
     fun submit(repo: LedgerRepository, form: ReconcileForm, createdAt: Instant): ReconcileOutcome {
-        val errors = validate(form, repo.load())
+        // The boundary read, so the figure the person is matching already carries the interest that
+        // has come due on the account. Computing the adjustment from the raw ledger and recognising
+        // that interest afterwards posts it twice (issue 430).
+        val errors = validate(form, repo.loadAsOf(form.date))
         if (errors.isNotEmpty()) return ReconcileOutcome.Refused(errors)
 
         val event = ReconcileAccount(repo)(

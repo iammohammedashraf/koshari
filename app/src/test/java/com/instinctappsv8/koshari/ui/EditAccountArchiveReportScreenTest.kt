@@ -74,13 +74,13 @@ class EditAccountArchiveReportScreenTest {
         /** Reads that were made to fail, so a test can prove the branch it names was reached. */
         var readsFailed = 0
 
-        override fun load(): Ledger {
+        override fun readStored(): Ledger {
             if (failReadsAfterWrite > 0) {
                 failReadsAfterWrite--
                 readsFailed++
                 throw IllegalStateException("the store could not be read")
             }
-            return inner.load()
+            return inner.readStored()
         }
 
         override fun setAccountDebitCard(accountId: String, card: DebitCard?) {
@@ -164,7 +164,7 @@ class EditAccountArchiveReportScreenTest {
         // The write committed. The screen re-read, drew what is stored, and the control now offers
         // the restore: the account is archived and the user can see it.
         waitForText(ctx.getString(R.string.edit_account_restore))
-        assertTrue(store.load().accounts.getValue(accountId).archived)
+        assertTrue(store.readStored().accounts.getValue(accountId).archived)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
     }
@@ -185,7 +185,7 @@ class EditAccountArchiveReportScreenTest {
         // The card is gone from the store, and the screen says nothing about a save it cannot
         // confirm: a card that is absent and a read that failed are different answers.
         rule.waitUntil(UI_WAIT_MILLIS) {
-            store.load().accounts.getValue(accountId).debitCard == null && repo.readsFailed == 1
+            store.readStored().accounts.getValue(accountId).debitCard == null && repo.readsFailed == 1
         }
         rule.waitForIdle()
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
@@ -250,7 +250,7 @@ class EditAccountArchiveReportScreenTest {
         // "Rent" is what was submitted and what the store holds, so the write landed and the screen
         // behaves as the success path does rather than claiming nothing changed.
         rule.waitUntil(UI_WAIT_MILLIS) { saved.get() }
-        assertEquals("Rent", store.load().accounts.getValue(accountId).name)
+        assertEquals("Rent", store.readStored().accounts.getValue(accountId).name)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
     }
 
@@ -266,7 +266,7 @@ class EditAccountArchiveReportScreenTest {
 
         // Nothing was stored and the store could be read, so "nothing was changed" is true here.
         waitForText(ctx.getString(R.string.edit_account_err_storage))
-        assertFalse(store.load().accounts.getValue(accountId).archived)
+        assertFalse(store.readStored().accounts.getValue(accountId).archived)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_restore)).assertCountEquals(0)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
     }

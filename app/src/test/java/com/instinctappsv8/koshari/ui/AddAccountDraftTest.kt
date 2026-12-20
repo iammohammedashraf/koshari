@@ -198,7 +198,7 @@ class AddAccountDraftTest {
             today = LocalDate.of(2027, 1, 1), createdAt = t,
         )
         assertTrue(first is AddAccountOutcome.Created && second is AddAccountOutcome.Created)
-        val visaLedger = repo.load()
+        val visaLedger = repo.readStored()
         assertEquals(2, visaLedger.accounts.values.count { it.name == "Visa" })
     }
 
@@ -219,7 +219,7 @@ class AddAccountDraftTest {
             (first as AddAccountOutcome.Created).account.id,
             (second as AddAccountOutcome.Created).account.id,
         )
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(1, ledger.accounts.values.count { it.name == "Visa" })
         // One opening posting for this account, not two: the balance is what the user typed once.
         // The seeded Cash account has its own, so the count is scoped to this account's legs.
@@ -235,7 +235,7 @@ class AddAccountDraftTest {
 
     /** The screen writes on the IO dispatcher, so the store, not the idle screen, says it landed. */
     private fun waitForVisa(repo: LedgerStore) {
-        rule.waitUntil(UI_WAIT_MILLIS) { repo.load().accounts.values.any { it.name == "Visa" } }
+        rule.waitUntil(UI_WAIT_MILLIS) { repo.readStored().accounts.values.any { it.name == "Visa" } }
     }
 
 
@@ -273,7 +273,7 @@ class AddAccountDraftTest {
         rule.onNodeWithText(ctx.getString(R.string.account_add)).performClick()
         rule.waitForIdle()
         waitForVisa(repo)
-        assertEquals(1, repo.load().accounts.values.count { it.name == "Visa" })
+        assertEquals(1, repo.readStored().accounts.values.count { it.name == "Visa" })
 
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
@@ -282,7 +282,7 @@ class AddAccountDraftTest {
         // is the thing the ledger assertions follow, and a slow duplicate cannot outlive it.
         rule.waitUntil(UI_WAIT_MILLIS) { created.get() >= 2 }
 
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals("a resubmitted draft wrote a second account", 1, ledger.accounts.values.count { it.name == "Visa" })
         val visa = ledger.accounts.values.single { it.name == "Visa" }
         assertEquals(
@@ -314,7 +314,7 @@ class AddAccountDraftTest {
         val second = submitOnce("6000")
         assertTrue("a changed draft must be refused, got $second", second is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.ALREADY_SAVED, (second as AddAccountOutcome.Refused).error)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(1, ledger.accounts.values.count { it.name == "Visa" })
         assertEquals(egp("-3000.00"), ledger.balanceOf(id))
     }
@@ -342,7 +342,7 @@ class AddAccountDraftTest {
             second is AddAccountOutcome.Refused,
         )
         assertEquals(AddAccountError.ALREADY_SAVED, (second as AddAccountOutcome.Refused).error)
-        assertEquals("Savings", repo.load().accounts.getValue(id).name)
+        assertEquals("Savings", repo.readStored().accounts.getValue(id).name)
     }
 
     private fun assertEveryKindChipIsDisplayed(tag: String) {

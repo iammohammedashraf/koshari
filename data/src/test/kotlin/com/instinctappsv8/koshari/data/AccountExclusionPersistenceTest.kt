@@ -57,22 +57,22 @@ class AccountExclusionPersistenceTest {
         val eventsBefore = db.eventDao().count()
         // The rows themselves, not only how many there are: the ruling's claim is that the flag
         // moves no event, and a count cannot tell that from an event whose date or amount changed.
-        val eventRowsBefore = store.load().events.toList()
-        val balanceBefore = store.load().balanceOf(bank.id)
-        val netWorthBefore = store.load().netWorth()
-        val spendingBefore = store.load().spendingByCategory()["f"]
-        assertFalse(store.load().accounts.getValue(bank.id).excluded)
+        val eventRowsBefore = store.readStored().events.toList()
+        val balanceBefore = store.readStored().balanceOf(bank.id)
+        val netWorthBefore = store.readStored().netWorth()
+        val spendingBefore = store.readStored().spendingByCategory()["f"]
+        assertFalse(store.readStored().accounts.getValue(bank.id).excluded)
 
         SetAccountExcluded(store)(bank.id, true)
 
-        assertTrue(store.load().accounts.getValue(bank.id).excluded)
-        assertEquals(egp("0"), store.load().netWorth())
+        assertTrue(store.readStored().accounts.getValue(bank.id).excluded)
+        assertEquals(egp("0"), store.readStored().netWorth())
         assertEquals(netWorthBefore, egp("750"))
         // Nothing else moved: the events, the account's own balance and its spending are all there.
         assertEquals(eventsBefore, db.eventDao().count())
-        assertEquals(eventRowsBefore, store.load().events.toList(), "the exclusion moved no event")
-        assertEquals(balanceBefore, store.load().balanceOf(bank.id))
-        assertEquals(spendingBefore, store.load().spendingByCategory()["f"])
+        assertEquals(eventRowsBefore, store.readStored().events.toList(), "the exclusion moved no event")
+        assertEquals(balanceBefore, store.readStored().balanceOf(bank.id))
+        assertEquals(spendingBefore, store.readStored().spendingByCategory()["f"])
         val row = db.accountDao().all().first { it.id == bank.id }
         assertEquals("CIB", row.name)
         assertEquals("BANK", row.kind)
@@ -80,12 +80,12 @@ class AccountExclusionPersistenceTest {
         // It survives a backup round trip.
         val target = newDb()
         KoshariBackup.restore(KoshariBackup.export(db, "0.1.0", 1L), null, target)
-        assertTrue(LedgerStore(target).load().accounts.getValue(bank.id).excluded)
+        assertTrue(LedgerStore(target).readStored().accounts.getValue(bank.id).excluded)
 
         // And it goes back.
         SetAccountExcluded(store)(bank.id, false)
-        assertFalse(store.load().accounts.getValue(bank.id).excluded)
-        assertEquals(netWorthBefore, store.load().netWorth())
+        assertFalse(store.readStored().accounts.getValue(bank.id).excluded)
+        assertEquals(netWorthBefore, store.readStored().netWorth())
         assertFailsWith<IllegalArgumentException> { SetAccountExcluded(store)("missing", true) }
     }
 
@@ -107,14 +107,14 @@ class AccountExclusionPersistenceTest {
         val id = newId()
         AddAccount(store)("Savings", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
         SetAccountExcluded(store)(id, true)
-        val saved = store.load().accounts.getValue(id)
+        val saved = store.readStored().accounts.getValue(id)
 
         // The recreated form submits the same draft again.
         val again = AddAccount(store)("Savings", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
 
         assertEquals(id, again.id)
-        assertTrue(store.load().accounts.getValue(id).excluded, "a retry cleared the exclusion")
-        assertEquals(saved, store.load().accounts.getValue(id), "the stored row moved")
+        assertTrue(store.readStored().accounts.getValue(id).excluded, "a retry cleared the exclusion")
+        assertEquals(saved, store.readStored().accounts.getValue(id), "the stored row moved")
         assertEquals(1, db.accountDao().all().count { it.id == id })
     }
 
@@ -139,8 +139,8 @@ class AccountExclusionPersistenceTest {
             AddAccount(store)("Savings pot", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
         }
 
-        assertEquals("Savings", store.load().accounts.getValue(id).name, "the first write stands")
-        assertTrue(store.load().accounts.getValue(id).excluded)
+        assertEquals("Savings", store.readStored().accounts.getValue(id).name, "the first write stands")
+        assertTrue(store.readStored().accounts.getValue(id).excluded)
     }
 
     /**
@@ -163,7 +163,7 @@ class AccountExclusionPersistenceTest {
             AddAccount(store)("Savings", AccountKind.SAVINGS, egp("0"), "", day, t, accountId = id)
         }
 
-        assertEquals(egp("100"), store.load().balanceOf(id), "the opening posting must stand")
+        assertEquals(egp("100"), store.readStored().balanceOf(id), "the opening posting must stand")
         assertEquals(1, db.eventDao().count())
     }
 }

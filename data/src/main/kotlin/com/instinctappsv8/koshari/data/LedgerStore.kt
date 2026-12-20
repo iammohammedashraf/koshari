@@ -214,7 +214,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 "statement ${statement.closing} for ${statement.accountId} is already issued and frozen"
             }
             val committed = CardStatements.statementFor(
-                ledger = load(),
+                ledger = readStored(),
                 accountId = statement.accountId,
                 closing = statement.closing,
                 asOf = statement.closing,
@@ -347,11 +347,15 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         // must not answer as this payment because its minor units happen to match (issue 427).
         val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.storedMoney() == amount }
         val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.storedMoney() == -amount }
+        // The event's own terms, independent of what matched: a payment recorded as something else
+        // still has an account, an amount and a date, and the caller is owed them.
+        val credited = legs.firstOrNull { it.accountId != null && it.amountMinor > 0 }
+        val debited = legs.firstOrNull { it.accountId != null && it.amountMinor < 0 }
         val terms = RecordedPaymentTerms(
             paymentId = paymentId,
-            creditedAccountId = loanLeg?.accountId,
-            debitedAccountId = fundingLeg?.accountId,
-            amount = loanLeg?.storedMoney(),
+            creditedAccountId = credited?.accountId,
+            debitedAccountId = debited?.accountId,
+            amount = credited?.storedMoney(),
             date = java.time.LocalDate.parse(event.effectiveDate),
         )
         return if (event.kind == EventKind.TRANSFER.name && loanLeg != null && fundingLeg != null) {
@@ -776,7 +780,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      * between the leg and event queries could otherwise pair new events with
      * no legs.
      */
-    override fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
+    override fun readStored(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
         val accounts = db.accountDao().all().map { it.toModel() }.associateBy { it.id }
         val categories = db.categoryDao().all().map { it.toModel() }.associateBy { it.id }
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }

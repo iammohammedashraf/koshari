@@ -153,7 +153,7 @@ class LoansScreenTest {
         waitFor(egp("1000").format(), substring = true)
         // The money arrives in the funding account: borrowing 1000 adds it to CIB and raises the
         // liability on the loan account.
-        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+        assertEquals(egp("6000"), f.store.readStored().balanceOf(f.cash))
     }
 
     @Test
@@ -189,7 +189,7 @@ class LoansScreenTest {
         // Every row paid, so the loan has nothing left to owe and closing it posts nothing.
         LoanFlow.pay(f.store, loan.id, egp("1100"), f.cash, today, now, com.instinctappsv8.koshari.ledger.newId())
             .getOrThrow()
-        val eventsBefore = f.store.load().events.size
+        val eventsBefore = f.store.readStored().events.size
 
         render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
         waitFor(str(R.string.loan_new))
@@ -207,7 +207,7 @@ class LoansScreenTest {
 
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().single().closed }
         // Nothing was posted: a zero close moves no money.
-        assertEquals(eventsBefore, f.store.load().events.size)
+        assertEquals(eventsBefore, f.store.readStored().events.size)
     }
 
     /**
@@ -268,12 +268,12 @@ class LoansScreenTest {
         waitFor(str(R.string.loan_pay_recorded))
 
         // One transfer, not two, and the payment was not reported as a failure.
-        assertEquals(1, f.store.load().events.count { it.note == "Loan payment" })
+        assertEquals(1, f.store.readStored().events.count { it.note == "Loan payment" })
         assertEquals(10_000L, f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor })
         rule.onAllNodesWithText(str(R.string.loan_pay_failed)).assertCountEquals(0)
         // The attempt is finished, so the next payment starts from its own id: the one it was
         // recorded under is not the one left pending.
-        val postedId = f.store.load().events.first { it.note == "Loan payment" }.id
+        val postedId = f.store.readStored().events.first { it.note == "Loan payment" }.id
         val settledAttempt = com.instinctappsv8.koshari.settings.PrefsSettingsStore
             .pendingLoanPayment(ctx, f.store.loadLoans().single().id)
         assertNotNull(settledAttempt)
@@ -321,9 +321,9 @@ class LoansScreenTest {
         field(0).performScrollTo().performTextReplacement("100")
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            f.store.load().events.count { it.note == "Loan payment" } == 2
+            f.store.readStored().events.count { it.note == "Loan payment" } == 2
         }
-        assertTrue(f.store.load().events.any { it.id == rotated && it.note == "Loan payment" })
+        assertTrue(f.store.readStored().events.any { it.id == rotated && it.note == "Loan payment" })
     }
 
     /**
@@ -420,7 +420,7 @@ class LoansScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText("100").fetchSemanticsNodes().isEmpty()
         }
-        assertEquals(1, f.store.load().events.count { it.note == "Loan payment" })
+        assertEquals(1, f.store.readStored().events.count { it.note == "Loan payment" })
         rule.onAllNodesWithText(str(R.string.loan_pay_failed)).assertCountEquals(0)
     }
 
@@ -483,9 +483,9 @@ class LoansScreenTest {
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            f.store.load().events.count { it.note == "Loan payment" } == 1
+            f.store.readStored().events.count { it.note == "Loan payment" } == 1
         }
-        assertEquals(attemptId, f.store.load().events.single { it.note == "Loan payment" }.id)
+        assertEquals(attemptId, f.store.readStored().events.single { it.note == "Loan payment" }.id)
     }
 
     /**
@@ -541,9 +541,9 @@ class LoansScreenTest {
         field(0).performScrollTo().performTextReplacement("100")
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            f.store.load().events.count { it.note == "Loan payment" } == 1
+            f.store.readStored().events.count { it.note == "Loan payment" } == 1
         }
-        assertEquals(firstId, f.store.load().events.single { it.note == "Loan payment" }.id)
+        assertEquals(firstId, f.store.readStored().events.single { it.note == "Loan payment" }.id)
         // The other loan's attempt is untouched by this loan's payment.
         assertNull(f.store.recordedPayment(attemptFor(second)!!))
     }
@@ -568,9 +568,9 @@ class LoansScreenTest {
         rule.onNodeWithText(str(R.string.loan_payoff_yes)).performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().single { it.id == loanId }.closed }
         waitFor(str(R.string.loan_closed))
-        assertEquals(egp("0"), f.store.load().loanOutstanding(f.store.loadLoans().single(), today))
+        assertEquals(egp("0"), f.store.readStored().loanOutstanding(f.store.loadLoans().single(), today))
         // The quote left the funding account: 5000 opening plus the 1000 principal, less 1150.
-        assertEquals(egp("4850"), f.store.load().balanceOf(f.cash))
+        assertEquals(egp("4850"), f.store.readStored().balanceOf(f.cash))
     }
 
     @Test
@@ -640,8 +640,8 @@ class LoansScreenTest {
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         field(0).performScrollTo().performTextReplacement("100")
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.load().events.any { it.note == "Loan payment" } }
-        assertEquals(LocalDate.of(2027, 1, 20), f.store.load().events.last { it.note == "Loan payment" }.effectiveDate)
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.readStored().events.any { it.note == "Loan payment" } }
+        assertEquals(LocalDate.of(2027, 1, 20), f.store.readStored().events.last { it.note == "Loan payment" }.effectiveDate)
     }
 
     /**
@@ -666,8 +666,8 @@ class LoansScreenTest {
         waitFor(egp("1100").format(), substring = true)
         rule.onAllNodesWithText(str(R.string.loan_read_failed)).assertCountEquals(0)
         // Nothing was posted, and the interest still counts in what the loan owes.
-        assertEquals(0, f.store.load().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.EXPENSE })
-        assertEquals(egp("1100"), f.store.load().loanOutstanding(f.store.loadLoans().single(), due))
+        assertEquals(0, f.store.readStored().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.EXPENSE })
+        assertEquals(egp("1100"), f.store.readStored().loanOutstanding(f.store.loadLoans().single(), due))
         assertEquals(loan.id, f.store.loadLoans().single().id)
     }
 
@@ -723,7 +723,7 @@ class LoansScreenTest {
         }
         assertEquals(1, f.store.loadLoans().size)
         // The funding account moved once: 5,000 plus the single principal of 1,000.
-        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+        assertEquals(egp("6000"), f.store.readStored().balanceOf(f.cash))
     }
 
     /**

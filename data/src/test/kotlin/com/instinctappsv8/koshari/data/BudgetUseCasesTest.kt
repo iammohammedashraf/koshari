@@ -83,7 +83,7 @@ class BudgetUseCasesTest {
 
     /** Posts one expense into [store] on a fresh read of the ledger, the way a screen's write does. */
     private fun spend(store: LedgerStore, categoryId: String, major: String, date: String) {
-        val ledger = store.load()
+        val ledger = store.readStored()
         // The watermark is the last stored seq, not the count: seq is the trail position.
         val from = ledger.events.size - 1
         ledger.postExpense(cash.id, categoryId, egp(major), LocalDate.parse(date), t0)
@@ -196,7 +196,7 @@ class BudgetUseCasesTest {
         SetBudget(store) { dec.atDay(1) }(food.id, egp("3000.00"), rollover = false, startMonth = dec)
         RemoveBudget(store) { dec.atDay(1) }(food.id, dec)
 
-        val ledger = store.load()
+        val ledger = store.readStored()
         assertEquals(1, ledger.events.count { it.kind == EventKind.EXPENSE }, "a budget is not a posting")
         assertEquals(egp("18800.00"), ledger.balanceOf(cash.id))
     }

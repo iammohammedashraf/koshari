@@ -83,7 +83,7 @@ class EntryFlowTest {
         assertEquals(EventKind.EXPENSE, event.kind)
         assertEquals(today, event.effectiveDate)
         assertEquals("lunch", event.note)
-        val report = fx.store.load().spendingReport(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12)))
+        val report = fx.store.readStored().spendingReport(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12)))
         assertEquals(egp("120.00"), report.spending)
         assertEquals(egp("0.00"), report.income)
     }
@@ -92,14 +92,14 @@ class EntryFlowTest {
         val fx = fixture()
         val outcome = EntryFlow.submit(fx.store, form(fx, kind = EntryKind.INCOME, amount = "5000.00"), at)
         assertTrue(outcome is EntryOutcome.Posted)
-        val report = fx.store.load().spendingReport(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12)))
+        val report = fx.store.readStored().spendingReport(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12)))
         assertEquals(egp("5000.00"), report.income)
         assertEquals(egp("0.00"), report.spending)
     }
 
     @Test fun `an amount that is not a number is refused rather than read as something else`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         for (text in listOf("", "  ", "abc", "1,2,3", "12.3.4", "12,00")) {
             assertEquals("for '$text'", listOf(EntryError.AMOUNT_INVALID), EntryFlow.validate(form(fx, amount = text), ledger))
         }
@@ -107,7 +107,7 @@ class EntryFlowTest {
 
     @Test fun `zero and negative amounts are refused because an amount is a magnitude`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         for (text in listOf("0", "0.00", "-50.00")) {
             assertEquals("for '$text'", listOf(EntryError.AMOUNT_NOT_POSITIVE), EntryFlow.validate(form(fx, amount = text), ledger))
         }
@@ -115,7 +115,7 @@ class EntryFlowTest {
 
     @Test fun `Arabic digits and grouped amounts are the same number as the ones typed in English`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         assertEquals(emptyList<EntryError>(), EntryFlow.validate(form(fx, amount = "١٢٠٠"), ledger))
         assertEquals(egp("1200.00"), EntryFlow.parseAmount("١٢٠٠"))
         assertEquals(egp("1200.50"), EntryFlow.parseAmount("1,200.50"))
@@ -124,14 +124,14 @@ class EntryFlowTest {
     @Test fun `an archived account is refused with its own reason, not a generic one`() {
         val fx = fixture()
         fx.store.setAccountArchived(fx.cashId, true)
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         assertEquals(listOf(EntryError.ACCOUNT_ARCHIVED), EntryFlow.validate(form(fx), ledger))
         assertTrue(EntryFlow.selectableAccounts(ledger).none { it.id == fx.cashId })
     }
 
     @Test fun `a missing account and a missing category are separate reasons`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         assertEquals(
             listOf(EntryError.ACCOUNT_MISSING),
             EntryFlow.validate(form(fx).copy(accountId = null), ledger),
@@ -144,7 +144,7 @@ class EntryFlowTest {
 
     @Test fun `a category of the wrong kind is refused, so income cannot hide in an expense`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         assertEquals(
             listOf(EntryError.CATEGORY_WRONG_KIND),
             EntryFlow.validate(form(fx, categoryId = fx.salaryId), ledger),
@@ -157,7 +157,7 @@ class EntryFlowTest {
 
     @Test fun `every reason is reported at once and in a fixed order`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         val broken = EntryForm(
             kind = EntryKind.EXPENSE,
             amountText = "abc",
@@ -179,7 +179,7 @@ class EntryFlowTest {
 
     @Test fun `a note at the limit is allowed and one character more is not`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         val atLimit = "x".repeat(EntryFlow.NOTE_MAX_LENGTH)
         assertEquals(emptyList<EntryError>(), EntryFlow.validate(form(fx, note = atLimit), ledger))
         assertEquals(
@@ -190,7 +190,7 @@ class EntryFlowTest {
 
     @Test fun `the category list offers only the kind the entry needs`() {
         val fx = fixture()
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         assertEquals(listOf("Food"), EntryFlow.selectableCategories(ledger, EntryKind.EXPENSE).map { it.name })
         assertEquals(listOf("Salary"), EntryFlow.selectableCategories(ledger, EntryKind.INCOME).map { it.name })
     }
@@ -211,7 +211,7 @@ class EntryFlowTest {
             ),
         )
 
-        val offered = EntryFlow.selectableCategories(fx.store.load(), EntryKind.EXPENSE).map { it.id }
+        val offered = EntryFlow.selectableCategories(fx.store.readStored(), EntryKind.EXPENSE).map { it.id }
         // Both parents are containers, so neither is offered; their leaves keep their parents'
         // places, which is the order the user sees in the category screen.
         assertEquals(listOf("flights", "dining"), offered)
@@ -219,10 +219,10 @@ class EntryFlowTest {
 
     @Test fun `a refused entry writes nothing`() {
         val fx = fixture()
-        val before = fx.store.load().events.size
+        val before = fx.store.readStored().events.size
         val outcome = EntryFlow.submit(fx.store, form(fx, amount = "0"), at)
         assertTrue(outcome is EntryOutcome.Refused)
-        assertEquals(before, fx.store.load().events.size)
+        assertEquals(before, fx.store.readStored().events.size)
     }
 
     // ---------------------------------------------------------------------------------------
@@ -257,14 +257,14 @@ class EntryFlowTest {
 
     @Test fun `a blank category name creates nothing`() {
         val fx = fixture()
-        val before = fx.store.load().categories.size
+        val before = fx.store.readStored().categories.size
         assertEquals(null, EntryFlow.createCategory(fx.store, "   ", EntryKind.EXPENSE))
-        assertEquals(before, fx.store.load().categories.size)
+        assertEquals(before, fx.store.readStored().categories.size)
     }
 
     @Test fun `on a fresh install the form has no category, and the one it creates posts the entry`() {
         val store = emptyStore()
-        val ledger = store.load()
+        val ledger = store.readStored()
         assertEquals(emptyList<Category>(), EntryFlow.selectableCategories(ledger, EntryKind.EXPENSE))
         val draft = EntryForm(
             kind = EntryKind.EXPENSE,
@@ -276,7 +276,7 @@ class EntryFlowTest {
         assertEquals(listOf(EntryError.CATEGORY_MISSING), EntryFlow.validate(draft, ledger))
 
         val created = requireNotNull(EntryFlow.createCategory(store, "Food", EntryKind.EXPENSE))
-        val after = store.load()
+        val after = store.readStored()
         assertEquals(emptyList<EntryError>(), EntryFlow.validate(draft.copy(categoryId = created.id), after))
         val outcome = EntryFlow.submit(store, draft.copy(categoryId = created.id), at)
         assertTrue(outcome is EntryOutcome.Posted)
@@ -286,15 +286,15 @@ class EntryFlowTest {
         )
         assertEquals(
             egp("35.00"),
-            store.load().spendingReport(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12))).spending,
+            store.readStored().spendingReport(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12))).spending,
         )
     }
 
     @Test fun `creating a category posts nothing and leaves every balance alone`() {
         val fx = fixture()
-        val before = fx.store.load()
+        val before = fx.store.readStored()
         EntryFlow.createCategory(fx.store, "Coffee", EntryKind.EXPENSE)
-        val after = fx.store.load()
+        val after = fx.store.readStored()
         assertEquals(before.events.size, after.events.size)
         assertEquals(
             before.accounts.keys.map { before.balanceOf(it) },
@@ -305,7 +305,7 @@ class EntryFlowTest {
     @Test fun `the form starts on the account the last entry used`() {
         val fx = fixture()
         val bank = AddAccount(fx.store)("Bank", AccountKind.BANK, egp("0.00"), "o", LocalDate.of(2026, 6, 1), at)
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         assertEquals(bank.id, EntryFlow.defaultAccount(ledger, bank.id))
         // No last-used account yet, or one that no longer exists: the first live account, in the
         // order the account list shows them.
@@ -317,7 +317,7 @@ class EntryFlowTest {
         val fx = fixture()
         val bank = AddAccount(fx.store)("Bank", AccountKind.BANK, egp("0.00"), "o", LocalDate.of(2026, 6, 1), at)
         fx.store.setAccountArchived(bank.id, true)
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         assertEquals(fx.cashId, EntryFlow.defaultAccount(ledger, bank.id))
         assertTrue(EntryFlow.selectableAccounts(ledger).none { it.id == bank.id })
     }
@@ -333,10 +333,10 @@ class EntryFlowTest {
     @Test fun `an entry to a category created from the form keeps the ledger invariants`() {
         val fx = fixture()
         val created = requireNotNull(EntryFlow.createCategory(fx.store, "Coffee", EntryKind.EXPENSE))
-        val before = fx.store.load()
+        val before = fx.store.readStored()
         val outcome = EntryFlow.submit(fx.store, form(fx, amount = "40.00").copy(categoryId = created.id), at)
         assertTrue(outcome is EntryOutcome.Posted)
-        val after = fx.store.load()
+        val after = fx.store.readStored()
         // One event, one expense leg against the new category, and the account down by exactly the amount.
         assertEquals(before.events.size + 1, after.events.size)
         assertEquals(before.balanceOf(fx.cashId) - egp("40.00"), after.balanceOf(fx.cashId))
@@ -352,7 +352,7 @@ class EntryFlowTest {
         val first = EntryFlow.submit(fx.store, form(fx, amount = "45.00"), at)
         assertTrue(first is EntryOutcome.Posted)
 
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         val flagged = EntryFlow.possibleDuplicates(ledger, form(fx, amount = "45.00"))
         assertEquals(1, flagged.size)
         assertEquals("45.00", EntryFlow.duplicateAmount(flagged.single(), fx.cashId).format())
@@ -366,7 +366,7 @@ class EntryFlowTest {
     fun `F-028 the warning shows the share that matched, not the whole split`() {
         val fx = fixture()
         val bank = AddAccount(fx.store)("Bank", AccountKind.BANK, egp("500.00"), "o", LocalDate.of(2026, 6, 1), at)
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
         val from = ledger.events.size - 1
         // One 200.00 expense paid 120.00 from cash and 80.00 from the bank, all of it against Food.
         // A 120.00 draft on cash matches the cash share and nothing else, so 120.00 is the figure
@@ -379,7 +379,7 @@ class EntryFlowTest {
         )
         fx.store.savePosting(ledger, from)
 
-        val flagged = EntryFlow.possibleDuplicates(fx.store.load(), form(fx, amount = "120.00"))
+        val flagged = EntryFlow.possibleDuplicates(fx.store.readStored(), form(fx, amount = "120.00"))
         assertEquals(1, flagged.size)
         assertEquals(
             "the warning must show the cash share that matched, not the 200.00 the categories total",
@@ -392,7 +392,7 @@ class EntryFlowTest {
     fun `F-028 nothing is flagged for an unfinished draft, another amount, or the other kind`() {
         val fx = fixture()
         assertTrue(EntryFlow.submit(fx.store, form(fx, amount = "45.00"), at) is EntryOutcome.Posted)
-        val ledger = fx.store.load()
+        val ledger = fx.store.readStored()
 
         assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, amount = "")).isEmpty())
         assertTrue(EntryFlow.possibleDuplicates(ledger, form(fx, amount = "45.01")).isEmpty())
@@ -405,23 +405,23 @@ class EntryFlowTest {
         // F-040 (Owner, 16:50): the rule is on having children, not on depth.
         fx.store.saveCategories(listOf(Category("cafe", "Cafe", CategoryKind.EXPENSE, parentId = "f")))
 
-        val intoContainer = EntryFlow.validate(form(fx, categoryId = "f"), fx.store.load())
+        val intoContainer = EntryFlow.validate(form(fx, categoryId = "f"), fx.store.readStored())
         assertTrue(
             "a container must refuse the entry",
             intoContainer.contains(EntryError.CATEGORY_IS_CONTAINER),
         )
         // The container is not offered as a choice either, so the refusal is not the only guard.
-        val offered = EntryFlow.selectableCategories(fx.store.load(), EntryKind.EXPENSE).map { it.id }
+        val offered = EntryFlow.selectableCategories(fx.store.readStored(), EntryKind.EXPENSE).map { it.id }
         assertTrue("a container must not be offered", "f" !in offered)
         assertTrue("its leaf child is offered", "cafe" in offered)
 
-        val intoLeaf = EntryFlow.validate(form(fx, categoryId = "cafe"), fx.store.load())
+        val intoLeaf = EntryFlow.validate(form(fx, categoryId = "cafe"), fx.store.readStored())
         assertTrue("a leaf accepts the entry", intoLeaf.isEmpty())
 
         // And it posts: the rule is a gate on the form, not a hole in the ledger.
         val outcome = EntryFlow.submit(fx.store, form(fx, categoryId = "cafe", amount = "30.00"), at)
         assertTrue(outcome is EntryOutcome.Posted)
-        val totals = fx.store.load().categoryTotalsWithRollup(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12)))
+        val totals = fx.store.readStored().categoryTotalsWithRollup(ReportPeriod.ofMonth(java.time.YearMonth.of(2026, 12)))
         assertEquals("the folder's figure is what sits under it", egp("30.00"), totals["f"])
         assertEquals(egp("30.00"), totals["cafe"])
     }

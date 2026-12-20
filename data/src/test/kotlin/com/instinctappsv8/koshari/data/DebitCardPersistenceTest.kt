@@ -58,20 +58,20 @@ class DebitCardPersistenceTest {
         // ids, or rewrote a leg, would keep the count and change the ledger.
         val eventsBefore = db.eventDao().allEvents()
         val legsBefore = db.eventDao().allLegs()
-        val balanceBefore = store.load().balanceOf(bank.id)
+        val balanceBefore = store.readStored().balanceOf(bank.id)
         val accountsBefore = db.accountDao().all().size
         val rowBefore = db.accountDao().all().first { it.id == bank.id }
 
         SetDebitCard(store)(bank.id, DebitCard("Salary card", "4242"))
 
-        val stored = store.load().accounts.getValue(bank.id)
+        val stored = store.readStored().accounts.getValue(bank.id)
         assertEquals("Salary card", stored.debitCard?.label)
         assertEquals("4242", stored.debitCard?.last4)
         // The card is not an account and posts nothing: no second account, no new event, no balance.
         assertEquals(accountsBefore, db.accountDao().all().size)
         assertEquals(eventsBefore, db.eventDao().allEvents(), "linking the card posts nothing and edits no event")
         assertEquals(legsBefore, db.eventDao().allLegs(), "linking the card edits no leg")
-        assertEquals(balanceBefore, store.load().balanceOf(bank.id))
+        assertEquals(balanceBefore, store.readStored().balanceOf(bank.id))
         // And the rest of the account row is exactly what it was, the opening-event link included:
         // the whole row is compared with only the two card columns taken out, so a setter that
         // re-saved the account and dropped a column fails here.
@@ -93,18 +93,18 @@ class DebitCardPersistenceTest {
         // would pass a last4 check.
         assertEquals(
             DebitCard("Salary card", "4242"),
-            LedgerStore(target).load().accounts.getValue(bank.id).debitCard,
+            LedgerStore(target).readStored().accounts.getValue(bank.id).debitCard,
             "the backup round trip keeps the whole card",
         )
 
         // Unlinking removes the card and the link only.
         SetDebitCard(store)(bank.id, null)
-        assertNull(store.load().accounts.getValue(bank.id).debitCard)
-        assertTrue(bank.id in store.load().accounts)
-        assertEquals(balanceBefore, store.load().balanceOf(bank.id))
+        assertNull(store.readStored().accounts.getValue(bank.id).debitCard)
+        assertTrue(bank.id in store.readStored().accounts)
+        assertEquals(balanceBefore, store.readStored().balanceOf(bank.id))
         assertEquals(eventsBefore, db.eventDao().allEvents(), "unlinking the card posts nothing and edits no event")
         assertEquals(legsBefore, db.eventDao().allLegs(), "unlinking the card edits no leg")
-        assertEquals("CIB", store.load().accounts.getValue(bank.id).name)
+        assertEquals("CIB", store.readStored().accounts.getValue(bank.id).name)
         assertEquals(
             rowBefore,
             db.accountDao().all().first { it.id == bank.id },
@@ -115,7 +115,7 @@ class DebitCardPersistenceTest {
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
         assertFailsWith<IllegalArgumentException> { SetDebitCard(store)(cash.id, DebitCard()) }
         assertFailsWith<IllegalArgumentException> { SetDebitCard(store)("missing", DebitCard()) }
-        assertNull(store.load().accounts.getValue(cash.id).debitCard)
+        assertNull(store.readStored().accounts.getValue(cash.id).debitCard)
     }
 
     /**
@@ -137,7 +137,7 @@ class DebitCardPersistenceTest {
         val row = db.accountDao().all().first { it.id == bank.id }
         assertEquals("", row.debitCardLabel)
         assertNull(row.debitCardLast4)
-        val stored = store.load().accounts.getValue(bank.id)
+        val stored = store.readStored().accounts.getValue(bank.id)
         assertTrue(stored.debitCard != null, "an unnamed card is a card")
         assertNull(stored.debitCard?.label, "the label stays absent so the default follows the language")
         assertNull(stored.debitCard?.last4)
@@ -147,7 +147,7 @@ class DebitCardPersistenceTest {
         val cleared = db.accountDao().all().first { it.id == bank.id }
         assertNull(cleared.debitCardLabel)
         assertNull(cleared.debitCardLast4)
-        assertNull(store.load().accounts.getValue(bank.id).debitCard)
+        assertNull(store.readStored().accounts.getValue(bank.id).debitCard)
     }
 
     /**
@@ -171,6 +171,6 @@ class DebitCardPersistenceTest {
         // A bank account still takes the card.
         val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
         assertEquals(1, db.accountDao().setDebitCard(bank.id, "Salary card", "4242"))
-        assertEquals("4242", store.load().accounts.getValue(bank.id).debitCard?.last4)
+        assertEquals("4242", store.readStored().accounts.getValue(bank.id).debitCard?.last4)
     }
 }

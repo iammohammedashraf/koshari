@@ -114,7 +114,7 @@ fun EntryScreen(
     var newCategoryName by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        ledger = withContext(Dispatchers.IO) { repo.load() }
+        ledger = withContext(Dispatchers.IO) { repo.readStored() }
     }
 
     val current = ledger
@@ -156,7 +156,7 @@ fun EntryScreen(
         val kindToCreate = kind
         val created = withContext(Dispatchers.IO) { EntryFlow.createCategory(repo, name, kindToCreate) }
         if (created != null) {
-            ledger = withContext(Dispatchers.IO) { repo.load() }
+            ledger = withContext(Dispatchers.IO) { repo.readStored() }
             editDraft { categoryId = created.id }
         }
         newCategoryName = ""

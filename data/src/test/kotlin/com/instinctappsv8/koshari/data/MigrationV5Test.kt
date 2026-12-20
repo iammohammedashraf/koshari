@@ -196,7 +196,7 @@ class MigrationV5Test {
             // Referential integrity holds for the whole migrated database.
             db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
             // The ledger still loads and its own integrity check is clean.
-            val ledger = LedgerStore(db).load()
+            val ledger = LedgerStore(db).readStored()
             assertEquals(Money(550_000, Currency.EGP), ledger.balanceOf("acc-cash"))
             assertEquals(emptyList(), ledger.integrityCheck())
             assertEquals(1, LedgerStore(db).loadLoans().size)

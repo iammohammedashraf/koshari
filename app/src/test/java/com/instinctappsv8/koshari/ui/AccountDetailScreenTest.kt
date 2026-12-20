@@ -113,7 +113,7 @@ class AccountDetailScreenTest {
             ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val cashId = store.readStored().accounts.values.first { it.kind == AccountKind.CASH }.id
         repeat(20) { i ->
             AddExpense(store)(
                 cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z").plusSeconds(i.toLong()),
@@ -184,7 +184,7 @@ class AccountDetailScreenTest {
             ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val cashId = store.readStored().accounts.values.first { it.kind == AccountKind.CASH }.id
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
@@ -247,7 +247,7 @@ class AccountDetailScreenTest {
             ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val cashId = store.readStored().accounts.values.first { it.kind == AccountKind.CASH }.id
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
@@ -255,9 +255,9 @@ class AccountDetailScreenTest {
         // page reads the linked records, which would make the test depend on that ordering.
         val failReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun readStored(): Ledger {
                 if (failReads.get()) throw IllegalStateException("the ledger could not be read")
-                return store.load()
+                return store.readStored()
             }
         }
         val rowDate = today.format(
@@ -298,12 +298,12 @@ class AccountDetailScreenTest {
             "Cash", AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        val cashId = store.readStored().accounts.values.first { it.name == "Cash" }.id
         AddAccount(store)(
             "Wallet", AccountKind.CASH, egp("100.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T09:00:00Z"),
         )
-        val walletId = store.load().accounts.values.first { it.name == "Wallet" }.id
+        val walletId = store.readStored().accounts.values.first { it.name == "Wallet" }.id
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
@@ -341,7 +341,7 @@ class AccountDetailScreenTest {
             ctx.getString(R.string.default_cash_account), AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val cashId = store.readStored().accounts.values.first { it.kind == AccountKind.CASH }.id
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
@@ -351,11 +351,11 @@ class AccountDetailScreenTest {
         val pending = CountDownLatch(1)
         val blockReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun readStored(): Ledger {
                 // Held until the test has looked at the page, and released in a finally so a
                 // failed assertion cannot leave this read blocked.
                 if (blockReads.get()) pending.await()
-                return store.load()
+                return store.readStored()
             }
         }
         var refreshKey by mutableStateOf(0)
@@ -412,12 +412,12 @@ class AccountDetailScreenTest {
             "Cash", AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        val cashId = store.readStored().accounts.values.first { it.name == "Cash" }.id
         AddAccount(store)(
             "Wallet", AccountKind.CASH, egp("100.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T09:00:00Z"),
         )
-        val walletId = store.load().accounts.values.first { it.name == "Wallet" }.id
+        val walletId = store.readStored().accounts.values.first { it.name == "Wallet" }.id
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
@@ -444,7 +444,7 @@ class AccountDetailScreenTest {
         val secondEntered = CountDownLatch(1)
         val ledgerCalls = AtomicInteger(0)
         val repo = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun readStored(): Ledger {
                 when (ledgerCalls.getAndIncrement()) {
                     0 -> {
                         firstEntered.countDown()
@@ -452,7 +452,7 @@ class AccountDetailScreenTest {
                     }
                     1 -> secondEntered.countDown()
                 }
-                return store.load()
+                return store.readStored()
             }
         }
         var accountId by mutableStateOf(cashId)
@@ -518,7 +518,7 @@ class AccountDetailScreenTest {
             "Cash", AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        val cashId = store.readStored().accounts.values.first { it.name == "Cash" }.id
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )
@@ -546,7 +546,7 @@ class AccountDetailScreenTest {
                 Category("f", "Food", CategoryKind.EXPENSE),
             ),
         )
-        restoredStore.saveAccounts(listOf(store.load().accounts.getValue(cashId)), emptyMap())
+        restoredStore.saveAccounts(listOf(store.readStored().accounts.getValue(cashId)), emptyMap())
         val after = object : LedgerRepository by restoredStore {
             override fun loadDebts(): List<Debt> = listOf(
                 Debt(
@@ -606,7 +606,7 @@ class AccountDetailScreenTest {
             "Cash", AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val before = store.load()
+        val before = store.readStored()
         val cashId = before.accounts.values.first { it.name == "Cash" }.id
         // Posted through the ledger with a chosen id, because AddExpense generates a UUID and an id
         // that collides with a control key is what this test is about.
@@ -660,7 +660,7 @@ class AccountDetailScreenTest {
             "Cash", AccountKind.CASH, egp("5000.00"), "o",
             today.minusMonths(2), Instant.parse("2026-12-01T08:00:00Z"),
         )
-        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        val cashId = store.readStored().accounts.values.first { it.name == "Cash" }.id
         AddExpense(store)(
             cashId, "f", egp("10.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null,
         )

@@ -43,8 +43,8 @@ class ArchivePersistenceTest {
         val row = db.accountDao().all().single()
         assertTrue(row.archived)
         assertEquals(openingBefore, row.openingEventId)
-        assertTrue(store.load().accounts.getValue(acc.id).archived)
-        assertEquals(egp("500.00"), store.load().balanceOf(acc.id))
+        assertTrue(store.readStored().accounts.getValue(acc.id).archived)
+        assertEquals(egp("500.00"), store.readStored().balanceOf(acc.id))
         assertFailsWith<IllegalArgumentException> { AddExpense(store)(acc.id, "f", egp("1.00"), d, t.plusSeconds(1)) }
         assertEquals(1, db.eventDao().count())
 

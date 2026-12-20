@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.data.KoshariDatabase
 import com.instinctappsv8.koshari.data.LedgerStore
+import com.instinctappsv8.koshari.domain.loadAsOf
 import com.instinctappsv8.koshari.domain.AddAccount
 import com.instinctappsv8.koshari.domain.PayLoan
 import com.instinctappsv8.koshari.ledger.Account
@@ -52,7 +53,7 @@ class LoanFlowTest {
         ))
         val cash = AddAccount(store)("CIB", AccountKind.BANK, egp("5000"), "opening", issued, now).id
         val card = AddAccount(store)("Car loan", AccountKind.CARD, egp("0"), "opening", issued, now).id
-        return Fixture(store, store.load(), cash, card, "interest")
+        return Fixture(store, store.readStored(), cash, card, "interest")
     }
 
     private fun form(f: Fixture, overrides: LoanForm.() -> LoanForm = { this }) = LoanForm(
@@ -111,11 +112,11 @@ class LoanFlowTest {
         assertEquals(egp("100"), loan.interestTotal)
         assertEquals(12, loan.rows.size)
         assertEquals(LocalDate.of(2026, 12, 1), loan.rows.first().dueDate)
-        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+        assertEquals(egp("6000"), f.store.readStored().balanceOf(f.cash))
         // Nothing is due before the first row, so the interest is not owed yet: the principal is.
-        assertEquals(egp("1000"), f.store.load().loanOutstanding(loan, issued))
+        assertEquals(egp("1000"), f.store.readStored().loanOutstanding(loan, issued))
         // Past the first row's date its interest is owed too, so the figure moves.
-        assertTrue(f.store.load().loanOutstanding(loan, LocalDate.of(2026, 12, 2)) > egp("1000"))
+        assertTrue(f.store.readStored().loanOutstanding(loan, LocalDate.of(2026, 12, 2)) > egp("1000"))
     }
 
     @Test
@@ -128,12 +129,12 @@ class LoanFlowTest {
             now.plusSeconds(1),
             com.instinctappsv8.koshari.ledger.newId(),
         ).getOrThrow()
-        val rows = LoansView.rows(f.store.load(), listOf(second, first), accounts(f), issued)
+        val rows = LoansView.rows(f.store.readStored(), listOf(second, first), accounts(f), issued)
         assertEquals(listOf(first.id, second.id), rows.map { it.loan.id })
         assertEquals(LocalDate.of(2026, 12, 1), rows.first().next?.dueDate)
         assertEquals("Car loan", rows.first().accountName)
         val settled = second.copy(closed = true)
-        val withSettled = LoansView.rows(f.store.load(), listOf(settled, first), accounts(f), issued)
+        val withSettled = LoansView.rows(f.store.readStored(), listOf(settled, first), accounts(f), issued)
         assertEquals(listOf(first.id, second.id), withSettled.map { it.loan.id })
         assertTrue(withSettled.last().loan.closed)
     }
@@ -166,14 +167,14 @@ class LoanFlowTest {
         // One row, due on 1 December: by the 19th its interest is owed, and the screen must post it
         // before the payment or the liability would be short by the interest and no expense at all.
         val due = LocalDate.of(2026, 12, 19)
-        val owed = f.store.load().loanOutstanding(loan, due)
+        val owed = f.store.readStored().loanOutstanding(loan, due)
         assertEquals(egp("1100"), owed)
         val paid = LoanFlow.pay(f.store, loan.id, owed, f.cash, due, now).getOrThrow()
         // A loan paid to its last row is complete; only an early payoff marks it closed.
         assertTrue(paid.rows.all { it.complete })
-        assertEquals(egp("0"), f.store.load().loanOutstanding(paid, due))
-        assertEquals(egp("0"), f.store.load().balanceOf(f.card))
-        val interestExpense = f.store.load().events
+        assertEquals(egp("0"), f.store.readStored().loanOutstanding(paid, due))
+        assertEquals(egp("0"), f.store.readStored().balanceOf(f.card))
+        val interestExpense = f.store.readStored().events
             .filter { it.kind == com.instinctappsv8.koshari.ledger.EventKind.EXPENSE }
             .flatMap { it.legs }
             .filter { leg -> leg.categoryId == "interest" }
@@ -189,7 +190,7 @@ class LoanFlowTest {
         val quote = egp("1150")
         val settled = LoanFlow.payoff(f.store, loan.id, quote, f.cash, due, now).getOrThrow()
         assertTrue(settled.closed)
-        assertEquals(egp("0"), f.store.load().balanceOf(f.card))
+        assertEquals(egp("0"), f.store.readStored().balanceOf(f.card))
     }
 
     @Test
@@ -211,7 +212,7 @@ class LoanFlowTest {
         val second = LoanFlow.create(f.store, form(f), now.plusSeconds(1), id)
         assertTrue(second.isFailure)
         assertEquals(1, f.store.loadLoans().size)
-        assertEquals(egp("6000"), f.store.load().balanceOf(f.cash))
+        assertEquals(egp("6000"), f.store.readStored().balanceOf(f.cash))
     }
 
     /**
@@ -238,14 +239,14 @@ class LoanFlowTest {
 
         assertTrue(closed.closed)
         assertTrue(f.store.loadLoans().single().rows.single().interestRecognised)
-        assertEquals(1, f.store.load().events.count { it.kind == EventKind.EXPENSE })
+        assertEquals(1, f.store.readStored().events.count { it.kind == EventKind.EXPENSE })
     }
 
     @Test
     fun `a category that holds others is not offered for interest and is refused if chosen`() {
         val f = seed()
         f.store.saveCategories(listOf(Category("car", "Car", CategoryKind.EXPENSE, parentId = "interest")))
-        val all = f.store.load().categories.values.toList()
+        val all = f.store.readStored().categories.values.toList()
         assertTrue(LoanFlow.interestCategories(all).none { it.id == "interest" })
         assertTrue(LoanFlow.interestCategories(all).any { it.id == "car" })
         val container = form(f) { copy(interestCategoryId = "interest") }
@@ -258,7 +259,7 @@ class LoanFlowTest {
         f.store.saveCategories(listOf(
             Category("transfer-fee", "Transfer fee", CategoryKind.EXPENSE, countsAsSpending = false),
         ))
-        val all = f.store.load().categories.values.toList()
+        val all = f.store.readStored().categories.values.toList()
         // Offering it would take the interest out of every spending report while the loan still
         // owed it, and nothing the user does later repairs that.
         assertTrue(LoanFlow.interestCategories(all).none { it.id == "transfer-fee" })
@@ -276,7 +277,7 @@ class LoanFlowTest {
         )
         val bound = LoanFlow.boundAccountIds(f.store.loadDebts())
         assertEquals(setOf(tracking), bound)
-        val all = f.store.load().accounts.values.toList()
+        val all = f.store.readStored().accounts.values.toList()
         assertTrue(LoanFlow.loanAccounts(all, bound).none { it.id == tracking })
         assertTrue(LoanFlow.fundingAccounts(all, bound).none { it.id == tracking })
         // Without the bound set both pickers would offer it, which is the defect this guards.
@@ -286,14 +287,15 @@ class LoanFlowTest {
     @Test
     fun `reading the loans recognises the interest that has come due, once`() {
         val f = seed()
-        val loan = LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
-        val due = LocalDate.of(2026, 12, 19)
-        val first = LoanFlow.recogniseDueInterestForAll(f.store, listOf(loan), due, now)
-        assertEquals(1, first.recognised)
-        val reread = f.store.loadLoans().single()
-        assertEquals(0, LoanFlow.dueInterestRows(reread, due).size)
-        // Reading again recognises nothing new: the row is marked, so the expense is posted once.
-        assertEquals(0, LoanFlow.recogniseDueInterestForAll(f.store, listOf(reread), due, now).recognised)
+        LoanFlow.create(f.store, form(f) { copy(countText = "2") }, now, com.instinctappsv8.koshari.ledger.newId()).getOrThrow()
+        // A date past every row, so the read has everything to catch up and nothing is left half done.
+        val due = LocalDate.of(2027, 6, 1)
+        // The catch-up is the read boundary's now, so reading the ledger is what recognises it.
+        val interestAfterRead = f.store.loadAsOf(due).events.count { it.note == "Loan interest" }
+        assertTrue(interestAfterRead > 0)
+        assertEquals(0, LoanFlow.dueInterestRows(f.store.loadLoans().single(), due).size)
+        // Reading again recognises nothing new: the rows are marked, so each expense is posted once.
+        assertEquals(interestAfterRead, f.store.loadAsOf(due).events.count { it.note == "Loan interest" })
     }
 
     @Test
@@ -303,14 +305,14 @@ class LoanFlowTest {
         val due = LocalDate.of(2026, 12, 19)
         // A zero quote while the loan still owes would forgive money: refused.
         assertTrue(LoanFlow.payoff(f.store, loan.id, Money.zero(Currency.EGP), f.cash, due, now).isFailure)
-        val paid = LoanFlow.pay(f.store, loan.id, f.store.load().loanOutstanding(loan, due), f.cash, due, now).getOrThrow()
+        val paid = LoanFlow.pay(f.store, loan.id, f.store.readStored().loanOutstanding(loan, due), f.cash, due, now).getOrThrow()
         assertTrue(paid.rows.all { it.complete })
-        val adjustmentsBefore = f.store.load().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.ADJUSTMENT }
+        val adjustmentsBefore = f.store.readStored().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.ADJUSTMENT }
         val closed = LoanFlow.payoff(f.store, loan.id, Money.zero(Currency.EGP), f.cash, due, now).getOrThrow()
         assertTrue(closed.closed)
         // Nothing was posted to close it: no adjustment, no expense, no charge the lender never made.
-        assertEquals(adjustmentsBefore, f.store.load().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.ADJUSTMENT })
-        assertEquals(egp("0"), f.store.load().loanOutstanding(f.store.loadLoans().single(), due))
+        assertEquals(adjustmentsBefore, f.store.readStored().events.count { it.kind == com.instinctappsv8.koshari.ledger.EventKind.ADJUSTMENT })
+        assertEquals(egp("0"), f.store.readStored().loanOutstanding(f.store.loadLoans().single(), due))
     }
 
     /** The list only offers what the ledger will accept: liability accounts for the loan, others for the money. */

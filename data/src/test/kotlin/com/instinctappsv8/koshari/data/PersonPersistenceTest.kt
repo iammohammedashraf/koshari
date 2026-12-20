@@ -117,9 +117,9 @@ class PersonPersistenceTest {
         assertEquals(LocalDate.of(2026, 3, 20), restored.dueDate)
         assertEquals(DebtStatus.OPEN, restored.status)
         // P-08's figures are untouched by the person and the due date.
-        assertEquals(egp("700.00"), store.load().balanceOf(cash.id))
-        assertEquals(egp("300.00"), store.load().balanceOf(recv.id))
-        assertEquals(emptyList(), store.load().integrityCheck())
+        assertEquals(egp("700.00"), store.readStored().balanceOf(cash.id))
+        assertEquals(egp("300.00"), store.readStored().balanceOf(recv.id))
+        assertEquals(emptyList(), store.readStored().integrityCheck())
     }
 
     @Test
@@ -152,8 +152,8 @@ class PersonPersistenceTest {
         val store = seeded()
         val sara = AddPerson(store)("Sara", id = "per-sara")
         val debt = LendMoney(store)("Sara", recv.id, cash.id, egp("300.00"), d1, t0, personId = sara.id)
-        val eventsBefore = store.load().events.size
-        val balancesBefore = listOf(cash.id, recv.id).map { store.load().balanceOf(it) }
+        val eventsBefore = store.readStored().events.size
+        val balancesBefore = listOf(cash.id, recv.id).map { store.readStored().balanceOf(it) }
 
         RenamePerson(store)("per-sara", "Sara Ahmed")
         SetPersonFolder(store)("per-sara", "  Friends  ")
@@ -162,8 +162,8 @@ class PersonPersistenceTest {
         assertEquals("Sara Ahmed", people.single().name)
         assertEquals("Friends", people.single().folder)
         // A person is not money: no event, no balance, and the debt still names the same person.
-        assertEquals(eventsBefore, store.load().events.size)
-        assertEquals(balancesBefore, listOf(cash.id, recv.id).map { store.load().balanceOf(it) })
+        assertEquals(eventsBefore, store.readStored().events.size)
+        assertEquals(balancesBefore, listOf(cash.id, recv.id).map { store.readStored().balanceOf(it) })
         assertEquals(sara.id, store.loadDebts().single().personId)
         assertEquals(debt.id, store.loadDebts().single().id)
         // Renaming someone who is not there is refused rather than creating a row.
@@ -174,11 +174,11 @@ class PersonPersistenceTest {
     @Test
     fun `an unknown person is refused before anything is posted`() {
         val store = seeded()
-        val eventsBefore = store.load().events.size
+        val eventsBefore = store.readStored().events.size
         assertFailsWith<IllegalArgumentException> {
             LendMoney(store)("Sara", recv.id, cash.id, egp("300.00"), d1, t0, personId = "per-nobody")
         }
-        assertEquals(eventsBefore, store.load().events.size)
+        assertEquals(eventsBefore, store.readStored().events.size)
         assertTrue(store.loadDebts().isEmpty())
         assertTrue(store.loadPeople().isEmpty())
     }

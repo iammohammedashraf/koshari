@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.domain.loadAsOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -107,7 +108,10 @@ fun SummaryScreen(
         failed = false
         try {
             val read = withContext(Dispatchers.IO) {
-                val ledger = repo.load()
+                // A month's spending is a built figure, so it comes from the boundary read: a loan
+                // that came due belongs in the month it fell due, not in whichever month someone
+                // next opened Accounts (issue 430).
+                val ledger = repo.loadAsOf(today())
                 val period = ReportPeriod.ofMonth(reading)
                 Triple(
                     ledger.categorySummary(period),

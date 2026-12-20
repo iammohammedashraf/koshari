@@ -269,7 +269,7 @@ class SummaryScreenTest {
     @Test
     fun `income is not part of the spending the donut draws`() {
         val store = store()
-        val ledger = store.load()
+        val ledger = store.readStored()
         val cash = ledger.accounts.values.first().id
         com.instinctappsv8.koshari.domain.AddIncome(store)(
             cash, "s", egp("9000"), LocalDate.of(2026, 12, 10), now.minusSeconds(100), "December pay",

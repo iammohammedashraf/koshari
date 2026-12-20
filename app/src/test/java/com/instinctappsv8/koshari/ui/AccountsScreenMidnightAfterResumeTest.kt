@@ -195,12 +195,12 @@ class AccountsScreenMidnightAfterResumeTest {
         rule.onNodeWithText(rule.activity.getString(com.instinctappsv8.koshari.R.string.account_add)).performClick()
 
         rule.waitUntil(timeoutMillis = 10_000) {
-            store.load().accounts.values.any { it.name == "Cash" }
+            store.readStored().accounts.values.any { it.name == "Cash" }
         }
         assertEquals(
             "the opening event is dated the day it was submitted, not the day the form opened",
             LocalDate.of(2027, 3, 1),
-            store.load().events.single().effectiveDate,
+            store.readStored().events.single().effectiveDate,
         )
     }
 }

@@ -9,6 +9,9 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.recogniseLoanInterest
+import java.time.LocalDate
+import java.util.concurrent.CancellationException
 
 /**
  * Persistence port for the use cases (docs/03, layer 4). :data's LedgerStore
@@ -20,8 +23,15 @@ import com.instinctappsv8.koshari.plans.Loan
  * leave the store untouched.
  */
 interface LedgerRepository {
-    /** Restores the full ledger: accounts, categories, and every event. */
-    fun load(): Ledger
+    /**
+     * The ledger exactly as it is stored: accounts, categories and every event, with nothing
+     * recognised and nothing caught up. The name says what it is, because this is the call a
+     * snapshot reader reaches for by habit and it is the one that does not carry the interest that
+     * has come due.
+     *
+     * A caller that is about to build a figure the person reads uses [loadAsOf] instead (issue 430).
+     */
+    fun readStored(): Ledger
 
     /**
      * The categories only, for a caller that needs the tree and nothing else.
@@ -32,7 +42,7 @@ interface LedgerRepository {
      * express the difference; [com.instinctappsv8.koshari.data.LedgerStore] answers it from the
      * category table alone (issue 119, item 27).
      */
-    fun loadCategories(): Map<String, Category> = load().categories
+    fun loadCategories(): Map<String, Category> = readStored().categories
 
     /**
      * Persists the new events posted since [fromSeqExclusive] (inclusive of
@@ -70,7 +80,7 @@ interface LedgerRepository {
      * overrides it with a single Room transaction, which is what production uses.
      */
     fun seedCategoriesIfEmpty(build: () -> List<Category>): List<Category> {
-        if (load().categories.isNotEmpty()) return emptyList()
+        if (readStored().categories.isNotEmpty()) return emptyList()
         val categories = build()
         saveCategories(categories)
         return categories
@@ -196,7 +206,7 @@ interface LedgerRepository {
      * screen settling an attempt after a restart does not have to have kept any (issue 427).
      */
     fun recordedPayment(paymentId: String): RecordedPayment? {
-        val event = load().events.firstOrNull { it.id == paymentId } ?: return null
+        val event = readStored().events.firstOrNull { it.id == paymentId } ?: return null
         return event.recordedPayment()
     }
 
@@ -216,7 +226,7 @@ interface LedgerRepository {
         fundingAccountId: String,
         amount: Money,
     ): PaymentAttemptAnswer {
-        val recorded = load().events.firstOrNull { it.id == paymentId }
+        val recorded = readStored().events.firstOrNull { it.id == paymentId }
             ?: return PaymentAttemptAnswer.NotRecorded
         return recorded.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount)
     }

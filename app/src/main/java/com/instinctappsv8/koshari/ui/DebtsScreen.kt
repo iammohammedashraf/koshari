@@ -271,7 +271,7 @@ fun DebtEntryScreen(
     LaunchedEffect(Unit) {
         try {
             val (peopleNow, accountsNow) = withContext(Dispatchers.IO) {
-                repo.loadPeople() to TransferFlow.selectableAccounts(repo.load() as Ledger)
+                repo.loadPeople() to TransferFlow.selectableAccounts(repo.readStored() as Ledger)
             }
             people = peopleNow
             accounts = accountsNow

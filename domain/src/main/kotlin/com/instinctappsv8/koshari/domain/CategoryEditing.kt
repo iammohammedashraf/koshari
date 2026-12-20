@@ -105,7 +105,7 @@ class RenameCategory(private val repo: LedgerRepository) {
     operator fun invoke(categoryId: String, name: String): Category {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "category name must not be blank" }
-        val current = repo.load().categories[categoryId]
+        val current = repo.readStored().categories[categoryId]
             ?: throw IllegalArgumentException("unknown category $categoryId")
         val renamed = current.copy(name = trimmed)
         repo.saveCategories(listOf(renamed))
@@ -119,7 +119,7 @@ class RenameCategory(private val repo: LedgerRepository) {
  */
 class SetCategoryAppearance(private val repo: LedgerRepository) {
     operator fun invoke(categoryId: String, colour: String?, icon: String?): Category {
-        val current = repo.load().categories[categoryId]
+        val current = repo.readStored().categories[categoryId]
             ?: throw IllegalArgumentException("unknown category $categoryId")
         // F-040 (Owner, 16:41): the palette is a convenience, not a limit, so any #RRGGBB value is
         // stored. Only a value that is not a colour at all is refused.
@@ -150,7 +150,7 @@ class ReorderCategories(private val repo: LedgerRepository) {
         require(orderedIds.distinct().size == orderedIds.size) {
             "a reorder must not name the same category twice"
         }
-        val categories = repo.load().categories
+        val categories = repo.readStored().categories
         // F-040: a sibling group is one parent and one kind. The top level mixes expense and income
         // roots, and the screen reorders the kind it is showing, so the group has to be read the
         // same way or a reorder of the expense roots is refused for leaving the income ones out.
@@ -310,7 +310,7 @@ class EditCategory(private val repo: LedgerRepository) {
         colour: String?,
         icon: String?,
     ): Category {
-        val categories = repo.load().categories
+        val categories = repo.readStored().categories
         val current = categories[categoryId] ?: throw IllegalArgumentException("unknown category $categoryId")
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "category name must not be blank" }
@@ -344,7 +344,7 @@ class EditCategory(private val repo: LedgerRepository) {
  */
 class MoveCategory(private val repo: LedgerRepository) {
     operator fun invoke(categoryId: String, newParentId: String?): Category {
-        val categories = repo.load().categories
+        val categories = repo.readStored().categories
         val moving = categories[categoryId]
             ?: throw IllegalArgumentException("unknown category $categoryId")
         if (newParentId == moving.parentId) return moving

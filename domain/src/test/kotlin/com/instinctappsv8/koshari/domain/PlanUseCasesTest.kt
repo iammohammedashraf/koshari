@@ -53,7 +53,7 @@ private class FakePlanRepository : LedgerRepository {
      * check, before the commit point (Room would roll the transaction back). */
     var failNextPlanSave = false
 
-    override fun load(): Ledger = Ledger.restoreWithIssuedStates(
+    override fun readStored(): Ledger = Ledger.restoreWithIssuedStates(
         accounts, categories, events.toList(), reversed.toSet(), protectedIds.toSet(),
         snapshotVersions.toMap(),
         // Mirrors LedgerStore.load: the stored loan/plan rows are the issued state.
@@ -217,7 +217,7 @@ class PlanUseCasesTest {
         assertEquals(egp("100.00"), persisted.rows[0].paidInterest)
         assertEquals(egp("1000.00"), persisted.rows[0].paidPrincipal)
         assertTrue(persisted.rows[0].complete)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(egp("12000.00") - egp("1100.00"), ledger.balanceOf(cash.id))
         assertEquals(egp("100.00"), ledger.spendingByCategory()[interest.id])
     }
@@ -237,7 +237,7 @@ class PlanUseCasesTest {
         val first = PayLoan(repo)(
             loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId,
         )
-        val eventsAfterFirst = repo.load().events.size
+        val eventsAfterFirst = repo.readStored().events.size
         val callsAfterFirst = repo.saveWithLoanCalls
 
         // The retry, as a recreated screen would make it.
@@ -245,10 +245,10 @@ class PlanUseCasesTest {
             loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(12), paymentId,
         )
 
-        assertEquals(eventsAfterFirst, repo.load().events.size)
+        assertEquals(eventsAfterFirst, repo.readStored().events.size)
         assertEquals(callsAfterFirst, repo.saveWithLoanCalls)
         assertEquals(first.snapshotVersion, retried.snapshotVersion)
-        assertEquals(egp("12000.00") - egp("1100.00"), repo.load().balanceOf(cash.id))
+        assertEquals(egp("12000.00") - egp("1100.00"), repo.readStored().balanceOf(cash.id))
         assertTrue(repo.loadLoans().single().rows[0].complete)
     }
 
@@ -278,7 +278,7 @@ class PlanUseCasesTest {
         val date = LocalDate.of(2026, 2, 1)
         PayLoan(repo)(loan.id, egp("1100.00"), cash.id, date, tick(11), paymentId)
 
-        val outstanding = repo.load().loanOutstanding(repo.loadLoans().single(), date)
+        val outstanding = repo.readStored().loanOutstanding(repo.loadLoans().single(), date)
         assertTrue(egp("1100.00") > outstanding, "the payment must exceed what is left, or this proves nothing")
 
         assertTrue(ReconcileLoanPayment(repo)(loan.id, paymentId) is LoanPaymentReconciliation.Recorded)
@@ -317,7 +317,7 @@ class PlanUseCasesTest {
         RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
         val paymentId = com.instinctappsv8.koshari.ledger.newId()
         PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId)
-        val eventsAfterFirst = repo.load().events.size
+        val eventsAfterFirst = repo.readStored().events.size
 
         // The same id for a different amount, and the same id from a different account. Both are
         // refused by type rather than by a message: the ledger says the id is held by another payment.
@@ -327,7 +327,7 @@ class PlanUseCasesTest {
         assertFailsWith<PaymentIdTakenByAnotherPayment> {
             PayLoan(repo)(loan.id, egp("1100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(12), paymentId)
         }
-        assertEquals(eventsAfterFirst, repo.load().events.size)
+        assertEquals(eventsAfterFirst, repo.readStored().events.size)
     }
 
     /**
@@ -373,14 +373,14 @@ class PlanUseCasesTest {
                 current.id, egp("1100.00"), cash.id, current.rows[i].dueDate, tick(minute++),
             )
         }
-        assertEquals(egp("-9000.00"), repo.load().balanceOf(card.id))
+        assertEquals(egp("-9000.00"), repo.readStored().balanceOf(card.id))
 
         // Lender quotes 9,300.00 to close: interest expense 300.00 on top of the 300.00 recognised.
         val closed = PayoffLoan(repo)(current.id, egp("9300.00"), cash.id, LocalDate.of(2026, 5, 1), tick(minute))
 
         assertTrue(closed.closed)
         assertTrue(repo.loadLoans().single().closed)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(egp("0.00"), ledger.balanceOf(card.id))
         assertEquals(egp("600.00"), ledger.spendingByCategory()[interest.id])
         assertTrue(ledger.integrityCheck().isEmpty())
@@ -416,7 +416,7 @@ class PlanUseCasesTest {
         assertEquals(egp("100.00"), persisted.rows[0].paidFee)
         assertEquals(egp("1000.00"), persisted.rows[0].paidPrincipal)
         assertTrue(persisted.rows[0].settled)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(egp("6000.00") + egp("100.00"), ledger.spendingByCategory().values.fold(Money.zero(Currency.EGP)) { acc, m -> acc + m })
         assertEquals(egp("-5000.00"), ledger.balanceOf(valu.id))
     }
@@ -431,7 +431,7 @@ class PlanUseCasesTest {
         assertEquals(egp("1000.00"), repo.loadLoans().single().rows[0].paidPrincipal)
 
         // The pre-payment copy is now stale: posting from it is rejected.
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertFailsWith<IllegalArgumentException> {
             ledger.payLoan(stale, egp("100.00"), cash.id, LocalDate.of(2026, 3, 1), tick(2))
         }
@@ -453,7 +453,7 @@ class PlanUseCasesTest {
         assertEquals(eventsBefore, repo.eventCount())
         assertEquals(savesBefore, repo.saveWithLoanCalls)
         assertEquals(egp("0.00"), repo.loadLoans().single().rows[0].paidPrincipal)
-        assertEquals(egp("-12000.00"), repo.load().balanceOf(card.id))
+        assertEquals(egp("-12000.00"), repo.readStored().balanceOf(card.id))
     }
 
     /** FINDING-10.2: unknown ids fail with the ledger's error contract, not NoSuchElementException. */

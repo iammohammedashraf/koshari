@@ -144,9 +144,9 @@ class EntryScreenTest {
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
 
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() }
-        val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
+        val report = store.readStored().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
         assertEquals(egp("120.00"), report.spending)
-        assertEquals(today, store.load().events.last().effectiveDate)
+        assertEquals(today, store.readStored().events.last().effectiveDate)
     }
 
     @Test
@@ -253,7 +253,7 @@ class EntryScreenTest {
 
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() }
-        val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
+        val report = store.readStored().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
         assertEquals(egp("120.00"), report.spending)
     }
 
@@ -298,9 +298,9 @@ class EntryScreenTest {
         createCategoryInline("Food")
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { cancelled.get() }
-        assertEquals(0, store.load().events.size)
+        assertEquals(0, store.readStored().events.size)
         // The category itself stays: creating it was a real save, and only the entry was abandoned.
-        assertEquals(listOf("Food"), store.load().categories.values.filter { it.kind == CategoryKind.EXPENSE }.map { it.name })
+        assertEquals(listOf("Food"), store.readStored().categories.values.filter { it.kind == CategoryKind.EXPENSE }.map { it.name })
     }
 
     @Test
@@ -316,7 +316,7 @@ class EntryScreenTest {
         rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("5000")
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() }
-        val report = store.load().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
+        val report = store.readStored().spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 12)))
         assertEquals(egp("5000.00"), report.income)
         assertEquals(egp("0.00"), report.spending)
     }
@@ -455,7 +455,7 @@ class EntryScreenTest {
     @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
     fun `a repeated entry warns before it is saved and saves on the second tap`() {
         val store = store()
-        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val cashId = store.readStored().accounts.values.first { it.kind == AccountKind.CASH }.id
         val yesterday = today.minusDays(1)
         AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
         AddExpense(store)(cashId, "f", egp("120.00"), yesterday, Instant.parse("2026-12-04T07:00:00Z"), null)
@@ -470,7 +470,7 @@ class EntryScreenTest {
             rule.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(0, saved.get())
-        assertEquals(2, store.load().events.count { it.kind == EventKind.EXPENSE })
+        assertEquals(2, store.readStored().events.count { it.kind == EventKind.EXPENSE })
 
         // One row per match, each carrying the date of the entry it matches rather than the draft's.
         // The date alone is not enough to identify a row: the form shows the draft's own date too,
@@ -486,7 +486,7 @@ class EntryScreenTest {
 
         rule.onNodeWithText(ctx.getString(R.string.entry_save_anyway)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() == 1 }
-        assertEquals(3, store.load().events.count { it.kind == EventKind.EXPENSE })
+        assertEquals(3, store.readStored().events.count { it.kind == EventKind.EXPENSE })
     }
 
     /**
@@ -498,7 +498,7 @@ class EntryScreenTest {
     @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
     fun `an edited and restored draft warns again before it saves`() {
         val store = store()
-        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val cashId = store.readStored().accounts.values.first { it.kind == AccountKind.CASH }.id
         AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
         val saved = java.util.concurrent.atomic.AtomicInteger(0)
         show(store, onSaved = { saved.incrementAndGet() })
@@ -527,7 +527,7 @@ class EntryScreenTest {
         rule.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { warningShown() }
         assertEquals(0, saved.get())
-        assertEquals(1, store.load().events.count { it.kind == EventKind.EXPENSE })
+        assertEquals(1, store.readStored().events.count { it.kind == EventKind.EXPENSE })
     }
 
     /**
@@ -540,7 +540,7 @@ class EntryScreenTest {
     @Config(qualifiers = "en-rGB-w360dp-h780dp-xxhdpi")
     fun `the entry that posts is the draft that was checked, not a later edit`() {
         val store = store()
-        val cashId = store.load().accounts.values.first { it.kind == AccountKind.CASH }.id
+        val cashId = store.readStored().accounts.values.first { it.kind == AccountKind.CASH }.id
         AddExpense(store)(cashId, "f", egp("120.00"), today, Instant.parse("2026-12-05T07:00:00Z"), null)
         val saved = java.util.concurrent.atomic.AtomicInteger(0)
         show(store, onSaved = { saved.incrementAndGet() })
@@ -563,7 +563,7 @@ class EntryScreenTest {
         rule.mainClock.autoAdvance = true
 
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { saved.get() == 1 }
-        val expenses = store.load().events.filter { it.kind == EventKind.EXPENSE }
+        val expenses = store.readStored().events.filter { it.kind == EventKind.EXPENSE }
         assertEquals(2, expenses.size)
         // Both rows must be the checked draft. The old assertion was any { 120 } && none { 999 } over a
         // fixture that already held one 120.00, so a new 130.00 row passed it: the fixture satisfied

@@ -128,7 +128,7 @@ fun CategoriesScreen(
     var draftIcon by remember { mutableStateOf<String?>(null) }
 
     suspend fun readCategories() {
-        categories = withContext(Dispatchers.IO) { repo.load().categories.values.toList() }
+        categories = withContext(Dispatchers.IO) { repo.readStored().categories.values.toList() }
     }
 
     LaunchedEffect(Unit) {

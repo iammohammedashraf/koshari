@@ -55,7 +55,7 @@ class CategoryEditingTest {
             // A rename, a move under a category of another kind, and a new colour, all at once.
             EditCategory(repo)("food", "Groceries", "salary", "#1B5E9E", "basket")
         }
-        val after = repo.load().categories.getValue("food")
+        val after = repo.readStored().categories.getValue("food")
         assertEquals("Food", after.name, "the refused edit must not leave the rename behind")
         assertEquals("life", after.parentId)
         assertEquals(null, after.colour)
@@ -74,7 +74,7 @@ class CategoryEditingTest {
         assertEquals("home", updated.parentId)
         assertEquals("#1B5E9E", updated.colour, "the stored colour is canonical")
         assertEquals("basket", updated.icon)
-        assertEquals(updated, repo.load().categories.getValue("food"), "and the stored row is the one returned")
+        assertEquals(updated, repo.readStored().categories.getValue("food"), "and the stored row is the one returned")
     }
 
     @Test

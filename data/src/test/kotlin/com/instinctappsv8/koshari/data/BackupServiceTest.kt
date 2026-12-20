@@ -116,7 +116,7 @@ class BackupServiceTest {
     /** One more expense on the seeded cash account: committed, and still only in the log. */
     private fun seedExpense(db: KoshariDatabase, amount: String) {
         val store = LedgerStore(db)
-        val ledger = store.load()
+        val ledger = store.readStored()
         ledger.postExpense(
             "acc-cash", "cat-food", egp(amount), LocalDate.of(2026, 1, 3), t0.plusSeconds(120), "extra",
         )
@@ -131,7 +131,7 @@ class BackupServiceTest {
 
     private fun balanceOfLive(): Money {
         val db = live()
-        val balance = LedgerStore(db).load().balanceOf("acc-cash")
+        val balance = LedgerStore(db).readStored().balanceOf("acc-cash")
         db.close()
         return balance
     }
@@ -145,7 +145,7 @@ class BackupServiceTest {
 
         val db = live()
         seed(db, amount = "1000.00")
-        assertEquals(egp("975.00"), LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(egp("975.00"), LedgerStore(db).readStored().balanceOf("acc-cash"))
         assertFalse(service.canUndo())
 
         service.restoreFrom(db, ByteArrayInputStream(backup), null)
@@ -208,7 +208,7 @@ class BackupServiceTest {
     fun `a file larger than a backup can be is refused without being read into memory`() = io {
         val db = live()
         seed(db, amount = "1000.00")
-        val before = LedgerStore(db).load().balanceOf("acc-cash")
+        val before = LedgerStore(db).readStored().balanceOf("acc-cash")
         // A stream that reports a container start and then keeps going past the ceiling. It counts
         // what was actually pulled, so the case can also say the read stopped at the limit.
         var served = 0L
@@ -236,7 +236,7 @@ class BackupServiceTest {
             "the read must stop near the ceiling rather than run away: served $served",
         )
         assertFalse(service.canUndo())
-        assertEquals(before, LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(before, LedgerStore(db).readStored().balanceOf("acc-cash"))
         db.close()
     }
 
@@ -259,14 +259,14 @@ class BackupServiceTest {
     fun `a file that cannot be restored leaves the live ledger untouched and keeps no snapshot`() = io {
         val db = live()
         seed(db, amount = "1000.00")
-        val before = LedgerStore(db).load().balanceOf("acc-cash")
+        val before = LedgerStore(db).readStored().balanceOf("acc-cash")
 
         val failure = assertFailsWith<KoshariBackup.BackupException> {
             service.restoreFrom(db, ByteArrayInputStream("{ not a backup }".toByteArray()), null)
         }
         assertTrue(failure.message!!.contains("not a Koshari backup"), failure.message!!)
         assertFalse(service.canUndo())
-        assertEquals(before, LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(before, LedgerStore(db).readStored().balanceOf("acc-cash"))
         db.close()
     }
 
@@ -280,12 +280,12 @@ class BackupServiceTest {
 
         val db = live()
         seed(db, amount = "1000.00")
-        val before = LedgerStore(db).load().balanceOf("acc-cash")
+        val before = LedgerStore(db).readStored().balanceOf("acc-cash")
         assertFailsWith<KoshariBackup.BackupException> {
             service.restoreFrom(db, ByteArrayInputStream(out.toByteArray()), "wrong".toCharArray())
         }
         assertFalse(service.canUndo())
-        assertEquals(before, LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(before, LedgerStore(db).readStored().balanceOf("acc-cash"))
         db.close()
     }
 
@@ -293,10 +293,10 @@ class BackupServiceTest {
     fun `undo without a restore to undo says so instead of touching the database`() = io {
         val db = live()
         seed(db)
-        val before = LedgerStore(db).load().balanceOf("acc-cash")
+        val before = LedgerStore(db).readStored().balanceOf("acc-cash")
         val failure = assertFailsWith<KoshariBackup.BackupException> { service.undoLastRestore(db) }
         assertTrue(failure.message!!.contains("no restore to undo"), failure.message!!)
-        assertEquals(before, LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(before, LedgerStore(db).readStored().balanceOf("acc-cash"))
         db.close()
     }
 
@@ -340,7 +340,7 @@ class BackupServiceTest {
             refusal.message!!,
         )
         assertFalse(service.takeDatabaseClosed(), "a refused restore never touches the live database")
-        assertEquals(egp("475.00"), LedgerStore(live1).load().balanceOf("acc-cash"))
+        assertEquals(egp("475.00"), LedgerStore(live1).readStored().balanceOf("acc-cash"))
 
         // The kept ledger is still the one the first restore replaced, so undo still reaches it.
         service.undoLastRestore(live1)
@@ -356,7 +356,7 @@ class BackupServiceTest {
             service.restoreFrom(db, ByteArrayInputStream("{ not a backup }".toByteArray()), null)
         }
         assertFalse(service.takeDatabaseClosed())
-        assertEquals(egp("975.00"), LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(egp("975.00"), LedgerStore(db).readStored().balanceOf("acc-cash"))
         db.close()
     }
 
@@ -502,7 +502,7 @@ class BackupServiceTest {
         val db = live()
         seed(db, amount = "1000.00")
         seedExpense(db, "10.00")
-        assertEquals(egp("965.00"), LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(egp("965.00"), LedgerStore(db).readStored().balanceOf("acc-cash"))
 
         service.restoreFrom(db, ByteArrayInputStream(backup), null)
         service.undoLastRestore(live())
@@ -788,7 +788,7 @@ class BackupServiceTest {
         // The write lands while the restore is between staging the new ledger and closing the live
         // handle: it is committed, and it is not in the backup being restored.
         seedExpense(db, "10.00")
-        assertEquals(egp("965.00"), LedgerStore(db).load().balanceOf("acc-cash"))
+        assertEquals(egp("965.00"), LedgerStore(db).readStored().balanceOf("acc-cash"))
         go.countDown()
         worker.join(10_000)
         service.swapFault = null
@@ -829,7 +829,7 @@ class BackupServiceTest {
         wal.delete()
         java.io.File(dbDir(), "restore-temp.db-shm").delete()
         val check = openKoshariDatabase(ctx, "restore-temp.db")
-        assertEquals(egp("975.00"), LedgerStore(check).load().balanceOf("acc-cash"))
+        assertEquals(egp("975.00"), LedgerStore(check).readStored().balanceOf("acc-cash"))
         check.close()
     }
 

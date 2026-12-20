@@ -74,12 +74,12 @@ class EditAccountExclusionScreenTest {
         var failLoadsAfterWrite = 0
         var failWrites = 0
 
-        override fun load(): Ledger {
+        override fun readStored(): Ledger {
             if (failLoadsAfterWrite > 0) {
                 failLoadsAfterWrite--
                 throw IllegalStateException("the store could not be read")
             }
-            return inner.load()
+            return inner.readStored()
         }
 
         override fun setAccountExcluded(accountId: String, excluded: Boolean) {
@@ -169,7 +169,7 @@ class EditAccountExclusionScreenTest {
         rule.onAllNodes(isToggleable())[0].assertIsEnabled()
         clickExclusionSwitch()
         waitForSwitch(ToggleableState.Off)
-        assertFalse(store.load().accounts.getValue(accountId).excluded)
+        assertFalse(store.readStored().accounts.getValue(accountId).excluded)
     }
 
     @Test
@@ -185,7 +185,7 @@ class EditAccountExclusionScreenTest {
         // Nothing was stored and the screen could read the store, so "nothing was changed" is true
         // here and the switch shows the stored flag rather than the one that was asked for.
         waitForText(ctx.getString(R.string.edit_account_err_storage))
-        assertFalse(store.load().accounts.getValue(accountId).excluded)
+        assertFalse(store.readStored().accounts.getValue(accountId).excluded)
         rule.onAllNodes(isToggleable())[0].assertIsOff()
         rule.onAllNodes(isToggleable())[0].assertIsEnabled()
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_unconfirmed)).assertCountEquals(0)
@@ -193,7 +193,7 @@ class EditAccountExclusionScreenTest {
         // The failure released the screen: the same control, tried again, now stores the flag.
         clickExclusionSwitch()
         waitForSwitch(ToggleableState.On)
-        assertTrue(store.load().accounts.getValue(accountId).excluded)
+        assertTrue(store.readStored().accounts.getValue(accountId).excluded)
         rule.onAllNodesWithText(ctx.getString(R.string.edit_account_err_storage)).assertCountEquals(0)
     }
 }

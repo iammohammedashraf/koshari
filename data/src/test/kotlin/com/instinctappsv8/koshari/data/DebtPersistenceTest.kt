@@ -94,7 +94,7 @@ class DebtPersistenceTest {
         d.close()
 
         open().let { d = it.first; store = it.second }
-        ledger = store.load()
+        ledger = store.readStored()
         debt = store.loadDebts().single()
         assertEquals(egp("200.00"), debt.outstanding)
         assertEquals(egp("200.00"), ledger.balanceOf(recv.id))
@@ -103,7 +103,7 @@ class DebtPersistenceTest {
         // Write off the rest after another reopen.
         d.close()
         open().let { d = it.first; store = it.second }
-        ledger = store.load()
+        ledger = store.readStored()
         debt = store.loadDebts().single()
         var from = ledger.events.size - 1
         debt = ledger.writeOffDebt(debt, egp("150.00"), writeOff.id, LocalDate.of(2026, 3, 7), t0.plusSeconds(7))
@@ -113,7 +113,7 @@ class DebtPersistenceTest {
 
         // Correct a settlement after reopen, then reopen once more.
         open().let { d = it.first; store = it.second }
-        ledger = store.load()
+        ledger = store.readStored()
         debt = store.loadDebts().single()
         val settlement = debt.settlements.first { it.kind == SettlementKind.PAYMENT }
         from = ledger.events.size - 1
@@ -123,7 +123,7 @@ class DebtPersistenceTest {
         d.close()
 
         open().let { d = it.first; store = it.second }
-        val finalLedger = store.load()
+        val finalLedger = store.readStored()
         val finalDebt = store.loadDebts().single()
         assertEquals(1, finalDebt.corrections.size)
         assertEquals(emptyList(), finalLedger.integrityCheck())
@@ -140,7 +140,7 @@ class DebtPersistenceTest {
         val settled = settleAndSave(store, ledger, debt, "100.00")
         d.close()
         open().let { d = it.first; store = it.second }
-        ledger = store.load()
+        ledger = store.readStored()
         val from = ledger.events.size - 1
         // The pre-settlement copy no longer matches the ledger's version.
         assertFailsWith<IllegalArgumentException> {
@@ -158,7 +158,7 @@ class DebtPersistenceTest {
         store.savePostingWithDebt(ledger, from, debt)
         d.close()
         open().let { d = it.first; store = it.second }
-        store.load()
+        store.readStored()
         val loaded = store.loadDebts().single()
         assertEquals(debt.copy(snapshotVersion = loaded.snapshotVersion), loaded)
         assertEquals(egp("400.00"), loaded.outstanding)
@@ -174,7 +174,7 @@ class DebtPersistenceTest {
         var debt = lendAndSave(store, ledger)
         debt = settleAndSave(store, ledger, debt, "100.00")
         sql(d, statement)
-        val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val ex = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(ex.message!!.contains(expect), ex.message)
         // Diagnostics carry ids only: no counterparty, amount or date. Ids are hex
         // UUIDs, so "300" or "2026" can appear inside one by chance; strip them first
@@ -249,7 +249,7 @@ class DebtPersistenceTest {
         ctx.deleteDatabase(dbName)
         val (d2, store2) = open()
         KoshariBackup.restore(text, null, d2)
-        val restored = store2.load()
+        val restored = store2.readStored()
         assertEquals(egp("200.00"), restored.balanceOf(recv.id))
         assertEquals(egp("200.00"), store2.loadDebts().single().outstanding)
     }

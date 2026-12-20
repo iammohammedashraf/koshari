@@ -82,7 +82,7 @@ class TransferFlowTest {
     fun the_fee_moves_with_the_transfer_and_only_the_fee_leaves_net_worth() {
         val s = store()
         val (cib, cash) = seeded(s)
-        val before = s.load().netWorth()
+        val before = s.readStored().netWorth()
 
         val outcome = TransferFlow.submit(
             s,
@@ -91,7 +91,7 @@ class TransferFlowTest {
         )
         assertTrue(outcome is TransferOutcome.Posted)
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(egp("4995"), ledger.balanceOf(cib))
         assertEquals(egp("5500"), ledger.balanceOf(cash))
         assertEquals(before - egp("5"), ledger.netWorth())
@@ -118,7 +118,7 @@ class TransferFlowTest {
         assertEquals(1, events.size)
         assertEquals(2, events.single().legs.count { it.accountId != null })
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(egp("5000"), ledger.balanceOf(cib))
         assertEquals(egp("5500"), ledger.balanceOf(cash))
         assertEquals(0, ledger.events.count { it.kind == EventKind.TRANSFER_FEE })
@@ -128,20 +128,20 @@ class TransferFlowTest {
     fun a_transfer_to_the_same_account_is_refused_and_posts_nothing() {
         val s = store()
         val (cib, _) = seeded(s)
-        val before = s.load().events.size
+        val before = s.readStored().events.size
 
         val outcome = TransferFlow.submit(s, form(from = cib, to = cib), t)
         assertTrue(outcome is TransferOutcome.Refused)
         assertEquals(listOf(TransferError.SAME_ACCOUNT), (outcome as TransferOutcome.Refused).errors)
-        assertEquals(before, s.load().events.size)
-        assertEquals(egp("10000"), s.load().balanceOf(cib))
+        assertEquals(before, s.readStored().events.size)
+        assertEquals(egp("10000"), s.readStored().balanceOf(cib))
     }
 
     @Test
     fun a_fee_with_no_category_is_refused_rather_than_filed_anywhere() {
         val s = store()
         val (cib, cash) = seeded(s)
-        val before = s.load().events.size
+        val before = s.readStored().events.size
 
         val outcome = TransferFlow.submit(
             s,
@@ -150,14 +150,14 @@ class TransferFlowTest {
         )
         assertTrue(outcome is TransferOutcome.Refused)
         assertEquals(listOf(TransferError.FEE_CATEGORY_MISSING), (outcome as TransferOutcome.Refused).errors)
-        assertEquals(before, s.load().events.size)
+        assertEquals(before, s.readStored().events.size)
     }
 
     @Test
     fun a_non_expense_category_is_not_offered_for_a_fee_and_is_refused_if_forced() {
         val s = store()
         val (cib, cash) = seeded(s)
-        assertEquals(listOf("f"), TransferFlow.feeCategories(s.load()).map { it.id })
+        assertEquals(listOf("f"), TransferFlow.feeCategories(s.readStored()).map { it.id })
 
         val outcome = TransferFlow.submit(
             s,
@@ -172,7 +172,7 @@ class TransferFlowTest {
     fun a_zero_amount_is_refused_and_a_missing_end_says_which_one() {
         val s = store()
         val (cib, cash) = seeded(s)
-        val ledger = s.load()
+        val ledger = s.readStored()
 
         assertEquals(
             listOf(TransferError.AMOUNT_NOT_POSITIVE),
@@ -201,7 +201,7 @@ class TransferFlowTest {
         val receivable = AddAccount(s)("Ali owes me", AccountKind.BANK, egp("0"), "o", LocalDate.of(2026, 12, 1), t).id
         LendMoney(s)("Ali", receivable, cib, egp("100"), day, t)
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(true, ledger.isAccountBound(receivable))
         assertTrue(TransferFlow.selectableAccounts(ledger).none { it.id == receivable })
         assertEquals(2, TransferFlow.selectableAccounts(ledger).size)
@@ -212,7 +212,7 @@ class TransferFlowTest {
     fun the_form_opens_on_two_different_live_accounts() {
         val s = store()
         val (cib, cash) = seeded(s)
-        val ledger = s.load()
+        val ledger = s.readStored()
         val from = requireNotNull(TransferFlow.defaultFrom(ledger))
         val to = requireNotNull(TransferFlow.defaultTo(ledger, from))
         assertTrue(from != to)

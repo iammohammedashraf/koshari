@@ -91,25 +91,25 @@ class ExpectedIncomePersistenceTest {
         open().let { d = it.first; store = it.second }
         assertEquals(1, store.loadExpectedIncomes().size)
         confirm(store)
-        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1500.00"), store.readStored().balanceOf(cash.id))
         d.close()
 
         // Reopen 2: owner binding and confirmed row survive; unconfirm works.
         open().let { d = it.first; store = it.second }
-        val loaded = store.load()
+        val loaded = store.readStored()
         assertEquals(egp("1500.00"), loaded.balanceOf(cash.id))
         assertTrue(store.loadExpectedIncomes().single().isReceived)
         UnconfirmExpectedIncome(store, clock)("ei-1")
-        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1000.00"), store.readStored().balanceOf(cash.id))
         assertFalse(store.loadExpectedIncomes().single().isReceived)
         d.close()
 
         // Reopen 3: unconfirmed state is durable and the row can be confirmed again, once.
         open().let { d = it.first; store = it.second }
         confirm(store)
-        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1500.00"), store.readStored().balanceOf(cash.id))
         assertFailsWith<IllegalArgumentException> { confirm(store) }
-        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1500.00"), store.readStored().balanceOf(cash.id))
     }
 
     /**
@@ -122,14 +122,14 @@ class ExpectedIncomePersistenceTest {
         seed(store)
         RegisterExpectedIncome(store)(row())
         confirm(store)
-        val counted = store.load()
+        val counted = store.readStored()
         assertEquals(egp("1500.00"), counted.balanceOf(cash.id))
         val income = counted.events.single { it.kind == EventKind.INCOME }
         val before = counted.events.size
         assertFailsWith<IllegalArgumentException> {
             DeleteTransaction(store)(income.id, LocalDate.of(2026, 3, 10), t0)
         }
-        val after = store.load()
+        val after = store.readStored()
         assertEquals(before, after.events.size)
         assertEquals(emptyList(), store.loadTrash())
         assertEquals(egp("1500.00"), after.balanceOf(cash.id))
@@ -140,13 +140,13 @@ class ExpectedIncomePersistenceTest {
         val (_, store) = open()
         seed(store)
         RegisterExpectedIncome(store)(row())
-        val before = store.load().events.size
+        val before = store.readStored().events.size
         assertFailsWith<IllegalArgumentException> { confirm(store, date = LocalDate.of(2026, 3, 11)) }
-        assertEquals(before, store.load().events.size)
+        assertEquals(before, store.readStored().events.size)
         assertFalse(store.loadExpectedIncomes().single().isReceived)
         // Today (Cairo) is allowed.
         confirm(store, date = LocalDate.of(2026, 3, 10))
-        assertEquals(before + 1, store.load().events.size)
+        assertEquals(before + 1, store.readStored().events.size)
     }
 
     @Test fun double_unconfirm_is_refused_and_posts_nothing() {
@@ -155,9 +155,9 @@ class ExpectedIncomePersistenceTest {
         RegisterExpectedIncome(store)(row())
         confirm(store)
         UnconfirmExpectedIncome(store, clock)("ei-1")
-        val n = store.load().events.size
+        val n = store.readStored().events.size
         assertFailsWith<IllegalArgumentException> { UnconfirmExpectedIncome(store, clock)("ei-1") }
-        assertEquals(n, store.load().events.size)
+        assertEquals(n, store.readStored().events.size)
     }
 
     @Test fun registering_twice_or_unknown_confirm_is_refused() {
@@ -173,12 +173,12 @@ class ExpectedIncomePersistenceTest {
         val (_, store) = open()
         seed(store)
         RegisterExpectedIncome(store)(row())
-        val ledger = store.load()
+        val ledger = store.readStored()
         val forged = store.loadExpectedIncomes().single().copy(amount = egp("9999.00"))
         assertFailsWith<IllegalArgumentException> {
             ledger.confirmExpectedIncome(forged, cash.id, salary.id, egp("9999.00"), LocalDate.of(2026, 3, 9), t0)
         }
-        assertEquals(1, store.load().events.size)
+        assertEquals(1, store.readStored().events.size)
     }
 
     @Test fun stale_row_copy_is_refused_after_a_confirm_unconfirm_cycle_and_reload() {
@@ -190,19 +190,19 @@ class ExpectedIncomePersistenceTest {
         UnconfirmExpectedIncome(store, clock)("ei-1")
         d.close()
         val (_, store2) = open()
-        val ledger = store2.load()
+        val ledger = store2.readStored()
         // Same visible fields as the stale copy, but the ledger has issued newer versions.
         assertFailsWith<IllegalArgumentException> {
             ledger.confirmExpectedIncome(stale, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
         }
-        assertEquals(3, store2.load().events.size)
+        assertEquals(3, store2.readStored().events.size)
     }
 
     @Test fun failed_atomic_save_leaves_no_partial_writes() {
         val (d, store) = open()
         seed(store)
         RegisterExpectedIncome(store)(row())
-        val ledger = store.load()
+        val ledger = store.readStored()
         val r = store.loadExpectedIncomes().single()
         val (_, updated) = ledger.confirmExpectedIncome(r, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
         // Wrong watermark: whole transaction rolls back (events, row, owner).
@@ -223,7 +223,7 @@ class ExpectedIncomePersistenceTest {
         assertEquals(0, d.expectedIncomeDao().allOwners().size)
         assertNull(d.expectedIncomeDao().allRows().single().receivedEventId)
         assertEquals(versionsBefore, d.versionDao().all())
-        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1000.00"), store.readStored().balanceOf(cash.id))
     }
 
     @Test fun entity_version_is_persisted_by_confirm_and_unconfirm() {
@@ -242,7 +242,7 @@ class ExpectedIncomePersistenceTest {
     @Test fun confirming_an_unregistered_row_through_the_store_is_refused() {
         val (d, store) = open()
         seed(store)
-        val ledger = store.load()
+        val ledger = store.readStored()
         val reg = ledger.registerExpectedIncome(row())
         val (_, updated) = ledger.confirmExpectedIncome(reg, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
         assertFailsWith<IllegalArgumentException> { store.savePostingWithExpectedIncome(ledger, 0, updated) }
@@ -266,13 +266,13 @@ class ExpectedIncomePersistenceTest {
         RegisterExpectedIncome(store)(row())
         // 21:30Z on Jul 10 is Jul 11 in Cairo (UTC+3 in summer); Jul 12 is still the future.
         val late = Clock.fixed(Instant.parse("2026-07-10T21:30:00Z"), ZoneOffset.UTC)
-        val before = store.load().events.size
+        val before = store.readStored().events.size
         assertFailsWith<IllegalArgumentException> {
             ConfirmExpectedIncome(store, late)("ei-1", cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 7, 12))
         }
-        assertEquals(before, store.load().events.size)
+        assertEquals(before, store.readStored().events.size)
         ConfirmExpectedIncome(store, late)("ei-1", cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 7, 11))
-        assertEquals(before + 1, store.load().events.size)
+        assertEquals(before + 1, store.readStored().events.size)
     }
 
     // ---- integrity: every violation fails the load closed ----
@@ -290,14 +290,14 @@ class ExpectedIncomePersistenceTest {
     @Test fun i3_protected_income_without_owner_fails_load() {
         val (d, store) = confirmedStore()
         d.openHelper.writableDatabase.execSQL("DELETE FROM protected_event_owner")
-        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val e = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(e.message!!.contains("no owner"))
     }
 
     @Test fun i4_converse_unreversed_confirmation_not_active_receipt_fails_load() {
         val (d, store) = confirmedStore()
         d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = NULL")
-        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val e = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(e.message!!.contains("active receipt"))
     }
 
@@ -306,14 +306,14 @@ class ExpectedIncomePersistenceTest {
         seed(store)
         RegisterExpectedIncome(store)(row())
         d.versionDao().upsertAll(listOf(EntityVersionEntity("ei-1", 0)))
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun registering_over_an_existing_row_never_overwrites() {
         val (d, store) = open()
         seed(store)
         RegisterExpectedIncome(store)(row())
-        val ledger = store.load()
+        val ledger = store.readStored()
         assertFailsWith<IllegalArgumentException> {
             store.saveExpectedIncome(ledger, row().copy(amount = egp("1.00"), snapshotVersion = 1))
         }
@@ -327,19 +327,19 @@ class ExpectedIncomePersistenceTest {
         // 22:30Z on Mar 10 is already Mar 11 in Cairo (UTC+2).
         val late = Clock.fixed(Instant.parse("2026-03-10T22:30:00Z"), ZoneOffset.UTC)
         ConfirmExpectedIncome(store, late)("ei-1", cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 11))
-        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1500.00"), store.readStored().balanceOf(cash.id))
     }
 
     @Test fun i4_confirmed_row_pointing_nowhere_fails_load() {
         val (d, store) = confirmedStore()
         d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = 'ghost'")
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun i2_owner_naming_unknown_entity_fails_load() {
         val (d, store) = confirmedStore()
         d.openHelper.writableDatabase.execSQL("UPDATE protected_event_owner SET entity_id = 'ghost'")
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun i6_id_shared_with_a_loan_or_plan_fails_load() {
@@ -366,13 +366,13 @@ class ExpectedIncomePersistenceTest {
     @Test fun owner_on_a_non_income_event_fails_load() {
         val (d, store) = confirmedStore()
         d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET kind = 'EXPENSE' WHERE id = '${ownerEventId(d)}'")
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun owned_event_that_is_not_protected_fails_load() {
         val (d, store) = confirmedStore()
         d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET non_reversible = 0 WHERE id = '${ownerEventId(d)}'")
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun row_naming_an_already_reversed_confirmation_fails_load() {
@@ -380,7 +380,7 @@ class ExpectedIncomePersistenceTest {
         val eventId = ownerEventId(d)
         UnconfirmExpectedIncome(store, clock)("ei-1")
         d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = '$eventId'")
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun protected_reversal_of_unowned_income_fails_load() {
@@ -390,7 +390,7 @@ class ExpectedIncomePersistenceTest {
         // so only the protected reversal of unowned income is left to trip.
         d.openHelper.writableDatabase.execSQL("DELETE FROM protected_event_owner")
         d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET non_reversible = 0 WHERE kind = 'INCOME'")
-        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val e = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(e.message!!.contains("does not reverse an owned confirmation"), e.message)
     }
 
@@ -398,29 +398,29 @@ class ExpectedIncomePersistenceTest {
         val (d, store) = open()
         seed(store)
         RegisterExpectedIncome(store)(row())
-        val ledger = store.load()
+        val ledger = store.readStored()
         val r = store.loadExpectedIncomes().single()
         ledger.confirmExpectedIncome(r, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
         assertFailsWith<LedgerIntegrityException> { store.savePosting(ledger, 0) }
         assertEquals(1, d.eventDao().count())
-        assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1000.00"), store.readStored().balanceOf(cash.id))
     }
 
     @Test fun plain_save_posting_after_a_core_unconfirm_is_rolled_back() {
         val (d, store) = confirmedStore()
-        val ledger = store.load()
+        val ledger = store.readStored()
         val r = store.loadExpectedIncomes().single()
         ledger.unconfirmExpectedIncome(r, LocalDate.of(2026, 3, 10), t0)
         assertFailsWith<LedgerIntegrityException> { store.savePosting(ledger, 1) }
         assertEquals(2, d.eventDao().count())
-        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1500.00"), store.readStored().balanceOf(cash.id))
     }
 
     @Test fun reversed_flag_without_a_reversal_event_fails_load() {
         val (d, store) = confirmedStore()
         d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET reversed = 1 WHERE id = '${ownerEventId(d)}'")
         d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET received_event_id = NULL")
-        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val e = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(e.message!!.contains("disagrees"), e.message)
     }
 
@@ -428,7 +428,7 @@ class ExpectedIncomePersistenceTest {
         val (d, store) = confirmedStore()
         UnconfirmExpectedIncome(store, clock)("ei-1")
         d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET reversed = 0 WHERE id = '${ownerEventId(d)}'")
-        val e = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val e = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(e.message!!.contains("disagrees"), e.message)
     }
 
@@ -438,18 +438,18 @@ class ExpectedIncomePersistenceTest {
         RegisterExpectedIncome(store)(row())
         d.openHelper.writableDatabase.execSQL("UPDATE expected_income SET expected_date = 'not-a-date'")
         assertFailsWith<LedgerIntegrityException> { store.loadExpectedIncomes() }
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun forged_row_content_is_never_stored_under_an_issued_version() {
         val (d, store) = open()
         seed(store)
-        val ledger = store.load()
+        val ledger = store.readStored()
         val reg = ledger.registerExpectedIncome(row())
         assertFailsWith<IllegalArgumentException> { store.saveExpectedIncome(ledger, reg.copy(amount = egp("9999.00"))) }
         assertEquals(0, d.expectedIncomeDao().allRows().size)
         store.saveExpectedIncome(ledger, reg)
-        val l2 = store.load()
+        val l2 = store.readStored()
         val r2 = store.loadExpectedIncomes().single()
         val (_, upd) = l2.confirmExpectedIncome(r2, cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9), t0)
         assertFailsWith<IllegalArgumentException> {
@@ -462,11 +462,11 @@ class ExpectedIncomePersistenceTest {
         val (d, store) = confirmedStore()
         UnconfirmExpectedIncome(store, clock)("ei-1")
         d.openHelper.writableDatabase.execSQL("UPDATE ledger_event SET non_reversible = 0 WHERE kind = 'REVERSAL'")
-        assertFailsWith<LedgerIntegrityException> { store.load() }
+        assertFailsWith<LedgerIntegrityException> { store.readStored() }
     }
 
     @Test fun clean_database_passes_integrity_and_loads() {
         val (_, store) = confirmedStore()
-        assertEquals(2, store.load().events.size)
+        assertEquals(2, store.readStored().events.size)
     }
 }

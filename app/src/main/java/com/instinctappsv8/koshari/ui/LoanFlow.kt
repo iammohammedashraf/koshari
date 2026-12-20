@@ -286,37 +286,6 @@ object LoanFlow {
         PayoffLoan(repo)(loanId, quotedAmount, fundingAccountId, date, createdAt)
     }
 
-    /**
-     * Recognises the interest that has come due on every open loan, which is what the ledger's model
-     * says happens on a row's due date whether or not money moves. Returns how many rows it
-     * recognised, so a caller that wants to re-read knows whether anything changed.
-     */
-    fun recogniseDueInterestForAll(
-        repo: LedgerRepository,
-        loans: List<Loan>,
-        date: LocalDate,
-        createdAt: Instant,
-    ): RecognitionResult {
-        var recognised = 0
-        var failed = 0
-        loans.forEach { loan ->
-            dueInterestRows(loan, date).forEach { row ->
-                // One loan the ledger will not accept a posting for — an archived loan account, for
-                // instance — must not take the whole list down with it. The row keeps counting as owed
-                // in loanOutstanding, so the figures stay right while its expense waits.
-                try {
-                    RecogniseLoanInterest(repo)(loan.id, row.id, createdAt)
-                    recognised++
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    failed++
-                }
-            }
-        }
-        return RecognitionResult(recognised, failed)
-    }
-
     private fun recogniseDueInterest(repo: LedgerRepository, loanId: String, date: LocalDate, createdAt: Instant) {
         var loan = repo.loadLoans().firstOrNull { it.id == loanId } ?: return
         dueInterestRows(loan, date).forEach { row ->

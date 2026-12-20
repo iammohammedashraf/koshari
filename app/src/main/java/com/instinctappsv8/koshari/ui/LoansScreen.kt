@@ -113,7 +113,7 @@ internal fun LoansScreen(
     LaunchedEffect(repo, version) {
         try {
             val loaded = withContext(Dispatchers.IO) {
-                val read = repo.load()
+                val read = repo.readStored()
                 Triple(read, repo.loadLoans(), repo.loadCategories())
             }
             ledger = loaded.first
@@ -122,20 +122,15 @@ internal fun LoansScreen(
             categories = loaded.third.values.toList()
             boundIds = withContext(Dispatchers.IO) { LoanFlow.boundAccountIds(repo.loadDebts()) }
             readFailed = false
-            // A row's interest is an expense from its due date, whether or not money moves today, so
-            // the loans are brought up to date when they are read rather than only when they are paid.
-            // This runs in its own guard: a loan the ledger will not accept a posting for must not
-            // turn the whole list into a read failure.
-            try {
-                val recognition = withContext(Dispatchers.IO) {
-                    LoanFlow.recogniseDueInterestForAll(repo, loans, todayDate, now())
+            // The catch-up is not this screen's any more: `repo.readStored()` recognises the interest that
+            // has come due before it hands out a ledger, so every surface that reads a balance sees
+            // it (issue 430). What is left here is the report, not the work - a row that has come due
+            // and is still not recognised is one the ledger refused to post for, and the person is
+            // told its expense is waiting rather than left with a figure that is quietly short.
+            recognitionPending = loans.any { loan ->
+                !loan.closed && loan.rows.any { row ->
+                    !row.interestRecognised && !row.dueDate.isAfter(todayDate) && !row.interestDue.isZero()
                 }
-                recognitionPending = recognition.failed > 0
-                if (recognition.recognised > 0) version++
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                recognitionPending = true
             }
         } catch (e: CancellationException) {
             throw e

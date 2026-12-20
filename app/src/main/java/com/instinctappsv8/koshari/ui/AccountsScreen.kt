@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
+import com.instinctappsv8.koshari.domain.loadAsOf
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.ledger.localDate
 import com.instinctappsv8.koshari.ledger.millisUntilNextCairoMidnight
@@ -96,8 +97,11 @@ fun AccountsScreen(
     LaunchedEffect(showArchived, reloads, refreshKey, today) {
         val read = withContext(Dispatchers.IO) {
             runCatching {
+                // The boundary read: the interest that has come due is recognised before this
+                // figure is built, so a loan that fell due while the person was here is not missing
+                // from the balance until the Loans screen happens to be opened (issue 430).
                 AccountsViewBuilder.build(
-                    repo.load(),
+                    repo.loadAsOf(today),
                     includeArchived = showArchived,
                     today = today,
                 )

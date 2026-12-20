@@ -16,7 +16,7 @@ import com.instinctappsv8.koshari.ledger.newId
  */
 class SeedDefaultAccount(private val repo: LedgerRepository) {
     operator fun invoke(cashAccountName: String): Account? {
-        if (repo.load().accounts.isNotEmpty()) return null
+        if (repo.readStored().accounts.isNotEmpty()) return null
         val account = Account(
             id = newId(),
             name = cashAccountName.trim().ifBlank { "Cash" },

@@ -94,13 +94,13 @@ class BackupExpectedIncomeTest {
             val target = newDb()
             KoshariBackup.restore(backup, passphrase, target)
             val store = LedgerStore(target)
-            assertEquals(srcStore.load().events, store.load().events)
-            assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+            assertEquals(srcStore.readStored().events, store.readStored().events)
+            assertEquals(egp("1500.00"), store.readStored().balanceOf(cash.id))
             assertEquals(source.expectedIncomeDao().allOwners(), target.expectedIncomeDao().allOwners())
             assertEquals(source.versionDao().all(), target.versionDao().all())
             assertTrue(store.loadExpectedIncomes().single().isReceived)
             UnconfirmExpectedIncome(store, clock)("ei-1")
-            assertEquals(egp("1000.00"), store.load().balanceOf(cash.id))
+            assertEquals(egp("1000.00"), store.readStored().balanceOf(cash.id))
             assertFalse(store.loadExpectedIncomes().single().isReceived)
             source.close(); target.close()
         }
@@ -116,7 +116,7 @@ class BackupExpectedIncomeTest {
         assertFailsWith<IllegalArgumentException> {
             ConfirmExpectedIncome(store, clock)("ei-1", cash.id, salary.id, egp("500.00"), LocalDate.of(2026, 3, 9))
         }
-        assertEquals(egp("1500.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1500.00"), store.readStored().balanceOf(cash.id))
         source.close(); target.close()
     }
 
@@ -174,7 +174,7 @@ class BackupExpectedIncomeTest {
         val old = rewrap(backup, dbVersion = 2) { it }
         val target = newDb()
         KoshariBackup.restore(old, null, target)
-        assertEquals(egp("1000.00"), LedgerStore(target).load().balanceOf(cash.id))
+        assertEquals(egp("1000.00"), LedgerStore(target).readStored().balanceOf(cash.id))
         assertEquals(0, target.expectedIncomeDao().allRows().size)
         source.close(); target.close()
     }

@@ -41,10 +41,10 @@ class SeedDefaultAccountTest {
     @Test
     fun a_fresh_install_gets_exactly_one_cash_account_and_nothing_else() {
         val s = store()
-        assertTrue(s.load().accounts.isEmpty())
+        assertTrue(s.readStored().accounts.isEmpty())
 
         val created = SeedDefaultAccount(s)("Cash")
-        val accounts = s.load().accounts.values
+        val accounts = s.readStored().accounts.values
         assertEquals(1, accounts.size)
         val cash = accounts.single()
         assertEquals(created!!.id, cash.id)
@@ -52,10 +52,10 @@ class SeedDefaultAccountTest {
         assertEquals(AccountKind.CASH, cash.kind)
         assertNull(cash.statementDay)
         assertNull(cash.dueDay)
-        assertEquals(egp("0"), s.load().balanceOf(cash.id))
+        assertEquals(egp("0"), s.readStored().balanceOf(cash.id))
         // Nothing else is created: no categories, no postings.
-        assertTrue(s.load().categories.isEmpty())
-        assertTrue(s.load().events.isEmpty())
+        assertTrue(s.readStored().categories.isEmpty())
+        assertTrue(s.readStored().events.isEmpty())
     }
 
     @Test
@@ -63,7 +63,7 @@ class SeedDefaultAccountTest {
         val s = store()
         SeedDefaultAccount(s)("Cash")
         assertNull(SeedDefaultAccount(s)("Cash"))
-        assertEquals(1, s.load().accounts.size)
+        assertEquals(1, s.readStored().accounts.size)
     }
 
     @Test
@@ -73,7 +73,7 @@ class SeedDefaultAccountTest {
         // before any category does.
         AddAccount(s)("My wallet", AccountKind.WALLET, egp("0"), "", LocalDate.of(2027, 1, 1), Instant.parse("2027-01-01T08:00:00Z"))
         assertNull(SeedDefaultAccount(s)("Cash"))
-        val names = s.load().accounts.values.map { it.name }
+        val names = s.readStored().accounts.values.map { it.name }
         assertEquals(listOf("My wallet"), names)
     }
 }

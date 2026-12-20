@@ -46,7 +46,7 @@ class LendMoney(private val repo: LedgerRepository) {
         dueDate: LocalDate? = null,
     ): Debt {
         repo.requirePerson(personId)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.debtWatermark
         val debt = ledger.lend(
             counterparty, receivableAccountId, fundingAccountId, amount, date, createdAt,
@@ -70,7 +70,7 @@ class BorrowMoney(private val repo: LedgerRepository) {
         dueDate: LocalDate? = null,
     ): Debt {
         repo.requirePerson(personId)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.debtWatermark
         val debt = ledger.borrow(
             counterparty, liabilityAccountId, receivingAccountId, amount, date, createdAt,
@@ -84,7 +84,7 @@ class BorrowMoney(private val repo: LedgerRepository) {
 /** A collection (lent) or repayment (borrowed) through an ordinary cash account. Never income or expense. */
 class SettleDebt(private val repo: LedgerRepository) {
     operator fun invoke(debtId: String, amount: Money, cashAccountId: String, date: LocalDate, createdAt: Instant): Debt {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val debt = repo.debtById(debtId)
         val watermark = ledger.debtWatermark
         val updated = ledger.settleDebt(debt, amount, cashAccountId, date, createdAt)
@@ -96,7 +96,7 @@ class SettleDebt(private val repo: LedgerRepository) {
 /** Write off part or all of money owed to the user as an expense in [writeOffCategoryId]. Lent debts only. */
 class WriteOffDebt(private val repo: LedgerRepository) {
     operator fun invoke(debtId: String, amount: Money, writeOffCategoryId: String, date: LocalDate, createdAt: Instant): Debt {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val debt = repo.debtById(debtId)
         val watermark = ledger.debtWatermark
         val updated = ledger.writeOffDebt(debt, amount, writeOffCategoryId, date, createdAt)
@@ -108,7 +108,7 @@ class WriteOffDebt(private val repo: LedgerRepository) {
 /** What a correction would do, for the user to read before confirming. Posts nothing. */
 class PreviewDebtCorrection(private val repo: LedgerRepository) {
     operator fun invoke(debtId: String, settlementId: String, date: LocalDate, reason: String): CorrectionPreview =
-        repo.load().previewCorrection(repo.debtById(debtId), settlementId, date, reason)
+        repo.readStored().previewCorrection(repo.debtById(debtId), settlementId, date, reason)
 }
 
 /**
@@ -118,7 +118,7 @@ class PreviewDebtCorrection(private val repo: LedgerRepository) {
  */
 class CorrectDebtSettlement(private val repo: LedgerRepository) {
     operator fun invoke(shown: CorrectionPreview, createdAt: Instant): Debt {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val debt = repo.debtById(shown.debtId)
         val watermark = ledger.debtWatermark
         val fresh = ledger.previewCorrection(debt, shown.settlementId, shown.date, shown.reason)

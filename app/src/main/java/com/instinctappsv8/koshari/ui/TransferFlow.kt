@@ -160,7 +160,7 @@ object TransferFlow {
      * cannot leave half a transfer behind.
      */
     fun submit(repo: LedgerRepository, form: TransferForm, createdAt: Instant): TransferOutcome {
-        val errors = validate(form, repo.load())
+        val errors = validate(form, repo.readStored())
         if (errors.isNotEmpty()) return TransferOutcome.Refused(errors)
 
         val events = AddTransfer(repo)(
