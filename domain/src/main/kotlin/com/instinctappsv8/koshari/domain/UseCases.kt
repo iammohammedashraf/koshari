@@ -826,12 +826,22 @@ class SetStatementMinimum(private val repo: LedgerRepository) {
  * entered) and, when the statement has been issued, its frozen cycle basis and due date (D-017).
  */
 class GetCardStatement(private val repo: LedgerRepository) {
-    operator fun invoke(accountId: String, closing: LocalDate, asOf: LocalDate): CardStatement =
-        CardStatements.statementFor(
-            repo.readStored(), accountId, closing, asOf,
+    operator fun invoke(accountId: String, closing: LocalDate, asOf: LocalDate): CardStatement {
+        val issued = repo.loadIssuedStatement(accountId, closing)
+        // Issue 435: a statement that has not been issued is built from the recognised ledger, so
+        // interest that came due on or before its closing date is in the figure the person reads
+        // and in the minimum payment derived from it. Reading it raw understated both whenever a
+        // loan drawn on the card had interest due and nothing had caught it up.
+        //
+        // An issued statement is frozen history (DIR-08): it is read exactly as stored, so drawing
+        // it posts nothing and the figure stays the one it was issued with.
+        val ledger = if (issued == null) repo.loadAsOf(asOf) else repo.readStored()
+        return CardStatements.statementFor(
+            ledger, accountId, closing, asOf,
             enteredMinimum = repo.loadStatementMinimum(accountId, closing),
-            issued = repo.loadIssuedStatement(accountId, closing),
+            issued = issued,
         )
+    }
 }
 
 /**
@@ -871,8 +881,15 @@ class IssueStatement(private val repo: LedgerRepository) {
         // dated there, but a backdated entry can still land in it. So the store reads the ledger
         // again inside the transaction that inserts the snapshot and refuses an amount that no
         // longer matches what is committed, rather than freezing a figure the ledger disagrees with.
+        // Issue 435: the figure frozen here is what was owed at closing, so the ledger is read as of
+        // the closing date and not as of today. Recognition is pinned to [closing]: interest whose
+        // due date is on or before it belongs in the statement, and interest due afterwards does
+        // not, because it was not owed on the date this statement claims to close. Reading as of
+        // today would post expenses the person did not ask for at the moment they issue an old
+        // statement, and the store's in-transaction check would then compare against a ledger that
+        // had moved.
         val owedAtClosing = CardStatements.statementFor(
-            ledger = repo.readStored(),
+            ledger = repo.loadAsOf(closing),
             accountId = accountId,
             closing = closing,
             asOf = closing,
