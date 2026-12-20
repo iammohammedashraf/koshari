@@ -61,6 +61,12 @@ fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                // The save rolled back in the database, but recognising mutated the ledger in
+                // memory: it carries an expense that was never stored, and its event count would
+                // hand the next loan a watermark one ahead of what is persisted, refusing that
+                // loan's save too. The committed state is what the rest of this read must work
+                // from, so the rejected copy is dropped rather than kept.
+                ledger = readStored()
                 continue
             }
             current = updated

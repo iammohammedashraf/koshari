@@ -59,7 +59,8 @@ class DueInterestReadBoundaryTest {
     private fun seedLoan(store: LedgerStore, count: Int = 1): String {
         store.saveAccounts(listOf(cash, card))
         store.saveCategories(listOf(opening, food))
-        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        // The ledger as it stands, so a second loan lands on the same trail rather than a fresh one.
+        val ledger = store.readStored()
         val watermark = ledger.events.size - 1
         val disbursed = ledger.disburseLoan(
             loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
@@ -108,6 +109,45 @@ class DueInterestReadBoundaryTest {
         seedLoan(store)
         val read = store.loadAsOf(LocalDate.of(2026, 1, 20))
         assertEquals(0, interestEvents(read).size)
+        db.close()
+    }
+
+    /**
+     * A save the ledger refuses must not leave the read holding an expense that was never stored:
+     * recognising mutates the ledger in memory before the save, so keeping that copy would hand the
+     * next loan a watermark one ahead of what is persisted and refuse its save too. This is the
+     * failure path the first version had, and it posted nothing at all while looking like it worked.
+     */
+    @Test
+    fun `a rejected save is discarded, so the next loan still catches up`() {
+        val (db, store) = newStore()
+        seedLoan(store)
+        seedLoan(store)
+        assertEquals(2, store.readStored().events.count { it.note == "Loan disbursement" } + store.readStored().events.count { it.note == "Loan principal" })
+
+        var rejectFirst = true
+        val repo = object : com.instinctappsv8.koshari.domain.LedgerRepository by store {
+            override fun savePostingWithLoan(
+                ledger: com.instinctappsv8.koshari.ledger.Ledger,
+                fromSeqExclusive: Int,
+                loan: com.instinctappsv8.koshari.plans.Loan,
+                expectedVersion: Int?,
+            ) {
+                if (rejectFirst) {
+                    rejectFirst = false
+                    throw IllegalStateException("the ledger refused this posting")
+                }
+                store.savePostingWithLoan(ledger, fromSeqExclusive, loan, expectedVersion)
+            }
+        }
+
+        val read = repo.loadAsOf(LocalDate.of(2026, 3, 1))
+
+        // One loan's interest was refused and one was written: the returned ledger carries exactly
+        // what is stored, with no phantom expense for the refused row.
+        val stored = store.readStored().events.count { it.note == "Loan interest" }
+        assertEquals(1, stored)
+        assertEquals(stored, read.events.count { it.note == "Loan interest" })
         db.close()
     }
 
