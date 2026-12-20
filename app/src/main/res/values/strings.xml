@@ -512,4 +512,25 @@
         <item quantity="other">%1$d transactions</item>
     </plurals>
     <string name="share_not_applicable">not applicable</string>
+
+    <string name="auto_backup_title">Scheduled backup</string>
+    <string name="auto_backup_open">Scheduled backup</string>
+    <string name="auto_backup_enabled">Back up every day</string>
+    <string name="auto_backup_enabled_help">Koshari writes a copy of your ledger into the folder you choose, once a day, while the app is closed. The file is not encrypted: a backup nobody is there to unlock is not a backup.</string>
+    <string name="auto_backup_choose_folder">Choose a folder</string>
+    <string name="auto_backup_folder_none">No folder chosen yet.</string>
+    <string name="auto_backup_folder_chosen">Folder: %1$s</string>
+    <string name="auto_backup_folder_refused">That folder could not be opened for writing. Nothing was saved, and the previous folder is still in use.</string>
+    <string name="auto_backup_status_off">Scheduled backup is off.</string>
+    <string name="auto_backup_status_no_folder">On, but there is no folder to write into.</string>
+    <string name="auto_backup_status_never_ran">On, and no backup has been written yet.</string>
+    <string name="auto_backup_status_folder_gone">The folder cannot be written any more.</string>
+    <string name="auto_backup_status_failed">The last backup did not happen.</string>
+    <string name="auto_backup_status_wrote">Last good backup: %1$s ago.</string>
+    <string name="auto_backup_detail_folder_gone">The permission for the folder is gone, or the folder was removed. Choose the folder again to start backing up.</string>
+    <string name="auto_backup_detail_failed">Reason: %1$s. The next run tries again.</string>
+    <string name="auto_backup_age_minutes">%1$d minutes</string>
+    <string name="auto_backup_age_hours">%1$d hours</string>
+    <string name="auto_backup_age_days">%1$d days</string>
+    <string name="auto_backup_clear_help">Scheduled backups are written in clear, in the folder you choose. Koshari never deletes a file it did not write, so old copies stay until you remove them.</string>
 </resources>

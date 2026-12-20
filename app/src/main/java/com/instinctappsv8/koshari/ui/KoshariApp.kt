@@ -91,6 +91,7 @@ internal object Routes {
     const val BACKUP = "backup"
     const val TRASH = "trash"
     const val BUDGETS = "budgets"
+    const val AUTO_BACKUP = "auto-backup"
     const val CATEGORIES = "categories"
     const val SUMMARY = "summary"
     const val TRANSFER = "transfer"
@@ -143,6 +144,7 @@ fun KoshariApp(
     val showBackup = Routes.BACKUP in routes
     val showTrash = Routes.TRASH in routes
     val showBudgets = Routes.BUDGETS in routes
+    val showAutoBackup = Routes.AUTO_BACKUP in routes
     val showCategories = Routes.CATEGORIES in routes
     val showSummary = Routes.SUMMARY in routes
     val showTransfer = Routes.TRANSFER in routes
@@ -313,6 +315,11 @@ fun KoshariApp(
         return
     }
 
+    if (showAutoBackup) {
+        AutoBackupScreen(settingsStore = settingsStore, onClose = { close(Routes.AUTO_BACKUP) })
+        return
+    }
+
     if (showBudgets) {
         BudgetsScreen(repo = repo, onClose = { close(Routes.BUDGETS) })
         return
@@ -348,6 +355,7 @@ fun KoshariApp(
             },
             onOpenTrash = { open(Routes.TRASH) },
             onOpenBudgets = { open(Routes.BUDGETS) },
+            onOpenAutoBackup = { open(Routes.AUTO_BACKUP) },
             onOpenCategories = { open(Routes.CATEGORIES) },
             onOpenSummary = { open(Routes.SUMMARY) },
         )

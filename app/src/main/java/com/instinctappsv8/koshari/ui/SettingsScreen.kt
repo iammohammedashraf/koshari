@@ -56,6 +56,8 @@ fun SettingsScreen(
     onOpenCategories: (() -> Unit)? = null,
     /** F-102: the period summary. */
     onOpenSummary: (() -> Unit)? = null,
+    /** F-131: the scheduled backup, reached from here so no new destination is added. */
+    onOpenAutoBackup: (() -> Unit)? = null,
 ) {
     val settings by settingsStore.settings.collectAsState()
     val haptics = rememberHaptics(settings)
@@ -103,6 +105,14 @@ fun SettingsScreen(
         if (onOpenCategories != null) {
             Button(onClick = onOpenCategories, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.categories_open))
+            }
+        }
+
+        // F-131: the scheduled backup. The manual backup above is what the person does; this is
+        // what happens when they do not, and the age it shows is the only evidence it works.
+        if (onOpenAutoBackup != null) {
+            Button(onClick = onOpenAutoBackup, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.auto_backup_open))
             }
         }
 
