@@ -253,15 +253,23 @@ class PrefsSettingsStore(
         ): com.instinctappsv8.koshari.domain.LoanPaymentAttempt? =
             pendingLoanPayments(context, fileName)[loanId]
 
-        /** Records an unresolved attempt for a loan. */
+        /**
+         * Records an unresolved attempt for a loan, and says whether the record reached disk.
+         *
+         * This write is committed rather than applied. A payment can commit in the ledger a moment
+         * after its marker is written, and an applied write is queued: if the process dies in
+         * between, the marker may never land, the reopened screen mints a new id for a payment that
+         * already exists, and the same payment retyped posts a second time. The caller posts nothing
+         * unless this returns true, so the ordering is the caller's to keep and this is how it knows.
+         */
         fun putPendingLoanPayment(
             context: Context,
             loanId: String,
             attempt: com.instinctappsv8.koshari.domain.LoanPaymentAttempt,
             fileName: String = FILE,
-        ) {
+        ): Boolean {
             val attempts = pendingLoanPayments(context, fileName) + (loanId to attempt)
-            writePendingLoanPayments(context, attempts, fileName)
+            return writePendingLoanPayments(context, attempts, fileName, durable = true)
         }
 
         /** Forgets a loan's attempt once it has been reconciled or abandoned. */
@@ -274,7 +282,8 @@ class PrefsSettingsStore(
             context: Context,
             attempts: Map<String, com.instinctappsv8.koshari.domain.LoanPaymentAttempt>,
             fileName: String,
-        ) {
+            durable: Boolean = false,
+        ): Boolean {
             val raw = attempts.entries.joinToString("\n") { (loanId, attempt) ->
                 listOf(
                     loanId,
@@ -285,7 +294,11 @@ class PrefsSettingsStore(
             }
             val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
             if (raw.isEmpty()) edit.remove(KEY_PENDING_LOAN_PAYMENTS) else edit.putString(KEY_PENDING_LOAN_PAYMENTS, raw)
-            edit.apply()
+            if (!durable) {
+                edit.apply()
+                return true
+            }
+            return edit.commit()
         }
 
         /** The saved language, readable before the store is built (see SettingsLocales). */

@@ -548,6 +548,9 @@ private fun LoanDetailScreen(
     // The ledger did not answer, so nothing is known about the attempt. The form stays closed until
     // it does: a payment made now would overwrite the terms the next reconcile has to match.
     var reconcileFailed by remember(loan.id) { mutableStateOf(false) }
+    // Every control that moves money or changes the attempt waits on the same two flags, so the
+    // payment, the payoff and the funding chips cannot disagree about whether the form is open.
+    val formOpen = !saving && !reconciling && !reconcileFailed
     var reconcileRound by remember(loan.id) { mutableStateOf(0) }
     LaunchedEffect(loan.id, reconcileRound) {
         val waiting = com.instinctappsv8.koshari.settings.PrefsSettingsStore
@@ -626,7 +629,7 @@ private fun LoanDetailScreen(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fundingAccounts.forEach { account ->
                     FilterChip(selected = account.id == fundingAccountId,
-                        enabled = !saving && !reconciling && !reconcileFailed,
+                        enabled = formOpen,
                         onClick = { fundingAccountId = account.id },
                         label = { Text(account.name) })
                 }
@@ -642,8 +645,7 @@ private fun LoanDetailScreen(
                 }) { Text(stringResource(R.string.loan_pay_reconcile_retry)) }
             }
             Button(
-                enabled = !saving && !reconciling && !reconcileFailed && amount != null &&
-                    amount.minor > 0L && amount <= outstanding &&
+                enabled = formOpen && amount != null && amount.minor > 0L && amount <= outstanding &&
                     fundingAccounts.any { it.id == fundingAccountId },
                 onClick = {
                     val paid = amount ?: return@Button
@@ -652,13 +654,22 @@ private fun LoanDetailScreen(
                     // The terms go into the attempt before the post, so a payment that commits while
                     // this screen is gone can be matched to it when the loan is opened again.
                     val sending = com.instinctappsv8.koshari.domain.LoanPaymentAttempt(paymentId, paid.minor, from)
-                    com.instinctappsv8.koshari.settings.PrefsSettingsStore
-                        .putPendingLoanPayment(context, loan.id, sending)
                     attempt = sending
                     saving = true
                     failed = false
                     scope.launch {
                         try {
+                            // The attempt's id is made durable before anything is posted. A payment
+                            // that commits without a marker on disk can be retyped after a restart
+                            // and posted a second time, because the ledger only knows the old id.
+                            val persisted = withContext(Dispatchers.IO) {
+                                com.instinctappsv8.koshari.settings.PrefsSettingsStore
+                                    .putPendingLoanPayment(context, loan.id, sending)
+                            }
+                            if (!persisted) {
+                                failed = true
+                                return@launch
+                            }
                             val result = withContext(Dispatchers.IO) {
                                 LoanFlow.pay(repo, loan.id, paid, from, today, now(), paymentId)
                             }
@@ -695,7 +706,10 @@ private fun LoanDetailScreen(
             val typedQuote = LoanFlow.parseAmount(payoffText)
             val quoteUsable = typedQuote != null && charge >= 0L && (charge > 0L || fullyPaid)
             TextButton(
-                enabled = !saving && !loan.closed && quoteUsable &&
+                // A payoff is a second writer on the same loan, so it waits for the same reasons the
+                // payment button does: an attempt still being settled, or one whose check failed, is
+                // an attempt whose terms the payoff could change underneath.
+                enabled = formOpen && !loan.closed && quoteUsable &&
                     (charge == 0L || fundingAccounts.any { it.id == fundingAccountId }),
                 onClick = { confirmingPayoff = true },
             ) { Text(stringResource(if (fullyPaid) R.string.loan_close_loan else R.string.loan_payoff)) }
@@ -720,7 +734,7 @@ private fun LoanDetailScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !saving && (noCharge || from != null),
+                    enabled = formOpen && (noCharge || from != null),
                     onClick = {
                         val paid = quote
                         // A zero close posts nothing and moves no money, so it has no account to
