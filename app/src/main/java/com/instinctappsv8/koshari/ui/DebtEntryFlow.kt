@@ -118,7 +118,7 @@ object DebtEntryFlow {
             // ledger requires of it; a liability is a card so the app shows it as money owed.
             val kind = if (form.direction == DebtDirection.LENT) AccountKind.CASH else AccountKind.CARD
             val tracking = Account(id = newId(), name = name, kind = kind)
-            val loaded = repo.load()
+            val loaded = repo.readStored()
             val watermark = loaded.events.size - 1
             // A debt's tracking account is not a place money moves through, and the loaded ledger
             // is the one that knows which accounts those are: a replay built from a plain restore

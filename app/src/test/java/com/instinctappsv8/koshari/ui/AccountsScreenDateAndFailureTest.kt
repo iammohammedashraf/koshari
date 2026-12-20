@@ -94,7 +94,7 @@ class AccountsScreenDateAndFailureTest {
         )
         var failing = true
         val repo = object : LedgerRepository by store {
-            override fun load() = if (failing) throw IllegalStateException("storage is unavailable") else store.load()
+            override fun readStored() = if (failing) throw IllegalStateException("storage is unavailable") else store.readStored()
         }
 
         render(repo)
@@ -167,7 +167,7 @@ class AccountsScreenDateAndFailureTest {
             rule.onAllNodesWithText("Cash", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
-        val ledger = store.load()
+        val ledger = store.readStored()
         val cash = ledger.accounts.values.first { it.name == "Cash" }
         val opening = ledger.events.single()
         assertEquals(

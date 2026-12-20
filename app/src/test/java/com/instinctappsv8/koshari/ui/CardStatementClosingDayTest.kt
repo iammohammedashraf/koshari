@@ -62,7 +62,7 @@ class CardStatementClosingDayTest {
     }
 
     private fun cardId(store: LedgerStore): String =
-        store.load().accounts.values.first { it.statementDay != null }.id
+        store.readStored().accounts.values.first { it.statementDay != null }.id
 
     @Test
     fun theScreenOffersTheNextDayOnTheClosingDay() {
@@ -106,7 +106,7 @@ class CardStatementClosingDayTest {
         val store = store()
         val id = cardId(store)
         val closing = LocalDate.of(2027, 1, 15)
-        val owed = CardStatements.statementFor(store.load(), id, closing, closing).owedAtClosing
+        val owed = CardStatements.statementFor(store.readStored(), id, closing, closing).owedAtClosing
         assertEquals(egp("2500.00"), owed)
         // A pre-closing entry lands after the amount was read.
         AddExpense(store)(id, "f", egp("100"), LocalDate.of(2027, 1, 12), t)

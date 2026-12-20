@@ -173,7 +173,7 @@ object AddAccountFlow {
             // our write, and the database refused the second row. Nothing was written - the whole
             // transaction rolled back - so re-read the canonical row and post against it. The user
             // never sees a duplicate-category failure, and the invariant stays the database's.
-            val canonical = repo.load().categories.values
+            val canonical = repo.readStored().categories.values
                 .filter { it.kind == CategoryKind.OPENING_BALANCE }
                 .minByOrNull { it.id }
             if (canonical == null) {
@@ -219,7 +219,7 @@ object AddAccountFlow {
     private fun openingCategory(repo: LedgerRepository, name: String): OpeningCategory {
         // Deterministic when a ledger already holds more than one: the lowest id wins, so every
         // later submission reuses the same row instead of drifting between them.
-        val existing = repo.load().categories.values
+        val existing = repo.readStored().categories.values
             .filter { it.kind == CategoryKind.OPENING_BALANCE }
             .minByOrNull { it.id }
         if (existing != null) return OpeningCategory(existing.id, null)

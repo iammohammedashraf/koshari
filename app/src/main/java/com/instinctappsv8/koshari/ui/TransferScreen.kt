@@ -93,7 +93,7 @@ fun TransferScreen(
 
     LaunchedEffect(Unit) {
         try {
-            val ledger = withContext(Dispatchers.IO) { repo.load() }
+            val ledger = withContext(Dispatchers.IO) { repo.readStored() }
             accounts = TransferFlow.selectableAccounts(ledger)
             categories = TransferFlow.feeCategories(ledger)
             fromId = TransferFlow.defaultFrom(ledger)

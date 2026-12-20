@@ -162,10 +162,10 @@ class CategoriesScreenTest {
         moveDown.action()
 
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            store.load().categories.getValue("f").sortOrder == 1
+            store.readStored().categories.getValue("f").sortOrder == 1
         }
-        assertEquals(1, store.load().categories.getValue("f").sortOrder)
-        assertEquals(0, store.load().categories.getValue("g").sortOrder)
+        assertEquals(1, store.readStored().categories.getValue("f").sortOrder)
+        assertEquals(0, store.readStored().categories.getValue("g").sortOrder)
     }
 
     @Test

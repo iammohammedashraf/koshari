@@ -72,12 +72,12 @@ class ReconcileFlowTest {
     fun a_thirty_pound_difference_is_one_adjustment_and_the_counted_figure_sticks() {
         val s = store()
         val cib = AddAccount(s)("CIB", AccountKind.BANK, egp("10230"), "o", LocalDate.of(2026, 12, 1), t).id
-        assertEquals(egp("10230"), s.load().balanceOf(cib))
+        assertEquals(egp("10230"), s.readStored().balanceOf(cib))
 
         val outcome = ReconcileFlow.submit(s, form(cib), t)
         assertTrue(outcome is ReconcileOutcome.Adjusted)
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(egp("10200"), ledger.balanceOf(cib))
 
         // Exactly one adjustment, of -30.00, filed under the category and carrying the reason.
@@ -94,12 +94,12 @@ class ReconcileFlowTest {
     fun figures_that_already_agree_post_nothing() {
         val s = store()
         val cib = AddAccount(s)("CIB", AccountKind.BANK, egp("10230"), "o", LocalDate.of(2026, 12, 1), t).id
-        val before = s.load().events.size
+        val before = s.readStored().events.size
 
         val outcome = ReconcileFlow.submit(s, form(cib, real = "10,230.00"), t)
         assertTrue(outcome is ReconcileOutcome.Confirmed)
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(before, ledger.events.size)
         assertEquals(egp("10230"), ledger.balanceOf(cib))
         assertEquals(0, ledger.events.count { it.kind == EventKind.ADJUSTMENT })
@@ -109,12 +109,12 @@ class ReconcileFlowTest {
     fun a_reason_is_required_because_an_unexplained_balance_change_is_what_the_trail_exists_to_stop() {
         val s = store()
         val cib = AddAccount(s)("CIB", AccountKind.BANK, egp("10230"), "o", LocalDate.of(2026, 12, 1), t).id
-        val before = s.load().events.size
+        val before = s.readStored().events.size
 
         val outcome = ReconcileFlow.submit(s, form(cib, reason = "   "), t)
         assertTrue(outcome is ReconcileOutcome.Refused)
         assertEquals(listOf(ReconcileError.REASON_BLANK), (outcome as ReconcileOutcome.Refused).errors)
-        assertEquals(before, s.load().events.size)
+        assertEquals(before, s.readStored().events.size)
     }
 
     @Test
@@ -122,7 +122,7 @@ class ReconcileFlowTest {
         val s = store()
         val cib = AddAccount(s)("CIB", AccountKind.BANK, egp("10230"), "o", LocalDate.of(2026, 12, 1), t).id
         // Adjustment first, then expenses: an adjustment is what a difference usually is.
-        assertEquals(listOf("adj", "f"), ReconcileFlow.reasonCategories(s.load()).map { it.id })
+        assertEquals(listOf("adj", "f"), ReconcileFlow.reasonCategories(s.readStored()).map { it.id })
 
         val outcome = ReconcileFlow.submit(s, form(cib, category = "i"), t)
         assertTrue(outcome is ReconcileOutcome.Refused)
@@ -136,13 +136,13 @@ class ReconcileFlowTest {
 
         val outcome = ReconcileFlow.submit(s, form(cib, real = "-150.00"), t)
         assertTrue(outcome is ReconcileOutcome.Adjusted)
-        assertEquals(egp("-150"), s.load().balanceOf(cib))
+        assertEquals(egp("-150"), s.readStored().balanceOf(cib))
     }
 
     @Test
     fun a_missing_account_or_unreadable_figure_says_which_field_is_wrong() {
         val s = store()
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(
             listOf(ReconcileError.ACCOUNT_MISSING),
             ReconcileFlow.validate(form(null), ledger),
@@ -179,7 +179,7 @@ class ReconcileFlowTest {
         val posted = ReconcileAccount(s)(cash.id, egp("900"), "adj", day, t.plusSeconds(3), "counted the drawer")
         assertNotNull(posted)
         assertEquals(LocalDate.of(2027, 1, 5), posted!!.effectiveDate)
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(egp("600"), ledger.balanceOf(cash.id))
         assertEquals(egp("900"), ledger.balanceAsOf(cash.id, day))
         assertTrue("the cache and its rebuild still agree", ledger.integrityCheck().isEmpty())
@@ -197,7 +197,7 @@ class ReconcileFlowTest {
         // The cache is one piastre short of the limit; the as-of figure on 1 January is zero.
         AddIncome(s)(cash.id, "i", Money.ofMinor(Long.MAX_VALUE - 1, Currency.EGP), LocalDate.of(2027, 1, 10), t.plusSeconds(1))
 
-        val before = s.load()
+        val before = s.readStored()
         val thrown = runCatching {
             ReconcileAccount(s)(cash.id, Money.ofMinor(2, Currency.EGP), "adj", LocalDate.of(2027, 1, 1), t.plusSeconds(2), "counted the drawer")
         }
@@ -206,7 +206,7 @@ class ReconcileFlowTest {
             "the posting must be refused rather than wrapped around the limit",
             thrown.exceptionOrNull() is ArithmeticException,
         )
-        val after = s.load()
+        val after = s.readStored()
         assertEquals("no event is written", before.events.size, after.events.size)
         assertEquals(
             "the balance is the one it held before the attempt",

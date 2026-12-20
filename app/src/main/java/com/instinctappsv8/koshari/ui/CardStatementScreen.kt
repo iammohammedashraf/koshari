@@ -84,10 +84,10 @@ fun CardStatementScreen(
 
     LaunchedEffect(reloads, selectedId) {
         val loaded = withContext(Dispatchers.IO) {
-            val accounts = repo.load().accounts.values
+            val accounts = repo.readStored().accounts.values
                 .filter(CardStatements::hasCycle)
                 .sortedBy { it.name }
-            val ledger = repo.load()
+            val ledger = repo.readStored()
             val card = accounts.firstOrNull { it.id == selectedId } ?: accounts.firstOrNull()
             if (card == null) {
                 Loaded(accounts, null, null, false, SettleFlow.fundingAccounts(ledger), null)

@@ -93,7 +93,7 @@ class DebtSettlementScreenTest {
     @Test
     fun `from the hub collect part then the balance and keep both in history`() {
         val f = seed()
-        val before = f.store.load().events.size
+        val before = f.store.readStored().events.size
         render { DebtsScreen(f.store, onClose = {}) }
         waitFor(text(R.string.debt_settlement_details))
         rule.onNodeWithText(text(R.string.debt_settlement_details)).performScrollTo().performClick()
@@ -105,19 +105,19 @@ class DebtSettlementScreenTest {
         rule.onNodeWithText("CIB", substring = true).performScrollTo().performClick()
         enterAmount("151")
         save.performScrollTo().assertIsNotEnabled()
-        assertEquals(before, f.store.load().events.size)
+        assertEquals(before, f.store.readStored().events.size)
         enterAmount("40")
         save.performScrollTo().performClick()
         waitFor(historyKind(R.string.debt_settlement_received), substring = true)
         assertEquals(egp("110"), f.store.loadDebts().single().outstanding)
-        assertEquals(egp("890"), f.store.load().balanceOf(f.cash))
+        assertEquals(egp("890"), f.store.readStored().balanceOf(f.cash))
         enterAmount("110")
         save.performScrollTo().performClick()
         waitFor(text(R.string.debts_closed))
         rule.onAllNodesWithText(text(R.string.debt_settlement_save_collection)).assertCountEquals(0)
         rule.onAllNodesWithText(historyKind(R.string.debt_settlement_received), substring = true).assertCountEquals(2)
         assertEquals(listOf(egp("40"), egp("110")), f.store.loadDebts().single().ordered.map { it.amount })
-        assertEquals(listOf(EventKind.TRANSFER, EventKind.TRANSFER), f.store.load().events.drop(before).map { it.kind })
+        assertEquals(listOf(EventKind.TRANSFER, EventKind.TRANSFER), f.store.readStored().events.drop(before).map { it.kind })
         rule.onNodeWithText(text(R.string.detail_close)).performScrollTo().performClick()
         waitFor(text(R.string.debts_closed))
     }
@@ -161,7 +161,7 @@ class DebtSettlementScreenTest {
         enterAmount("70")
         rule.onNodeWithText(text(R.string.debt_settlement_save_repayment)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadDebts().single().outstanding == egp("80") }
-        assertEquals(egp("1080"), f.store.load().balanceOf(f.cash))
+        assertEquals(egp("1080"), f.store.readStored().balanceOf(f.cash))
         assertEquals(2, f.store.loadDebts().single().settlements.size)
         assertEquals(1, f.store.loadDebts().single().active.size)
     }

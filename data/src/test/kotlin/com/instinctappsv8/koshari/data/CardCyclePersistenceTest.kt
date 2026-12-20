@@ -44,7 +44,7 @@ class CardCyclePersistenceTest {
         val bank = AddAccount(store)("CIB", AccountKind.BANK, egp("10000"), "o", LocalDate.of(2026, 12, 1), t)
         val card = AddAccount(store)("Visa", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), t,
             creditLimit = egp("20000"), statementDay = 15, dueDay = 5)
-        assertEquals(15, store.load().accounts.getValue(card.id).statementDay)
+        assertEquals(15, store.readStored().accounts.getValue(card.id).statementDay)
 
         AddExpense(store)(card.id, "f", egp("2500"), LocalDate.of(2027, 1, 10), t)
         val eventsBefore = db.eventDao().count()
@@ -58,7 +58,7 @@ class CardCyclePersistenceTest {
         assertEquals(egp("20000").minor, row.creditLimitMinor)
         assertEquals(eventsBefore, db.eventDao().count())
         // The 10 Jan purchase is read under the day now in force (D-015 limitation, forward-only).
-        val s = CardStatements.statementContaining(store.load(), card.id, LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 10))
+        val s = CardStatements.statementContaining(store.readStored(), card.id, LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 10))
         assertEquals(LocalDate.of(2027, 1, 25), s.closing)
 
         // Backup round trip keeps the cycle.
@@ -91,14 +91,14 @@ class CardCyclePersistenceTest {
         val card = AddAccount(store)("Visa", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), t,
             creditLimit = egp("20000"), statementDay = 15, dueDay = 5)
         AddExpense(store)(card.id, "f", egp("2500"), LocalDate.of(2027, 1, 10), t)
-        val before = store.load()
+        val before = store.readStored()
         val spendBefore = before.totalSpending(); val netBefore = before.netWorth()
 
         val settle = SettleCard(store)
         val closing = LocalDate.of(2027, 1, 15)
         assertEquals(egp("2500"), settle.suggestedAmount(card.id, closing, LocalDate.of(2027, 1, 16)))
         settle(card.id, bank.id, egp("1000"), LocalDate.of(2027, 1, 20), t.plusSeconds(5))
-        val after = store.load()
+        val after = store.readStored()
         assertEquals(spendBefore, after.totalSpending())
         assertEquals(netBefore, after.netWorth())
         assertEquals(egp("9000"), after.balanceOf(bank.id))
@@ -109,7 +109,7 @@ class CardCyclePersistenceTest {
         assertFailsWith<IllegalArgumentException> { settle(bank.id, card.id, egp("1"), closing, t) } // bank is not a card
         assertFailsWith<IllegalArgumentException> { settle(card.id, card.id, egp("1"), closing, t) } // card to itself
         assertFailsWith<IllegalArgumentException> { settle(card.id, bank.id, egp("0"), closing, t) }
-        assertEquals(after.events.size, store.load().events.size)
+        assertEquals(after.events.size, store.readStored().events.size)
         db.close()
     }
 

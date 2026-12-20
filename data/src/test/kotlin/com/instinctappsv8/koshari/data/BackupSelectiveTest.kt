@@ -151,8 +151,8 @@ class BackupSelectiveTest {
         // The ledger came through whole: the same events, the same balance, a clean integrity check.
         assertEquals(source.eventDao().maxSeq(), target.eventDao().maxSeq())
         // 20000 opening, less the 25 expense, plus the 12000 the loan paid into cash.
-        assertEquals(egp("31975.00"), LedgerStore(target).load().balanceOf(cash.id))
-        assertEquals(emptyList(), LedgerStore(target).load().integrityCheck())
+        assertEquals(egp("31975.00"), LedgerStore(target).readStored().balanceOf(cash.id))
+        assertEquals(emptyList(), LedgerStore(target).readStored().integrityCheck())
         source.close()
         target.close()
     }

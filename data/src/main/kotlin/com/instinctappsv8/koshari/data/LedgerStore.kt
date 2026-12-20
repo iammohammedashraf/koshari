@@ -214,7 +214,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 "statement ${statement.closing} for ${statement.accountId} is already issued and frozen"
             }
             val committed = CardStatements.statementFor(
-                ledger = load(),
+                ledger = readStored(),
                 accountId = statement.accountId,
                 closing = statement.closing,
                 asOf = statement.closing,
@@ -776,7 +776,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      * between the leg and event queries could otherwise pair new events with
      * no legs.
      */
-    override fun load(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
+    override fun readStored(): Ledger = db.runInTransaction(java.util.concurrent.Callable {
         val accounts = db.accountDao().all().map { it.toModel() }.associateBy { it.id }
         val categories = db.categoryDao().all().map { it.toModel() }.associateBy { it.id }
         val legsByEvent = db.eventDao().allLegs().groupBy { it.eventId }

@@ -116,7 +116,7 @@ class ReconcileUnavailableBalanceTest {
     @Test
     fun only_the_unrepresentable_account_loses_its_balance() {
         val (s, _) = storeWithOneUnrepresentableAccount()
-        val cashId = s.load().accounts.values.first { it.name == "Cash" }.id
+        val cashId = s.readStored().accounts.values.first { it.name == "Cash" }.id
         show(s)
 
         rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.reconcile_balance_unavailable)) }
@@ -135,8 +135,8 @@ class ReconcileUnavailableBalanceTest {
         rule.onNodeWithText(ctx.getString(R.string.entry_save)).assertIsEnabled()
         rule.onNodeWithText(ctx.getString(R.string.entry_save)).performClick()
 
-        rule.waitUntil(timeoutMillis = 60_000) { s.load().balanceAsOf(cashId, day) == piastres(90_000) }
-        val ledger = s.load()
+        rule.waitUntil(timeoutMillis = 60_000) { s.readStored().balanceAsOf(cashId, day) == piastres(90_000) }
+        val ledger = s.readStored()
         assertEquals("the counted figure is what the account holds for that day", piastres(90_000), ledger.balanceOf(cashId))
         assertEquals(piastres(90_000), ledger.balanceAsOf(cashId, day))
 
@@ -159,7 +159,7 @@ class ReconcileUnavailableBalanceTest {
     @Test
     fun the_unrepresentable_account_cannot_be_saved_and_posts_nothing() {
         val (s, _) = storeWithOneUnrepresentableAccount()
-        val before = s.load()
+        val before = s.readStored()
         show(s)
         rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.reconcile_balance_unavailable)) }
 
@@ -168,7 +168,7 @@ class ReconcileUnavailableBalanceTest {
         rule.onNode(hasText("Reason") and hasSetTextAction()).performTextInput("Counted the drawer")
 
         rule.onNodeWithText(ctx.getString(R.string.entry_save)).assertIsNotEnabled()
-        assertEquals("nothing may be posted against an unavailable figure", before.events.size, s.load().events.size)
+        assertEquals("nothing may be posted against an unavailable figure", before.events.size, s.readStored().events.size)
 
         // And the other account is still the way out of it.
         rule.onNodeWithText("Cash", substring = true).performClick()
@@ -183,7 +183,7 @@ class ReconcileUnavailableBalanceTest {
     fun a_ledger_that_cannot_be_loaded_stays_a_screen_failure() {
         val s = store()
         val failing = object : LedgerRepository by s {
-            override fun load(): Ledger = throw IllegalStateException("storage is unavailable")
+            override fun readStored(): Ledger = throw IllegalStateException("storage is unavailable")
         }
         show(failing)
 
@@ -229,12 +229,12 @@ class ReconcileUnavailableBalanceTest {
         val secondLoadStarted = CountDownLatch(1)
         val releaseSecondLoad = CountDownLatch(1)
         val slow = object : LedgerRepository by s {
-            override fun load(): Ledger {
+            override fun readStored(): Ledger {
                 if (loads.incrementAndGet() >= 2) {
                     secondLoadStarted.countDown()
                     releaseSecondLoad.await(60, TimeUnit.SECONDS)
                 }
-                return s.load()
+                return s.readStored()
             }
         }
         show(slow)

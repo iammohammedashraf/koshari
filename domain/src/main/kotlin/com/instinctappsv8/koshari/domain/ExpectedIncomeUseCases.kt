@@ -21,7 +21,7 @@ private val Ledger.expectedWatermark: Int get() = events.size - 1
 
 class RegisterExpectedIncome(private val repo: LedgerRepository) {
     operator fun invoke(row: ExpectedIncome): ExpectedIncome {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val registered = ledger.registerExpectedIncome(row)
         repo.saveExpectedIncome(ledger, registered)
         return registered
@@ -40,7 +40,7 @@ class ConfirmExpectedIncome(private val repo: LedgerRepository, private val cloc
         // T2: income cannot be received in the future. Checked before anything
         // is loaded or posted, so a rejection leaves zero new events.
         require(receivedDate <= localDate(now)) { "received date is in the future" }
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val row = repo.loadExpectedIncomes().firstOrNull { it.id == expectedIncomeId }
             ?: throw IllegalArgumentException("unknown expected income $expectedIncomeId")
         val watermark = ledger.expectedWatermark
@@ -53,7 +53,7 @@ class ConfirmExpectedIncome(private val repo: LedgerRepository, private val cloc
 class UnconfirmExpectedIncome(private val repo: LedgerRepository, private val clock: Clock) {
     operator fun invoke(expectedIncomeId: String, note: String? = null): ExpectedIncome {
         val now = clock.instant()
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val row = repo.loadExpectedIncomes().firstOrNull { it.id == expectedIncomeId }
             ?: throw IllegalArgumentException("unknown expected income $expectedIncomeId")
         val watermark = ledger.expectedWatermark

@@ -100,7 +100,7 @@ class MigrationTest {
             .build()
         try {
             val store = LedgerStore(db)
-            val ledger = store.load()
+            val ledger = store.readStored()
             assertEquals(Money(500_000, Currency.EGP), ledger.balanceOf("acc-cash"))
             assertEquals(listOf("ev-open"), ledger.events.map { it.id })
             assertEquals(3, db.versionDao().all().single { it.entityId == "acc-cash" }.version)

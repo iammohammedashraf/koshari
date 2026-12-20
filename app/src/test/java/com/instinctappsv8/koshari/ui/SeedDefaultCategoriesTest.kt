@@ -45,10 +45,10 @@ class SeedDefaultCategoriesTest {
     @Test
     fun a_fresh_install_gets_thirteen_expense_and_four_income_categories() {
         val s = store()
-        assertTrue(s.load().categories.isEmpty())
+        assertTrue(s.readStored().categories.isEmpty())
 
         val created = SeedDefaultCategories(s)(english())
-        val categories = s.load().categories.values
+        val categories = s.readStored().categories.values
 
         assertEquals(17, created.size)
         assertEquals(17, categories.size)
@@ -60,15 +60,15 @@ class SeedDefaultCategoriesTest {
         // Every one of them is an ordinary user category, spending only where it is an expense.
         assertTrue(categories.all { it.countsAsSpending == (it.kind == CategoryKind.EXPENSE) })
         // The default set seeds categories and nothing else.
-        assertTrue(s.load().accounts.isEmpty())
-        assertTrue(s.load().events.isEmpty())
+        assertTrue(s.readStored().accounts.isEmpty())
+        assertTrue(s.readStored().events.isEmpty())
     }
 
     @Test
     fun the_english_set_is_the_one_the_ruling_names() {
         val s = store()
         SeedDefaultCategories(s)(english())
-        val names = s.load().categories.values.map { it.name }.toSet()
+        val names = s.readStored().categories.values.map { it.name }.toSet()
         assertEquals(
             setOf(
                 "Groceries", "Restaurants", "Transport", "Bills", "Rent", "Phone and internet",
@@ -83,7 +83,7 @@ class SeedDefaultCategoriesTest {
     fun an_arabic_first_run_stores_the_arabic_names() {
         val s = store()
         SeedDefaultCategories(s)(DefaultCategoryNames.resolver(arabicContext()))
-        val categories = s.load().categories.values
+        val categories = s.readStored().categories.values
         assertEquals(17, categories.size)
         val names = categories.map { it.name }.toSet()
         // Sixteen distinct names, because "أخرى" is the approved name of both the expense and the
@@ -103,7 +103,7 @@ class SeedDefaultCategoriesTest {
         val s = store()
         SeedDefaultCategories(s)(english())
         assertTrue(SeedDefaultCategories(s)(english()).isEmpty())
-        assertEquals(17, s.load().categories.size)
+        assertEquals(17, s.readStored().categories.size)
     }
 
     @Test
@@ -111,11 +111,11 @@ class SeedDefaultCategoriesTest {
         val s = store()
         // An existing user's ledger: one category of their own, with a name the default set also uses.
         AddCategory(s)("Groceries", CategoryKind.EXPENSE)
-        val before = s.load().categories.values.map { it.id to it.name }
+        val before = s.readStored().categories.values.map { it.id to it.name }
 
         assertTrue(SeedDefaultCategories(s)(english()).isEmpty())
 
-        val after = s.load().categories.values.map { it.id to it.name }
+        val after = s.readStored().categories.values.map { it.id to it.name }
         assertEquals(before, after)
         assertEquals(1, after.size)
     }
@@ -126,11 +126,11 @@ class SeedDefaultCategoriesTest {
         SeedDefaultCategories(s)(english())
         // The user adds their own on top of the set; the seed must not come back on a later launch.
         val own = AddCategory(s)("My own", CategoryKind.EXPENSE)
-        val db = s.load()
+        val db = s.readStored()
         assertEquals(18, db.categories.size)
         assertTrue(SeedDefaultCategories(s)(english()).isEmpty())
-        assertEquals(18, s.load().categories.size)
-        assertTrue(s.load().categories.containsKey(own.id))
+        assertEquals(18, s.readStored().categories.size)
+        assertTrue(s.readStored().categories.containsKey(own.id))
     }
 
     /**
@@ -143,9 +143,9 @@ class SeedDefaultCategoriesTest {
     @Test
     fun a_ledger_holding_no_category_at_all_is_treated_as_a_first_run() {
         val s = store()
-        assertEquals(0, s.load().categories.size)
+        assertEquals(0, s.readStored().categories.size)
         assertEquals(17, SeedDefaultCategories(s)(english()).size)
-        assertEquals(17, s.load().categories.size)
+        assertEquals(17, s.readStored().categories.size)
     }
 
     /**
@@ -176,6 +176,6 @@ class SeedDefaultCategoriesTest {
         // count assertion below without the competing caller ever returning.
         assertTrue(failures.toString(), failures.isEmpty())
         assertEquals(listOf(0, 17), seededCounts.sorted())
-        assertEquals(17, s.load().categories.size)
+        assertEquals(17, s.readStored().categories.size)
     }
 }

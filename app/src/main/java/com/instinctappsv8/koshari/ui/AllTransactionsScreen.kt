@@ -135,7 +135,7 @@ fun AllTransactionsScreen(
     // title alone and no handle is published.
     var loaded by remember { mutableStateOf(false) }
 
-    val state = remember(repo, refreshKey) { AllTransactionsState { repo.load() } }
+    val state = remember(repo, refreshKey) { AllTransactionsState { repo.readStored() } }
 
     LaunchedEffect(filter, refreshKey, state) {
         val read = withContext(Dispatchers.IO) { runCatching { state.apply(filter, refreshKey) } }

@@ -734,7 +734,7 @@ object KoshariBackup {
                 store.loadBudgetHistories()
                 // load() also runs the ownership integrity check (I1-I4, I6): a restored
                 // protected income without its owner, or any broken binding, is rejected here.
-                store.load().integrityCheck()
+                store.readStored().integrityCheck()
             } catch (e: BackupException) {
                 throw e
             } catch (e: Exception) {

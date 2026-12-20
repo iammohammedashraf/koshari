@@ -127,7 +127,7 @@ fun BudgetsScreen(
         val operation = if (reading == current) BudgetRemoval.END else BudgetRemoval.CANCEL_SCHEDULED
         try {
             val read = withContext(Dispatchers.IO) {
-                val ledger = repo.load()
+                val ledger = repo.readStored()
                 // A budget is for an expense category: P-15 counts spending, so a limit on income or
                 // on an opening balance would be a limit on something the app never spends from.
                 // F-040: offered in the order the user arranged in the category screen.

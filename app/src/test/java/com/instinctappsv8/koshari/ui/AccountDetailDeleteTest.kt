@@ -114,7 +114,7 @@ class AccountDetailDeleteTest {
     // The stored balance, not a period view of it: the assertion is about what the delete did to
     // the ledger, so it must not depend on which calendar period the test happens to run in.
     private fun balance(store: LedgerStore, accountId: String): Money =
-        store.load().balanceOf(accountId)
+        store.readStored().balanceOf(accountId)
 
     /** The page's history scroller: the list the rows live in. */
     private fun historyList() = rule.onNode(

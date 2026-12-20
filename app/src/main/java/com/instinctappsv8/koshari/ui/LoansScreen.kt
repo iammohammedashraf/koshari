@@ -113,7 +113,7 @@ internal fun LoansScreen(
     LaunchedEffect(repo, version) {
         try {
             val loaded = withContext(Dispatchers.IO) {
-                val read = repo.load()
+                val read = repo.readStored()
                 Triple(read, repo.loadLoans(), repo.loadCategories())
             }
             ledger = loaded.first
@@ -122,7 +122,7 @@ internal fun LoansScreen(
             categories = loaded.third.values.toList()
             boundIds = withContext(Dispatchers.IO) { LoanFlow.boundAccountIds(repo.loadDebts()) }
             readFailed = false
-            // The catch-up is not this screen's any more: `repo.load()` recognises the interest that
+            // The catch-up is not this screen's any more: `repo.readStored()` recognises the interest that
             // has come due before it hands out a ledger, so every surface that reads a balance sees
             // it (issue 430). What is left here is the report, not the work - a row that has come due
             // and is still not recognised is one the ledger refused to post for, and the person is

@@ -73,7 +73,7 @@ class AccountsViewBuilderTest {
         )
         AddCardPurchase(s)(card.id, "f", egp("3312.75"), LocalDate.of(2027, 1, 10), t)
 
-        val view = AccountsViewBuilder.build(s.load(), today = AS_OF)
+        val view = AccountsViewBuilder.build(s.readStored(), today = AS_OF)
         assertEquals(listOf("Cash", "CIB"), view.assets.map { it.name })
         assertEquals(listOf("Visa"), view.liabilities.map { it.name })
         assertEquals(egp("10000"), view.assets.first { it.name == "CIB" }.amount)
@@ -94,7 +94,7 @@ class AccountsViewBuilderTest {
         // Pay more than is owed: the card holds a credit.
         SettleCard(s)(card.id, bank.id, egp("1500"), LocalDate.of(2027, 1, 20), t.plusSeconds(5))
 
-        val row = AccountsViewBuilder.build(s.load(), today = AS_OF).liabilities.single()
+        val row = AccountsViewBuilder.build(s.readStored(), today = AS_OF).liabilities.single()
         assertTrue(row.inCredit)
         assertEquals(egp("500"), row.amount)
     }
@@ -116,7 +116,7 @@ class AccountsViewBuilderTest {
         )
         SettleCard(s)(card.id, bank.id, egp("1000"), LocalDate.of(2027, 3, 1), t.plusSeconds(5))
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         // The ledger itself is untouched by D-080: the cache counts every posted event, and the
         // integrity check compares that same figure against its own rebuild.
         assertEquals(egp("-2000"), ledger.balanceOf(card.id))
@@ -143,7 +143,7 @@ class AccountsViewBuilderTest {
             creditLimit = egp("20000"), statementDay = 15, dueDay = 5,
         )
 
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(egp("-3000"), ledger.balanceOf(card.id))
         val row = AccountsViewBuilder.build(ledger, today = AS_OF).liabilities.single()
         assertFalse("a card that owes money is not in credit", row.inCredit)
@@ -159,11 +159,11 @@ class AccountsViewBuilderTest {
         val old = AddAccount(s)("Old wallet", AccountKind.WALLET, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
         ArchiveAccount(s)(old.id)
 
-        val hidden = AccountsViewBuilder.build(s.load(), today = AS_OF)
+        val hidden = AccountsViewBuilder.build(s.readStored(), today = AS_OF)
         assertEquals(listOf("CIB"), hidden.assets.map { it.name })
         assertFalse(hidden.assets.any { it.archived })
 
-        val shown = AccountsViewBuilder.build(s.load(), includeArchived = true, today = AS_OF)
+        val shown = AccountsViewBuilder.build(s.readStored(), includeArchived = true, today = AS_OF)
         assertEquals(listOf("CIB", "Old wallet"), shown.assets.map { it.name })
         assertTrue(shown.assets.first { it.name == "Old wallet" }.archived)
     }
@@ -171,7 +171,7 @@ class AccountsViewBuilderTest {
     @Test
     fun an_empty_ledger_is_an_empty_list_not_an_error() {
         val s = store()
-        val view = AccountsViewBuilder.build(s.load(), today = AS_OF)
+        val view = AccountsViewBuilder.build(s.readStored(), today = AS_OF)
         assertTrue(view.isEmpty)
         assertEquals(emptyList<AccountRow>(), view.assets)
         assertEquals(emptyList<AccountRow>(), view.liabilities)
@@ -208,13 +208,13 @@ class AccountsViewExcludedRowTest {
         val bank = AddAccount(s)("CIB", AccountKind.BANK, egp("1000"), "o", LocalDate.of(2026, 12, 1), t).id
         SetAccountExcluded(s)(bank, true)
 
-        val view = AccountsViewBuilder.build(s.load(), today = AS_OF)
+        val view = AccountsViewBuilder.build(s.readStored(), today = AS_OF)
         val row = view.assets.single { it.id == bank }
 
         assertTrue(row.excluded)
         assertFalse(row.archived)
         assertEquals("the row still shows the account's own balance", egp("1000"), row.amount)
-        assertFalse(AccountsViewBuilder.build(s.load(), today = AS_OF).assets.isEmpty())
+        assertFalse(AccountsViewBuilder.build(s.readStored(), today = AS_OF).assets.isEmpty())
     }
 
     /**

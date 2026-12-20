@@ -80,7 +80,7 @@ fun EditAccountScreen(
 
     LaunchedEffect(accountId) {
         try {
-            val loaded = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+            val loaded = withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
             account = loaded
             name = loaded?.name ?: ""
             cardLabel = loaded?.debitCard?.label ?: ""
@@ -152,7 +152,7 @@ fun EditAccountScreen(
                             // screen the way a successful one does rather than claiming nothing
                             // changed.
                             val stored = runCatching {
-                                withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                             }.getOrNull()
                             if (stored != null) account = stored
                             when (EditAccountFlow.reportAfterFailedWrite(stored?.name, submitted)) {
@@ -219,7 +219,7 @@ fun EditAccountScreen(
                                 if (errors.isEmpty()) {
                                     // The card write is committed on its own, so the screen re-reads
                                     // what was stored rather than assuming the change landed.
-                                    account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    account = withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                                     cardSaved = true
                                 } else {
                                     refused = errors
@@ -230,7 +230,7 @@ fun EditAccountScreen(
                                 // #274: the card may have been stored before the failure, so the
                                 // stored card decides the message rather than the exception.
                                 val stored = runCatching {
-                                    withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                                 }.getOrNull()
                                 if (stored == null) {
                                     // No read, so nothing can be compared: the card may or may not be
@@ -266,7 +266,7 @@ fun EditAccountScreen(
                                     withContext(Dispatchers.IO) {
                                         EditAccountFlow.removeDebitCard(repo, accountId)
                                     }
-                                    account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    account = withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                                     cardLabel = ""
                                     cardLast4 = ""
                                     cardSaved = false
@@ -277,7 +277,7 @@ fun EditAccountScreen(
                                     // and a removal that landed clears the fields as the successful
                                     // path does.
                                     val stored = runCatching {
-                                        withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                        withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                                     }.getOrNull()
                                     if (stored == null) {
                                         unconfirmed = true
@@ -339,7 +339,7 @@ fun EditAccountScreen(
                             if (errors.isEmpty()) {
                                 // The archive is committed on its own, so the screen re-reads what
                                 // was stored rather than assuming the change it asked for landed.
-                                account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                account = withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                             } else {
                                 refused = errors
                             }
@@ -350,7 +350,7 @@ fun EditAccountScreen(
                             // shows what is stored, and let the stored state decide what it says: an
                             // archive that landed must never be reported as "nothing was changed".
                             val stored = runCatching {
-                                withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                             }.getOrNull()
                             if (stored != null) account = stored
                             when (
@@ -404,7 +404,7 @@ fun EditAccountScreen(
                                 if (errors.isEmpty()) {
                                     // The flag is committed on its own, so the screen re-reads what
                                     // was stored rather than assuming the change it asked for landed.
-                                    account = withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    account = withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                                 } else {
                                     refused = errors
                                 }
@@ -416,7 +416,7 @@ fun EditAccountScreen(
                                 // screen says. A committed write must never be reported as "nothing
                                 // was changed", and a re-read that fails cannot report either way.
                                 val stored = runCatching {
-                                    withContext(Dispatchers.IO) { repo.load().accounts[accountId] }
+                                    withContext(Dispatchers.IO) { repo.readStored().accounts[accountId] }
                                 }.getOrNull()
                                 if (stored != null) account = stored
                                 when (EditAccountFlow.reportAfterFailedWrite(stored?.excluded, wanted)) {

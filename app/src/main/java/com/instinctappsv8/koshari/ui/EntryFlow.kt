@@ -234,7 +234,7 @@ object EntryFlow {
      * two cannot slip through as an exception.
      */
     fun submit(repo: LedgerRepository, form: EntryForm, createdAt: Instant): EntryOutcome {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val errors = validate(form, ledger)
         if (errors.isNotEmpty()) return EntryOutcome.Refused(errors)
         val amount = requireNotNull(parseAmount(form.amountText))

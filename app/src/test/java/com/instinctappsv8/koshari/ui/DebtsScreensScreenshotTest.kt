@@ -64,7 +64,7 @@ class DebtsScreensScreenshotTest {
         AddPerson(s)("Omar", null)
         // The debt's own tracking account: fresh and empty, which is what the ledger requires.
         val tracking = AddAccount(s)("Sara", AccountKind.CASH, egp("0"), "", day, t)
-        val cib = s.load().accounts.values.first { it.name == "CIB" }
+        val cib = s.readStored().accounts.values.first { it.name == "CIB" }
         LendMoney(s)("Sara", tracking.id, cib.id, egp("150"), day, t, sara.id, LocalDate.of(2026, 11, 20))
         return s
     }

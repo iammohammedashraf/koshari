@@ -115,7 +115,7 @@ fun ReconcileScreen(
     // screen opened.
     LaunchedEffect(date) {
         try {
-            val ledger = withContext(Dispatchers.IO) { repo.load() }
+            val ledger = withContext(Dispatchers.IO) { repo.readStored() }
             accounts = ReconcileFlow.selectableAccounts(ledger)
             categories = ReconcileFlow.reasonCategories(ledger)
             // D-081: one account's unrepresentable figure is that account's state, not the

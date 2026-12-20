@@ -88,7 +88,7 @@ object SettleFlow {
         val from = fromAccountId ?: return SettleOutcome.Refused(SettleError.NO_FUNDING_ACCOUNT)
         // The panel's account list is read when it opens, so an account can be archived or gone by
         // the time the user confirms. Each of those is named rather than folded into one failure.
-        val accounts = repo.load().accounts
+        val accounts = repo.readStored().accounts
         if (accounts[cardAccountId]?.archived != false) {
             return SettleOutcome.Refused(SettleError.CARD_UNAVAILABLE)
         }

@@ -81,7 +81,7 @@ class DueInterestReadBoundaryTest {
 
         // The stored ledger, with nothing caught up: this is what the boundary exists to stop a
         // snapshot being built from.
-        assertEquals(0, interestEvents(store.load()).size)
+        assertEquals(0, interestEvents(store.readStored()).size)
 
         val read = store.loadAsOf(LocalDate.of(2026, 3, 1))
         val posted = interestEvents(read)

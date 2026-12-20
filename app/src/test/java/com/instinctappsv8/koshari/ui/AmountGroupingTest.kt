@@ -95,7 +95,7 @@ class AmountGroupingTest {
         val outcome = submit(s, opening = "1,2,3")
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.AMOUNT_INVALID, (outcome as AddAccountOutcome.Refused).error)
-        val after = s.load()
+        val after = s.readStored()
         assertTrue("no account may be created", after.accounts.isEmpty())
         assertTrue("no opening-balance category may be created", after.categories.isEmpty())
         assertTrue("no event may be posted", after.events.isEmpty())
@@ -107,7 +107,7 @@ class AmountGroupingTest {
         val outcome = submit(s, name = "Visa", kind = AccountKind.CARD, limit = "1,2,3")
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.LIMIT_INVALID, (outcome as AddAccountOutcome.Refused).error)
-        val after = s.load()
+        val after = s.readStored()
         assertTrue("no card may be created", after.accounts.isEmpty())
         assertTrue("no category may be created", after.categories.isEmpty())
         assertTrue("no event may be posted", after.events.isEmpty())
@@ -123,7 +123,7 @@ class AmountGroupingTest {
         val outcome = submit(s, name = "Visa", kind = AccountKind.CARD, opening = "10,000.00", limit = "12,34")
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.LIMIT_INVALID, (outcome as AddAccountOutcome.Refused).error)
-        val after = s.load()
+        val after = s.readStored()
         assertTrue(after.accounts.isEmpty())
         assertTrue(after.categories.isEmpty())
         assertTrue(after.events.isEmpty())
@@ -135,7 +135,7 @@ class AmountGroupingTest {
         val outcome = submit(s, opening = "10,000.00")
         assertTrue("expected creation, got $outcome", outcome is AddAccountOutcome.Created)
         val id = (outcome as AddAccountOutcome.Created).account.id
-        assertEquals(egp("10000"), s.load().balanceOf(id))
+        assertEquals(egp("10000"), s.readStored().balanceOf(id))
     }
 
     @Test
@@ -168,7 +168,7 @@ class AmountGroupingTest {
         val outcome = submit(s, opening = "\u0661\u066C\u0662\u066C\u0663")
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.AMOUNT_INVALID, (outcome as AddAccountOutcome.Refused).error)
-        val after = s.load()
+        val after = s.readStored()
         assertTrue(after.accounts.isEmpty())
         assertTrue(after.categories.isEmpty())
         assertTrue(after.events.isEmpty())
@@ -180,7 +180,7 @@ class AmountGroupingTest {
         val outcome = submit(s, opening = "\u0661\u0662\u066C\u0665\u0660\u0660\u066B\u0667\u0665")
         assertTrue("expected creation, got $outcome", outcome is AddAccountOutcome.Created)
         val id = (outcome as AddAccountOutcome.Created).account.id
-        val stored = s.load().balanceOf(id)
+        val stored = s.readStored().balanceOf(id)
         assertEquals(egp("12500.75"), stored)
         assertEquals("12,500.75", stored.format())
     }

@@ -101,7 +101,7 @@ object ReconcileFlow {
     }
 
     fun submit(repo: LedgerRepository, form: ReconcileForm, createdAt: Instant): ReconcileOutcome {
-        val errors = validate(form, repo.load())
+        val errors = validate(form, repo.readStored())
         if (errors.isNotEmpty()) return ReconcileOutcome.Refused(errors)
 
         val event = ReconcileAccount(repo)(

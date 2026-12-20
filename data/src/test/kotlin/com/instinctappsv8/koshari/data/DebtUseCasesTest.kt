@@ -89,23 +89,23 @@ class DebtUseCasesTest {
     @Test fun lend_settle_and_list_through_the_use_cases() {
         val s = seeded()
         val debt = LendMoney(s)("Sara", recv.id, cash.id, egp("300.00"), d1, at(1))
-        assertEquals(egp("700.00"), s.load().balanceOf(cash.id))
+        assertEquals(egp("700.00"), s.readStored().balanceOf(cash.id))
         SettleDebt(s)(debt.id, egp("100.00"), cash.id, day(5), at(2))
         val listed = ListDebts(s)().single()
         assertEquals(egp("200.00"), listed.outstanding)
         assertEquals(false, listed.closed)
-        assertEquals(egp("800.00"), s.load().balanceOf(cash.id))
+        assertEquals(egp("800.00"), s.readStored().balanceOf(cash.id))
         // Net worth never moved: lending and collecting are not income or expense.
-        assertEquals(egp("1000.00"), s.load().netWorth())
-        assertEquals(egp("0.00"), s.load().totalSpending())
+        assertEquals(egp("1000.00"), s.readStored().netWorth())
+        assertEquals(egp("0.00"), s.readStored().totalSpending())
     }
 
     @Test fun overpaying_is_rejected_and_nothing_is_posted() {
         val s = seeded()
         val debt = LendMoney(s)("Sara", recv.id, cash.id, egp("300.00"), d1, at(1))
-        val before = s.load().events.size
+        val before = s.readStored().events.size
         assertFailsWith<IllegalArgumentException> { SettleDebt(s)(debt.id, egp("300.01"), cash.id, day(5), at(2)) }
-        assertEquals(before, s.load().events.size)
+        assertEquals(before, s.readStored().events.size)
         assertEquals(egp("300.00"), ListDebts(s)().single().outstanding)
     }
 
@@ -113,12 +113,12 @@ class DebtUseCasesTest {
         val s = seeded()
         val lent = LendMoney(s)("Sara", recv.id, cash.id, egp("100.00"), d1, at(1))
         val borrowed = BorrowMoney(s)("Omar", liab.id, cash.id, egp("400.00"), d1, at(2))
-        assertEquals(egp("1300.00"), s.load().balanceOf(cash.id))
+        assertEquals(egp("1300.00"), s.readStored().balanceOf(cash.id))
         SettleDebt(s)(borrowed.id, egp("400.00"), cash.id, day(6), at(3))
         assertEquals(1, ListDebts(s)(DebtDirection.BORROWED).size)
         assertEquals(listOf(lent.id), ListDebts(s)(includeClosed = false).map { it.debt.id })
         assertTrue(ListDebts(s)(DebtDirection.BORROWED).single().closed)
-        assertEquals(egp("900.00"), s.load().balanceOf(cash.id))
+        assertEquals(egp("900.00"), s.readStored().balanceOf(cash.id))
     }
 
     @Test fun write_off_expenses_the_loss_and_only_for_lent_debts() {
@@ -127,8 +127,8 @@ class DebtUseCasesTest {
         val borrowed = BorrowMoney(s)("Omar", liab.id, cash.id, egp("50.00"), d1, at(2))
         WriteOffDebt(s)(lent.id, egp("120.00"), bad.id, day(7), at(3))
         assertEquals(egp("180.00"), ListDebts(s)(DebtDirection.LENT).single().outstanding)
-        assertEquals(egp("120.00"), s.load().totalSpending())
-        assertEquals(egp("880.00"), s.load().netWorth())
+        assertEquals(egp("120.00"), s.readStored().totalSpending())
+        assertEquals(egp("880.00"), s.readStored().netWorth())
         assertFailsWith<IllegalArgumentException> { WriteOffDebt(s)(borrowed.id, egp("10.00"), bad.id, day(7), at(4)) }
     }
 
@@ -149,10 +149,10 @@ class DebtUseCasesTest {
         val corrected = CorrectDebtSettlement(s)(fresh, at(5))
         assertEquals(1, corrected.corrections.size)
         assertEquals(egp("250.00"), ListDebts(s)().single().outstanding)
-        assertEquals(egp("750.00"), s.load().balanceOf(cash.id))
+        assertEquals(egp("750.00"), s.readStored().balanceOf(cash.id))
         // A settlement is corrected once.
         assertFailsWith<IllegalArgumentException> { PreviewDebtCorrection(s)(debt.id, settlementId, day(9), "again") }
-        assertEquals(emptyList(), s.load().integrityCheck())
+        assertEquals(emptyList(), s.readStored().integrityCheck())
     }
 
     @Test fun unknown_debt_is_rejected() {
@@ -175,10 +175,10 @@ class DebtUseCasesTest {
         LendMoney(s)("Sara", recv.id, cash.id, egp("100.00"), d1, at(1))
         val ex = assertFailsWith<IllegalArgumentException> { ArchiveAccount(s)(recv.id) }
         assertTrue(ex.message!!.contains("tracking account"))
-        assertEquals(false, s.load().accounts.getValue(recv.id).archived)
+        assertEquals(false, s.readStored().accounts.getValue(recv.id).archived)
         // An ordinary account still archives.
         ArchiveAccount(s)(recv2.id)
-        assertTrue(s.load().accounts.getValue(recv2.id).archived)
+        assertTrue(s.readStored().accounts.getValue(recv2.id).archived)
     }
 
     // ---- PR 29 follow-ups ----
@@ -186,12 +186,12 @@ class DebtUseCasesTest {
     @Test fun a_tampered_debt_copy_never_reaches_storage() {
         val s = seeded()
         val debt = LendMoney(s)("Sara", recv.id, cash.id, egp("300.00"), d1, at(1))
-        val ledger = s.load()
+        val ledger = s.readStored()
         val from = ledger.events.size - 1
         val settled = ledger.settleDebt(s.loadDebts().single(), egp("10.00"), cash.id, day(5), at(2))
         val forged = settled.copy(counterparty = "Someone else")
         assertFailsWith<IllegalArgumentException> { s.savePostingWithDebt(ledger, from, forged) }
-        assertEquals(1, s.load().events.count { it.note?.startsWith("Lent to") == true })
+        assertEquals(1, s.readStored().events.count { it.note?.startsWith("Lent to") == true })
         assertEquals(egp("300.00"), ListDebts(s)().single().outstanding)
     }
 

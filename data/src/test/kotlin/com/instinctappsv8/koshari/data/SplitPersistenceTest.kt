@@ -52,7 +52,7 @@ class SplitPersistenceTest {
             listOf(SplitPart("cash", egp("200.00")), SplitPart("bank", egp("300.00"))),
             listOf(SplitPart("f", egp("333.34")), SplitPart("h", egp("166.66"))), d, t.plusSeconds(5),
         )
-        val loaded = store.load()
+        val loaded = store.readStored()
         assertEquals(egp("800.00"), loaded.balanceOf("cash"))
         assertEquals(egp("4700.00"), loaded.balanceOf("bank"))
         assertEquals(4, loaded.events.last().legs.size)
@@ -61,11 +61,11 @@ class SplitPersistenceTest {
         val backup = KoshariBackup.export(db, "0.1.0", 1L)
         val target = newDb()
         KoshariBackup.restore(backup, null, target)
-        assertEquals(loaded.events.last().legs.map { it.amount }, LedgerStore(target).load().events.last().legs.map { it.amount })
+        assertEquals(loaded.events.last().legs.map { it.amount }, LedgerStore(target).readStored().events.last().legs.map { it.amount })
 
         ReverseTransaction(store)(e.id, d, t.plusSeconds(9))
-        assertEquals(egp("1000.00"), store.load().balanceOf("cash"))
-        assertEquals(egp("5000.00"), store.load().balanceOf("bank"))
+        assertEquals(egp("1000.00"), store.readStored().balanceOf("cash"))
+        assertEquals(egp("5000.00"), store.readStored().balanceOf("bank"))
         db.close(); target.close()
     }
 }

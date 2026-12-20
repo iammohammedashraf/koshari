@@ -78,7 +78,7 @@ class LedgerStoreTest {
         ledger.postExpense(cash.id, food.id, egp("50.00"), LocalDate.of(2026, 1, 2), tick(1))
         store.savePosting(ledger, fromSeqExclusive = 0)
 
-        val loaded = store.load()
+        val loaded = store.readStored()
         assertEquals(ledger.events, loaded.events)
         assertEquals(ledger.balanceOf(cash.id), loaded.balanceOf(cash.id))
         assertEquals(2, db.eventDao().count())
@@ -100,7 +100,7 @@ class LedgerStoreTest {
             store.savePosting(ledger, fromSeqExclusive = -1)
         }
         assertEquals(1, db.eventDao().count())
-        assertEquals(1, store.load().events.size)
+        assertEquals(1, store.readStored().events.size)
         db.close()
     }
 
@@ -120,7 +120,7 @@ class LedgerStoreTest {
         ledger.reverse(meal.id, LocalDate.of(2026, 1, 3), tick(2))
         store.savePosting(ledger, fromSeqExclusive = 1)
 
-        val loaded = store.load()
+        val loaded = store.readStored()
         assertEquals(ledger.events, loaded.events)
         assertEquals(ledger.persistedReversedEventIds, loaded.persistedReversedEventIds)
         assertEquals(ledger.balanceOf(cash.id), loaded.balanceOf(cash.id))
@@ -143,7 +143,7 @@ class LedgerStoreTest {
         ledger.nextSnapshotVersion("plan-1")
         store.savePosting(ledger, fromSeqExclusive = -1)
 
-        val loaded = store.load()
+        val loaded = store.readStored()
         assertEquals(ledger.persistedSnapshotVersions, loaded.persistedSnapshotVersions)
         loaded.requireCurrentSnapshot("plan-1", 2)
         db.close()
@@ -162,7 +162,7 @@ class LedgerStoreTest {
 
         store.saveAccountWithOpening(wallet, openingEvent.id, ledger, fromSeqExclusive = -1)
 
-        val loaded = store.load()
+        val loaded = store.readStored()
         assertEquals(egp("500.00"), loaded.balanceOf(wallet.id))
         assertEquals(1, loaded.events.size)
         val row = db.accountDao().all().single { it.id == wallet.id }
@@ -342,7 +342,7 @@ class LedgerStoreTest {
         store.saveLoan(stale)
 
         // The restart scenario: brand-new reads through the store.
-        val ledger2 = store.load()
+        val ledger2 = store.readStored()
         val loan2 = store.loadLoans().single()
         val paid = ledger2.payLoan(loan2, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1))
         store.savePostingWithLoan(ledger2, fromSeqExclusive = 0, paid)
@@ -377,7 +377,7 @@ class LedgerStoreTest {
         store.savePosting(ledger, fromSeqExclusive = -1)
         store.saveLoan(loan)
 
-        val ledger2 = store.load()
+        val ledger2 = store.readStored()
         val loan2 = store.loadLoans().single()
         val paymentId = com.instinctappsv8.koshari.ledger.newId()
         val paid = ledger2.payLoan(loan2, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1), paymentId)
@@ -473,7 +473,7 @@ class LedgerStoreTest {
         // (issue 119, item 5).
         val (loanEntity, loanRowEntities) = loan.toEntities()
         db.planDao().upsertLoanWithRows(loanEntity, loanRowEntities)
-        val loaded = store.load()
+        val loaded = store.readStored()
         val row = store.loadLoans().single()
         assertFailsWith<IllegalArgumentException> {
             loaded.payLoan(row, egp("100.00"), cash.id, LocalDate.of(2026, 2, 1), t0.plusSeconds(60))
@@ -509,14 +509,14 @@ class LedgerStoreTest {
             store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = 0, expectedVersion = 0)
         }
         // Only the disbursement is stored: the refused save wrote no event either.
-        assertEquals(1, store.load().events.size)
+        assertEquals(1, store.readStored().events.size)
         assertEquals(issuedVersion, store.loadLoans().single().snapshotVersion)
         // The caller that read the issued state saves, and the events, rows and version all land.
         store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = 0, expectedVersion = issuedVersion)
         val loaded = store.loadLoans().single()
         assertEquals(loan.snapshotVersion, loaded.snapshotVersion)
         assertEquals(loan.rows.map { it.paidPrincipal }, loaded.rows.map { it.paidPrincipal })
-        assertEquals(ledger.events.size, store.load().events.size)
+        assertEquals(ledger.events.size, store.readStored().events.size)
         db.close()
     }
 
@@ -542,7 +542,7 @@ class LedgerStoreTest {
         ledger.reverse(expense.id, LocalDate.of(2026, 1, 3), tick(1))
         store.savePosting(ledger, fromSeqExclusive = w1)
 
-        val reversed = store.load().events.filter { it.kind == EventKind.REVERSAL }
+        val reversed = store.readStored().events.filter { it.kind == EventKind.REVERSAL }
         assertEquals(1, reversed.size)
         db.close()
     }
@@ -573,7 +573,7 @@ class LedgerStoreTest {
             store.saveLoanWithPosting(ledger, loan, fromSeqExclusive = -1)
         }
         // Nothing landed: no event, and no loan.
-        assertEquals(0, store.load().events.size)
+        assertEquals(0, store.readStored().events.size)
         assertEquals(0, store.loadLoans().size)
         db.close()
     }
@@ -617,11 +617,11 @@ class LedgerStoreTest {
 
         // Three writers read the loan while it is open and fully paid: one closes it, one tries a
         // charged payoff, and one only posts an unrelated expense.
-        val closer = store.load()
+        val closer = store.readStored()
         val closerCopy = store.loadLoans().single()
-        val charger = store.load()
+        val charger = store.readStored()
         val chargeCopy = store.loadLoans().single()
-        val poster = store.load()
+        val poster = store.readStored()
         assertEquals(closerCopy.snapshotVersion, chargeCopy.snapshotVersion)
         val w3 = closer.events.size - 1
 
@@ -639,7 +639,7 @@ class LedgerStoreTest {
             closer, closed, fromSeqExclusive = w3, expectedVersion = closerCopy.snapshotVersion,
         )
         assertTrue(store.loadLoans().single().closed)
-        val eventsAfterClose = store.load().events.size
+        val eventsAfterClose = store.readStored().events.size
 
         // The charged payoff computed from the older open copy is refused, and none of it lands.
         val charged = charger.payoffLoan(chargeCopy, egp("50.00"), cash.id, due, tick(4))
@@ -649,7 +649,7 @@ class LedgerStoreTest {
                 charger, fromSeqExclusive = w3, loan = charged, expectedVersion = chargeCopy.snapshotVersion,
             )
         }
-        assertEquals(eventsAfterClose, store.load().events.size)
+        assertEquals(eventsAfterClose, store.readStored().events.size)
         assertTrue(store.loadLoans().single().closed)
         assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
 
@@ -661,7 +661,7 @@ class LedgerStoreTest {
         store.savePosting(poster, fromSeqExclusive = w3)
         assertEquals(closed.snapshotVersion, store.loadLoans().single().snapshotVersion)
         // The refused charge is still absent: only the poster's expense joined the trail.
-        assertEquals(eventsAfterClose + 1, store.load().events.size)
+        assertEquals(eventsAfterClose + 1, store.readStored().events.size)
         db.close()
     }
 
@@ -748,7 +748,7 @@ class LedgerStoreTest {
             ledger.postExpense(card.id, food.id, egp("200.00"), LocalDate.parse("2027-01-10"), t0)
             store.savePosting(ledger, fromSeqExclusive = -1)
             // The amount is read here, as issuing a statement does.
-            val read = CardStatements.statementFor(store.load(), card.id, closing, closing).owedAtClosing
+            val read = CardStatements.statementFor(store.readStored(), card.id, closing, closing).owedAtClosing
             assertEquals(egp("200.00"), read)
             // A second pre-closing entry commits before the snapshot is written.
             ledger.postExpense(card.id, food.id, egp("100.00"), LocalDate.parse("2027-01-12"), tick(1))

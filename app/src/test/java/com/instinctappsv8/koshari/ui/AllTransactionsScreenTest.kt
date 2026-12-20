@@ -171,7 +171,7 @@ class AllTransactionsScreenTest {
     @Test
     fun `the account filter keeps what touches the account, and clearing brings the rest back`() {
         val store = spent()
-        val bankId = store.load().accounts.values.first { it.name == "Bank" }.id
+        val bankId = store.readStored().accounts.values.first { it.name == "Bank" }.id
         show(store)
         waitForRows(5)
 
@@ -219,7 +219,7 @@ class AllTransactionsScreenTest {
     @Test
     fun `a parent category keeps an expense filed only under its child`() {
         val store = spent()
-        val cashId = store.load().accounts.values.first { it.name == "Cash" }.id
+        val cashId = store.readStored().accounts.values.first { it.name == "Cash" }.id
         // Filed under "fout" and nowhere else: only the tree walk reaches it from "f".
         AddExpense(store)(cashId, "fout", egp("45"), LocalDate.of(2026, 12, 8), now.minusSeconds(300))
         show(store)
@@ -333,7 +333,7 @@ class AllTransactionsScreenTest {
     @Test
     fun `a filter change narrows the snapshot instead of reading the ledger again`() {
         val store = spent()
-        val state = AllTransactionsState { store.load() }
+        val state = AllTransactionsState { store.readStored() }
 
         state.apply(TransactionFilter(), refreshKey = 0)
         assertEquals(1, state.loads)

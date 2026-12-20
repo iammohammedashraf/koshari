@@ -86,7 +86,7 @@ class CardStatementRefusalScreenTest {
     }
 
     private fun cardId(store: LedgerStore): String =
-        store.load().accounts.values.first { it.statementDay != null }.id
+        store.readStored().accounts.values.first { it.statementDay != null }.id
 
     /** The real store, with only the statement write replaced by the store's own refusal. */
     private class RefusingRepository(

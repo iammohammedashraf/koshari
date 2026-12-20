@@ -107,7 +107,7 @@ fun SummaryScreen(
         failed = false
         try {
             val read = withContext(Dispatchers.IO) {
-                val ledger = repo.load()
+                val ledger = repo.readStored()
                 val period = ReportPeriod.ofMonth(reading)
                 Triple(
                     ledger.categorySummary(period),

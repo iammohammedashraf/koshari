@@ -73,16 +73,16 @@ class SettleFlowTest {
         val wallet = AddAccount(s)("Vodafone Cash", AccountKind.WALLET, egp("0"), "o", LocalDate.of(2026, 12, 1), t)
         ArchiveAccount(s)(wallet.id)
 
-        val names = SettleFlow.fundingAccounts(s.load()).map { it.name }
+        val names = SettleFlow.fundingAccounts(s.readStored()).map { it.name }
         assertEquals(listOf("CIB", "Cash"), names)
-        assertEquals(setOf(bankId, cashId), SettleFlow.fundingAccounts(s.load()).map { it.id }.toSet())
+        assertEquals(setOf(bankId, cashId), SettleFlow.fundingAccounts(s.readStored()).map { it.id }.toSet())
     }
 
     @Test
     fun paying_the_card_moves_money_and_creates_no_expense() {
         val s = store()
         val (cardId, bankId, _) = seeded(s)
-        val before = s.load()
+        val before = s.readStored()
         val spendingBefore = before.totalSpending()
         val netBefore = before.netWorth()
         assertEquals(egp("2500"), GetCardStatement(s)(cardId, closing, LocalDate.of(2027, 1, 20)).remainingDue)
@@ -92,7 +92,7 @@ class SettleFlowTest {
         assertEquals(egp("2000"), (outcome as SettleOutcome.Posted).amount)
         assertEquals(1, outcome.events.size)
 
-        val after = s.load()
+        val after = s.readStored()
         // P-04: the payment is a transfer. No expense, net worth unchanged at the payment.
         assertEquals(spendingBefore, after.totalSpending())
         assertEquals(netBefore, after.netWorth())
@@ -113,7 +113,7 @@ class SettleFlowTest {
         val outcome = SettleFlow.submit(s, cardId, bankId, "3000", LocalDate.of(2027, 1, 20), t.plusSeconds(5))
         assertTrue(outcome is SettleOutcome.Posted)
 
-        val after = s.load()
+        val after = s.readStored()
         assertEquals(egp("500"), after.balanceOf(cardId)) // a credit, not an error
         assertEquals(egp("0"), GetCardStatement(s)(cardId, closing, LocalDate.of(2027, 1, 20)).remainingDue)
     }
@@ -133,7 +133,7 @@ class SettleFlowTest {
     fun a_refused_payment_posts_nothing_and_keeps_the_ledger_exactly_as_it_was() {
         val s = store()
         val (cardId, bankId, _) = seeded(s)
-        val eventsBefore = s.load().events.size
+        val eventsBefore = s.readStored().events.size
         val date = LocalDate.of(2027, 1, 20)
 
         fun refused(outcome: SettleOutcome): SettleError {
@@ -150,7 +150,7 @@ class SettleFlowTest {
         assertEquals(SettleError.FUNDING_UNAVAILABLE, refused(SettleFlow.submit(s, cardId, cardId, "100", date, t)))
         assertEquals(SettleError.FUNDING_UNAVAILABLE, refused(SettleFlow.submit(s, cardId, "missing", "100", date, t)))
 
-        assertEquals(eventsBefore, s.load().events.size)
+        assertEquals(eventsBefore, s.readStored().events.size)
     }
 
     @Test
@@ -160,12 +160,12 @@ class SettleFlowTest {
         val date = LocalDate.of(2027, 1, 20)
         // The panel was opened when CIB could pay; the user archives it before confirming.
         ArchiveAccount(s)(bankId)
-        val eventsBefore = s.load().events.size
+        val eventsBefore = s.readStored().events.size
 
         val outcome = SettleFlow.submit(s, cardId, bankId, "100", date, t)
         assertTrue(outcome is SettleOutcome.Refused)
         assertEquals(SettleError.FUNDING_UNAVAILABLE, (outcome as SettleOutcome.Refused).error)
-        assertEquals(eventsBefore, s.load().events.size)
+        assertEquals(eventsBefore, s.readStored().events.size)
 
         // The same for a card archived before the payment lands.
         val s2 = store()

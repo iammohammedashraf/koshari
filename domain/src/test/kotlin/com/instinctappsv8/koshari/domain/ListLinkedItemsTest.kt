@@ -79,7 +79,7 @@ class ListLinkedItemsTest {
         private val plans: List<InstalmentPlan> = emptyList(),
         private val loans: List<Loan> = emptyList(),
     ) : LedgerRepository {
-        override fun load(): Ledger = ledger
+        override fun readStored(): Ledger = ledger
         override fun savePosting(ledger: Ledger, fromSeqExclusive: Int) = throw UnsupportedOperationException()
         override fun saveAccounts(accounts: Collection<Account>, openingEventIds: Map<String, String>) =
             throw UnsupportedOperationException()

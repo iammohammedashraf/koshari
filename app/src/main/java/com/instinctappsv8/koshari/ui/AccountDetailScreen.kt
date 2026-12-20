@@ -154,7 +154,7 @@ fun AccountDetailScreen(
     // calculated one for a cycle that has not been issued, and only when the ledger is re-read.
     val state = remember(repo, refreshKey, trashVersion) {
         AccountDetailState(
-            load = { repo.load() },
+            load = { repo.readStored() },
             statementDue = { id, today ->
                 repo.latestIssuedStatement(id)?.let { issued ->
                     GetCardStatement(repo)(id, issued.closing, today).remainingDue

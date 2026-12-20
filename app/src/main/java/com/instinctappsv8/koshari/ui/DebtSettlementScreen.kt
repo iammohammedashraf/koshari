@@ -87,7 +87,7 @@ internal fun DebtSettlementScreen(
             detail = withContext(Dispatchers.IO) {
                 val debt = repo.loadDebts().single { it.id == debtId }
                 val person = debt.personId?.let { id -> repo.loadPeople().firstOrNull { it.id == id }?.name }
-                SettlementDetail(debt, person ?: debt.counterparty, TransferFlow.selectableAccounts(repo.load()))
+                SettlementDetail(debt, person ?: debt.counterparty, TransferFlow.selectableAccounts(repo.readStored()))
             }
             readFailed = false
         } catch (e: CancellationException) {
@@ -213,7 +213,7 @@ internal fun DebtSettlementScreen(
                     try {
                         val updated = withContext(Dispatchers.IO) {
                             require(date <= localDate(createdAt))
-                            require(TransferFlow.selectableAccounts(repo.load()).any { it.id == selected })
+                            require(TransferFlow.selectableAccounts(repo.readStored()).any { it.id == selected })
                             SettleDebt(repo)(debtId, paid, selected, date, createdAt)
                         }
                         detail = current.copy(debt = updated)

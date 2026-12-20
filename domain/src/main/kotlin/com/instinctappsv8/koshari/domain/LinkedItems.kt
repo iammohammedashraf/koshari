@@ -55,7 +55,7 @@ class ListLinkedItems(private val repo: LedgerRepository) {
      *   ahead of the person or already owed by them (issue 119, item 9).
      */
     operator fun invoke(accountId: String, today: LocalDate): List<LinkedItem> {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val debts = repo.loadDebts()
             .filter { it.trackingAccountId == accountId }
             .sortedWith(compareByDescending<Debt> { it.date }.thenBy { it.id })

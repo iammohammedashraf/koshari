@@ -81,12 +81,12 @@ class OpeningCategoryTransactionTest {
      */
     private class StaleRead(private val delegate: LedgerStore, private val snapshot: Ledger) :
         LedgerRepository by delegate {
-        override fun load(): Ledger = snapshot
+        override fun readStored(): Ledger = snapshot
     }
 
     /** A ledger that fails its own integrity check when anything reads it. */
     private class FailingLoad(private val delegate: LedgerStore) : LedgerRepository by delegate {
-        override fun load(): Ledger = throw LedgerIntegrityException("ledger integrity")
+        override fun readStored(): Ledger = throw LedgerIntegrityException("ledger integrity")
     }
 
     @Test
@@ -95,7 +95,7 @@ class OpeningCategoryTransactionTest {
         val outcome = submit(s, opening = "10,000.00")
         assertTrue("expected creation, got $outcome", outcome is AddAccountOutcome.Created)
         val id = (outcome as AddAccountOutcome.Created).account.id
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(egp("10000"), ledger.balanceOf(id))
         val openingCategories = ledger.categories.values.filter { it.kind == CategoryKind.OPENING_BALANCE }
         assertEquals(1, openingCategories.size)
@@ -107,7 +107,7 @@ class OpeningCategoryTransactionTest {
         val s = store()
         submit(s, opening = "500")
         submit(s, name = "Cash", kind = AccountKind.CASH, opening = "250")
-        assertEquals(1, s.load().categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
+        assertEquals(1, s.readStored().categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
     }
 
     @Test
@@ -116,7 +116,7 @@ class OpeningCategoryTransactionTest {
         val outcome = submit(RejectingAccountWrite(s), opening = "10,000.00")
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.REFUSED, (outcome as AddAccountOutcome.Refused).error)
-        val after = s.load()
+        val after = s.readStored()
         assertTrue("no category may survive a rejected account write", after.categories.isEmpty())
         assertTrue("no account may be created", after.accounts.isEmpty())
         assertTrue("no event may be posted", after.events.isEmpty())
@@ -128,8 +128,8 @@ class OpeningCategoryTransactionTest {
         val outcome = submit(FailingLoad(s), opening = "10,000.00")
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.REFUSED, (outcome as AddAccountOutcome.Refused).error)
-        assertTrue(s.load().accounts.isEmpty())
-        assertTrue(s.load().categories.isEmpty())
+        assertTrue(s.readStored().accounts.isEmpty())
+        assertTrue(s.readStored().categories.isEmpty())
     }
 
     /** A ledger whose first write is refused as a duplicate and whose retry is refused again. */
@@ -165,7 +165,7 @@ class OpeningCategoryTransactionTest {
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals(AddAccountError.REFUSED, (outcome as AddAccountOutcome.Refused).error)
         assertEquals("the retry must have been attempted", 2, repo.writes)
-        assertTrue("no second account may be created", s.load().accounts.size == 1)
+        assertTrue("no second account may be created", s.readStored().accounts.size == 1)
     }
 
     /**
@@ -196,7 +196,7 @@ class OpeningCategoryTransactionTest {
         val s = LedgerStore(db)
         val outcome = submit(s, opening = "500")
         assertTrue("expected creation, got $outcome", outcome is AddAccountOutcome.Created)
-        val ledger = s.load()
+        val ledger = s.readStored()
         assertEquals(2, ledger.categories.values.count { it.kind == CategoryKind.OPENING_BALANCE })
         val openingLeg = ledger.events.first().legs.first { it.categoryId != null }
         assertEquals("aaa", openingLeg.categoryId)
@@ -208,8 +208,8 @@ class OpeningCategoryTransactionTest {
         val s = store()
         val outcome = submit(FailingLoad(s))
         assertTrue("a zero balance needs no ledger read, got $outcome", outcome is AddAccountOutcome.Created)
-        assertEquals(1, s.load().accounts.size)
-        assertTrue(s.load().categories.isEmpty())
+        assertEquals(1, s.readStored().accounts.size)
+        assertTrue(s.readStored().categories.isEmpty())
     }
 
     /**
@@ -284,12 +284,12 @@ class OpeningCategoryTransactionTest {
             KoshariDatabase::class.java,
         ).allowMainThreadQueries().build()
         val stale = LedgerStore(db)
-        val staleSnapshot = stale.load()
+        val staleSnapshot = stale.readStored()
         val fresh = LedgerStore(db)
         assertTrue(submit(fresh, name = "CIB", opening = "100") is AddAccountOutcome.Created)
         val categoriesBefore = db.categoryDao().all().map { it.id }
-        val accountsBefore = fresh.load().accounts.keys
-        val eventsBefore = fresh.load().events.size
+        val accountsBefore = fresh.readStored().accounts.keys
+        val eventsBefore = fresh.readStored().events.size
 
         // The stale store still believes there is no opening category, so this write carries a new
         // one; the store refuses it because the trail moved underneath.
@@ -297,8 +297,8 @@ class OpeningCategoryTransactionTest {
         assertTrue("expected a refusal, got $outcome", outcome is AddAccountOutcome.Refused)
         assertEquals("a refusal is typed", AddAccountError.REFUSED, (outcome as AddAccountOutcome.Refused).error)
         assertEquals("no category may survive", categoriesBefore, db.categoryDao().all().map { it.id })
-        assertEquals("no account may be created", accountsBefore, fresh.load().accounts.keys)
-        assertEquals("no opening event may be posted", eventsBefore, fresh.load().events.size)
+        assertEquals("no account may be created", accountsBefore, fresh.readStored().accounts.keys)
+        assertEquals("no opening event may be posted", eventsBefore, fresh.readStored().events.size)
         db.close()
     }
 
@@ -314,7 +314,7 @@ class OpeningCategoryTransactionTest {
         ).allowMainThreadQueries().build()
         val repo = LedgerStore(db)
         assertTrue(submit(repo, name = "CIB", opening = "100") is AddAccountOutcome.Created)
-        val existing = repo.load().categories.values.first()
+        val existing = repo.readStored().categories.values.first()
         val failure = assertThrows(IllegalArgumentException::class.java) {
             AddAccount(repo)(
                 name = "Wallet",
@@ -327,7 +327,7 @@ class OpeningCategoryTransactionTest {
             )
         }
         assertTrue(failure.message.orEmpty().contains("must not already exist"))
-        assertEquals("the refused write creates no account", 1, repo.load().accounts.size)
+        assertEquals("the refused write creates no account", 1, repo.readStored().accounts.size)
         db.close()
     }
 }

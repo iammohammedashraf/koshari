@@ -149,12 +149,12 @@ class ReconcileAsOfBalanceTest {
         val secondLoadStarted = CountDownLatch(1)
         val releaseSecondLoad = CountDownLatch(1)
         val slowRepo = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun readStored(): Ledger {
                 if (loads.incrementAndGet() >= 2) {
                     secondLoadStarted.countDown()
                     releaseSecondLoad.await(UI_WAIT_MILLIS, TimeUnit.MILLISECONDS)
                 }
-                return store.load()
+                return store.readStored()
             }
         }
         show(slowRepo, LocalDate.of(2027, 1, 5))
@@ -187,9 +187,9 @@ class ReconcileAsOfBalanceTest {
         val store = seededStore()
         val loads = AtomicInteger(0)
         val flaky = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun readStored(): Ledger {
                 if (loads.incrementAndGet() == 1) throw IllegalStateException("read failed")
-                return store.load()
+                return store.readStored()
             }
         }
         show(flaky, LocalDate.of(2027, 1, 5))
@@ -284,12 +284,12 @@ class ReconcileAsOfBalanceTest {
         val submitStarted = CountDownLatch(1)
         val releaseSubmit = CountDownLatch(1)
         val slowSubmit = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun readStored(): Ledger {
                 if (loads.incrementAndGet() >= 2) {
                     submitStarted.countDown()
                     releaseSubmit.await(UI_WAIT_MILLIS, TimeUnit.MILLISECONDS)
                 }
-                return store.load()
+                return store.readStored()
             }
         }
         show(slowSubmit, LocalDate.of(2027, 1, 5))

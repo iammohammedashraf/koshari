@@ -64,7 +64,7 @@ class DebtEntryFlowTest {
         return s
     }
 
-    private fun cib(s: LedgerStore) = s.load().accounts.values.first { it.name == "CIB" }
+    private fun cib(s: LedgerStore) = s.readStored().accounts.values.first { it.name == "CIB" }
 
     private fun form(name: String, amount: String, funding: String, personId: String? = null) = DebtEntryForm(
         personId = personId,
@@ -84,14 +84,14 @@ class DebtEntryFlowTest {
         val tracking = AddAccount(s)("Sara", AccountKind.CASH, egp("0"), "", day, t)
         LendMoney(s)("Sara", tracking.id, cib(s).id, egp("150"), day, t, sara.id, null)
         val peopleBefore = s.loadPeople()
-        val accountsBefore = s.load().accounts.size
+        val accountsBefore = s.readStored().accounts.size
         val debtsBefore = s.loadDebts().size
 
         val outcome = DebtEntryFlow.submit(s, form("Hala", "50", tracking.id), peopleBefore, day, t)
 
         assertEquals(DebtEntryOutcome.Refused(listOf(DebtEntryError.REFUSED)), outcome)
         assertEquals("a refused entry must not add a person", peopleBefore, s.loadPeople())
-        assertEquals("a refused entry must not add an account", accountsBefore, s.load().accounts.size)
+        assertEquals("a refused entry must not add an account", accountsBefore, s.readStored().accounts.size)
         assertEquals(debtsBefore, s.loadDebts().size)
     }
 
@@ -104,7 +104,7 @@ class DebtEntryFlowTest {
         val hala = s.loadPeople().single()
         assertEquals("Hala", hala.name)
         assertEquals(hala.id, debt.personId)
-        assertEquals(listOf("Hala"), s.load().accounts.values.filter { it.id == debt.trackingAccountId }.map { it.name })
+        assertEquals(listOf("Hala"), s.readStored().accounts.values.filter { it.id == debt.trackingAccountId }.map { it.name })
         assertEquals(1, s.loadDebts().size)
     }
 

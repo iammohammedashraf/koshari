@@ -112,7 +112,7 @@ class TrashScreenTest {
         }
         // Restored through the same operation the snackbar undo calls: the money is back and the
         // trash is empty.
-        assertEquals(egp("750"), store.load().balanceOf(cash.id))
+        assertEquals(egp("750"), store.readStored().balanceOf(cash.id))
         assertEquals(emptyList<String>(), ListTrash(store)().map { it.id })
     }
 
@@ -165,7 +165,7 @@ class TrashScreenTest {
         // Purged on open. The purge removed the trash entry only: the delete's reversal still
         // stands, so the account reads what it read before the expense was ever posted.
         assertEquals(emptyList<String>(), ListTrash(store)().map { it.id })
-        assertEquals(egp("1000"), store.load().balanceOf(cash.id))
+        assertEquals(egp("1000"), store.readStored().balanceOf(cash.id))
     }
 
     // The sweep and the read answer different questions. A purge that stops on one refused row is

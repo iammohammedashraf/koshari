@@ -24,12 +24,14 @@ import java.util.concurrent.CancellationException
  */
 interface LedgerRepository {
     /**
-     * Restores the full ledger: accounts, categories, and every event, exactly as stored.
+     * The ledger exactly as it is stored: accounts, categories and every event, with nothing
+     * recognised and nothing caught up. The name says what it is, because this is the call a
+     * snapshot reader reaches for by habit and it is the one that does not carry the interest that
+     * has come due.
      *
-     * A caller that is about to build a figure the person reads uses [loadAsOf] instead: that read
-     * carries the interest that has come due, and this one does not.
+     * A caller that is about to build a figure the person reads uses [loadAsOf] instead (issue 430).
      */
-    fun load(): Ledger
+    fun readStored(): Ledger
 
     /**
      * The ledger a financial snapshot is built from: the stored ledger, with the interest that has
@@ -48,10 +50,10 @@ interface LedgerRepository {
      * row already recognised, or for a row with no interest.
      *
      * A repository that does not carry plans has nothing to catch up and answers with the ledger it
-     * has. The catch-up reads through [load] so it cannot recurse into itself.
+     * has. The catch-up reads through [readStored] so it cannot recurse into itself.
      */
     fun loadAsOf(today: LocalDate): Ledger {
-        var ledger = load()
+        var ledger = readStored()
         val openLoans = try {
             loadLoans()
         } catch (_: UnsupportedOperationException) {
@@ -84,7 +86,7 @@ interface LedgerRepository {
                 caughtUp = true
             }
         }
-        return if (caughtUp) load() else ledger
+        return if (caughtUp) readStored() else ledger
     }
 
     /**
@@ -96,7 +98,7 @@ interface LedgerRepository {
      * express the difference; [com.instinctappsv8.koshari.data.LedgerStore] answers it from the
      * category table alone (issue 119, item 27).
      */
-    fun loadCategories(): Map<String, Category> = load().categories
+    fun loadCategories(): Map<String, Category> = readStored().categories
 
     /**
      * Persists the new events posted since [fromSeqExclusive] (inclusive of
@@ -134,7 +136,7 @@ interface LedgerRepository {
      * overrides it with a single Room transaction, which is what production uses.
      */
     fun seedCategoriesIfEmpty(build: () -> List<Category>): List<Category> {
-        if (load().categories.isNotEmpty()) return emptyList()
+        if (readStored().categories.isNotEmpty()) return emptyList()
         val categories = build()
         saveCategories(categories)
         return categories
@@ -260,7 +262,7 @@ interface LedgerRepository {
      * screen settling an attempt after a restart does not have to have kept any (issue 427).
      */
     fun recordedPayment(paymentId: String): RecordedPayment? {
-        val event = load().events.firstOrNull { it.id == paymentId } ?: return null
+        val event = readStored().events.firstOrNull { it.id == paymentId } ?: return null
         return event.recordedPayment()
     }
 
@@ -280,7 +282,7 @@ interface LedgerRepository {
         fundingAccountId: String,
         amount: Money,
     ): PaymentAttemptAnswer {
-        val recorded = load().events.firstOrNull { it.id == paymentId }
+        val recorded = readStored().events.firstOrNull { it.id == paymentId }
             ?: return PaymentAttemptAnswer.NotRecorded
         return recorded.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount)
     }

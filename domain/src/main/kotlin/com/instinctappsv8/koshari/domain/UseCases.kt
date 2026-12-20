@@ -64,7 +64,7 @@ class AddExpense(private val repo: LedgerRepository) {
         note: String? = null,
         source: EventSource = EventSource.MANUAL,
     ): LedgerEvent {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val event = ledger.postExpense(accountId, categoryId, amount, date, createdAt, note, source)
         repo.savePosting(ledger, watermark)
@@ -82,7 +82,7 @@ class AddIncome(private val repo: LedgerRepository) {
         note: String? = null,
         source: EventSource = EventSource.MANUAL,
     ): LedgerEvent {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val event = ledger.postIncome(accountId, categoryId, amount, date, createdAt, note, source)
         repo.savePosting(ledger, watermark)
@@ -106,7 +106,7 @@ class AddTransfer(private val repo: LedgerRepository) {
         feeCategoryId: String? = null,
         note: String? = null,
     ): List<LedgerEvent> {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val events = ledger.postTransfer(
             fromAccountId, toAccountId, amount, date, createdAt, fee, feeAccountId, feeCategoryId, note,
@@ -202,7 +202,7 @@ class AddAccount(private val repo: LedgerRepository) {
             // that is already there is either this same draft arriving twice, or a form restored
             // with this id and then edited; only here is the ledger read, to answer which it is.
             if (repo.insertAccountIfAbsent(account)) return account
-            val loaded = repo.load()
+            val loaded = repo.readStored()
             val stored = loaded.accounts[accountId]
                 ?: throw IllegalStateException(
                     "account $accountId was reported present but is not in the ledger",
@@ -225,7 +225,7 @@ class AddAccount(private val repo: LedgerRepository) {
         // account it wrote instead of writing a second one and a second opening posting. This is
         // also the ledger the save is checked against, so there is one read and no window between a
         // lookup and the save in which another writer's commit could move the watermark.
-        val loaded = repo.load()
+        val loaded = repo.readStored()
         loaded.accounts[accountId]?.let { stored ->
             // Unchanged, this is the same draft arriving twice and is answered with what it wrote.
             // Changed, it is refused: the opening balance posted on the first tap and posting it
@@ -359,7 +359,7 @@ class EditTransaction(private val repo: LedgerRepository) {
         createdAt: Instant,
         newNote: String? = null,
     ): LedgerEvent {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val replacement = ledger.editedReplacement(eventId, newAmount, newDate, newCategoryId, createdAt, newNote)
         val posted = ledger.edit(eventId, replacement, createdAt)
@@ -429,7 +429,7 @@ class BulkEditTransactions(private val repo: LedgerRepository) {
         require(eventIds.isNotEmpty()) { "select at least one transaction" }
         require(eventIds.toSet().size == eventIds.size) { "the same transaction was selected twice" }
         require(newCategoryId != null || newDate != null) { "choose a new category or a new date" }
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val posted = eventIds.map { id ->
             val original = ledger.events.firstOrNull { it.id == id }
@@ -458,7 +458,7 @@ class ReverseTransaction(private val repo: LedgerRepository) {
         createdAt: Instant,
         reason: String? = null,
     ): List<LedgerEvent> {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val target = ledger.events.firstOrNull { it.id == eventId }
             ?: throw IllegalArgumentException("unknown event $eventId")
@@ -485,7 +485,7 @@ class ReconcileAccount(private val repo: LedgerRepository) {
         createdAt: Instant,
         reason: String,
     ): LedgerEvent? {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val event = ledger.postAdjustment(accountId, realBalance, reasonCategoryId, date, createdAt, reason)
         if (event != null) repo.savePosting(ledger, watermark)
@@ -502,7 +502,7 @@ class AddSplitExpense(private val repo: LedgerRepository) {
         createdAt: Instant,
         note: String? = null,
     ): LedgerEvent {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val event = ledger.postSplitExpense(accountParts, categoryParts, date, createdAt, note)
         repo.savePosting(ledger, watermark)
@@ -520,7 +520,7 @@ class AddCardPurchase(private val repo: LedgerRepository) {
         createdAt: Instant,
         note: String? = null,
     ): LedgerEvent {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val event = ledger.postCardPurchase(cardAccountId, categoryId, amount, date, createdAt, note)
         repo.savePosting(ledger, watermark)
@@ -536,13 +536,13 @@ class FindPossibleDuplicates(private val repo: LedgerRepository) {
         categoryId: String,
         amount: Money,
         date: LocalDate,
-    ): List<LedgerEvent> = repo.load().possibleDuplicates(kind, accountId, categoryId, amount, date)
+    ): List<LedgerEvent> = repo.readStored().possibleDuplicates(kind, accountId, categoryId, amount, date)
 }
 
 /** P-11: net worth history from the ledger. Read-only. */
 class NetWorthHistory(private val repo: LedgerRepository) {
     operator fun invoke(from: LocalDate, to: LocalDate): List<Pair<LocalDate, Money>> =
-        repo.load().netWorthSeries(from, to)
+        repo.readStored().netWorthSeries(from, to)
 }
 
 /**
@@ -562,7 +562,7 @@ class RenameAccount(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, name: String) {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "an account name must not be blank" }
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         require(accountId in ledger.accounts) { "unknown account $accountId" }
         if (ledger.accounts.getValue(accountId).name == trimmed) return
         repo.setAccountName(accountId, trimmed)
@@ -571,7 +571,7 @@ class RenameAccount(private val repo: LedgerRepository) {
 
 class ArchiveAccount(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, archived: Boolean = true) {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         require(accountId in ledger.accounts) { "unknown account $accountId" }
         require(!archived || !ledger.isAccountBound(accountId)) {
             "a debt's tracking account cannot be archived; close the debt first"
@@ -597,7 +597,7 @@ class DeleteTransaction(private val repo: LedgerRepository) {
         createdAt: Instant,
         reason: String? = null,
     ): TrashEntry {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val target = ledger.events.firstOrNull { it.id == eventId }
             ?: throw IllegalArgumentException("unknown event $eventId")
@@ -632,7 +632,7 @@ class DeleteTransaction(private val repo: LedgerRepository) {
  */
 class RestoreTrashEntry(private val repo: LedgerRepository) {
     operator fun invoke(trashId: String, createdAt: Instant): List<LedgerEvent> {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val watermark = ledger.persistedWatermark
         val entry = repo.loadTrash().firstOrNull { it.id == trashId }
             ?: throw IllegalArgumentException("unknown trash entry $trashId")
@@ -727,7 +727,7 @@ class PurgeExpiredTrash(private val repo: LedgerRepository) {
  */
 class SetCardCycle(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, statementDay: Int?, dueDay: Int?) {
-        val account = repo.load().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+        val account = repo.readStored().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
         require((statementDay == null) == (dueDay == null)) { "statement day and due day are set together or cleared together" }
         account.copy(statementDay = statementDay, dueDay = dueDay) // validates kind and 1..31
         repo.setAccountCycle(accountId, statementDay, dueDay)
@@ -744,7 +744,7 @@ class SetCardCycle(private val repo: LedgerRepository) {
  */
 class SetAccountExcluded(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, excluded: Boolean) {
-        require(accountId in repo.load().accounts) { "unknown account $accountId" }
+        require(accountId in repo.readStored().accounts) { "unknown account $accountId" }
         repo.setAccountExcluded(accountId, excluded)
     }
 }
@@ -757,7 +757,7 @@ class SetAccountExcluded(private val repo: LedgerRepository) {
  */
 class SetDebitCard(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, card: DebitCard?) {
-        val account = repo.load().accounts[accountId]
+        val account = repo.readStored().accounts[accountId]
             ?: throw IllegalArgumentException("unknown account $accountId")
         require(account.kind == AccountKind.BANK) {
             "a debit card links to a bank account only, and $accountId is a ${account.kind} account"
@@ -781,7 +781,7 @@ class SettleCard(private val repo: LedgerRepository) {
         createdAt: Instant,
         note: String? = null,
     ): List<LedgerEvent> {
-        val accounts = repo.load().accounts
+        val accounts = repo.readStored().accounts
         val card = accounts[cardAccountId] ?: throw IllegalArgumentException("unknown account $cardAccountId")
         val from = accounts[fromAccountId] ?: throw IllegalArgumentException("unknown account $fromAccountId")
         require(card.isLiability) { "only a card or pay-later account can be settled" }
@@ -793,7 +793,7 @@ class SettleCard(private val repo: LedgerRepository) {
 
     fun suggestedAmount(cardAccountId: String, closing: LocalDate, asOf: LocalDate): Money =
         CardStatements.statementFor(
-            repo.load(), cardAccountId, closing, asOf,
+            repo.readStored(), cardAccountId, closing, asOf,
             issued = repo.loadIssuedStatement(cardAccountId, closing),
         ).remainingDue
 }
@@ -806,7 +806,7 @@ class SettleCard(private val repo: LedgerRepository) {
  */
 class SetStatementMinimum(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, closing: LocalDate, minimum: Money?, enteredAtUtcMs: Long) {
-        val account = repo.load().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+        val account = repo.readStored().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
         require(CardStatements.hasCycle(account)) { "account $accountId has no statement day and due day set" }
         require(CardCycle.statementClosingFor(closing, account.statementDay!!) == closing) {
             "$closing is not a statement closing date for this card's current cycle"
@@ -826,7 +826,7 @@ class SetStatementMinimum(private val repo: LedgerRepository) {
 class GetCardStatement(private val repo: LedgerRepository) {
     operator fun invoke(accountId: String, closing: LocalDate, asOf: LocalDate): CardStatement =
         CardStatements.statementFor(
-            repo.load(), accountId, closing, asOf,
+            repo.readStored(), accountId, closing, asOf,
             enteredMinimum = repo.loadStatementMinimum(accountId, closing),
             issued = repo.loadIssuedStatement(accountId, closing),
         )
@@ -848,7 +848,7 @@ class IssueStatement(private val repo: LedgerRepository) {
         today: LocalDate,
         issuedAtUtcMs: Long,
     ): IssuedStatement {
-        val account = repo.load().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
+        val account = repo.readStored().accounts[accountId] ?: throw IllegalArgumentException("unknown account $accountId")
         require(CardStatements.hasCycle(account)) { "account $accountId has no statement day and due day set" }
         val statementDay = account.statementDay!!
         val dueDay = account.dueDay!!
@@ -870,7 +870,7 @@ class IssueStatement(private val repo: LedgerRepository) {
         // again inside the transaction that inserts the snapshot and refuses an amount that no
         // longer matches what is committed, rather than freezing a figure the ledger disagrees with.
         val owedAtClosing = CardStatements.statementFor(
-            ledger = repo.load(),
+            ledger = repo.readStored(),
             accountId = accountId,
             closing = closing,
             asOf = closing,
@@ -909,7 +909,7 @@ class SetBudget(
         rollover: Boolean,
         startMonth: YearMonth,
     ): Budget {
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val category = ledger.categories[categoryId]
             ?: throw IllegalArgumentException("unknown category $categoryId")
         require(category.kind == CategoryKind.EXPENSE) {
@@ -981,7 +981,7 @@ fun canRemoveBudget(
  */
 class ListBudgetStatuses(private val repo: LedgerRepository) {
     operator fun invoke(month: YearMonth): List<BudgetMonthStatus> =
-        forSnapshot(repo.load(), repo.loadBudgetHistories(), month)
+        forSnapshot(repo.readStored(), repo.loadBudgetHistories(), month)
 
     fun forSnapshot(ledger: Ledger, histories: List<BudgetHistory>, month: YearMonth): List<BudgetMonthStatus> =
         histories

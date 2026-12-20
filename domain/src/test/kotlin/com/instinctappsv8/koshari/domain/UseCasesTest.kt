@@ -51,7 +51,7 @@ internal class FakeLedgerRepository : LedgerRepository {
     /** One-shot test hook: runs after the next load, before the caller saves. */
     var afterLoadHook: (() -> Unit)? = null
 
-    override fun load(): Ledger {
+    override fun readStored(): Ledger {
         loadCalls++
         val hook = afterLoadHook
         afterLoadHook = null
@@ -243,7 +243,7 @@ class UseCasesTest {
 
         val account = AddAccount(repo)("Wallet", AccountKind.CASH, egp(500), opening.id, date, now)
 
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertTrue(account.id in ledger.accounts)
         assertEquals(egp(500), ledger.balanceOf(account.id))
         val openingEvent = ledger.events.single()
@@ -258,7 +258,7 @@ class UseCasesTest {
 
         val account = AddAccount(repo)("Savings", AccountKind.BANK, egp(0), "cat-opening", date, now)
 
-        assertTrue(account.id in repo.load().accounts)
+        assertTrue(account.id in repo.readStored().accounts)
         assertEquals(0, repo.eventCount())
         assertTrue(account.id !in repo.openingEventIds)
     }
@@ -274,7 +274,7 @@ class UseCasesTest {
         assertEquals(1, repo.eventCount())
         assertEquals(-1, repo.lastWatermark)
         // Balance derives from the event: cash is down 25.
-        assertEquals(egp(-25), repo.load().balanceOf(cash.id))
+        assertEquals(egp(-25), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -287,7 +287,7 @@ class UseCasesTest {
 
         assertEquals(2, repo.eventCount())
         assertEquals(0, repo.lastWatermark)
-        assertEquals(egp(975), repo.load().balanceOf(cash.id))
+        assertEquals(egp(975), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -306,7 +306,7 @@ class UseCasesTest {
         // Since the Owner's ruling of 18 December 2026 a transfer and its fee are one transaction,
         // so there is one event with the fee as a leg inside it rather than two events in a group.
         assertEquals(1, events.size)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(egp(-1010), ledger.balanceOf(cash.id))
         assertEquals(egp(1000), ledger.balanceOf(bank.id))
         // The fee is a categorized leg of the transfer itself, not a second event.
@@ -323,7 +323,7 @@ class UseCasesTest {
 
         assertTrue(repo.isReversed(original.id))
         assertEquals(egp(40), replacement.legs.first { it.categoryId != null }.amount)
-        assertEquals(egp(-40), repo.load().balanceOf(cash.id))
+        assertEquals(egp(-40), repo.readStored().balanceOf(cash.id))
         // Trail holds original + reversal + replacement.
         assertEquals(3, repo.eventCount())
     }
@@ -336,7 +336,7 @@ class UseCasesTest {
 
         EditTransaction(repo)(original.id, egp(1200), date, "cat-salary", now)
 
-        assertEquals(egp(1200), repo.load().balanceOf(cash.id))
+        assertEquals(egp(1200), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -348,7 +348,7 @@ class UseCasesTest {
         ReverseTransaction(repo)(event.id, date, now, "mistake")
 
         assertTrue(repo.isReversed(event.id))
-        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+        assertEquals(egp(0), repo.readStored().balanceOf(cash.id))
         assertFailsWith<IllegalArgumentException> {
             ReverseTransaction(repo)(event.id, date, now, "again")
         }
@@ -369,7 +369,7 @@ class UseCasesTest {
         val adjustment = ReconcileAccount(repo)(cash.id, egp(-20), "cat-adj", date, now, "found a fiver")
         assertNotNull(adjustment)
         assertEquals(EventKind.ADJUSTMENT, adjustment.kind)
-        assertEquals(egp(-20), repo.load().balanceOf(cash.id))
+        assertEquals(egp(-20), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -392,7 +392,7 @@ class UseCasesTest {
 
         val category = AddCategory(repo)("Transport", CategoryKind.EXPENSE)
 
-        assertEquals(category, repo.load().categories[category.id])
+        assertEquals(category, repo.readStored().categories[category.id])
         assertEquals(0, repo.eventCount())
     }
 
@@ -410,7 +410,7 @@ class UseCasesTest {
             EditTransaction(repo)(original.id, egp(-10), date, food.id, now)
         }
         assertEquals(savesBefore, repo.savePostingCalls)
-        assertEquals(egp(-25), repo.load().balanceOf(cash.id))
+        assertEquals(egp(-25), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -430,7 +430,7 @@ class UseCasesTest {
         // One event since 18 December 2026, so one reversal undoes the transfer and its fee together
         // by construction: the fee is a leg of the event that was reversed.
         assertEquals(1, reversals.size)
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(egp(0), ledger.balanceOf(cash.id))
         assertEquals(egp(0), ledger.balanceOf(bank.id))
         assertTrue(repo.isReversed(events.single().id))
@@ -455,7 +455,7 @@ class UseCasesTest {
 
         assertEquals(1, reversals.size)
         assertTrue(repo.isReversed(events.single().id))
-        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+        assertEquals(egp(0), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -478,7 +478,7 @@ class UseCasesTest {
         val bank = Account("acc-bank", "Bank", AccountKind.BANK)
         repo.saveAccounts(listOf(bank))
         // A valid but multi-account-leg expense, posted straight through the ledger.
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val split = ledger.post(
             com.instinctappsv8.koshari.ledger.LedgerEvent(
                 id = "evt-split",
@@ -510,7 +510,7 @@ class UseCasesTest {
             EditTransaction(repo)(original.id, egp(25), date, "cat-salary", now)
         }
         // The edit validated the replacement before reversing: original stays active.
-        assertEquals(egp(-25), repo.load().balanceOf(cash.id))
+        assertEquals(egp(-25), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -521,10 +521,10 @@ class UseCasesTest {
         val cash = Account("acc-cash", "Cash", AccountKind.CASH)
         repo.saveCategories(listOf(opening, food))
         repo.saveAccounts(listOf(cash))
-        val accountsBefore = repo.load().accounts.keys
+        val accountsBefore = repo.readStored().accounts.keys
         // Simulate a concurrent writer committing between load and save.
         repo.afterLoadHook = {
-            val l = repo.load()
+            val l = repo.readStored()
             l.postExpense(cash.id, food.id, egp(5), date, now)
             repo.savePosting(l, -1)
         }
@@ -533,7 +533,7 @@ class UseCasesTest {
             AddAccount(repo)("Wallet", AccountKind.CASH, egp(500), opening.id, date, now)
         }
 
-        assertEquals(accountsBefore, repo.load().accounts.keys)
+        assertEquals(accountsBefore, repo.readStored().accounts.keys)
         assertTrue(repo.openingEventIds.isEmpty())
     }
 
@@ -545,7 +545,7 @@ class UseCasesTest {
         assertFailsWith<IllegalArgumentException> {
             AddAccount(repo)("Wallet", AccountKind.CASH, Money(0, Currency.JPY), "cat-opening", date, now)
         }
-        assertTrue(repo.load().accounts.isEmpty())
+        assertTrue(repo.readStored().accounts.isEmpty())
     }
 
     @Test
@@ -559,7 +559,7 @@ class UseCasesTest {
                 creditLimit = egp(5000),
             )
         }
-        assertTrue(repo.load().accounts.isEmpty())
+        assertTrue(repo.readStored().accounts.isEmpty())
         assertTrue(repo.openingEventIds.isEmpty())
 
         // the liability path still takes a limit, so the guard narrows the kind and nothing else
@@ -567,7 +567,7 @@ class UseCasesTest {
             "Card", AccountKind.CARD, egp(0), "cat-opening", date, now.plusSeconds(1),
             creditLimit = egp(5000),
         )
-        assertEquals(egp(5000), repo.load().accounts.getValue(card.id).creditLimit)
+        assertEquals(egp(5000), repo.readStored().accounts.getValue(card.id).creditLimit)
     }
 
     @Test
@@ -580,7 +580,7 @@ class UseCasesTest {
         assertFailsWith<IllegalArgumentException> {
             AddCategory(repo)("Bad child", CategoryKind.EXPENSE, parentId = "cat-salary")
         }
-        val before = repo.load().categories.size
+        val before = repo.readStored().categories.size
         val loadsBefore = repo.loadCalls
 
         val child = AddCategory(repo)("Eating out", CategoryKind.EXPENSE, parentId = "cat-food")
@@ -588,8 +588,8 @@ class UseCasesTest {
         // Issue 119, item 27: adding a sub-category reads the tree, never the whole ledger.
         assertEquals(loadsBefore, repo.loadCalls, "adding a category must not restore the ledger")
         assertTrue(repo.loadCategoriesCalls > 0, "adding a category reads the category tree")
-        assertEquals(child, repo.load().categories[child.id])
-        assertEquals(before + 1, repo.load().categories.size)
+        assertEquals(child, repo.readStored().categories[child.id])
+        assertEquals(before + 1, repo.readStored().categories.size)
     }
 }
 
@@ -635,7 +635,7 @@ class Milestone21UseCasesTest {
     fun `card purchase raises the liability and rejects a cash account`() {
         val repo = repoWithCard()
         AddCardPurchase(repo)("acc-card", "cat-food", egp(2000), date, now.plusSeconds(5))
-        assertEquals(egp(-2000), repo.load().balanceOf("acc-card"))
+        assertEquals(egp(-2000), repo.readStored().balanceOf("acc-card"))
         val n = repo.eventCount()
         assertFailsWith<IllegalArgumentException> {
             AddCardPurchase(repo)("acc-cash", "cat-food", egp(10), date, now.plusSeconds(6))
@@ -651,7 +651,7 @@ class Milestone21UseCasesTest {
         assertEquals(1, FindPossibleDuplicates(repo)(EventKind.EXPENSE, "acc-cash", "cat-food", egp(45), date).size)
         val series = NetWorthHistory(repo)(date, date.plusDays(1))
         assertEquals(2, series.size)
-        assertEquals(repo.load().netWorth(), series.last().second)
+        assertEquals(repo.readStored().netWorth(), series.last().second)
         assertEquals(n, repo.eventCount())
     }
 }
@@ -668,7 +668,7 @@ class ArchiveAccountTest {
         val spend = AddExpense(repo)(wallet.id, "cat-food", egp(50), date, now.plusSeconds(1))
         ArchiveAccount(repo)(wallet.id)
         ArchiveAccount(repo)(wallet.id) // idempotent
-        val l = repo.load()
+        val l = repo.readStored()
         assertEquals(egp(450), l.balanceOf(wallet.id))
         assertEquals(l.netWorth(), egp(450))
         val n = repo.eventCount()
@@ -677,12 +677,12 @@ class ArchiveAccountTest {
         assertFailsWith<IllegalArgumentException> { EditTransaction(repo)(spend.id, egp(60), date, "cat-food", now.plusSeconds(3)) }
         assertEquals(n, repo.eventCount())
         // a rejected edit left the original active
-        assertEquals(egp(450), repo.load().balanceOf(wallet.id))
+        assertEquals(egp(450), repo.readStored().balanceOf(wallet.id))
         ReverseTransaction(repo)(spend.id, date, now.plusSeconds(4))
-        assertEquals(egp(500), repo.load().balanceOf(wallet.id))
+        assertEquals(egp(500), repo.readStored().balanceOf(wallet.id))
         ArchiveAccount(repo)(wallet.id, archived = false)
         AddExpense(repo)(wallet.id, "cat-food", egp(5), date, now.plusSeconds(5))
-        assertEquals(egp(495), repo.load().balanceOf(wallet.id))
+        assertEquals(egp(495), repo.readStored().balanceOf(wallet.id))
     }
 
     @Test
@@ -711,7 +711,7 @@ class BulkEditTest {
         val a = AddExpense(repo)(cash.id, food.id, egp(25), d2, now.minusSeconds(60), "lunch")
         val b = AddExpense(repo)(cash.id, food.id, egp(35), d3, now.minusSeconds(50))
         val posted = BulkEditTransactions(repo)(listOf(a.id, b.id), newCategoryId = "cat-fuel", createdAt = now)
-        val l = repo.load()
+        val l = repo.readStored()
         assertEquals(2, posted.size)
         assertEquals(egp(-60), l.balanceOf(cash.id))
         assertEquals(egp(60), l.spendingByCategory().getValue("cat-fuel"))
@@ -727,7 +727,7 @@ class BulkEditTest {
         val b = AddExpense(repo)(cash.id, food.id, egp(50), d2, now.minusSeconds(50))
         BulkEditTransactions(repo)(listOf(a.id), newDate = d2, createdAt = now) // d3 to d2 (earlier)
         BulkEditTransactions(repo)(listOf(b.id), newDate = d5, createdAt = now.plusSeconds(1)) // d2 to d5 (later)
-        val l = repo.load()
+        val l = repo.readStored()
         val before = LocalDate.of(2026, 12, 1)
         assertEquals(egp(0), l.netWorthOn(before))
         assertEquals(egp(-100), l.netWorthOn(d2)) // a counts from d2, b is cancelled on its own date
@@ -752,7 +752,7 @@ class BulkEditTest {
         assertEquals(saves, repo.savePostingCalls)
         assertEquals(events, repo.eventCount())
         assertEquals(false, repo.isReversed(a.id))
-        assertEquals(egp(-25), repo.load().balanceOf(cash.id))
+        assertEquals(egp(-25), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -796,8 +796,8 @@ class BulkEditTest {
         val (repo, cash, _) = repoWith()
         val inc = AddIncome(repo)(cash.id, "cat-salary", egp(1000), d3, now.minusSeconds(60))
         BulkEditTransactions(repo)(listOf(inc.id), newDate = d2, createdAt = now)
-        assertEquals(egp(1000), repo.load().balanceOf(cash.id))
-        assertEquals(egp(1000), repo.load().netWorthOn(d2))
+        assertEquals(egp(1000), repo.readStored().balanceOf(cash.id))
+        assertEquals(egp(1000), repo.readStored().netWorthOn(d2))
     }
 }
 
@@ -824,7 +824,7 @@ class TrashUseCasesTest {
     fun `delete trashes the whole group and posts the reversals`() {
         val (repo, posted) = seededRepo()
         val entry = DeleteTransaction(repo)(posted.first().id, d1.plusDays(1), now, "deleted")
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         // One event since 18 December 2026: the transfer carries its fee, so the trash entry holds
         // one original and one reversal, and the whole transfer is what gets undone.
         assertEquals(listOf(EventKind.TRANSFER), entry.events.map { it.kind })
@@ -841,7 +841,7 @@ class TrashUseCasesTest {
         val (repo, posted) = seededRepo()
         val deletedOn = d1.plusDays(4)
         DeleteTransaction(repo)(posted.first().id, deletedOn, now, "deleted")
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         val reversals = ledger.events.filter { it.kind == EventKind.REVERSAL }
         assertEquals(1, reversals.size)
         assertEquals(setOf(deletedOn), reversals.map { it.effectiveDate }.toSet())
@@ -866,7 +866,7 @@ class TrashUseCasesTest {
         DeleteTransaction(repo)(posted.first().id, d1, now)
         val count = repo.eventCount()
         assertFailsWith<IllegalArgumentException> { DeleteTransaction(repo)(posted.first().id, d1, now) }
-        val reversal = repo.load().events.first { it.kind == EventKind.REVERSAL }
+        val reversal = repo.readStored().events.first { it.kind == EventKind.REVERSAL }
         assertFailsWith<IllegalArgumentException> { DeleteTransaction(repo)(reversal.id, d1, now) }
         assertEquals(count, repo.eventCount())
         assertEquals(1, repo.loadTrash().size)
@@ -877,7 +877,7 @@ class TrashUseCasesTest {
         val (repo, posted) = seededRepo()
         val entry = DeleteTransaction(repo)(posted.first().id, d1, now)
         val copies = RestoreTrashEntry(repo)(entry.id, now.plusSeconds(60))
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(1, copies.size)
         assertEquals(emptyList(), repo.loadTrash())
         assertEquals(egp(-5005), ledger.balanceOf(cash.id))
@@ -913,7 +913,7 @@ class TrashUseCasesTest {
         PurgeTrashEntry(repo)(entry.id)
         assertEquals(emptyList(), repo.loadTrash())
         assertEquals(count, repo.eventCount())
-        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+        assertEquals(egp(0), repo.readStored().balanceOf(cash.id))
         assertFailsWith<IllegalArgumentException> { PurgeTrashEntry(repo)(entry.id) }
     }
 
@@ -928,12 +928,12 @@ class TrashUseCasesTest {
         val edited = EditTransaction(repo)(spent.id, egp(120), d1.plusDays(1), fees.id, now.minusSeconds(30))
         val entry = DeleteTransaction(repo)(edited.id, d1.plusDays(2), now)
         assertEquals(listOf(edited.id), entry.events.map { it.id })
-        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+        assertEquals(egp(0), repo.readStored().balanceOf(cash.id))
         val copies = RestoreTrashEntry(repo)(entry.id, now.plusSeconds(60))
         assertEquals(1, copies.size)
         assertEquals(edited.effectiveDate, copies.single().effectiveDate)
         assertEquals(edited.legs.map { it.amount }, copies.single().legs.map { it.amount })
-        assertEquals(egp(-120), repo.load().balanceOf(cash.id))
+        assertEquals(egp(-120), repo.readStored().balanceOf(cash.id))
         assertEquals(emptyList(), repo.loadTrash())
     }
 
@@ -964,7 +964,7 @@ class TrashUseCasesTest {
         assertEquals(listOf(entry.id), PurgeExpiredTrash(repo)(deletedAt.plus(90, ChronoUnit.DAYS)))
         assertEquals(emptyList(), repo.loadTrash())
         assertEquals(events, repo.eventCount())
-        assertEquals(egp(0), repo.load().balanceOf(cash.id))
+        assertEquals(egp(0), repo.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -1011,12 +1011,12 @@ class TrashUseCasesTest {
             }
         }
 
-        val balanceBefore = failing.load().balanceOf(cash.id)
+        val balanceBefore = failing.readStored().balanceOf(cash.id)
         val thrown = runCatching { PurgeExpiredTrash(failing)(past) }
         assertEquals("the row could not be removed", thrown.exceptionOrNull()?.message)
         assertEquals(listOf(entry.id), failing.loadTrash().map { it.id })
         // Nothing was reported as purged and nothing was deleted: the ledger is untouched.
-        assertEquals(balanceBefore, failing.load().balanceOf(cash.id))
+        assertEquals(balanceBefore, failing.readStored().balanceOf(cash.id))
     }
 
     @Test
@@ -1034,7 +1034,7 @@ class TrashUseCasesTest {
 
         assertTrue(copies.isNotEmpty())
         assertEquals(emptyList(), repo.loadTrash())
-        val ledger = repo.load()
+        val ledger = repo.readStored()
         assertEquals(egp(-5005), ledger.balanceOf(cash.id))
         assertEquals(egp(5000), ledger.balanceOf(bank.id))
     }
@@ -1095,22 +1095,22 @@ class DebitCardUseCaseTest {
         repo.saveCategories(listOf(food))
         AddExpense(repo)(bank.id, food.id, egp(25), date, now)
         val eventsBefore = repo.eventCount()
-        val balanceBefore = repo.load().balanceOf(bank.id)
+        val balanceBefore = repo.readStored().balanceOf(bank.id)
 
         SetDebitCard(repo)(bank.id, DebitCard("Salary card", "4242"))
 
-        assertEquals("Salary card", repo.load().accounts.getValue(bank.id).debitCard?.label)
-        assertEquals("4242", repo.load().accounts.getValue(bank.id).debitCard?.last4)
+        assertEquals("Salary card", repo.readStored().accounts.getValue(bank.id).debitCard?.label)
+        assertEquals("4242", repo.readStored().accounts.getValue(bank.id).debitCard?.last4)
         assertEquals(eventsBefore, repo.eventCount())
-        assertEquals(balanceBefore, repo.load().balanceOf(bank.id))
-        assertEquals(1, repo.load().accounts.size, "a card is not a second account")
+        assertEquals(balanceBefore, repo.readStored().balanceOf(bank.id))
+        assertEquals(1, repo.readStored().accounts.size, "a card is not a second account")
 
         SetDebitCard(repo)(bank.id, null)
 
-        assertNull(repo.load().accounts.getValue(bank.id).debitCard)
+        assertNull(repo.readStored().accounts.getValue(bank.id).debitCard)
         assertEquals(eventsBefore, repo.eventCount())
-        assertEquals(balanceBefore, repo.load().balanceOf(bank.id))
-        assertEquals("CIB", repo.load().accounts.getValue(bank.id).name)
+        assertEquals(balanceBefore, repo.readStored().balanceOf(bank.id))
+        assertEquals("CIB", repo.readStored().accounts.getValue(bank.id).name)
     }
 
     @Test
@@ -1119,7 +1119,7 @@ class DebitCardUseCaseTest {
         val (cash, _) = pair
 
         assertFailsWith<IllegalArgumentException> { SetDebitCard(repo)(cash.id, DebitCard()) }
-        assertNull(repo.load().accounts.getValue(cash.id).debitCard)
+        assertNull(repo.readStored().accounts.getValue(cash.id).debitCard)
         assertFailsWith<IllegalArgumentException> { SetDebitCard(repo)("missing", DebitCard()) }
     }
 }
@@ -1142,19 +1142,19 @@ class AccountExclusionUseCaseTest {
         repo.saveCategories(listOf(food))
         AddExpense(repo)(cash.id, food.id, egp(25), date, now)
         val eventsBefore = repo.eventCount()
-        val balanceBefore = repo.load().balanceOf(cash.id)
+        val balanceBefore = repo.readStored().balanceOf(cash.id)
 
         SetAccountExcluded(repo)(cash.id, true)
 
-        assertTrue(repo.load().accounts.getValue(cash.id).excluded)
-        assertEquals(egp(0), repo.load().netWorth())
+        assertTrue(repo.readStored().accounts.getValue(cash.id).excluded)
+        assertEquals(egp(0), repo.readStored().netWorth())
         assertEquals(eventsBefore, repo.eventCount(), "the flag posts nothing and reverses nothing")
-        assertEquals(balanceBefore, repo.load().balanceOf(cash.id), "the account's own balance is untouched")
-        assertEquals(egp(25), repo.load().spendingByCategory()[food.id], "its spending still counts")
+        assertEquals(balanceBefore, repo.readStored().balanceOf(cash.id), "the account's own balance is untouched")
+        assertEquals(egp(25), repo.readStored().spendingByCategory()[food.id], "its spending still counts")
 
         SetAccountExcluded(repo)(cash.id, false)
 
-        assertEquals(egp(-25), repo.load().netWorth())
+        assertEquals(egp(-25), repo.readStored().netWorth())
         assertFailsWith<IllegalArgumentException> { SetAccountExcluded(repo)("missing", true) }
     }
 }

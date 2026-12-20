@@ -88,7 +88,7 @@ class UnrepresentableFiguresTest {
     /** The screen reads this ledger whatever the store holds, so a fixture can be built directly. */
     private fun repoOf(ledger: Ledger): LedgerRepository =
         object : LedgerRepository by store() {
-            override fun load(): Ledger = ledger
+            override fun readStored(): Ledger = ledger
         }
 
     private fun ledger(vararg accounts: Account): Ledger =
@@ -320,7 +320,7 @@ class UnrepresentableFiguresTest {
         // The issued statement lives in the store, not in the ledger, so the read that supplies it is
         // the one the page asks.
         val repo = object : LedgerRepository by store() {
-            override fun load(): Ledger = l
+            override fun readStored(): Ledger = l
             override fun latestIssuedStatement(accountId: String): IssuedStatement? =
                 statement.takeIf { accountId == visa.id }
 
@@ -356,7 +356,7 @@ class UnrepresentableFiguresTest {
     @Test
     fun a_ledger_that_cannot_be_loaded_is_still_the_screens_failure() {
         val failing = object : LedgerRepository by store() {
-            override fun load(): Ledger = throw IllegalStateException("storage is unavailable")
+            override fun readStored(): Ledger = throw IllegalStateException("storage is unavailable")
         }
         showAccounts(failing)
         rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.accounts_read_failed)) }
@@ -369,7 +369,7 @@ class UnrepresentableFiguresTest {
     @Test
     fun a_ledger_that_cannot_be_loaded_is_still_the_account_pages_failure() {
         val failing = object : LedgerRepository by store() {
-            override fun load(): Ledger = throw IllegalStateException("storage is unavailable")
+            override fun readStored(): Ledger = throw IllegalStateException("storage is unavailable")
         }
         showDetail(failing, "acc-cash")
         rule.waitUntil(timeoutMillis = 60_000) { shown(ctx.getString(R.string.detail_unavailable)) }

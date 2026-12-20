@@ -109,7 +109,7 @@ class BackupTest {
 
     private fun KoshariDatabase.summary(): String {
         val store = LedgerStore(this)
-        val ledger = store.load()
+        val ledger = store.readStored()
         return buildString {
             append(store.loadLoans().toString()).append('|')
             append(store.loadInstalmentPlans().toString()).append('|')

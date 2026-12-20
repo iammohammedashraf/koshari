@@ -101,7 +101,7 @@ class TrashPersistenceTest {
         d.close()
 
         open().let { d = it.first; store = it.second }
-        val loaded = store.load()
+        val loaded = store.readStored()
         val restored = store.loadTrash().single()
         assertEquals(entry, restored)
         // The premise changed on 18 December 2026: the Owner's ruling makes a transfer and its fee one
@@ -116,7 +116,7 @@ class TrashPersistenceTest {
         d.close()
         open().let { d = it.first; store = it.second }
         assertEquals(emptyList(), store.loadTrash())
-        val afterPurge = store.load()
+        val afterPurge = store.readStored()
         assertEquals(eventCount, afterPurge.events.size)
         assertEquals(egp("20000.00"), afterPurge.balanceOf(cash.id))
         assertEquals(emptyList(), afterPurge.integrityCheck())
@@ -141,7 +141,7 @@ class TrashPersistenceTest {
         assertEquals(0, d.trashDao().count())
         assertEquals(maxSeq, d.eventDao().maxSeq())
         // Nothing was persisted, so a fresh load shows the transfer still active.
-        val reloaded = LedgerStore(d).load()
+        val reloaded = LedgerStore(d).readStored()
         assertEquals(egp("14995.00"), reloaded.balanceOf(cash.id))
     }
 
@@ -163,7 +163,7 @@ class TrashPersistenceTest {
         val entry = deleteTransferWithFee(store, ledger)
         d.close()
         open().let { d = it.first; store = it.second }
-        ledger = store.load()
+        ledger = store.readStored()
         val from = ledger.events.size - 1
         // Re-post copies of the trashed events (new ids, one new group), as the
         // domain restore does; the tail and the removal commit atomically.
@@ -181,7 +181,7 @@ class TrashPersistenceTest {
         d.close()
         open().let { d = it.first; store = it.second }
         assertEquals(emptyList(), store.loadTrash())
-        val loaded = store.load()
+        val loaded = store.readStored()
         assertEquals(egp("14995.00"), loaded.balanceOf(cash.id))
         assertEquals(egp("5000.00"), loaded.balanceOf(bank.id))
         assertEquals(emptyList(), loaded.integrityCheck())
@@ -200,7 +200,7 @@ class TrashPersistenceTest {
         val ledger = seed(store)
         deleteTransferWithFee(store, ledger)
         sql(d, statement)
-        val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val ex = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(ex.message!!.contains(expect), ex.message)
         // Diagnostics carry ids only: no reason text, amounts or dates. Ids are hex
         // UUIDs, so "5000" or "2026" can appear inside one by chance; strip them first
@@ -233,7 +233,7 @@ class TrashPersistenceTest {
         sql(d, "DELETE FROM ledger_leg WHERE event_id IN (SELECT id FROM ledger_event WHERE kind = 'REVERSAL')")
         sql(d, "DELETE FROM ledger_event WHERE kind = 'REVERSAL'")
         sql(d, "UPDATE ledger_event SET reversed = 0 WHERE id IN (SELECT event_id FROM trash_entry_event)")
-        val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val ex = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(ex.message!!.contains("not reversed exactly once"), ex.message)
     }
 
@@ -244,7 +244,7 @@ class TrashPersistenceTest {
         // An entry with no links is corruption: loadTrash could never rebuild it and a
         // restore of it would re-post nothing.
         sql(d, "DELETE FROM trash_entry_event")
-        val ex = assertFailsWith<LedgerIntegrityException> { store.load() }
+        val ex = assertFailsWith<LedgerIntegrityException> { store.readStored() }
         assertTrue(ex.message!!.contains("has no event links"), ex.message)
     }
 
@@ -256,7 +256,7 @@ class TrashPersistenceTest {
         val maxSeq = d.eventDao().maxSeq()
         // A restore screen opened before the purge still holds the entry id. Purge
         // appends no ledger event, so the watermark alone would let this through.
-        val reloaded = store.load()
+        val reloaded = store.readStored()
         reloaded.postAll(
             entry.events.map { e ->
                 e.copy(
@@ -270,7 +270,7 @@ class TrashPersistenceTest {
         assertFailsWith<IllegalArgumentException> { store.savePostingWithTrashRemoval(reloaded, maxSeq, entry.id) }
         assertEquals(maxSeq, d.eventDao().maxSeq())
         assertEquals(0, d.trashDao().count())
-        assertEquals(egp("20000.00"), store.load().balanceOf(cash.id))
+        assertEquals(egp("20000.00"), store.readStored().balanceOf(cash.id))
     }
 
     @Test fun backup_round_trips_trash_and_restores_into_empty_database() {
@@ -283,7 +283,7 @@ class TrashPersistenceTest {
         val (d2, store2) = open()
         KoshariBackup.restore(text, null, d2)
         assertEquals(entry, store2.loadTrash().single())
-        assertEquals(egp("20000.00"), store2.load().balanceOf(cash.id))
+        assertEquals(egp("20000.00"), store2.readStored().balanceOf(cash.id))
     }
 
     @Test fun backup_claiming_schema_4_with_trash_data_is_rejected() {
