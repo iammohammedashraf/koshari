@@ -190,6 +190,37 @@ interface LedgerRepository {
         expectedVersion: Int? = null,
     )
 
+    /**
+     * The payment the ledger holds under an id, with the terms it was recorded with, or null when it
+     * holds nothing there. The caller needs only the id: the terms come back from the event, so a
+     * screen settling an attempt after a restart does not have to have kept any (issue 427).
+     */
+    fun recordedPayment(paymentId: String): RecordedPayment? {
+        val event = load().events.firstOrNull { it.id == paymentId } ?: return null
+        return event.recordedPayment()
+    }
+
+    /**
+     * The ledger's answer about one payment attempt: given the id and the terms the caller holds, is
+     * it recorded, and is what is recorded this payment?
+     *
+     * The answer is a value, not an exception and not a message to match on, because the callers that
+     * need it are settling an attempt that may or may not have landed. The default implementation
+     * answers from [load], so a repository that cannot query a single event still answers correctly;
+     * [com.instinctappsv8.koshari.data.LedgerStore] reads that event and its legs directly instead of
+     * restoring every event the user has (issue 427).
+     */
+    fun answerPaymentAttempt(
+        paymentId: String,
+        loanAccountId: String,
+        fundingAccountId: String,
+        amount: Money,
+    ): PaymentAttemptAnswer {
+        val recorded = load().events.firstOrNull { it.id == paymentId }
+            ?: return PaymentAttemptAnswer.NotRecorded
+        return recorded.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount)
+    }
+
     /** The instalment-plan twin of [savePostingWithLoan]. */
     fun savePostingWithInstalmentPlan(
         ledger: Ledger,

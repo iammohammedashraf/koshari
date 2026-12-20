@@ -354,6 +354,69 @@ class LedgerStoreTest {
         db.close()
     }
 
+    /**
+     * The typed answer, from the event the ledger stored rather than from a message or a full
+     * restore. The id is the event's id, so one row and its legs say whether the attempt is recorded
+     * and whether it is this payment (issue 427).
+     */
+    @Test
+    fun `the ledger answers a payment attempt from the event it stored`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(loan)
+
+        val ledger2 = store.load()
+        val loan2 = store.loadLoans().single()
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+        val paid = ledger2.payLoan(loan2, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1), paymentId)
+        store.savePostingWithLoan(ledger2, fromSeqExclusive = 0, paid)
+
+        // Recorded, with the terms the ledger itself wrote - not the ones a caller handed in.
+        val answer = store.answerPaymentAttempt(paymentId, card.id, cash.id, egp("1100.00"))
+        assertTrue(answer is com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.Recorded)
+        val terms = (answer as com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.Recorded).terms
+        assertEquals(egp("1100.00"), terms.amount)
+        assertEquals(cash.id, terms.debitedAccountId)
+        assertEquals(LocalDate.of(2026, 2, 1), terms.date)
+
+        // The id is real but this is not that payment: a different amount, and a different source.
+        assertTrue(
+            store.answerPaymentAttempt(paymentId, card.id, cash.id, egp("500.00")) is
+                com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.HeldByAnotherPayment,
+        )
+        assertTrue(
+            store.answerPaymentAttempt(paymentId, card.id, food.id, egp("1100.00")) is
+                com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.HeldByAnotherPayment,
+        )
+        // Nothing under an id the ledger never saw.
+        assertEquals(
+            com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.NotRecorded,
+            store.answerPaymentAttempt("pay-nothing-recorded", card.id, cash.id, egp("1100.00")),
+        )
+
+        // The same answer for a caller that has only the id: the terms come back from the event, so a
+        // screen settling an attempt after a restart does not need to have kept any (issue 427).
+        val byId = store.recordedPayment(paymentId)
+        assertEquals(egp("1100.00"), byId?.terms?.amount)
+        assertEquals(card.id, byId?.terms?.creditedAccountId)
+        assertEquals(cash.id, byId?.terms?.debitedAccountId)
+        assertEquals(LocalDate.of(2026, 2, 1), byId?.terms?.date)
+        assertEquals(null, store.recordedPayment("pay-nothing-recorded"))
+        db.close()
+    }
+
     /** docs/05 5.1(3): a late failure rolls the posting back with the plan save. */
     @Test
     fun `a failing plan save rolls back the posting in the same transaction`() {

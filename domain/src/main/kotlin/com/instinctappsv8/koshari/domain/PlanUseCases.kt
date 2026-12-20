@@ -78,14 +78,15 @@ class PayLoan(private val repo: LedgerRepository) {
         // Only the payment this attempt actually made counts. The same id arriving with another
         // loan, another amount or another account is a different payment wearing a used id, and
         // acknowledging that would tell the person their money moved when it did not.
-        val recorded = ledger.events.firstOrNull { it.id == paymentId }
-        if (recorded != null) {
-            val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
-            val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
-            require(recorded.kind == EventKind.TRANSFER && sameLoan && sameSource) {
-                "payment $paymentId is already recorded as a different payment; nothing was posted"
-            }
-            return loan
+        when (repo.answerPaymentAttempt(paymentId, loan.loanAccountId, fundingAccountId, amount)) {
+            // The payment is in the ledger, so the loan is re-read rather than returned as it was
+            // read before the answer: the copy in hand predates the payment it is acknowledging, and
+            // handing it back would tell the caller the money is recorded while showing the balance
+            // from before it moved.
+            is PaymentAttemptAnswer.Recorded ->
+                return repo.loadLoans().firstOrNull { it.id == loanId } ?: loan
+            is PaymentAttemptAnswer.HeldByAnotherPayment -> throw PaymentIdTakenByAnotherPayment(paymentId)
+            PaymentAttemptAnswer.NotRecorded -> Unit
         }
         val watermark = ledger.planWatermark
         val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt, paymentId)
@@ -136,23 +137,25 @@ sealed interface LoanPaymentReconciliation {
  * must still reconcile, or the person is left holding a payment the screen cannot acknowledge.
  */
 class ReconcileLoanPayment(private val repo: LedgerRepository) {
-    operator fun invoke(
-        loanId: String,
-        attempt: LoanPaymentAttempt,
-    ): LoanPaymentReconciliation {
+    /**
+     * Settles the attempt made under [paymentId] against the ledger.
+     *
+     * The caller supplies the id and nothing else. It used to supply the terms too, which meant the
+     * screen had to keep them in a file it also wrote and compare them here; the terms now come from
+     * the event the ledger wrote, so an attempt is settled from one authority instead of two
+     * (issue 427). A payment recorded on this loan is the attempt: it is acknowledged rather than
+     * abandoned, which is what the reconcile read that runs before the commit must not undo.
+     */
+    operator fun invoke(loanId: String, paymentId: String): LoanPaymentReconciliation {
         val loan = repo.loadLoans().firstOrNull { it.id == loanId }
             ?: throw IllegalArgumentException("unknown loan $loanId")
-        // Nothing was ever submitted under that id, so nothing can be recorded under it either.
-        if (!attempt.submitted) return LoanPaymentReconciliation.NotRecorded(loan)
-        val amountMinor = attempt.amountMinor!!
-        val fundingAccountId = attempt.fundingAccountId!!
-        val recorded = repo.load().events.firstOrNull { it.id == attempt.paymentId }
+        val recorded = repo.recordedPayment(paymentId)
             ?: return LoanPaymentReconciliation.NotRecorded(loan)
-        val amount = Money.ofMinor(amountMinor, Currency.EGP)
-        val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
-        val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
         return when {
-            recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource ->
+            // A transfer that credited this loan is this payment, whatever the screen was showing
+            // when it asked: the amount and the source are the ledger's own record of them.
+            recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER &&
+                recorded.terms.creditedAccountId == loan.loanAccountId ->
                 LoanPaymentReconciliation.Recorded(loan)
             // The id is in use by something that is not this payment: reusing it would let a later
             // payment of the same amount be acknowledged without posting.

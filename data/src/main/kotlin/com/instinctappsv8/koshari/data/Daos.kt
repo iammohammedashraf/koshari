@@ -90,6 +90,16 @@ interface EventDao {
     @Query("SELECT * FROM ledger_leg ORDER BY rowid")
     fun allLegs(): List<LedgerLegEntity>
 
+    /**
+     * One event by id, and its legs. A payment attempt is answered by reading the event the ledger
+     * already wrote for it, which is why the answer does not need the whole trail (issue 427).
+     */
+    @Query("SELECT * FROM ledger_event WHERE id = :id")
+    fun eventById(id: String): LedgerEventEntity?
+
+    @Query("SELECT * FROM ledger_leg WHERE event_id = :eventId ORDER BY rowid")
+    fun legsOf(eventId: String): List<LedgerLegEntity>
+
     /** Reversal/protection flags change on existing rows when a reversal posts. */
     @Query("UPDATE ledger_event SET reversed = :reversed, non_reversible = :nonReversible WHERE id = :id")
     fun updateFlags(id: String, reversed: Boolean, nonReversible: Boolean)

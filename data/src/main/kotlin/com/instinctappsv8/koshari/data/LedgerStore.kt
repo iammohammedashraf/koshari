@@ -6,6 +6,8 @@ import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.DebitCard
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.PaymentAttemptAnswer
+import com.instinctappsv8.koshari.domain.RecordedPaymentTerms
 import com.instinctappsv8.koshari.ledger.EventKind
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
@@ -310,6 +312,55 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    /** The same direct read, for a caller that has only the id and needs the terms back. */
+    override fun recordedPayment(paymentId: String): com.instinctappsv8.koshari.domain.RecordedPayment? {
+        val event = db.eventDao().eventById(paymentId) ?: return null
+        val legs = db.eventDao().legsOf(paymentId)
+        val credited = legs.firstOrNull { it.accountId != null && it.amountMinor > 0 }
+        val debited = legs.firstOrNull { it.accountId != null && it.amountMinor < 0 }
+        return com.instinctappsv8.koshari.domain.RecordedPayment(
+            terms = RecordedPaymentTerms(
+                paymentId = paymentId,
+                creditedAccountId = credited?.accountId,
+                debitedAccountId = debited?.accountId,
+                amount = credited?.storedMoney(),
+                date = LocalDate.parse(event.effectiveDate),
+            ),
+            kind = EventKind.valueOf(event.kind),
+        )
+    }
+
+    /**
+     * Answers the attempt from the event the ledger already wrote, not from a message and not by
+     * restoring the trail: the payment's id is the event's id, so one row and its legs are enough to
+     * say whether it is recorded and whether it is this payment (issue 427).
+     */
+    override fun answerPaymentAttempt(
+        paymentId: String,
+        loanAccountId: String,
+        fundingAccountId: String,
+        amount: Money,
+    ): PaymentAttemptAnswer {
+        val event = db.eventDao().eventById(paymentId) ?: return PaymentAttemptAnswer.NotRecorded
+        val legs = db.eventDao().legsOf(paymentId)
+        // The stored currency is read and compared, not assumed: a leg recorded in another currency
+        // must not answer as this payment because its minor units happen to match (issue 427).
+        val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.storedMoney() == amount }
+        val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.storedMoney() == -amount }
+        val terms = RecordedPaymentTerms(
+            paymentId = paymentId,
+            creditedAccountId = loanLeg?.accountId,
+            debitedAccountId = fundingLeg?.accountId,
+            amount = loanLeg?.storedMoney(),
+            date = java.time.LocalDate.parse(event.effectiveDate),
+        )
+        return if (event.kind == EventKind.TRANSFER.name && loanLeg != null && fundingLeg != null) {
+            PaymentAttemptAnswer.Recorded(terms)
+        } else {
+            PaymentAttemptAnswer.HeldByAnotherPayment(terms)
+        }
+    }
+
     override fun savePostingWithInstalmentPlan(
         ledger: Ledger,
         fromSeqExclusive: Int,
@@ -568,12 +619,18 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      * never-posted record carries. Null skips the check for a caller that has nothing to compare
      * against (issue 119, items 5 and 39).
      */
+    /**
+     * A stored leg's amount, with the currency it was recorded in. The currency is read from the row
+     * rather than assumed: a leg in another currency is not the same money, and a conversion that
+     * cannot be trusted must fail here rather than answer a question about a payment.
+     */
+    private fun com.instinctappsv8.koshari.data.LedgerLegEntity.storedMoney(): Money =
+        Money.ofMinor(amountMinor, Currency.valueOf(currency))
+
     private fun requireExpectedVersion(entityId: String, expectedVersion: Int?) {
         if (expectedVersion == null) return
         val stored = db.versionDao().versionOf(entityId) ?: 0
-        require(expectedVersion == stored) {
-            "stale row state for $entityId: the caller read version $expectedVersion, the database holds $stored"
-        }
+        if (expectedVersion != stored) throw com.instinctappsv8.koshari.domain.StaleRowVersion(entityId, expectedVersion, stored)
     }
 
     /**

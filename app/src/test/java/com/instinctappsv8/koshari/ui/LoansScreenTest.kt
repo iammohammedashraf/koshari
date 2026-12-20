@@ -271,10 +271,13 @@ class LoansScreenTest {
         assertEquals(1, f.store.load().events.count { it.note == "Loan payment" })
         assertEquals(10_000L, f.store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor })
         rule.onAllNodesWithText(str(R.string.loan_pay_failed)).assertCountEquals(0)
-        // The attempt is finished, so the next payment starts from its own id.
+        // The attempt is finished, so the next payment starts from its own id: the one it was
+        // recorded under is not the one left pending.
+        val postedId = f.store.load().events.first { it.note == "Loan payment" }.id
         val settledAttempt = com.instinctappsv8.koshari.settings.PrefsSettingsStore
             .pendingLoanPayment(ctx, f.store.loadLoans().single().id)
-        assertNull(settledAttempt?.amountMinor)
+        assertNotNull(settledAttempt)
+        assertNotEquals(postedId, settledAttempt)
     }
 
     /**
@@ -287,11 +290,17 @@ class LoansScreenTest {
         val f = seed()
         val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
             .getOrThrow()
+        // The id has to be held by a payment on a *different* loan: a payment recorded on this loan
+        // is this loan's payment, and the reconcile would rightly call it recorded rather than taken.
+        val otherLoan = LoanFlow.create(
+            f.store, loanForm(f).copy(loanAccountId = f.card2, countText = "1"), now,
+            com.instinctappsv8.koshari.ledger.newId(),
+        ).getOrThrow()
         val takenId = com.instinctappsv8.koshari.ledger.newId()
-        LoanFlow.pay(f.store, loan.id, egp("300"), f.cash, today, now, takenId).getOrThrow()
+        LoanFlow.pay(f.store, otherLoan.id, egp("300"), f.cash, today, now, takenId).getOrThrow()
         com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
             ctx, loan.id,
-            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(takenId, egp("100").minor, f.cash),
+            takenId,
         )
 
         render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
@@ -300,12 +309,12 @@ class LoansScreenTest {
         waitFor(str(R.string.loan_schedule))
 
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)
-                ?.paymentId != takenId
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id) != takenId
         }
         val rotated = com.instinctappsv8.koshari.settings.PrefsSettingsStore
             .pendingLoanPayment(ctx, loan.id)!!
-        assertNull(rotated.amountMinor)
+        // The id it moved to is one the ledger holds nothing under.
+        assertNull(f.store.recordedPayment(rotated))
 
         // The form opens, and the payment goes under the id the attempt moved to.
         rule.onNodeWithText("CIB").performScrollTo().performClick()
@@ -314,7 +323,7 @@ class LoansScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             f.store.load().events.count { it.note == "Loan payment" } == 2
         }
-        assertTrue(f.store.load().events.any { it.id == rotated.paymentId && it.note == "Loan payment" })
+        assertTrue(f.store.load().events.any { it.id == rotated && it.note == "Loan payment" })
     }
 
     /**
@@ -327,11 +336,10 @@ class LoansScreenTest {
         val f = seed()
         val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
             .getOrThrow()
+        val pendingId = com.instinctappsv8.koshari.ledger.newId()
         com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
             ctx, loan.id,
-            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
-                com.instinctappsv8.koshari.ledger.newId(), egp("100").minor, f.cash,
-            ),
+            pendingId,
         )
         val armed = java.util.concurrent.atomic.AtomicBoolean(false)
         val thrown = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -354,9 +362,11 @@ class LoansScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { thrown.get() }
         waitFor(str(R.string.loan_pay_reconcile_failed))
 
-        // The attempt keeps its terms, and nothing can be submitted over them.
-        assertNotNull(
-            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)?.amountMinor,
+        // The attempt keeps its id - the same one, not a replacement - and nothing can be submitted
+        // over it.
+        assertEquals(
+            pendingId,
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id),
         )
         field(0).performScrollTo().performTextReplacement("100")
         rule.onNodeWithText("CIB").performScrollTo().assertIsNotEnabled()
@@ -368,9 +378,50 @@ class LoansScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             runCatching { rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled() }.isSuccess
         }
-        assertNotNull(
-            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)?.amountMinor,
+        assertEquals(
+            pendingId,
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id),
         )
+    }
+
+    /**
+     * The order the reconcile is most likely to get wrong: the screen asks, the ledger has nothing
+     * under the id, and the payment commits afterwards. Submitting the same payment then acknowledges
+     * what the ledger recorded and posts nothing second. Without the id being kept on `NotRecorded`,
+     * the retry would post the money twice (issue 427).
+     */
+    @Test
+    fun `a payment that commits after the reconcile read is acknowledged, not posted again`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        val pendingId = com.instinctappsv8.koshari.ledger.newId()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(ctx, loan.id, pendingId)
+
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        waitFor(str(R.string.loan_schedule))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            runCatching { rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled() }.isSuccess
+        }
+        // The reconcile answered, and the answer was that nothing is recorded under the id.
+        assertNull(f.store.recordedPayment(pendingId))
+
+        // The payment commits underneath the screen, under that same id.
+        LoanFlow.pay(f.store, loan.id, egp("100"), f.cash, today, now, pendingId).getOrThrow()
+
+        // The retry is the same payment arriving twice: it is acknowledged, and the money moves once.
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        // The save path clears the amount when it finishes, whichever way it finished; the assertion
+        // below then decides whether it finished by acknowledging the recorded payment.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            rule.onAllNodesWithText("100").fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(1, f.store.load().events.count { it.note == "Loan payment" })
+        rule.onAllNodesWithText(str(R.string.loan_pay_failed)).assertCountEquals(0)
     }
 
     /**
@@ -389,9 +440,7 @@ class LoansScreenTest {
         com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
             ctx,
             loan.id,
-            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
-                com.instinctappsv8.koshari.ledger.newId(), egp("100").minor, f.cash,
-            ),
+            com.instinctappsv8.koshari.ledger.newId(),
         )
         val armed = java.util.concurrent.atomic.AtomicBoolean(false)
         val entered = CountDownLatch(1)
@@ -411,7 +460,13 @@ class LoansScreenTest {
 
         armed.set(true)
         rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
-        assertTrue(entered.await(10, TimeUnit.SECONDS))
+        // Waits on the condition it needs - the reconcile is in flight - rather than on a clock. It
+        // used to assert a ten-second await here, which failed under CI load on the head that made
+        // the reconcile start when the loan opens: the behaviour is unchanged in what it guards (the
+        // form is closed while the ledger is being asked, and the payment posts under the attempt's
+        // own id once it answers), but the entry into the latch is now one composition later than
+        // the fixed budget assumed.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { entered.count == 0L }
 
         // The reconcile is in flight: nothing can be submitted underneath it.
         field(0).performScrollTo().performTextReplacement("100")
@@ -424,7 +479,7 @@ class LoansScreenTest {
             runCatching { rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled() }.isSuccess
         }
         val attemptId = com.instinctappsv8.koshari.settings.PrefsSettingsStore
-            .pendingLoanPayment(ctx, loan.id)!!.paymentId
+            .pendingLoanPayment(ctx, loan.id)!!
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
@@ -465,21 +520,21 @@ class LoansScreenTest {
 
         openRow(0)
         val first = listOf(a, b).single { attemptFor(it) != null }
-        val firstId = attemptFor(first)!!.paymentId
-        // Opening the form mints an id, not a payment: no terms are recorded until something is sent.
-        assertNull(attemptFor(first)!!.amountMinor)
+        val firstId = attemptFor(first)!!
+        // Opening the form mints an id, not a payment: the ledger holds nothing under it yet.
+        assertNull(f.store.recordedPayment(firstId))
         back()
 
         openRow(1)
         val second = listOf(a, b).single { it != first }
         assertNotNull(attemptFor(second))
         assertEquals(2, com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayments(ctx).size)
-        assertNotEquals(firstId, attemptFor(second)!!.paymentId)
+        assertNotEquals(firstId, attemptFor(second))
         back()
 
         // Back on the first loan: the attempt it already had, not a second id.
         openRow(if (first == a) 0 else 1)
-        assertEquals(firstId, attemptFor(first)!!.paymentId)
+        assertEquals(firstId, attemptFor(first))
         assertEquals(2, com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayments(ctx).size)
 
         rule.onNodeWithText("CIB").performScrollTo().performClick()
@@ -490,7 +545,7 @@ class LoansScreenTest {
         }
         assertEquals(firstId, f.store.load().events.single { it.note == "Loan payment" }.id)
         // The other loan's attempt is untouched by this loan's payment.
-        assertNull(attemptFor(second)!!.amountMinor)
+        assertNull(f.store.recordedPayment(attemptFor(second)!!))
     }
 
     @Test
