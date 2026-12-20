@@ -346,7 +346,7 @@ class PlanUseCasesTest {
         val answer = repo.answerPaymentAttempt(paymentId, loan.loanAccountId, cash.id, egp("1100.00"))
         assertTrue(answer is PaymentAttemptAnswer.Recorded)
         assertEquals(egp("1100.00"), (answer as PaymentAttemptAnswer.Recorded).terms.amount)
-        assertEquals(cash.id, answer.terms.fundingAccountId)
+        assertEquals(cash.id, answer.terms.debitedAccountId)
         assertEquals(LocalDate.of(2026, 2, 1), answer.terms.date)
     }
 

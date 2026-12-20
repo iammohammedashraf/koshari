@@ -388,7 +388,7 @@ class LedgerStoreTest {
         assertTrue(answer is com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.Recorded)
         val terms = (answer as com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.Recorded).terms
         assertEquals(egp("1100.00"), terms.amount)
-        assertEquals(cash.id, terms.fundingAccountId)
+        assertEquals(cash.id, terms.debitedAccountId)
         assertEquals(LocalDate.of(2026, 2, 1), terms.date)
 
         // The id is real but this is not that payment: a different amount, and a different source.
@@ -405,6 +405,15 @@ class LedgerStoreTest {
             com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.NotRecorded,
             store.answerPaymentAttempt("pay-nothing-recorded", card.id, cash.id, egp("1100.00")),
         )
+
+        // The same answer for a caller that has only the id: the terms come back from the event, so a
+        // screen settling an attempt after a restart does not need to have kept any (issue 427).
+        val byId = store.recordedPayment(paymentId)
+        assertEquals(egp("1100.00"), byId?.terms?.amount)
+        assertEquals(card.id, byId?.terms?.creditedAccountId)
+        assertEquals(cash.id, byId?.terms?.debitedAccountId)
+        assertEquals(LocalDate.of(2026, 2, 1), byId?.terms?.date)
+        assertEquals(null, store.recordedPayment("pay-nothing-recorded"))
         db.close()
     }
 

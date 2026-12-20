@@ -14,12 +14,22 @@ import java.time.LocalDate
  */
 data class RecordedPaymentTerms(
     val paymentId: String,
-    /** The loan account the payment credited, or null when the recorded event is not that payment. */
-    val loanAccountId: String?,
-    /** The account the money came from, or null when the recorded event is not that payment. */
-    val fundingAccountId: String?,
+    /** The account the money went to, as the recorded event holds it. */
+    val creditedAccountId: String?,
+    /** The account the money came from, as the recorded event holds it. */
+    val debitedAccountId: String?,
     val amount: Money?,
     val date: LocalDate,
+)
+
+/**
+ * What the ledger holds under one payment id, whether or not the caller can name the terms it was
+ * made for. A caller settling an attempt after a restart has the id and nothing else, which is the
+ * point: the terms come from here rather than from a file the screen also writes (issue 427).
+ */
+data class RecordedPayment(
+    val terms: RecordedPaymentTerms,
+    val kind: EventKind,
 )
 
 /**
@@ -61,8 +71,8 @@ fun LedgerEvent.answerPaymentAttempt(
     val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.amount == -amount }
     val terms = RecordedPaymentTerms(
         paymentId = paymentId,
-        loanAccountId = loanLeg?.accountId,
-        fundingAccountId = fundingLeg?.accountId,
+        creditedAccountId = loanLeg?.accountId,
+        debitedAccountId = fundingLeg?.accountId,
         amount = loanLeg?.amount,
         date = effectiveDate,
     )
@@ -93,3 +103,25 @@ class PaymentIdTakenByAnotherPayment(val paymentId: String) : IllegalArgumentExc
 class StaleRowVersion(val entityId: String, val expected: Int, val stored: Int) : IllegalArgumentException(
     "stale row state for $entityId: the caller read version $expected, the database holds $stored",
 )
+
+/**
+ * What the ledger holds under [paymentId], or null when it holds nothing there.
+ *
+ * The credited and debited accounts are read off the legs the event was written with: the account
+ * whose leg is positive received the money, the one whose leg is negative paid it. A caller that
+ * cannot name the terms it is asking about - the screen after a restart - reads them from here.
+ */
+fun LedgerEvent.recordedPayment(): RecordedPayment {
+    val credited = legs.firstOrNull { it.accountId != null && it.amount.minor > 0 }
+    val debited = legs.firstOrNull { it.accountId != null && it.amount.minor < 0 }
+    return RecordedPayment(
+        terms = RecordedPaymentTerms(
+            paymentId = id,
+            creditedAccountId = credited?.accountId,
+            debitedAccountId = debited?.accountId,
+            amount = credited?.amount,
+            date = effectiveDate,
+        ),
+        kind = kind,
+    )
+}

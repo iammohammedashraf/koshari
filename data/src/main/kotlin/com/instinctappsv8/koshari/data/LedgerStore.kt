@@ -312,6 +312,25 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         }
     }
 
+    /** The same direct read, for a caller that has only the id and needs the terms back. */
+    override fun recordedPayment(paymentId: String): com.instinctappsv8.koshari.domain.RecordedPayment? {
+        val event = db.eventDao().eventById(paymentId) ?: return null
+        val legs = db.eventDao().legsOf(paymentId)
+        val credited = legs.firstOrNull { it.accountId != null && it.amountMinor > 0 }
+        val debited = legs.firstOrNull { it.accountId != null && it.amountMinor < 0 }
+        val currency = com.instinctappsv8.koshari.money.Currency.EGP
+        return com.instinctappsv8.koshari.domain.RecordedPayment(
+            terms = RecordedPaymentTerms(
+                paymentId = paymentId,
+                creditedAccountId = credited?.accountId,
+                debitedAccountId = debited?.accountId,
+                amount = credited?.let { Money.ofMinor(it.amountMinor, currency) },
+                date = LocalDate.parse(event.effectiveDate),
+            ),
+            kind = EventKind.valueOf(event.kind),
+        )
+    }
+
     /**
      * Answers the attempt from the event the ledger already wrote, not from a message and not by
      * restoring the trail: the payment's id is the event's id, so one row and its legs are enough to
@@ -329,8 +348,8 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.amountMinor == -amount.minor }
         val terms = RecordedPaymentTerms(
             paymentId = paymentId,
-            loanAccountId = loanLeg?.accountId,
-            fundingAccountId = fundingLeg?.accountId,
+            creditedAccountId = loanLeg?.accountId,
+            debitedAccountId = fundingLeg?.accountId,
             amount = loanLeg?.let { Money.ofMinor(it.amountMinor, amount.currency) },
             date = java.time.LocalDate.parse(event.effectiveDate),
         )

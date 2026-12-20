@@ -191,6 +191,16 @@ interface LedgerRepository {
     )
 
     /**
+     * The payment the ledger holds under an id, with the terms it was recorded with, or null when it
+     * holds nothing there. The caller needs only the id: the terms come back from the event, so a
+     * screen settling an attempt after a restart does not have to have kept any (issue 427).
+     */
+    fun recordedPayment(paymentId: String): RecordedPayment? {
+        val event = load().events.firstOrNull { it.id == paymentId } ?: return null
+        return event.recordedPayment()
+    }
+
+    /**
      * The ledger's answer about one payment attempt: given the id and the terms the caller holds, is
      * it recorded, and is what is recorded this payment?
      *
