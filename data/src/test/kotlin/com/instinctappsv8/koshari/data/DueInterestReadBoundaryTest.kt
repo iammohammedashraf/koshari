@@ -1,5 +1,7 @@
 package com.instinctappsv8.koshari.data
 
+import com.instinctappsv8.koshari.domain.PayLoan
+import com.instinctappsv8.koshari.domain.PayoffLoan
 import com.instinctappsv8.koshari.domain.loadAsOf
 import android.content.Context
 import androidx.room.Room
@@ -56,7 +58,7 @@ class DueInterestReadBoundaryTest {
     }
 
     /** One loan, one row, 100.00 of interest due on 2026-02-01. */
-    private fun seedLoan(store: LedgerStore, count: Int = 1): String {
+    private fun seedLoan(store: LedgerStore, count: Int = 1, interest: String = "100.00"): String {
         store.saveAccounts(listOf(cash, card))
         store.saveCategories(listOf(opening, food))
         // The ledger as it stands, so a second loan lands on the same trail rather than a fresh one.
@@ -65,7 +67,7 @@ class DueInterestReadBoundaryTest {
         val disbursed = ledger.disburseLoan(
             loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
             principal = egp("1000.00"),
-            interest = LoanInterest.Fixed(egp("100.00")),
+            interest = LoanInterest.Fixed(egp(interest)),
             timing = InterestTiming.ALL_FIRST,
             count = count, firstDueDate = LocalDate.of(2026, 2, 1),
             date = LocalDate.of(2026, 1, 1), createdAt = t0,
@@ -159,6 +161,53 @@ class DueInterestReadBoundaryTest {
         val second = interestEvents(store.loadAsOf(LocalDate.of(2026, 3, 1))).size
         assertEquals(1, first)
         assertEquals(1, second)
+        db.close()
+    }
+
+    /**
+     * Issue 433, as the contract that can actually be asserted: a closed loan sitting beside an open
+     * one is not caught up, the open one is, and the read does not throw.
+     *
+     * This is not a test of the `closed` branch in `loadAsOf` and must not be read as one. Deleting
+     * that branch leaves this test green, because a loan closed through the public path has every
+     * row's interest recognised already and `recogniseLoanInterest` refuses a closed loan anyway.
+     * The branch is defence in depth for a state the public path cannot produce; the guard that does
+     * the work is the refusal in `recogniseLoanInterest`, and this is the behaviour it produces.
+     */
+    @Test
+    fun `a closed loan beside an open one is not caught up, the open one is, and the read does not throw`() {
+        val (db, store) = newStore()
+
+        // A loan whose one row is paid in full and whose interest was recognised on the way, then
+        // closed at zero: the public path, no fixture poking at the closed flag.
+        val closedId = seedLoan(store)
+        // The interest is recognised first, through the boundary, so the payment has an expense to
+        // allocate and the close is not refused for interest that was paid but never posted.
+        store.loadAsOf(LocalDate.of(2026, 2, 1))
+        PayLoan(store)(closedId, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(5))
+        PayoffLoan(store)(closedId, Money.zero(Currency.EGP), cash.id, LocalDate.of(2026, 2, 1), tick(6))
+        val closedLoan = store.loadLoans().single { it.id == closedId }
+        assertTrue(closedLoan.closed)
+        assertTrue(closedLoan.rows.all { it.interestRecognised }, "the fixture must leave nothing waiting")
+        val afterClose = interestEvents(store.readStored()).size
+
+        // An open loan beside it, due the same day, with twice the interest.
+        val openId = seedLoan(store, interest = "200.00")
+        assertEquals(afterClose, interestEvents(store.readStored()).size, "seeding posts nothing")
+
+        // Read past both due dates: exactly one new expense, and it is the open loan's.
+        val read = store.loadAsOf(LocalDate.of(2026, 3, 1))
+        val posted = interestEvents(read)
+        assertEquals(afterClose + 1, posted.size, "the closed loan must not be caught up, the open one must")
+        assertEquals(
+            20000L,
+            posted.last().legs.filter { it.accountId == card.id }.sumOf { kotlin.math.abs(it.amount.minor) },
+            "the expense that was posted is the open loan's 200.00, not the closed loan's 100.00",
+        )
+        assertTrue(store.loadLoans().single { it.id == openId }.rows.all { it.interestRecognised })
+
+        // And a second read adds nothing: the catch-up is idempotent either way.
+        assertEquals(posted.size, interestEvents(store.loadAsOf(LocalDate.of(2026, 3, 1))).size)
         db.close()
     }
 }
