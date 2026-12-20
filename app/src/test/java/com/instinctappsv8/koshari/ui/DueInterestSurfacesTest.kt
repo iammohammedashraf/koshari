@@ -87,6 +87,13 @@ class DueInterestSurfacesTest {
 
     private fun interestPosted(store: LedgerStore) = store.loadAsOf(today).events.count { it.note == "Loan interest" }
 
+    /**
+     * The same count taken from the stored ledger, which recognises nothing on the way: a
+     * pre-condition that went through [loadAsOf] would have done the very recognition the test is
+     * asking the screen to do.
+     */
+    private fun interestPostedRaw(store: LedgerStore) = store.readStored().events.count { it.note == "Loan interest" }
+
     @Test
     fun `accounts and insights carry the due interest without the loans screen, and opening it changes nothing`() {
         val store = seed()
@@ -112,5 +119,62 @@ class DueInterestSurfacesTest {
         assertEquals(accountsBefore, cardFigure(store))
         assertEquals(insightsBefore, store.loadAsOf(today).spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 2))).spending)
         assertEquals(1, interestPosted(store))
+    }
+
+    /**
+     * The same boundary at the real Accounts screen. The seeded ledger carries interest that has
+     * come due and nothing has recognised it; composing the screen is the only thing that happens,
+     * so if the screen reads through the raw read again the expense is never posted and the
+     * liability stays at the principal. Issue 436, raised in review of #430.
+     */
+    @Test
+    fun `the accounts screen recognises the due interest by being composed`() {
+        val store = seed()
+        assertEquals(0, interestPostedRaw(store))
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    AccountsScreen(repo = store, now = { Instant.parse("2026-03-01T10:00:00Z") })
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("1,100", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        assertEquals(1, interestPostedRaw(store))
+        assertEquals(egp("1100.00"), cardFigure(store))
+    }
+
+    /**
+     * And at the real Insights screen, whose report is built from the same snapshot: the expense has
+     * to be in the month it came due, recognised by the screen's own read. The day loop is parked so
+     * the test never waits for a Cairo midnight. Issue 436.
+     */
+    @Test
+    fun `the insights screen recognises the due interest by being composed`() {
+        val store = seed()
+        assertEquals(0, interestPostedRaw(store))
+
+        rule.setContent {
+            MaterialTheme {
+                Surface {
+                    InsightsScreen(
+                        repo = store,
+                        onClose = {},
+                        today = YearMonth.of(2026, 2),
+                        todayDate = today,
+                        waitForNextDay = { kotlinx.coroutines.delay(86_400_000L) },
+                    )
+                }
+            }
+        }
+        rule.waitUntil(timeoutMillis = 10_000) { interestPostedRaw(store) == 1 }
+
+        assertEquals(
+            egp("100.00"),
+            store.loadAsOf(today).spendingReport(ReportPeriod.ofMonth(YearMonth.of(2026, 2))).spending,
+        )
     }
 }
