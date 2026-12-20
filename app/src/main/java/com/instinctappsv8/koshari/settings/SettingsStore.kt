@@ -235,10 +235,12 @@ class PrefsSettingsStore(
             return raw.split('\n').mapNotNull { line ->
                 val parts = line.split('\t')
                 if (parts.size != 4) return@mapNotNull null
+                // The fields are escaped on the way in: an id carrying a tab or a newline would
+                // otherwise split the record or end it, and the attempt would be silently dropped.
                 parts[0] to com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
-                    paymentId = parts[1],
+                    paymentId = java.net.URLDecoder.decode(parts[1], "UTF-8"),
                     amountMinor = parts[2].toLongOrNull(),
-                    fundingAccountId = parts[3].ifEmpty { null },
+                    fundingAccountId = parts[3].ifEmpty { null }?.let { java.net.URLDecoder.decode(it, "UTF-8") },
                 )
             }.toMap()
         }
@@ -276,9 +278,9 @@ class PrefsSettingsStore(
             val raw = attempts.entries.joinToString("\n") { (loanId, attempt) ->
                 listOf(
                     loanId,
-                    attempt.paymentId,
+                    java.net.URLEncoder.encode(attempt.paymentId, "UTF-8"),
                     attempt.amountMinor?.toString() ?: "",
-                    attempt.fundingAccountId ?: "",
+                    attempt.fundingAccountId?.let { java.net.URLEncoder.encode(it, "UTF-8") } ?: "",
                 ).joinToString("\t")
             }
             val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()

@@ -290,8 +290,10 @@ class LoansScreenTest {
         )
         val armed = java.util.concurrent.atomic.AtomicBoolean(false)
         val thrown = java.util.concurrent.atomic.AtomicBoolean(false)
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
         val repo = object : LedgerRepository by f.store {
             override fun loadLoans(): List<Loan> {
+                calls.incrementAndGet()
                 if (armed.get() && !thrown.getAndSet(true)) throw IllegalStateException("ledger unavailable")
                 return f.store.loadLoans()
             }
@@ -315,13 +317,15 @@ class LoansScreenTest {
         rule.onNodeWithText("CIB").performScrollTo().assertIsNotEnabled()
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().assertIsNotEnabled()
 
-        // Checking again settles it, and the form opens.
+        // Checking again settles it, and the form opens. The attempt keeps its terms, so a payment
+        // that commits after the check is still recognised rather than swallowed.
         rule.onNodeWithText(str(R.string.loan_pay_reconcile_retry)).performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)
-                ?.amountMinor == null
+            runCatching { rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled() }.isSuccess
         }
-        rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled()
+        assertNotNull(
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)?.amountMinor,
+        )
     }
 
     /**
@@ -372,8 +376,7 @@ class LoansScreenTest {
         release.countDown()
         // Once it has settled, the form opens and the payment posts under the attempt's own id.
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
-            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)
-                ?.amountMinor == null
+            runCatching { rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled() }.isSuccess
         }
         val attemptId = com.instinctappsv8.koshari.settings.PrefsSettingsStore
             .pendingLoanPayment(ctx, loan.id)!!.paymentId

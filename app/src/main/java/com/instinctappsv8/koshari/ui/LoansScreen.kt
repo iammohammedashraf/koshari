@@ -571,9 +571,10 @@ private fun LoanDetailScreen(
                 is com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.IdTakenByAnotherPayment ->
                     com.instinctappsv8.koshari.domain.LoanPaymentAttempt(com.instinctappsv8.koshari.ledger.newId())
 
-                // Nothing was recorded under it, so the attempt is over and its id is free to use again.
-                is com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.NotRecorded ->
-                    waiting.copy(amountMinor = null, fundingAccountId = null)
+                // Nothing was recorded under it. The attempt keeps its terms and its id rather than
+                // being abandoned: a payment that commits after this check is still recognised on the
+                // next save, so it is acknowledged instead of being swallowed by a later one.
+                is com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.NotRecorded -> waiting
             }
             com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(context, loan.id, next)
             attempt = next
