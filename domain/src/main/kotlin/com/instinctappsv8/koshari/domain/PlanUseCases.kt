@@ -79,7 +79,12 @@ class PayLoan(private val repo: LedgerRepository) {
         // loan, another amount or another account is a different payment wearing a used id, and
         // acknowledging that would tell the person their money moved when it did not.
         when (repo.answerPaymentAttempt(paymentId, loan.loanAccountId, fundingAccountId, amount)) {
-            is PaymentAttemptAnswer.Recorded -> return loan
+            // The payment is in the ledger, so the loan is re-read rather than returned as it was
+            // read before the answer: the copy in hand predates the payment it is acknowledging, and
+            // handing it back would tell the caller the money is recorded while showing the balance
+            // from before it moved.
+            is PaymentAttemptAnswer.Recorded ->
+                return repo.loadLoans().firstOrNull { it.id == loanId } ?: loan
             is PaymentAttemptAnswer.HeldByAnotherPayment -> throw PaymentIdTakenByAnotherPayment(paymentId)
             PaymentAttemptAnswer.NotRecorded -> Unit
         }

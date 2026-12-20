@@ -673,6 +673,14 @@ private fun LoanDetailScreen(
                             onChanged()
                         } catch (e: CancellationException) {
                             throw e
+                        } catch (_: com.instinctappsv8.koshari.domain.PaymentIdTakenByAnotherPayment) {
+                            // The ledger holds that id for a different payment, so nothing could land
+                            // under it and nothing did. The attempt moves to an id of its own and the
+                            // screen asks the ledger again, rather than leaving the person on a dead
+                            // id with a failure they cannot get past by trying again (issue 427).
+                            attemptId = freshAttempt()
+                            failed = true
+                            reconcileRound++
                         } catch (_: Exception) {
                             failed = true
                         } finally {

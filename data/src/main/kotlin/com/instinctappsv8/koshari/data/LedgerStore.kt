@@ -318,13 +318,12 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         val legs = db.eventDao().legsOf(paymentId)
         val credited = legs.firstOrNull { it.accountId != null && it.amountMinor > 0 }
         val debited = legs.firstOrNull { it.accountId != null && it.amountMinor < 0 }
-        val currency = com.instinctappsv8.koshari.money.Currency.EGP
         return com.instinctappsv8.koshari.domain.RecordedPayment(
             terms = RecordedPaymentTerms(
                 paymentId = paymentId,
                 creditedAccountId = credited?.accountId,
                 debitedAccountId = debited?.accountId,
-                amount = credited?.let { Money.ofMinor(it.amountMinor, currency) },
+                amount = credited?.storedMoney(),
                 date = LocalDate.parse(event.effectiveDate),
             ),
             kind = EventKind.valueOf(event.kind),
@@ -344,13 +343,15 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
     ): PaymentAttemptAnswer {
         val event = db.eventDao().eventById(paymentId) ?: return PaymentAttemptAnswer.NotRecorded
         val legs = db.eventDao().legsOf(paymentId)
-        val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.amountMinor == amount.minor }
-        val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.amountMinor == -amount.minor }
+        // The stored currency is read and compared, not assumed: a leg recorded in another currency
+        // must not answer as this payment because its minor units happen to match (issue 427).
+        val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.storedMoney() == amount }
+        val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.storedMoney() == -amount }
         val terms = RecordedPaymentTerms(
             paymentId = paymentId,
             creditedAccountId = loanLeg?.accountId,
             debitedAccountId = fundingLeg?.accountId,
-            amount = loanLeg?.let { Money.ofMinor(it.amountMinor, amount.currency) },
+            amount = loanLeg?.storedMoney(),
             date = java.time.LocalDate.parse(event.effectiveDate),
         )
         return if (event.kind == EventKind.TRANSFER.name && loanLeg != null && fundingLeg != null) {
@@ -618,6 +619,14 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      * never-posted record carries. Null skips the check for a caller that has nothing to compare
      * against (issue 119, items 5 and 39).
      */
+    /**
+     * A stored leg's amount, with the currency it was recorded in. The currency is read from the row
+     * rather than assumed: a leg in another currency is not the same money, and a conversion that
+     * cannot be trusted must fail here rather than answer a question about a payment.
+     */
+    private fun com.instinctappsv8.koshari.data.LedgerLegEntity.storedMoney(): Money =
+        Money.ofMinor(amountMinor, Currency.valueOf(currency))
+
     private fun requireExpectedVersion(entityId: String, expectedVersion: Int?) {
         if (expectedVersion == null) return
         val stored = db.versionDao().versionOf(entityId) ?: 0
