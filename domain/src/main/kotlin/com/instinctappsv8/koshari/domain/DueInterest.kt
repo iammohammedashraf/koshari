@@ -45,6 +45,10 @@ fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
             // One loan the ledger will not accept a posting for must not take the whole read
             // down with it: its row keeps counting as owed in loanOutstanding, so the figures
             // stay right while its expense waits.
+            // The watermark is taken before the recognition: recognising mutates the ledger in
+            // memory, so asking for its size afterwards would hand the store a mark one ahead of
+            // what is persisted and the save would be refused as stale.
+            val watermark = ledger.events.size - 1
             val updated = try {
                 ledger.recogniseLoanInterest(current, row.id, java.time.Instant.now())
             } catch (e: CancellationException) {
@@ -53,7 +57,7 @@ fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
                 continue
             }
             try {
-                savePostingWithLoan(ledger, ledger.events.size - 1, updated, expectedVersion = current.snapshotVersion)
+                savePostingWithLoan(ledger, watermark, updated, expectedVersion = current.snapshotVersion)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
