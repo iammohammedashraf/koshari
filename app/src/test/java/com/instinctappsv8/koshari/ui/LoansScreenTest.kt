@@ -460,7 +460,13 @@ class LoansScreenTest {
 
         armed.set(true)
         rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
-        assertTrue(entered.await(10, TimeUnit.SECONDS))
+        // Waits on the condition it needs - the reconcile is in flight - rather than on a clock. It
+        // used to assert a ten-second await here, which failed under CI load on the head that made
+        // the reconcile start when the loan opens: the behaviour is unchanged in what it guards (the
+        // form is closed while the ledger is being asked, and the payment posts under the attempt's
+        // own id once it answers), but the entry into the latch is now one composition later than
+        // the fixed budget assumed.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { entered.count == 0L }
 
         // The reconcile is in flight: nothing can be submitted underneath it.
         field(0).performScrollTo().performTextReplacement("100")
