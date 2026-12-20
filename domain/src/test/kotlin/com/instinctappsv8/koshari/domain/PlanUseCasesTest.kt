@@ -281,13 +281,24 @@ class PlanUseCasesTest {
         val outstanding = repo.load().loanOutstanding(repo.loadLoans().single(), date)
         assertTrue(egp("1100.00") > outstanding, "the payment must exceed what is left, or this proves nothing")
 
-        val attempt = LoanPaymentAttempt(paymentId, egp("1100.00").minor, cash.id)
-        assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.Recorded)
+        assertTrue(ReconcileLoanPayment(repo)(loan.id, paymentId) is LoanPaymentReconciliation.Recorded)
 
-        // The same id under other terms is a different payment occupying it: not this attempt, and
-        // not something the id may be reused for.
+        // The id belongs to this loan's payment and to nothing else: asked about another loan, the
+        // same id is an id the ledger holds for a different payment.
+        val otherLoan = DisburseLoan(repo)(
+            loanAccountId = valu.id,
+            fundingAccountId = cash.id,
+            interestCategoryId = interest.id,
+            principal = egp("500.00"),
+            interest = LoanInterest.Fixed(egp("50.00")),
+            timing = InterestTiming.SPREAD_EVENLY,
+            count = 1,
+            firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 10),
+            createdAt = tick(12),
+        )
         assertTrue(
-            ReconcileLoanPayment(repo)(loan.id, attempt.copy(amountMinor = egp("100.00").minor))
+            ReconcileLoanPayment(repo)(otherLoan.id, paymentId)
                 is LoanPaymentReconciliation.IdTakenByAnotherPayment,
         )
     }
@@ -332,17 +343,15 @@ class PlanUseCasesTest {
         val loan = disburseStandardLoan(repo)
         RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
         val paymentId = com.instinctappsv8.koshari.ledger.newId()
-        val attempt = LoanPaymentAttempt(paymentId, egp("1100.00").minor, cash.id)
-
         // The reconcile runs while the commit is still in flight: the ledger holds nothing under the
-        // id yet, so the attempt is not recorded - but its id and terms are kept, not thrown away.
-        assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.NotRecorded)
+        // id yet, so the attempt is not recorded - but its id is kept, not thrown away.
+        assertTrue(ReconcileLoanPayment(repo)(loan.id, paymentId) is LoanPaymentReconciliation.NotRecorded)
 
         // The payment commits underneath the attempt.
         PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId)
 
         // Asked again, the ledger answers as recorded, and the terms are the ones it wrote itself.
-        assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.Recorded)
+        assertTrue(ReconcileLoanPayment(repo)(loan.id, paymentId) is LoanPaymentReconciliation.Recorded)
         val answer = repo.answerPaymentAttempt(paymentId, loan.loanAccountId, cash.id, egp("1100.00"))
         assertTrue(answer is PaymentAttemptAnswer.Recorded)
         assertEquals(egp("1100.00"), (answer as PaymentAttemptAnswer.Recorded).terms.amount)

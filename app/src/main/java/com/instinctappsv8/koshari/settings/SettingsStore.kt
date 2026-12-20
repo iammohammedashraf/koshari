@@ -219,43 +219,43 @@ class PrefsSettingsStore(
         }
 
         /**
-         * Every unresolved loan payment attempt, by loan id.
+         * Every unresolved loan payment attempt, by loan id: the payment id and nothing else.
          *
-         * One value cannot hold them: an attempt belongs to the payment it was made for, and a person
-         * can open another loan, leave it, and come back to the first with its attempt still waiting.
-         * Replacing the stored value on navigation is what let a committed payment lose its id and
-         * be recorded twice, so the attempts are kept independently.
+         * The id is the whole of what the screen is entitled to keep. The terms the payment was made
+         * for - the amount, the account it came from - belong to the ledger, which wrote them, and a
+         * screen that also keeps them is a second authority on whether an attempt landed. That second
+         * authority is what issue 427 removes: the screen asks, and shows what it is told.
+         *
+         * One value cannot hold the ids either: a person can open another loan, leave it, and come
+         * back to the first with its attempt still waiting, so the ids are kept per loan.
          */
         fun pendingLoanPayments(
             context: Context,
             fileName: String = FILE,
-        ): Map<String, com.instinctappsv8.koshari.domain.LoanPaymentAttempt> {
+        ): Map<String, String> {
             val raw = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
                 .getString(KEY_PENDING_LOAN_PAYMENTS, null) ?: return emptyMap()
             return raw.split('\n').mapNotNull { line ->
                 val parts = line.split('\t')
-                if (parts.size != 4) return@mapNotNull null
+                // Records written before this change carried the attempt's terms in fields 3 and 4.
+                // The id is all that is read from them now; the terms are the ledger's.
+                if (parts.size < 2) return@mapNotNull null
                 // The fields are escaped on the way in: an id carrying a tab or a newline would
                 // otherwise split the record or end it, and the attempt would be silently dropped.
                 java.net.URLDecoder.decode(parts[0], "UTF-8") to
-                    com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
-                    paymentId = java.net.URLDecoder.decode(parts[1], "UTF-8"),
-                    amountMinor = parts[2].toLongOrNull(),
-                    fundingAccountId = parts[3].ifEmpty { null }?.let { java.net.URLDecoder.decode(it, "UTF-8") },
-                )
+                    java.net.URLDecoder.decode(parts[1], "UTF-8")
             }.toMap()
         }
 
-        /** The unresolved attempt for [loanId], or null when that loan has none. */
+        /** The unresolved attempt's payment id for [loanId], or null when that loan has none. */
         fun pendingLoanPayment(
             context: Context,
             loanId: String,
             fileName: String = FILE,
-        ): com.instinctappsv8.koshari.domain.LoanPaymentAttempt? =
-            pendingLoanPayments(context, fileName)[loanId]
+        ): String? = pendingLoanPayments(context, fileName)[loanId]
 
         /**
-         * Records an unresolved attempt for a loan, and says whether the record reached disk.
+         * Records an unresolved attempt's id for a loan, and says whether the record reached disk.
          *
          * This write is committed rather than applied. A payment can commit in the ledger a moment
          * after its marker is written, and an applied write is queued: if the process dies in
@@ -266,10 +266,10 @@ class PrefsSettingsStore(
         fun putPendingLoanPayment(
             context: Context,
             loanId: String,
-            attempt: com.instinctappsv8.koshari.domain.LoanPaymentAttempt,
+            paymentId: String,
             fileName: String = FILE,
         ): Boolean {
-            val attempts = pendingLoanPayments(context, fileName) + (loanId to attempt)
+            val attempts = pendingLoanPayments(context, fileName) + (loanId to paymentId)
             return writePendingLoanPayments(context, attempts, fileName, durable = true)
         }
 
@@ -281,18 +281,16 @@ class PrefsSettingsStore(
 
         private fun writePendingLoanPayments(
             context: Context,
-            attempts: Map<String, com.instinctappsv8.koshari.domain.LoanPaymentAttempt>,
+            attempts: Map<String, String>,
             fileName: String,
             durable: Boolean = false,
         ): Boolean {
-            val raw = attempts.entries.joinToString("\n") { (loanId, attempt) ->
+            val raw = attempts.entries.joinToString("\n") { (loanId, paymentId) ->
                 listOf(
                     // The loan id is a key in this record, so it is escaped like every other field:
                     // an id carrying a tab would otherwise split its own record and drop the attempt.
                     java.net.URLEncoder.encode(loanId, "UTF-8"),
-                    java.net.URLEncoder.encode(attempt.paymentId, "UTF-8"),
-                    attempt.amountMinor?.toString() ?: "",
-                    attempt.fundingAccountId?.let { java.net.URLEncoder.encode(it, "UTF-8") } ?: "",
+                    java.net.URLEncoder.encode(paymentId, "UTF-8"),
                 ).joinToString("\t")
             }
             val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
