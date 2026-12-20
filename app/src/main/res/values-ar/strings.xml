@@ -521,4 +521,25 @@
         <item quantity="other">%1$d حركة</item>
     </plurals>
     <string name="share_not_applicable">لا ينطبق</string>
+
+    <string name="auto_backup_title">نسخة احتياطية مجدولة</string>
+    <string name="auto_backup_open">نسخة احتياطية مجدولة</string>
+    <string name="auto_backup_enabled">نسخة احتياطية كل يوم</string>
+    <string name="auto_backup_enabled_help">يكتب كشري نسخة من سجلك في المجلد الذي تختاره، مرة كل يوم، والتطبيق مغلق. الملف غير مشفّر: نسخة لا يوجد من يفتحها ليست نسخة.</string>
+    <string name="auto_backup_choose_folder">اختر مجلدًا</string>
+    <string name="auto_backup_folder_none">لم يتم اختيار مجلد بعد.</string>
+    <string name="auto_backup_folder_chosen">المجلد: %1$s</string>
+    <string name="auto_backup_folder_refused">لم يمكن فتح هذا المجلد للكتابة. لم يُحفظ شيء، والمجلد السابق ما زال مستخدمًا.</string>
+    <string name="auto_backup_status_off">النسخة المجدولة متوقفة.</string>
+    <string name="auto_backup_status_no_folder">مفعّلة، لكن لا يوجد مجلد للكتابة فيه.</string>
+    <string name="auto_backup_status_never_ran">مفعّلة، ولم تُكتب أي نسخة بعد.</string>
+    <string name="auto_backup_status_folder_gone">لم يعد يمكن الكتابة في المجلد.</string>
+    <string name="auto_backup_status_failed">النسخة الأخيرة لم تحدث.</string>
+    <string name="auto_backup_status_wrote">آخر نسخة سليمة: %1$s مضت.</string>
+    <string name="auto_backup_detail_folder_gone">انتهت صلاحية الوصول إلى المجلد أو أُزيل. اختر المجلد مرة أخرى لتبدأ النسخ.</string>
+    <string name="auto_backup_detail_failed">السبب: %1$s. المحاولة القادمة تعيد المحاولة.</string>
+    <string name="auto_backup_age_minutes">%1$d دقيقة</string>
+    <string name="auto_backup_age_hours">%1$d ساعة</string>
+    <string name="auto_backup_age_days">%1$d يوم</string>
+    <string name="auto_backup_clear_help">تُكتب النسخ المجدولة بدون تشفير، في المجلد الذي تختاره. لا يحذف كشري ملفًا لم يكتبه، فتبقى النسخ القديمة حتى تزيلها.</string>
 </resources>
