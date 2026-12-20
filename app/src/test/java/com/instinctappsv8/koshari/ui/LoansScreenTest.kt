@@ -174,10 +174,53 @@ class LoansScreenTest {
     }
 
     /**
+     * A loan whose rows are all paid closes at no charge from the screen. The rule was covered by
+     * the flow test and the screen path only by inspection; this is the screen.
+     *
+     * The quote field has to be given a zero rather than being left empty - the screen asks for the
+     * figure instead of assuming it - and once it is there nothing else has to be filled in and
+     * nothing is posted.
+     */
+    @Test
+    fun `a fully paid loan closes at no charge with nothing typed`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        // Every row paid, so the loan has nothing left to owe and closing it posts nothing.
+        LoanFlow.pay(f.store, loan.id, egp("1100"), f.cash, today, now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        val eventsBefore = f.store.load().events.size
+
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        waitFor(str(R.string.loan_close_paid))
+
+        // A zero close is asked for rather than assumed: with nothing in the quote field the button
+        // is closed, and typing 0 is what offers it. The screen says so in its own copy once the
+        // figure is there, and nothing else has to be filled in.
+        rule.onNodeWithText(str(R.string.loan_close_loan)).performScrollTo().assertIsNotEnabled()
+        field(1).performScrollTo().performTextReplacement("0")
+        rule.onNodeWithText(str(R.string.loan_close_loan)).performScrollTo().assertIsEnabled().performClick()
+        waitFor(str(R.string.loan_close_ask))
+        rule.onNodeWithText(str(R.string.loan_payoff_yes)).performClick()
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { f.store.loadLoans().single().closed }
+        // Nothing was posted: a zero close moves no money.
+        assertEquals(eventsBefore, f.store.load().events.size)
+    }
+
+    /**
      * A payment whose save commits after the screen is recreated. The transfer is in the ledger and
      * the screen never heard, so the retry is the same payment arriving twice: it must not move the
      * money again, and the person must see their payment recorded rather than an error for tapping
      * Save twice.
+     *
+     * Known limit, noted rather than hidden: the replacement screen settles an attempt against what
+     * the ledger holds at the moment it reads. A payment that commits after that read but before the
+     * replacement composition is settled is not waited for - the restored screen shows the loan as it
+     * read it, and the next open reconciles it. Closing that window is the ledger-owned answer in
+     * #427, not a longer wait here.
      */
     @Test
     fun `a payment that lands while the screen is recreated is shown as recorded, not posted twice`() {
