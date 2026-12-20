@@ -9,6 +9,9 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.plans.ExpectedIncome
 import com.instinctappsv8.koshari.plans.InstalmentPlan
 import com.instinctappsv8.koshari.plans.Loan
+import com.instinctappsv8.koshari.plans.recogniseLoanInterest
+import java.time.LocalDate
+import java.util.concurrent.CancellationException
 
 /**
  * Persistence port for the use cases (docs/03, layer 4). :data's LedgerStore
@@ -20,8 +23,62 @@ import com.instinctappsv8.koshari.plans.Loan
  * leave the store untouched.
  */
 interface LedgerRepository {
-    /** Restores the full ledger: accounts, categories, and every event. */
-    fun load(): Ledger
+    /**
+     * The ledger exactly as it is stored: accounts, categories and every event, with nothing caught
+     * up. This is the raw read, and [load] is the one callers use.
+     */
+    fun loadStored(): Ledger
+
+    /**
+     * The ledger every financial snapshot is built from: the stored ledger, with the interest that
+     * has come due on every open loan recognised first, and re-read so the snapshot carries it.
+     *
+     * A loan's interest is an expense from the row's due date whether or not money moves, and
+     * whether or not anyone opens the Loans screen. Recognising it in that screen's composition is
+     * what made the account balances and the spending report miss it until someone happened to open
+     * Loans (issue 430), so the catch-up lives here, at the read every snapshot passes through,
+     * rather than in each screen that reads one.
+     *
+     * The rule is the schedule's: a row is caught up when its due date has arrived, and the expense
+     * is posted dated the row's due date, not the day of the read. Nothing is recognised for a
+     * closed loan, for a row already recognised, or for a row with no interest.
+     *
+     * This read can write, and that is deliberate: a snapshot that cannot be built without the
+     * catch-up must not be buildable without it. It is bounded to the rows that have come due and it
+     * is idempotent. It reads through [loadStored] rather than [load] so the catch-up cannot recurse
+     * into itself.
+     */
+    fun load(today: LocalDate = com.instinctappsv8.koshari.ledger.localDate(java.time.Instant.now())): Ledger {
+        var ledger = loadStored()
+        var caughtUp = false
+        for (loan in loadLoans()) {
+            if (loan.closed) continue
+            var current = loan
+            for (row in loan.rows) {
+                if (row.interestRecognised || row.dueDate.isAfter(today) || row.interestDue.isZero()) continue
+                // The same guard the loans screen carried: one loan the ledger will not accept a
+                // posting for must not take the whole read down with it. Its row keeps counting as
+                // owed in loanOutstanding, so the figures stay right while its expense waits.
+                val updated = try {
+                    ledger.recogniseLoanInterest(current, row.id, java.time.Instant.now())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    continue
+                }
+                try {
+                    savePostingWithLoan(ledger, ledger.events.size - 1, updated, expectedVersion = current.snapshotVersion)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    continue
+                }
+                current = updated
+                caughtUp = true
+            }
+        }
+        return if (caughtUp) loadStored() else ledger
+    }
 
     /**
      * The categories only, for a caller that needs the tree and nothing else.

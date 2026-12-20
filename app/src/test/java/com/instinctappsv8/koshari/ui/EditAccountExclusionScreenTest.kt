@@ -74,7 +74,7 @@ class EditAccountExclusionScreenTest {
         var failLoadsAfterWrite = 0
         var failWrites = 0
 
-        override fun load(): Ledger {
+        override fun loadStored(): Ledger {
             if (failLoadsAfterWrite > 0) {
                 failLoadsAfterWrite--
                 throw IllegalStateException("the store could not be read")

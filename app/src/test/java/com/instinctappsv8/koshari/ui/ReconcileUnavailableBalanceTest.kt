@@ -183,7 +183,7 @@ class ReconcileUnavailableBalanceTest {
     fun a_ledger_that_cannot_be_loaded_stays_a_screen_failure() {
         val s = store()
         val failing = object : LedgerRepository by s {
-            override fun load(): Ledger = throw IllegalStateException("storage is unavailable")
+            override fun loadStored(): Ledger = throw IllegalStateException("storage is unavailable")
         }
         show(failing)
 
@@ -229,7 +229,7 @@ class ReconcileUnavailableBalanceTest {
         val secondLoadStarted = CountDownLatch(1)
         val releaseSecondLoad = CountDownLatch(1)
         val slow = object : LedgerRepository by s {
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 if (loads.incrementAndGet() >= 2) {
                     secondLoadStarted.countDown()
                     releaseSecondLoad.await(60, TimeUnit.SECONDS)

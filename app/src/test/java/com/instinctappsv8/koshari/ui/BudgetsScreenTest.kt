@@ -372,7 +372,7 @@ class BudgetsScreenTest {
         SetBudget(store) { dec.atDay(1) }("f", egp("3000"), rollover = false, startMonth = dec)
         val flaky = object : LedgerRepository by store {
             var fail = false
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 if (fail) throw IllegalStateException("the ledger could not be read")
                 return store.load()
             }
@@ -413,7 +413,7 @@ class BudgetsScreenTest {
                 failReadAfterWrite = true
             }
 
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 if (failReadAfterWrite) {
                     failReadAfterWrite = false
                     throw IllegalStateException("the ledger could not be read")
@@ -448,7 +448,7 @@ class BudgetsScreenTest {
         val release = CountDownLatch(1)
         val hold = AtomicBoolean(false)
         val slow = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 if (hold.get()) release.await()
                 return store.load()
             }
@@ -487,7 +487,7 @@ class BudgetsScreenTest {
         val release = CountDownLatch(1)
         val hold = AtomicBoolean(false)
         val slow = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 if (hold.get()) release.await()
                 return store.load()
             }

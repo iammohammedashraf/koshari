@@ -94,7 +94,7 @@ class AccountsScreenDateAndFailureTest {
         )
         var failing = true
         val repo = object : LedgerRepository by store {
-            override fun load() = if (failing) throw IllegalStateException("storage is unavailable") else store.load()
+            override fun loadStored() = if (failing) throw IllegalStateException("storage is unavailable") else store.load()
         }
 
         render(repo)

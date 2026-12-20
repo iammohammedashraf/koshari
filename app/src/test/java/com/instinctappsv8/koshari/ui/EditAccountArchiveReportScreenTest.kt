@@ -74,7 +74,7 @@ class EditAccountArchiveReportScreenTest {
         /** Reads that were made to fail, so a test can prove the branch it names was reached. */
         var readsFailed = 0
 
-        override fun load(): Ledger {
+        override fun loadStored(): Ledger {
             if (failReadsAfterWrite > 0) {
                 failReadsAfterWrite--
                 readsFailed++

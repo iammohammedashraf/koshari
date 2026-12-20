@@ -284,7 +284,7 @@ class EditAccountExclusionFailureTest {
         var failWrite = false
         var failNextRead = false
 
-        override fun load(): Ledger {
+        override fun loadStored(): Ledger {
             if (failNextRead) {
                 failNextRead = false
                 throw IllegalStateException("the store could not be read")

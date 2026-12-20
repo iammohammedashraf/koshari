@@ -255,7 +255,7 @@ class AccountDetailScreenTest {
         // page reads the linked records, which would make the test depend on that ordering.
         val failReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 if (failReads.get()) throw IllegalStateException("the ledger could not be read")
                 return store.load()
             }
@@ -351,7 +351,7 @@ class AccountDetailScreenTest {
         val pending = CountDownLatch(1)
         val blockReads = AtomicBoolean(false)
         val repo = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 // Held until the test has looked at the page, and released in a finally so a
                 // failed assertion cannot leave this read blocked.
                 if (blockReads.get()) pending.await()
@@ -444,7 +444,7 @@ class AccountDetailScreenTest {
         val secondEntered = CountDownLatch(1)
         val ledgerCalls = AtomicInteger(0)
         val repo = object : LedgerRepository by store {
-            override fun load(): Ledger {
+            override fun loadStored(): Ledger {
                 when (ledgerCalls.getAndIncrement()) {
                     0 -> {
                         firstEntered.countDown()

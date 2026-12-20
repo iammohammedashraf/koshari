@@ -111,7 +111,7 @@ class InsightsScreenTest {
     /** A repository whose reads fail, as one left pointing at a database a restore closed would. */
     private class FailingReads(private val delegate: com.instinctappsv8.koshari.domain.LedgerRepository) :
         com.instinctappsv8.koshari.domain.LedgerRepository by delegate {
-        override fun load(): com.instinctappsv8.koshari.ledger.Ledger =
+        override fun loadStored(): com.instinctappsv8.koshari.ledger.Ledger =
             throw IllegalStateException("the database this store was opened on is closed")
     }
 
@@ -120,7 +120,7 @@ class InsightsScreenTest {
         private val delegate: com.instinctappsv8.koshari.domain.LedgerRepository,
         private val millis: Long,
     ) : com.instinctappsv8.koshari.domain.LedgerRepository by delegate {
-        override fun load(): com.instinctappsv8.koshari.ledger.Ledger {
+        override fun loadStored(): com.instinctappsv8.koshari.ledger.Ledger {
             Thread.sleep(millis)
             return delegate.load()
         }
