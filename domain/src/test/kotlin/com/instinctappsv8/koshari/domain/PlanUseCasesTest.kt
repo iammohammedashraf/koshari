@@ -359,6 +359,47 @@ class PlanUseCasesTest {
         assertEquals(LocalDate.of(2026, 2, 1), answer.terms.date)
     }
 
+    /**
+     * The answered attempt must hand back the loan as the ledger now holds it. A payment that
+     * commits between the read and the answer is the case the reload exists for: returning the copy
+     * read before the answer would tell the caller the money is recorded while showing the balance
+     * from before it moved (issue 436, raised in review of #430).
+     */
+    @Test
+    fun `an answered attempt returns the loan as the ledger holds it, not the copy read before the answer`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+        RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+        val date = LocalDate.of(2026, 2, 1)
+        // A partial payment lands and is recorded, and its acknowledgement never reaches the screen.
+        PayLoan(repo)(loan.id, egp("300.00"), cash.id, date, tick(11), paymentId)
+
+        // The retry reads the ledger, and a second payment commits underneath before the answer comes
+        // back. The attempt is still recorded, so the retry acknowledges it rather than posting again.
+        val later = object : LedgerRepository by repo {
+            override fun answerPaymentAttempt(
+                paymentId: String,
+                loanAccountId: String,
+                fundingAccountId: String,
+                amount: com.instinctappsv8.koshari.money.Money,
+            ): PaymentAttemptAnswer {
+                PayLoan(repo)(loan.id, egp("200.00"), cash.id, date, tick(12), com.instinctappsv8.koshari.ledger.newId())
+                return repo.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount)
+            }
+        }
+        val answered = PayLoan(later)(loan.id, egp("300.00"), cash.id, date, tick(13), paymentId)
+
+        // The loan that comes back is the one the ledger holds, and it carries the payment that
+        // committed during the answer: the 12,000.00 principal and the 100.00 of interest owed on
+        // the row that has come due, less the 300.00 and the 200.00 that were paid.
+        val stored = repo.loadLoans().single { it.id == loan.id }
+        assertEquals(stored.snapshotVersion, answered.snapshotVersion)
+        assertEquals(egp("11600.00"), repo.readStored().loanOutstanding(answered, date))
+        // And it is not the copy read before the answer, which still showed only the 300.00 paid.
+        assertEquals(egp("12100.00"), repo.readStored().loanOutstanding(loan, date))
+    }
+
     @Test
     fun `P-07 payoff quote through the use cases expenses the difference and closes the loan`() {
         val repo = seededRepo()
