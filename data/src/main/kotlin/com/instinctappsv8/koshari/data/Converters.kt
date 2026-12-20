@@ -40,11 +40,25 @@ fun AccountEntity.toModel(): Account {
     require(currency == Currency.EGP.code) {
         "Koshari 1.0 is EGP only; account $id stores $currency"
     }
+    val storedKind = AccountKind.valueOf(kind)
     return Account(
         id = id,
         name = name,
-        kind = AccountKind.valueOf(kind),
-        creditLimit = creditLimitMinor?.let { Money(it, Currency.EGP) },
+        kind = storedKind,
+        // D-077: a credit limit belongs to a card or pay-later account. The boundary refuses one on
+        // any other kind (AddAccount), but rows written before that boundary was closed can still
+        // carry it, and this read declines to surface it rather than failing. Restore is the one
+        // path where a refusal costs someone their ledger, and no validation is worth that.
+        //
+        // Read-time only, by ruling: the stored row is never rewritten and nothing is migrated, so
+        // the data keeps what it has and this decision stays reversible. Silent by design - an
+        // account loading without a figure it should never have had is correct, and announcing a
+        // repair to a state the person cannot see would only confuse them.
+        //
+        // Account itself stays permissive about creditLimit on purpose. A constructor check would
+        // give a legacy row the power to fail a restore, which is the outcome this strip exists to
+        // prevent; the refusal lives at the write boundary, where it belongs.
+        creditLimit = creditLimitMinor?.let { Money(it, Currency.EGP) }.takeIf { storedKind == AccountKind.CARD || storedKind == AccountKind.PAYLATER },
         archived = archived,
         statementDay = statementDay,
         dueDay = dueDay,

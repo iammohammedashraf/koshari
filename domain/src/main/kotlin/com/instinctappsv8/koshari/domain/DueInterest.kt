@@ -38,6 +38,13 @@ fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
     }
     var caughtUp = false
     for (loan in openLoans) {
+        // Defence in depth, not the guard that does the work (issue 433). A loan closed through the
+        // public path has already had every row's interest recognised - a close is refused while a
+        // row's interest was paid but never posted - so the per-row check below skips it anyway.
+        // This branch earns its place on a state the public path cannot currently produce (a
+        // restored or hand-edited ledger): without it, the catch-up would throw and catch one
+        // exception per row instead of skipping the loan. The refusal that actually stops a closed
+        // loan being recognised lives in `recogniseLoanInterest`, and it is what this read swallows.
         if (loan.closed) continue
         var current = loan
         for (row in loan.rows) {

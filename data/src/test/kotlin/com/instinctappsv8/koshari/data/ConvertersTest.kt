@@ -33,11 +33,13 @@ class ConvertersTest {
         assertEquals("ev-9", account.toEntity(openingEventId = "ev-9").openingEventId)
     }
 
-    // D-077's rule is enforced where an account is recorded, not on the hydration path: a row
-    // saved before the rule existed carries a limit on a bank account, and it has to load as it
-    // was written rather than fail the whole ledger.
+    // D-077's rule is refused where an account is recorded and declined on the hydration path: a
+    // row saved before the boundary was closed carries a limit on a bank account, and it loads
+    // without that limit rather than failing the whole ledger. The stored row is untouched - this
+    // is a read-time strip, never a rewrite or a migration - which is why the entity below still
+    // holds the figure after the model has declined it.
     @Test
-    fun `a stored bank account with a credit limit still hydrates`() {
+    fun `a stored bank account with a credit limit hydrates without the limit`() {
         val legacy = AccountEntity(
             id = "acc-legacy",
             name = "Old bank",
@@ -47,9 +49,13 @@ class ConvertersTest {
         )
         val model = legacy.toModel()
         assertEquals(AccountKind.BANK, model.kind)
-        assertEquals(egp("5000.00"), model.creditLimit)
-        // and it round trips back without losing the stored figure
-        assertEquals(500_000, model.toEntity().creditLimitMinor)
+        assertEquals("Old bank", model.name)
+        assertNull(model.creditLimit)
+        // The entity is what the strip leaves alone: the figure is still in the row it was read from.
+        assertEquals(500_000, legacy.creditLimitMinor)
+        // A rewrite through the model drops it, which is the only way it can leave storage and only
+        // happens when the person edits the account themselves.
+        assertNull(model.toEntity().creditLimitMinor)
     }
 
     @Test
