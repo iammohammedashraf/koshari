@@ -284,10 +284,11 @@ class PlanUseCasesTest {
         val attempt = LoanPaymentAttempt(paymentId, egp("1100.00").minor, cash.id)
         assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.Recorded)
 
-        // The same id with other terms is still a different payment, and is not admitted.
+        // The same id under other terms is a different payment occupying it: not this attempt, and
+        // not something the id may be reused for.
         assertTrue(
             ReconcileLoanPayment(repo)(loan.id, attempt.copy(amountMinor = egp("100.00").minor))
-                is LoanPaymentReconciliation.NotRecorded,
+                is LoanPaymentReconciliation.IdTakenByAnotherPayment,
         )
     }
 

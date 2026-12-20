@@ -59,6 +59,8 @@
     <string name="loan_pay_save">احفظ الدفعة</string>
     <string name="loan_pay_failed">لم تُسجَّل الدفعة. راجع المبلغ والحساب.</string>
     <string name="loan_pay_recorded">دفعتك مسجَّلة. القرض أدناه يشملها.</string>
+    <string name="loan_pay_reconcile_failed">تعذّر على التطبيق التحقّق مما إذا كانت دفعة سابقة قد سُجّلت. تحقّق مرة أخرى قبل الدفع.</string>
+    <string name="loan_pay_reconcile_retry">تحقّق مرة أخرى</string>
     <string name="loan_pay_max">حتى %1$s</string>
     <string name="loan_pay_no_accounts">لا يوجد حساب متاح لهذه الدفعة.</string>
     <string name="loan_payoff">سدّد مبكرًا</string>

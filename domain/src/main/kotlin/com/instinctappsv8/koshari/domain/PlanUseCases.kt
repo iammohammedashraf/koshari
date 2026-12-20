@@ -119,6 +119,12 @@ sealed interface LoanPaymentReconciliation {
 
     /** Nothing was recorded under that id, so the attempt is simply abandoned. */
     data class NotRecorded(val loan: Loan) : LoanPaymentReconciliation
+
+    /**
+     * The ledger holds that id for a different payment. This attempt can never settle under it: the
+     * id is occupied, so it has to move to a new one rather than be reused.
+     */
+    data class IdTakenByAnotherPayment(val loan: Loan) : LoanPaymentReconciliation
 }
 
 /**
@@ -145,10 +151,12 @@ class ReconcileLoanPayment(private val repo: LedgerRepository) {
         val amount = Money.ofMinor(amountMinor, Currency.EGP)
         val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
         val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
-        return if (recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource) {
-            LoanPaymentReconciliation.Recorded(loan)
-        } else {
-            LoanPaymentReconciliation.NotRecorded(loan)
+        return when {
+            recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource ->
+                LoanPaymentReconciliation.Recorded(loan)
+            // The id is in use by something that is not this payment: reusing it would let a later
+            // payment of the same amount be acknowledged without posting.
+            else -> LoanPaymentReconciliation.IdTakenByAnotherPayment(loan)
         }
     }
 }

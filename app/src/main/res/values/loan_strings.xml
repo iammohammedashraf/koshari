@@ -59,6 +59,8 @@
     <string name="loan_pay_save">Save payment</string>
     <string name="loan_pay_failed">The payment was not recorded. Check the amount and the account.</string>
     <string name="loan_pay_recorded">Your payment is recorded. The loan below includes it.</string>
+    <string name="loan_pay_reconcile_failed">The app could not check whether an earlier payment was recorded. Check again before paying.</string>
+    <string name="loan_pay_reconcile_retry">Check again</string>
     <string name="loan_pay_max">Up to %1$s</string>
     <string name="loan_pay_no_accounts">No account is available for this payment.</string>
     <string name="loan_payoff">Pay off early</string>

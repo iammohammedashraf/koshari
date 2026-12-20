@@ -233,6 +233,98 @@ class LoansScreenTest {
     }
 
     /**
+     * The ledger holds the attempt's id for a different payment. The attempt can never settle under
+     * that id, so it moves to a new one and the form opens: keeping the occupied id would let a later
+     * payment of the same amount be acknowledged without posting.
+     */
+    @Test
+    fun `an attempt whose id is held by another payment moves to a new id`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        val takenId = com.instinctappsv8.koshari.ledger.newId()
+        LoanFlow.pay(f.store, loan.id, egp("300"), f.cash, today, now, takenId).getOrThrow()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
+            ctx, loan.id,
+            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(takenId, egp("100").minor, f.cash),
+        )
+
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        waitFor(str(R.string.loan_schedule))
+
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)
+                ?.paymentId != takenId
+        }
+        val rotated = com.instinctappsv8.koshari.settings.PrefsSettingsStore
+            .pendingLoanPayment(ctx, loan.id)!!
+        assertNull(rotated.amountMinor)
+
+        // The form opens, and the payment goes under the id the attempt moved to.
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            f.store.load().events.count { it.note == "Loan payment" } == 2
+        }
+        assertTrue(f.store.load().events.any { it.id == rotated.paymentId && it.note == "Loan payment" })
+    }
+
+    /**
+     * The ledger does not answer, so nothing is known about the attempt. The form stays closed until
+     * it does: a payment made now would overwrite the terms the next reconcile has to match, and the
+     * person would be paying under an id nobody has checked.
+     */
+    @Test
+    fun `a reconcile that fails keeps the form closed until it is checked again`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
+            ctx, loan.id,
+            com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
+                com.instinctappsv8.koshari.ledger.newId(), egp("100").minor, f.cash,
+            ),
+        )
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val thrown = java.util.concurrent.atomic.AtomicBoolean(false)
+        val repo = object : LedgerRepository by f.store {
+            override fun loadLoans(): List<Loan> {
+                if (armed.get() && !thrown.getAndSet(true)) throw IllegalStateException("ledger unavailable")
+                return f.store.loadLoans()
+            }
+        }
+        // A day before the first row is due, so the interest recognition pass posts nothing and the
+        // list is not re-read underneath the click.
+        render { LoansScreen(repo, onClose = {}, now = { now }, today = { issued }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+
+        armed.set(true)
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        waitFor(str(R.string.loan_schedule))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { thrown.get() }
+        waitFor(str(R.string.loan_pay_reconcile_failed))
+
+        // The attempt keeps its terms, and nothing can be submitted over them.
+        assertNotNull(
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)?.amountMinor,
+        )
+        field(0).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText("CIB").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().assertIsNotEnabled()
+
+        // Checking again settles it, and the form opens.
+        rule.onNodeWithText(str(R.string.loan_pay_reconcile_retry)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id)
+                ?.amountMinor == null
+        }
+        rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled()
+    }
+
+    /**
      * The reconcile runs when the loan opens, and a payment must not be made underneath it: a
      * submission made while it is in flight would replace the terms of the attempt it is settling,
      * which is how a committed payment loses its id. So the form is closed until it settles, and
