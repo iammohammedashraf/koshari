@@ -69,13 +69,10 @@ fun LedgerEvent.answerPaymentAttempt(
 ): PaymentAttemptAnswer {
     val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.amount == amount }
     val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.amount == -amount }
-    val terms = RecordedPaymentTerms(
-        paymentId = paymentId,
-        creditedAccountId = loanLeg?.accountId,
-        debitedAccountId = fundingLeg?.accountId,
-        amount = loanLeg?.amount,
-        date = effectiveDate,
-    )
+    // The terms come from the event itself, not from the legs that happened to match: a caller
+    // asking about a payment that is recorded as something else still needs to be told what the id
+    // holds, and building them from the failed match would hand back nulls for values the event has.
+    val terms = recordedPayment().terms.copy(paymentId = paymentId)
     return if (kind == EventKind.TRANSFER && loanLeg != null && fundingLeg != null) {
         PaymentAttemptAnswer.Recorded(terms)
     } else {

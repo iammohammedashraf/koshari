@@ -485,7 +485,9 @@ class ReconcileAccount(private val repo: LedgerRepository) {
         createdAt: Instant,
         reason: String,
     ): LedgerEvent? {
-        val ledger = repo.readStored()
+        // The boundary read: the balance being reconciled must already carry a loan's interest that
+        // has come due on this account, or the adjustment posts it a second time (issue 430).
+        val ledger = repo.loadAsOf(date)
         val watermark = ledger.persistedWatermark
         val event = ledger.postAdjustment(accountId, realBalance, reasonCategoryId, date, createdAt, reason)
         if (event != null) repo.savePosting(ledger, watermark)

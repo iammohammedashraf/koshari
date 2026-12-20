@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.domain.loadAsOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -127,7 +128,10 @@ fun BudgetsScreen(
         val operation = if (reading == current) BudgetRemoval.END else BudgetRemoval.CANCEL_SCHEDULED
         try {
             val read = withContext(Dispatchers.IO) {
-                val ledger = repo.readStored()
+                // The boundary read: a loan that came due counts as spent from its due date, so
+                // the budget's remaining figure must carry it whether or not the Loans screen was
+                // opened (issue 430).
+                val ledger = repo.loadAsOf(today())
                 // A budget is for an expense category: P-15 counts spending, so a limit on income or
                 // on an opening balance would be a limit on something the app never spends from.
                 // F-040: offered in the order the user arranged in the category screen.

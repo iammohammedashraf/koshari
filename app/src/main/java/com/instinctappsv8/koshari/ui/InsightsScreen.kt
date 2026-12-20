@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +73,8 @@ fun InsightsScreen(
     today: YearMonth = YearMonth.from(localDate(Instant.now())),
     /** The Cairo date the snapshot is built as of, which is what the read boundary is given. */
     todayDate: LocalDate = localDate(Instant.now()),
+    /** The wait the screen parks on between Cairo days; a test supplies its own so it never spins. */
+    waitForNextDay: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
 ) {
     val settings = LocalSettings.current
     val haptics = rememberHaptics(settings)
@@ -83,6 +86,19 @@ fun InsightsScreen(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val previousLabel = stringResource(R.string.insights_previous_month)
     val nextLabel = stringResource(R.string.insights_next_month)
+    // The date the boundary read is given, kept in state and refreshed when the Cairo day turns: a
+    // loan that comes due at midnight must be recognised by a report that is left open, not only by
+    // one that is reopened (issue 430).
+    var asOf by remember { mutableStateOf(todayDate) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, todayDate) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                asOf = todayDate
+                waitForNextDay(com.instinctappsv8.koshari.ledger.millisUntilNextCairoMidnight(Instant.now()))
+            }
+        }
+    }
     var month by remember { mutableStateOf(today) }
     var year by remember { mutableStateOf(today.year) }
     var yearMode by remember { mutableStateOf(false) }
@@ -99,7 +115,7 @@ fun InsightsScreen(
     // app (MainActivity adopts the replacement after a backup transition), and a screen that kept its
     // earlier read would show the previous ledger's figures on the path where a stale figure costs
     // the most. The summary was fixed the same way in this branch.
-    LaunchedEffect(month, selected, yearMode, year, repo) {
+    LaunchedEffect(month, selected, yearMode, year, repo, asOf) {
         // A read that fails must not throw out of this effect: a restore can replace the store under
         // a screen that is already open, and the read that lands on the closing handle fails. The
         // screen says so and shows no figure rather than closing the app.
@@ -109,13 +125,13 @@ fun InsightsScreen(
                 val read = withContext(Dispatchers.IO) {
                     // The boundary read, so the report includes interest that has come due whether
                     // or not the Loans screen has been opened (issue 430).
-                    val ledger = repo.loadAsOf(todayDate)
+                    val ledger = repo.loadAsOf(asOf)
                     InsightsViewBuilder.buildYear(ledger, year, today) to ledger.categories.values.toList()
                 }
                 yearView = read.first
                 yearCategories = read.second
             } else {
-                view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.loadAsOf(todayDate), month, today, selected) }
+                view = withContext(Dispatchers.IO) { InsightsViewBuilder.build(repo.loadAsOf(asOf), month, today, selected) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

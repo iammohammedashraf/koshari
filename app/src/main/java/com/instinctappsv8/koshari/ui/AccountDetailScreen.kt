@@ -1,5 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
+import com.instinctappsv8.koshari.domain.loadAsOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -154,7 +155,11 @@ fun AccountDetailScreen(
     // calculated one for a cycle that has not been issued, and only when the ledger is re-read.
     val state = remember(repo, refreshKey, trashVersion) {
         AccountDetailState(
-            load = { repo.readStored() },
+            // The boundary read, dated at the moment of the read as the page's own as-of figure
+            // already is: the closing balance and the available credit must carry a loan's interest
+            // that has come due, or this page disagrees with Accounts about the same account
+            // (issue 430).
+            load = { repo.loadAsOf(localDate(Instant.now())) },
             statementDue = { id, today ->
                 repo.latestIssuedStatement(id)?.let { issued ->
                     GetCardStatement(repo)(id, issued.closing, today).remainingDue

@@ -347,11 +347,15 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         // must not answer as this payment because its minor units happen to match (issue 427).
         val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.storedMoney() == amount }
         val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.storedMoney() == -amount }
+        // The event's own terms, independent of what matched: a payment recorded as something else
+        // still has an account, an amount and a date, and the caller is owed them.
+        val credited = legs.firstOrNull { it.accountId != null && it.amountMinor > 0 }
+        val debited = legs.firstOrNull { it.accountId != null && it.amountMinor < 0 }
         val terms = RecordedPaymentTerms(
             paymentId = paymentId,
-            creditedAccountId = loanLeg?.accountId,
-            debitedAccountId = fundingLeg?.accountId,
-            amount = loanLeg?.storedMoney(),
+            creditedAccountId = credited?.accountId,
+            debitedAccountId = debited?.accountId,
+            amount = credited?.storedMoney(),
             date = java.time.LocalDate.parse(event.effectiveDate),
         )
         return if (event.kind == EventKind.TRANSFER.name && loanLeg != null && fundingLeg != null) {
