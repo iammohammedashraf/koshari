@@ -237,7 +237,8 @@ class PrefsSettingsStore(
                 if (parts.size != 4) return@mapNotNull null
                 // The fields are escaped on the way in: an id carrying a tab or a newline would
                 // otherwise split the record or end it, and the attempt would be silently dropped.
-                parts[0] to com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
+                java.net.URLDecoder.decode(parts[0], "UTF-8") to
+                    com.instinctappsv8.koshari.domain.LoanPaymentAttempt(
                     paymentId = java.net.URLDecoder.decode(parts[1], "UTF-8"),
                     amountMinor = parts[2].toLongOrNull(),
                     fundingAccountId = parts[3].ifEmpty { null }?.let { java.net.URLDecoder.decode(it, "UTF-8") },
@@ -286,7 +287,9 @@ class PrefsSettingsStore(
         ): Boolean {
             val raw = attempts.entries.joinToString("\n") { (loanId, attempt) ->
                 listOf(
-                    loanId,
+                    // The loan id is a key in this record, so it is escaped like every other field:
+                    // an id carrying a tab would otherwise split its own record and drop the attempt.
+                    java.net.URLEncoder.encode(loanId, "UTF-8"),
                     java.net.URLEncoder.encode(attempt.paymentId, "UTF-8"),
                     attempt.amountMinor?.toString() ?: "",
                     attempt.fundingAccountId?.let { java.net.URLEncoder.encode(it, "UTF-8") } ?: "",
