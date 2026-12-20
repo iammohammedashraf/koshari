@@ -339,7 +339,23 @@ def approved_model(line):
     return None
 
 
-def classify(c, head_sha):
+PLATFORM_RULE_EFFECTIVE = datetime(2026, 12, 19, 22, tzinfo=timezone.utc)
+
+
+def _platform_rule_applies(created_at):
+    """Unknown or malformed GitHub creation times take the new, fail-closed rule."""
+    if not created_at:
+        return True
+    try:
+        created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        if created.tzinfo is None:
+            return True
+        return created.astimezone(timezone.utc) >= PLATFORM_RULE_EFFECTIVE
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
+def classify(c, head_sha, created_at=None):
     if c["verdict"] is None:
         return "INVALID", "verdict word is not APPROVE or REJECT"
     if c["head"] is None:
@@ -357,17 +373,13 @@ def classify(c, head_sha):
         return "INCOMPLETE", "no FINDINGS section"
     if not c["model"]:
         return "INVALID", "no Model line"
-    if not c["model_id"]:
-        # The reviewer named a model that is not the approved one. That is a declaration, not
-        # proof: a model that cannot name itself is indistinguishable from another model running,
-        # so the line is recorded and the platform's own statement decides. Verdicts posted
-        # before the Platform line existed still need an approved Model line, which is why this
-        # is the only path that requires one.
+    if _platform_rule_applies(created_at):
         if not c["platform"]:
-            return "INVALID", ("Model line is not the approved reviewer line, and no Platform "
-                              "line records the model the platform reported")
+            return "INVALID", "no PLATFORM line for a verdict created on or after 2026-12-19T22:00:00Z"
         if not c["platform_id"]:
-            return "INVALID", "Platform line does not name an approved reviewer route"
+            return "INVALID", "PLATFORM line does not name an approved reviewer route"
+    elif not c["model_id"]:
+        return "INVALID", "pre-2026-12-20-Africa/Cairo verdict does not name an approved Model"
     return ("CURRENT" if c["head"] == head_sha else "STALE"), None
 
 
@@ -479,7 +491,8 @@ def live_scope(pr, comments, api_fn=None, clock=None):
         if author not in ALLOWED_AUTHORS or (STICKY_MARKER in body and author == STICKY_AUTHOR):
             continue
         p = parse(body)
-        if p is None or classify(p, head_sha)[0] != "CURRENT" or p["verdict"] == "REJECT":
+        if (p is None or classify(p, head_sha, c.get("created_at"))[0] != "CURRENT"
+                or p["verdict"] == "REJECT"):
             continue  # a rejection is not placed by its scope, so its base is never looked up
         base = p["base"]
         if base in live["ancestors"]:
@@ -551,7 +564,7 @@ def evaluate(comments, head_sha, live=None):
         p = parse(body)
         if p is None:
             continue
-        state, reason = classify(p, head_sha)
+        state, reason = classify(p, head_sha, c.get("created_at"))
         # A rejection is never dropped for its scope. It can only make the status more
         # restrictive, so honouring one written against another base costs a fresh review, and
         # dropping one leaves an approval standing that somebody had already withdrawn.

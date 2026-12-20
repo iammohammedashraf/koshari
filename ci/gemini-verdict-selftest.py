@@ -325,10 +325,13 @@ def pr_target_event(number, action="synchronize"):
 
 def verdict(verdict_word="APPROVE", head=HEAD, findings="none", base=BASE,
             merge_base=MERGE_BASE, diff=DIFF, omit=(),
-            model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio, 5 December 2026"):
+            model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio, 5 December 2026",
+            platform=None):
     lines = ["VERDICT: %s" % verdict_word, "HEAD: %s" % head, "BASE: %s" % base,
-             "MERGE-BASE: %s" % merge_base, "DIFF-SHA256: %s" % diff,
-             "FINDINGS: %s" % findings]
+             "MERGE-BASE: %s" % merge_base, "DIFF-SHA256: %s" % diff]
+    if platform is not None:
+        lines.append("PLATFORM: %s" % platform)
+    lines.append("FINDINGS: %s" % findings)
     lines = [l for l in lines if l.split(":", 1)[0] not in omit]
     return ("## Gemini verdict \u2014 head `%s`\n\n```\n%s\n```\n\n"
             "- Model: %s\n- Head reviewed: `%s`\n" % (head, "\n".join(lines), model, head))
@@ -363,11 +366,11 @@ def parser_tests():
           parsed is not None and parsed["verdict"] == "APPROVE" and elapsed < 1.0,
           "%.3fs, parsed=%r" % (elapsed, None if parsed is None else parsed["verdict"]))
 
-    def state_for(body, author="iammohammedashraf", scope=None):
+    def state_for(body, author="iammohammedashraf", scope=None, created_at="2026-12-05T13:00:00Z"):
         p = g.parse(body)
         if p is None:
             return "NOT_A_VERDICT", "-"
-        st, rs = g.classify(p, HEAD)
+        st, rs = g.classify(p, HEAD, created_at)
         if st == "CURRENT":
             problem = g.scope_problem(p, live() if scope is None else scope)
             if problem is not None:
@@ -408,7 +411,7 @@ def parser_tests():
          "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\n"
          "PLATFORM: Gemini 3.5 Flash Lite (gemini-3.5-flash-lite), run settings and response header\n"
          "Model: anthropic/claude-3.5-sonnet\nFINDINGS: none\n```\n"
-         % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "CURRENT"),
+         % (HEAD, BASE, MERGE_BASE, DIFF), "iammohammedashraf", "CURRENT", "2026-12-19T22:00:00Z"),
         ("a Model line that names another model and no platform statement",
          "```\nVERDICT: APPROVE\nHEAD: %s\nBASE: %s\nMERGE-BASE: %s\nDIFF-SHA256: %s\n"
          "Model: anthropic/claude-3.5-sonnet\nFINDINGS: none\n```\n"
@@ -426,13 +429,19 @@ def parser_tests():
         ("bare approved selector", verdict(model="gemini-3.5-flash-lite"), "iammohammedashraf", "CURRENT"),
         ("the same approved selector twice", verdict(model="gemini-3.5-flash-lite gemini-3.5-flash-lite"), "iammohammedashraf", "CURRENT"),
         ("approved selector plus an unapproved display name", verdict(model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) Gemini 3 Pro"), "iammohammedashraf", "INVALID"),
+        ("approved Model with missing Platform after effective date", verdict(), "iammohammedashraf", "INVALID", "2026-12-19T22:00:00Z"),
+        ("approved Model with unapproved Platform after effective date", verdict(platform="anthropic/claude-3.5-sonnet"), "iammohammedashraf", "INVALID", "2026-12-19T22:00:00Z"),
+        ("old verdict without Platform is judged by its approved Model", verdict(), "iammohammedashraf", "CURRENT", "2026-12-19T21:59:59Z"),
+        ("unknown creation time requires Platform", verdict(), "iammohammedashraf", "INVALID", None),
         ("plain discussion", "Nice fix, thanks.", "iammohammedashraf", "NOT_A_VERDICT"),
         ("unfenced prose that merely mentions the words", "VERDICT: APPROVE and HEAD: %s somewhere in prose" % HEAD, "iammohammedashraf", "NOT_A_VERDICT"),
     ]
-    for name, body, author, want in cases:
-        got, reason = state_for(body, author)
+    for case in cases:
+        name, body, author, want = case[:4]
+        created_at = case[4] if len(case) > 4 else "2026-12-05T13:00:00Z"
+        got, reason = state_for(body, author, created_at=created_at)
         check("parser: %s" % name, got == want, "got %s (%s)" % (got, reason))
-    check("parser: %d cases executed" % len(cases), len(cases) == 35, "count %d" % len(cases))
+    check("parser: %d cases executed" % len(cases), len(cases) == 39, "count %d" % len(cases))
 
     # The scope comparison on its own, so a change to it is caught without a comment body.
     p = g.parse(verdict())
