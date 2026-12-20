@@ -308,15 +308,46 @@ class PlanUseCasesTest {
         PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId)
         val eventsAfterFirst = repo.load().events.size
 
-        // The same id for a different amount.
-        assertFailsWith<IllegalArgumentException> {
+        // The same id for a different amount, and the same id from a different account. Both are
+        // refused by type rather than by a message: the ledger says the id is held by another payment.
+        assertFailsWith<PaymentIdTakenByAnotherPayment> {
             PayLoan(repo)(loan.id, egp("500.00"), cash.id, LocalDate.of(2026, 2, 1), tick(12), paymentId)
         }
-        // And the same id from a different account.
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<PaymentIdTakenByAnotherPayment> {
             PayLoan(repo)(loan.id, egp("1100.00"), bank.id, LocalDate.of(2026, 2, 1), tick(12), paymentId)
         }
         assertEquals(eventsAfterFirst, repo.load().events.size)
+    }
+
+    /**
+     * The fourth finding, asserted rather than described: a reconcile that reads the ledger before a
+     * payment commits, and the payment committing after that read, is answered as recorded with the
+     * terms the ledger holds. It is never treated as abandoned, and it is never answered from the
+     * terms the screen kept, because the screen no longer keeps any (issue 427, and the failure #430
+     * exists for).
+     */
+    @Test
+    fun `a payment that commits after the reconcile read is answered as recorded, never abandoned`() {
+        val repo = seededRepo()
+        val loan = disburseStandardLoan(repo)
+        RecogniseLoanInterest(repo)(loan.id, loan.rows[0].id, tick(10))
+        val paymentId = com.instinctappsv8.koshari.ledger.newId()
+        val attempt = LoanPaymentAttempt(paymentId, egp("1100.00").minor, cash.id)
+
+        // The reconcile runs while the commit is still in flight: the ledger holds nothing under the
+        // id yet, so the attempt is not recorded - but its id and terms are kept, not thrown away.
+        assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.NotRecorded)
+
+        // The payment commits underneath the attempt.
+        PayLoan(repo)(loan.id, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(11), paymentId)
+
+        // Asked again, the ledger answers as recorded, and the terms are the ones it wrote itself.
+        assertTrue(ReconcileLoanPayment(repo)(loan.id, attempt) is LoanPaymentReconciliation.Recorded)
+        val answer = repo.answerPaymentAttempt(paymentId, loan.loanAccountId, cash.id, egp("1100.00"))
+        assertTrue(answer is PaymentAttemptAnswer.Recorded)
+        assertEquals(egp("1100.00"), (answer as PaymentAttemptAnswer.Recorded).terms.amount)
+        assertEquals(cash.id, answer.terms.fundingAccountId)
+        assertEquals(LocalDate.of(2026, 2, 1), answer.terms.date)
     }
 
     @Test

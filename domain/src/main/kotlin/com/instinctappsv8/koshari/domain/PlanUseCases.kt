@@ -78,14 +78,10 @@ class PayLoan(private val repo: LedgerRepository) {
         // Only the payment this attempt actually made counts. The same id arriving with another
         // loan, another amount or another account is a different payment wearing a used id, and
         // acknowledging that would tell the person their money moved when it did not.
-        val recorded = ledger.events.firstOrNull { it.id == paymentId }
-        if (recorded != null) {
-            val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
-            val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
-            require(recorded.kind == EventKind.TRANSFER && sameLoan && sameSource) {
-                "payment $paymentId is already recorded as a different payment; nothing was posted"
-            }
-            return loan
+        when (repo.answerPaymentAttempt(paymentId, loan.loanAccountId, fundingAccountId, amount)) {
+            is PaymentAttemptAnswer.Recorded -> return loan
+            is PaymentAttemptAnswer.HeldByAnotherPayment -> throw PaymentIdTakenByAnotherPayment(paymentId)
+            PaymentAttemptAnswer.NotRecorded -> Unit
         }
         val watermark = ledger.planWatermark
         val updated = ledger.payLoan(loan, amount, fundingAccountId, date, createdAt, paymentId)
@@ -144,19 +140,18 @@ class ReconcileLoanPayment(private val repo: LedgerRepository) {
             ?: throw IllegalArgumentException("unknown loan $loanId")
         // Nothing was ever submitted under that id, so nothing can be recorded under it either.
         if (!attempt.submitted) return LoanPaymentReconciliation.NotRecorded(loan)
-        val amountMinor = attempt.amountMinor!!
-        val fundingAccountId = attempt.fundingAccountId!!
-        val recorded = repo.load().events.firstOrNull { it.id == attempt.paymentId }
-            ?: return LoanPaymentReconciliation.NotRecorded(loan)
-        val amount = Money.ofMinor(amountMinor, Currency.EGP)
-        val sameLoan = recorded.legs.any { it.accountId == loan.loanAccountId && it.amount == amount }
-        val sameSource = recorded.legs.any { it.accountId == fundingAccountId && it.amount == -amount }
-        return when {
-            recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER && sameLoan && sameSource ->
-                LoanPaymentReconciliation.Recorded(loan)
+        val amount = Money.ofMinor(attempt.amountMinor!!, Currency.EGP)
+        // The ledger answers, from the event it already wrote. This use case used to restore the
+        // whole trail to ask the same question, which is the ownership issue 427 is about: the terms
+        // being compared came from the screen, and the screen is what has to be told the answer.
+        return when (
+            repo.answerPaymentAttempt(attempt.paymentId, loan.loanAccountId, attempt.fundingAccountId!!, amount)
+        ) {
+            is PaymentAttemptAnswer.Recorded -> LoanPaymentReconciliation.Recorded(loan)
             // The id is in use by something that is not this payment: reusing it would let a later
             // payment of the same amount be acknowledged without posting.
-            else -> LoanPaymentReconciliation.IdTakenByAnotherPayment(loan)
+            is PaymentAttemptAnswer.HeldByAnotherPayment -> LoanPaymentReconciliation.IdTakenByAnotherPayment(loan)
+            PaymentAttemptAnswer.NotRecorded -> LoanPaymentReconciliation.NotRecorded(loan)
         }
     }
 }
