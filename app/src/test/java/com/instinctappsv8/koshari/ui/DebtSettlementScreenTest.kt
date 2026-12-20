@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -138,8 +140,11 @@ class DebtSettlementScreenTest {
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             rule.onAllNodesWithText(text(R.string.debt_settlement_save_collection)).fetchSemanticsNodes().isNotEmpty()
         }
-        // The premise of the guard: the account choice survives recreation, so an amount that
-        // survived with it would leave Save enabled against the already reduced balance.
+        // Both halves, stated: the amount is gone and the account is still chosen. The account
+        // surviving is the premise of the guard - an amount that survived with it would leave Save
+        // enabled against the already reduced balance.
+        rule.onAllNodes(hasText("40")).assertCountEquals(0)
+        rule.onNodeWithText("CIB", substring = true).performScrollTo().assertIsSelected()
         rule.onNodeWithText(text(R.string.debt_settlement_save_collection)).performScrollTo().assertIsNotEnabled()
     }
 

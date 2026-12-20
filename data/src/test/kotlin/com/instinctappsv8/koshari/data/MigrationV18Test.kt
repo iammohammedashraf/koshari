@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.YearMonth
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -43,6 +45,38 @@ class MigrationV18Test {
                 v17.getValue("identityHash").jsonPrimitive.content + "')",
         )
         return raw
+    }
+
+    /**
+     * The same fixture read the way the app reads it. The rows prove the migration wrote the right
+     * columns; this proves the production reader resolves them into the budgets a month is reported
+     * with, which is what the hand check on #424 verified and never pinned.
+     */
+    @Test
+    fun `the migrated budgets resolve through the production reader`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val path = context.getDatabasePath(dbName)
+        path.parentFile?.mkdirs()
+        path.delete()
+        openV17(path).use { raw ->
+            raw.execSQL("INSERT INTO category (id, name, kind, counts_as_spending, sort_order) VALUES ('food', 'Food', 'EXPENSE', 1, 0), ('travel', 'Travel', 'EXPENSE', 1, 0)")
+            raw.execSQL("INSERT INTO budget VALUES ('food', 300000, 'EGP', 1, '2026-11'), ('travel', 80000, 'EGP', 0, '2026-12')")
+            raw.version = 17
+        }
+        val db = Room.databaseBuilder(context, KoshariDatabase::class.java, dbName)
+            .addMigrations(MIGRATION_17_18).allowMainThreadQueries().build()
+        try {
+            val histories = LedgerStore(db).loadBudgetHistories()
+            val food = histories.single { it.categoryId == "food" }
+            val travel = histories.single { it.categoryId == "travel" }
+
+            assertEquals(300000L, food.inForce(YearMonth.of(2026, 11))!!.limit.minor)
+            assertNull(travel.inForce(YearMonth.of(2026, 11)))
+            assertEquals(80000L, travel.inForce(YearMonth.of(2026, 12))!!.limit.minor)
+        } finally {
+            db.close()
+            path.delete()
+        }
     }
 
     @Test
