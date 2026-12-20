@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -100,6 +102,18 @@ class LoansScreenTest {
     }
 
     private fun field(index: Int) = rule.onAllNodes(hasSetTextAction())[index]
+
+    /**
+     * The payment form is closed until the loan's pending attempt has been settled against the
+     * ledger: `formOpen` in the screen is false while the reconciliation is out, and every control
+     * that moves money is disabled with it. A click that lands before that finishes does nothing, so
+     * a test that clicks straight after the schedule appears is racing the reconciliation rather than
+     * testing the payment. This waits for the state the click needs - issue 444.
+     */
+    private fun waitForPaymentForm() = rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+            .any { it.config.getOrNull(SemanticsProperties.Disabled) == null }
+    }
 
     /** The form the screen would build, for the cases that need a loan to exist before it renders. */
     private fun loanForm(f: Fixture) = LoanForm(
@@ -519,6 +533,7 @@ class LoansScreenTest {
         }
 
         openRow(0)
+        waitForPaymentForm()
         val first = listOf(a, b).single { attemptFor(it) != null }
         val firstId = attemptFor(first)!!
         // Opening the form mints an id, not a payment: the ledger holds nothing under it yet.
@@ -526,6 +541,7 @@ class LoansScreenTest {
         back()
 
         openRow(1)
+        waitForPaymentForm()
         val second = listOf(a, b).single { it != first }
         assertNotNull(attemptFor(second))
         assertEquals(2, com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayments(ctx).size)
@@ -534,6 +550,7 @@ class LoansScreenTest {
 
         // Back on the first loan: the attempt it already had, not a second id.
         openRow(if (first == a) 0 else 1)
+        waitForPaymentForm()
         assertEquals(firstId, attemptFor(first))
         assertEquals(2, com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayments(ctx).size)
 
