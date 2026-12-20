@@ -533,4 +533,6 @@
     <string name="auto_backup_age_hours">%1$d hours</string>
     <string name="auto_backup_age_days">%1$d days</string>
     <string name="auto_backup_clear_help">Scheduled backups are written in clear, in the folder you choose. Koshari never deletes a file it did not write, so old copies stay until you remove them.</string>
+    <string name="budgets_chip_change">%1$s (change)</string>
+    <string name="budgets_save_change">Change budget</string>
 </resources>

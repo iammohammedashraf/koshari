@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.instinctappsv8.koshari.R
@@ -115,6 +116,39 @@ class BudgetsScreenTest {
                 }
             }
         }
+    }
+
+    /**
+     * Issue 443: a category that already has a budget used to be hidden from the picker, so the only
+     * way to change a limit was to remove the budget and set it again. The picker now offers it, the
+     * chip says it is a change, the field opens with the limit in force, and saving appends a new
+     * version rather than a second budget.
+     */
+    @Test
+    fun `a budgeted category is offered as a change, prefilled, and saving moves the limit`() {
+        val (store, _) = spent()
+        SetBudget(store) { dec.atDay(1) }("f", egp("3000"), rollover = false, startMonth = dec)
+        show(store)
+
+        val changeLabel = ctx.getString(R.string.budgets_chip_change, "Food")
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText(changeLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText(changeLabel)[0].performScrollTo().performClick()
+
+        // The field opens with the figure in force, not an empty box.
+        rule.waitUntil(timeoutMillis = 10_000) {
+            rule.onAllNodesWithText("3000.00").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onAllNodes(hasSetTextAction())[0].performTextReplacement("4500")
+        rule.onNodeWithText(ctx.getString(R.string.budgets_save_change)).performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 10_000) {
+            store.loadBudgetHistories().single { it.categoryId == "f" }.inForce(dec)?.limit == egp("4500")
+        }
+        // A change, not a second budget: one history for the category, with the new limit in force.
+        assertEquals(1, store.loadBudgetHistories().count { it.categoryId == "f" })
+        assertEquals(egp("4500"), store.loadBudgetHistories().single { it.categoryId == "f" }.inForce(dec)?.limit)
     }
 
     @Test fun `the budget choices follow the tree, not the flat sibling order`() {
@@ -239,7 +273,7 @@ class BudgetsScreenTest {
     }
 
     @Test
-    fun `a selected category is not saved after navigation makes it unavailable`() {
+    fun `a draft belongs to the month it was typed in and is not saved after navigating away`() {
         val (store, _) = spent()
         val jan = dec.plusMonths(1)
         SetBudget(store) { dec.atDay(1) }("f", egp("3000"), false, jan)
@@ -255,8 +289,14 @@ class BudgetsScreenTest {
         }
         val save = rule.onNodeWithText(ctx.getString(R.string.budgets_save))
         save.performScrollTo().assertIsNotEnabled()
+        // Issue 443: the category is offered in January too, now labelled as a change, but the draft
+        // does not come with it - the month it was typed in is the month it was meant for. Picking a
+        // category is not enough on its own; the amount has to be entered again for this month.
         rule.onNodeWithText("Transport").performScrollTo().performClick()
+        save.performScrollTo().assertIsNotEnabled()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("1500")
         save.performScrollTo().assertIsEnabled()
+        // And nothing has been written: the screen was only navigated and typed into.
         assertEquals(1, store.loadBudgetHistories().single().entries.size)
     }
 
