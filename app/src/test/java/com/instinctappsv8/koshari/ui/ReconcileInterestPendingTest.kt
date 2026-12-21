@@ -75,6 +75,9 @@ class ReconcileInterestPendingTest {
         val cash = AddAccount(store)("Cash", AccountKind.CASH, egp("5000"), "o", LocalDate.of(2026, 12, 1), Instant.now())
         val card = AddAccount(store)("Card", AccountKind.CARD, egp("0"), "o", LocalDate.of(2026, 12, 1), Instant.now())
         val ledger = store.readStored()
+        // The accounts were saved above, so the ledger already holds their opening events: the
+        // disbursal is saved from the watermark they leave, not from the start of the trail.
+        val watermark = ledger.events.size - 1
         val loan = ledger.disburseLoan(
             loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = "i",
             principal = egp("1000"), interest = LoanInterest.Fixed(egp("120")),
@@ -82,7 +85,7 @@ class ReconcileInterestPendingTest {
             firstDueDate = LocalDate.of(2027, 1, 1), date = LocalDate.of(2026, 12, 1),
             createdAt = Instant.now(),
         )
-        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.savePosting(ledger, fromSeqExclusive = watermark)
         store.saveLoan(loan)
         return store to card.id
     }
