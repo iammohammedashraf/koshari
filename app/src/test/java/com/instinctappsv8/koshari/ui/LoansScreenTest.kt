@@ -522,7 +522,7 @@ class LoansScreenTest {
             .pendingLoanPayment(ctx, loan.id)!!
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
-        waitForLedger("the loan payment event") {
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             f.store.readStored().events.count { it.note == "Loan payment" } == 1
         }
         assertEquals(attemptId, f.store.readStored().events.single { it.note == "Loan payment" }.id)
@@ -583,7 +583,7 @@ class LoansScreenTest {
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         field(0).performScrollTo().performTextReplacement("100")
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        waitForLedger("the loan payment event") {
             f.store.readStored().events.count { it.note == "Loan payment" } == 1
         }
         assertEquals(firstId, f.store.readStored().events.single { it.note == "Loan payment" }.id)
