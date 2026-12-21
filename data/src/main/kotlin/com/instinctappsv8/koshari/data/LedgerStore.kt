@@ -327,7 +327,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 // another is not a payment this ledger can vouch for, and an amount taken from the
                 // credit alone would acknowledge as one figure money that never moved as one. Where
                 // the legs disagree the terms carry no amount, so nothing settles on them.
-                amount = matchedAmount(credited, debited),
+                amount = credited?.storedMoney(),
                 date = LocalDate.parse(event.effectiveDate),
             ),
             kind = EventKind.valueOf(event.kind),
