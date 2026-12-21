@@ -383,9 +383,10 @@ class PlanUseCasesTest {
                 loanAccountId: String,
                 fundingAccountId: String,
                 amount: com.instinctappsv8.koshari.money.Money,
+                loanId: String?,
             ): PaymentAttemptAnswer {
                 PayLoan(repo)(loan.id, egp("200.00"), cash.id, date, tick(12), com.instinctappsv8.koshari.ledger.newId())
-                return repo.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount)
+                return repo.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount, loanId)
             }
         }
         val answered = PayLoan(later)(loan.id, egp("300.00"), cash.id, date, tick(13), paymentId)
