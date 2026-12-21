@@ -840,6 +840,83 @@ class LoansScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `render the loans list in Arabic`() = capture("loans-ar")
 
+    /**
+     * A borrowing is not created when its draft id cannot be made durable. The marker is the
+     * borrowing's identity: a loan posted under an id that never reached the disk can be entered
+     * again under a fresh one, and its principal posts twice. So creation waits on the write and
+     * refuses when it fails, rather than posting money under an identity it cannot keep (issue 447).
+     */
+    @Test
+    fun `a draft id that cannot be written blocks the borrowing`() {
+        val f = seed()
+        render {
+            LoansScreen(
+                f.store,
+                onClose = {},
+                now = { now },
+                waitForNextDay = holdDay,
+                persistDraft = { false },
+            )
+        }
+        waitFor(str(R.string.loan_new))
+        rule.onNodeWithText(str(R.string.loan_new)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_loan_account))
+        rule.onNodeWithText("Car loan").performScrollTo().performClick()
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText("Interest").performScrollTo().performClick()
+        fillForm()
+        rule.onNodeWithText(str(R.string.loan_save)).performScrollTo().performClick()
+        waitFor(str(R.string.loan_save_failed))
+
+        assertEquals(0, f.store.loadLoans().size)
+        // Nothing moved: the funding account is as it was before the refused save.
+        assertEquals(egp("5000"), f.store.readStored().balanceOf(f.cash))
+    }
+
+    /**
+     * The order the occupied-id path used to get wrong. An attempt holds an id; a payment of 100
+     * commits under that id without the screen hearing about it; the person retries 200, and the
+     * ledger answers that the id is held by a different payment. That 100 is money that moved on this
+     * loan, so it is acknowledged before the attempt rotates. Rotating first left it recorded with
+     * nothing on screen acknowledging it (issue 447).
+     */
+    @Test
+    fun `a payment that lands under the occupied id is acknowledged before the attempt moves on`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        val pendingId = com.instinctappsv8.koshari.ledger.newId()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(ctx, loan.id, pendingId)
+        val outstandingBefore = f.store.readStored().loanOutstanding(loan, today)
+
+        render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        waitFor(str(R.string.loan_schedule))
+        waitForPaymentForm()
+        // The reconcile that ran on open found nothing under the id.
+        assertNull(f.store.recordedPayment(pendingId))
+
+        // The 100 commits underneath the screen, under the id the attempt still holds.
+        LoanFlow.pay(f.store, loan.id, egp("100"), f.cash, today, now, pendingId).getOrThrow()
+
+        // The person retries a different amount under the same attempt.
+        field(0).performScrollTo().performTextReplacement("200")
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
+
+        // The attempt moves off the occupied id, and the 200 is not posted: exactly one payment.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            com.instinctappsv8.koshari.settings.PrefsSettingsStore.pendingLoanPayment(ctx, loan.id) != pendingId
+        }
+        assertEquals(1, f.store.readStored().events.count { it.note == "Loan payment" })
+        assertEquals(egp("100"), f.store.recordedPayment(pendingId)?.terms?.amount)
+
+        // And that one payment is acknowledged: the loan it was paid on now owes 100 less.
+        val outstandingAfter = f.store.readStored().loanOutstanding(loan, today)
+        assertEquals(outstandingBefore.minor - 100, outstandingAfter.minor)
+    }
+
     private fun capture(name: String) {
         val f = seed()
         render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }

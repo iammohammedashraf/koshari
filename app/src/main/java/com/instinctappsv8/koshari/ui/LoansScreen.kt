@@ -79,6 +79,9 @@ internal fun LoansScreen(
     // the day before. Both are parameters so a test can hold the clock still or move it.
     today: () -> LocalDate = { localDate(Instant.now()) },
     waitForNextDay: suspend (Long) -> Unit = { delay(it) },
+    // How the new-loan form makes its draft id durable. A test supplies a failing one to prove that
+    // a borrowing is not created when its identity cannot be written.
+    persistDraft: ((String) -> Boolean)? = null,
 ) {
     val language = LocalConfiguration.current.locales[0].language
     val locale = Locale.forLanguageTag(language)
@@ -204,6 +207,7 @@ internal fun LoansScreen(
             },
             repo = repo,
             now = now,
+            persistDraft = persistDraft,
         )
 
         open != null -> LoanDetailScreen(
@@ -311,8 +315,21 @@ private fun LoanFormScreen(
     onCancel: () -> Unit,
     onSaved: (Loan) -> Unit,
     now: () -> Instant,
+    /**
+     * Makes the draft id durable, and says whether it landed. Creation waits on the answer: a
+     * borrowing posted under an id that never reached the disk has no identity to refuse a second
+     * principal with, which is the duplicate this whole marker exists to prevent. Injectable so a
+     * test can make the write fail and see that nothing is created.
+     */
+    persistDraft: ((String) -> Boolean)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    // The marker's write, as the screen performs it. A caller may supply its own, so a test can make
+    // the write fail and see that no borrowing is created under an id that never reached the disk.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val persist = persistDraft ?: { id: String ->
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.setPendingLoanDraft(context, id)
+    }
     var form by rememberSaveable(stateSaver = LoanFormSaver) {
         // A loan is usually entered on the day the money arrived, with the first row a month out;
         // both stay editable.
@@ -442,6 +459,14 @@ private fun LoanFormScreen(
             saveFailed = false
             scope.launch {
                 try {
+                    // The id is made durable before anything is posted, and creation waits on the
+                    // answer: a loan entered under a marker that did not land could be entered again
+                    // under a fresh id, and its principal would post twice (issue 447).
+                    val durable = withContext(Dispatchers.IO) { persist(draftLoanId) }
+                    if (!durable) {
+                        saveFailed = true
+                        return@launch
+                    }
                     val result = withContext(Dispatchers.IO) {
                         LoanFlow.create(repo, form, now(), draftLoanId)
                     }
@@ -670,9 +695,24 @@ private fun LoanDetailScreen(
                             throw e
                         } catch (_: com.instinctappsv8.koshari.domain.PaymentIdTakenByAnotherPayment) {
                             // The ledger holds that id for a different payment, so nothing could land
-                            // under it and nothing did. The attempt moves to an id of its own and the
-                            // screen asks the ledger again, rather than leaving the person on a dead
-                            // id with a failure they cannot get past by trying again (issue 427).
+                            // under this attempt. That other payment is still money that moved on this
+                            // loan, though, and it is settled before the attempt moves: rotating first
+                            // would leave a payment the ledger recorded with nothing on screen
+                            // acknowledging it, which is the unacknowledged money this issue is about.
+                            val occupied = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    com.instinctappsv8.koshari.domain.ReconcileLoanPayment(repo)(
+                                        loan.id,
+                                        paymentId,
+                                    )
+                                }.getOrNull()
+                            }
+                            if (occupied is com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.Recorded) {
+                                settled = true
+                                onChanged()
+                            }
+                            // Only then does the attempt move to an id of its own, so the person is not
+                            // left on a dead id with a failure they cannot get past by trying again.
                             attemptId = freshAttempt()
                             failed = true
                             reconcileRound++

@@ -211,11 +211,20 @@ class PrefsSettingsStore(
             context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
                 .getString(KEY_PENDING_LOAN_DRAFT, null)
 
-        /** Records the draft id, or clears it with null once a loan is stored under it. */
-        fun setPendingLoanDraft(context: Context, id: String?, fileName: String = FILE) {
+        /**
+         * Records the draft id, or clears it with null once a loan is stored under it.
+         *
+         * Written with `commit`, not `apply`, and the result is returned rather than dropped: the
+         * marker is the borrowing's identity, so a caller that posts under it has to know the id
+         * reached the disk. `apply` hands the write to a background flush and says nothing about
+         * whether it landed, which is how a borrowing can be entered twice under two ids when the
+         * flush is lost. A caller that gets false here must not create the loan: there would be no
+         * durable identity to refuse the second principal with.
+         */
+        fun setPendingLoanDraft(context: Context, id: String?, fileName: String = FILE): Boolean {
             val edit = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
             if (id == null) edit.remove(KEY_PENDING_LOAN_DRAFT) else edit.putString(KEY_PENDING_LOAN_DRAFT, id)
-            edit.apply()
+            return edit.commit()
         }
 
         /**
