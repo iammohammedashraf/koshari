@@ -123,9 +123,7 @@ fun ReconcileScreen(
             // The same boundary read the submit uses: the figures on screen carry the interest that
             // has come due, exactly as the adjustment will be computed. Reading the raw ledger here
             // showed a balance the save then disagreed with (issue 434).
-            val asOf = withContext(Dispatchers.IO) { repo.loadAsOfWithPending(date) }
-            val ledger = asOf.ledger
-            interestPending = asOf.interestPendingOn
+            val ledger = withContext(Dispatchers.IO) { repo.readStored() }
             accounts = ReconcileFlow.selectableAccounts(ledger)
             categories = ReconcileFlow.reasonCategories(ledger)
             // D-081: one account's unrepresentable figure is that account's state, not the
