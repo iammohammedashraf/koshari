@@ -262,6 +262,7 @@
     <string name="reconcile_err_reason_long">السبب طويل جداً.</string>
     <string name="reconcile_err_storage">لم يتم الحفظ. لم يُسجَّل شيء، فحاول مرة أخرى.</string>
     <string name="reconcile_balance_unavailable">الرصيد غير متاح لهذا التاريخ</string>
+    <string name="reconcile_err_interest_pending">تعذّر تسجيل الفائدة المستحقة على قرض، فالرصيد ناقص بها. لم يُسجَّل شيء، فحاول مرة أخرى بعد أن يمكن تسجيلها.</string>
     <string name="reconcile_no_account_reconcilable">لا يمكن مطابقة أي حساب في هذا التاريخ.</string>
     <string name="accounts_amount_unavailable">المبلغ غير متاح</string>
     <string name="detail_closing_balance_unavailable">الرصيد غير متاح لهذه الفترة</string>

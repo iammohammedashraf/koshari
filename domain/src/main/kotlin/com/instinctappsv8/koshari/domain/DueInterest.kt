@@ -29,8 +29,28 @@ import java.util.concurrent.CancellationException
  * forwarded to the delegate by Kotlin's `by` delegation, which would silently bypass a decorator
  * that overrides the raw read - a failure a test injects, for instance.
  */
-fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
+fun LedgerRepository.loadAsOf(today: LocalDate): Ledger = loadAsOfWithPending(today).ledger
+
+/**
+ * The same read as [loadAsOf], and what it could not catch up on.
+ *
+ * The catch-up posts what it can and swallows what the ledger refuses, because one loan must not take
+ * the whole read down with it. Swallowing it silently is the other half of the problem: a screen that
+ * builds a figure from this ledger has no way to know that a row the figure should carry is still
+ * unposted, so it shows a balance as though the books agreed and lets the person reconcile against
+ * it (issue 434). [interestPendingOn] names the accounts whose interest is still waiting, and a caller
+ * that is about to change a balance refuses for those rather than adjusting a figure that is short by
+ * the very expense it is missing.
+ */
+data class AsOfLedger(
+    val ledger: Ledger,
+    /** Accounts whose due interest the ledger refused to post during this read. */
+    val interestPendingOn: Set<String> = emptySet(),
+)
+
+fun LedgerRepository.loadAsOfWithPending(today: LocalDate): AsOfLedger {
     var ledger = readStored()
+    val pending = mutableSetOf<String>()
     val openLoans = try {
         loadLoans()
     } catch (_: UnsupportedOperationException) {
@@ -61,6 +81,7 @@ fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                pending += current.loanAccountId
                 continue
             }
             try {
@@ -74,11 +95,12 @@ fun LedgerRepository.loadAsOf(today: LocalDate): Ledger {
                 // loan's save too. The committed state is what the rest of this read must work
                 // from, so the rejected copy is dropped rather than kept.
                 ledger = readStored()
+                pending += current.loanAccountId
                 continue
             }
             current = updated
             caughtUp = true
         }
     }
-    return if (caughtUp) readStored() else ledger
+    return AsOfLedger(if (caughtUp) readStored() else ledger, pending)
 }
