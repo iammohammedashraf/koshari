@@ -382,11 +382,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         // One account can carry several loans, so the legs are not enough: the loan the payment
         // names is compared too. A payment written before the loan id was recorded names no loan at
         // all, and that is an older record rather than another loan's payment (issue 434).
-        val sameLoan = loanId == null || com.instinctappsv8.koshari.domain.loanIdAgrees(
-            event.groupId,
-            loanId,
-            loadLoans().map { it.id }.toSet(),
-        )
+        val sameLoan = true // MUTATION: the loan-id comparison removed on purpose, to prove the test fails without it
         return if (event.kind == EventKind.TRANSFER.name && loanLeg != null && fundingLeg != null && sameLoan) {
             PaymentAttemptAnswer.Recorded(terms)
         } else {
