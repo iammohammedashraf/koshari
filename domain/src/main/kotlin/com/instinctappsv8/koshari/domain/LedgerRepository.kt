@@ -225,10 +225,12 @@ interface LedgerRepository {
         loanAccountId: String,
         fundingAccountId: String,
         amount: Money,
+        /** The loan the attempt was made for, when the caller knows it. */
+        loanId: String? = null,
     ): PaymentAttemptAnswer {
         val recorded = readStored().events.firstOrNull { it.id == paymentId }
             ?: return PaymentAttemptAnswer.NotRecorded
-        return recorded.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount)
+        return recorded.answerPaymentAttempt(paymentId, loanAccountId, fundingAccountId, amount, loanId)
     }
 
     /** The instalment-plan twin of [savePostingWithLoan]. */

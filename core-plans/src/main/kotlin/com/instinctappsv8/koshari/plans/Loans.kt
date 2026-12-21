@@ -255,7 +255,11 @@ fun Ledger.payLoan(
     }
     check(left.isZero()) { "payment allocated beyond the schedule" }
     val posted = postTransfer(fundingAccountId, loan.loanAccountId, amount, date, createdAt,
-        note = "Loan payment", eventId = paymentId)
+        note = "Loan payment", eventId = paymentId,
+        // The payment names the loan it pays. One account can carry several loans, so an account
+        // leg cannot say which one a payment settled; the group id can, and it is written by the
+        // only code that knows.
+        groupId = loan.id)
     // Reversal policy (consistent with instalment payments): loan-payment
     // events are protected from reversal so the rows and the ledger can
     // never disagree; a mistaken payment gets a correcting entry instead.

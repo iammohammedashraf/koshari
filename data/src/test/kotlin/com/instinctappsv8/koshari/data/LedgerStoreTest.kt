@@ -523,6 +523,115 @@ class LedgerStoreTest {
         db.close()
     }
 
+    /**
+     * Two loans on one account. The account legs cannot say which loan a payment settled, so the
+     * payment records the loan it was made for and both the attempt answer and the reconcile compare
+     * it. A payment on the first loan must not settle an attempt on the second, even though the
+     * accounts and the amount match (issue 434).
+     */
+    @Test
+    fun `a payment on one of two loans sharing an account does not settle the other`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val first = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        val second = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("3000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("300.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0.plusSeconds(1),
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(first)
+        store.saveLoan(second)
+
+        val ledger2 = store.readStored()
+        // Two disbursements are already stored, so the tail starts after the second one.
+        val watermark = ledger2.events.size - 1
+        val paid = ledger2.payLoan(
+            store.loadLoans().single { it.id == first.id }, egp("100.00"), cash.id,
+            LocalDate.of(2026, 2, 1), tick(1), "pay-on-first",
+        )
+        store.savePostingWithLoan(ledger2, fromSeqExclusive = watermark, paid, expectedVersion = null)
+
+        // The payment names the first loan, and settles an attempt on it.
+        assertEquals(first.id, store.recordedPayment("pay-on-first")?.terms?.loanId)
+        assertTrue(
+            store.answerPaymentAttempt("pay-on-first", card.id, cash.id, egp("100.00"), first.id) is
+                com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.Recorded,
+        )
+        assertTrue(
+            com.instinctappsv8.koshari.domain.ReconcileLoanPayment(store)(first.id, "pay-on-first") is
+                com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.Recorded,
+        )
+
+        // The same payment is not an attempt on the second loan, whatever the accounts say.
+        assertTrue(
+            store.answerPaymentAttempt("pay-on-first", card.id, cash.id, egp("100.00"), second.id) is
+                com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.HeldByAnotherPayment,
+        )
+        assertTrue(
+            com.instinctappsv8.koshari.domain.ReconcileLoanPayment(store)(second.id, "pay-on-first") is
+                com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.IdTakenByAnotherPayment,
+        )
+        db.close()
+    }
+
+    /**
+     * The reconcile used to answer with the loan it read before the payment, so an acknowledgement
+     * carried a balance from before the money moved. It answers with the loan as the ledger holds it
+     * (issue 434).
+     */
+    @Test
+    fun `the reconcile answers with the loan as it stands after the payment`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(loan)
+
+        val ledger2 = store.readStored()
+        val before = store.loadLoans().single()
+        val watermark = ledger2.events.size - 1
+        val paid = ledger2.payLoan(before, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1), "pay-once")
+        store.savePostingWithLoan(ledger2, fromSeqExclusive = watermark, paid, expectedVersion = null)
+
+        val outcome = com.instinctappsv8.koshari.domain.ReconcileLoanPayment(store)(loan.id, "pay-once")
+        val answered = (outcome as com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.Recorded).loan
+        // The row was paid, so the copy handed back is the one the ledger holds now, not the one read
+        // before the payment.
+        assertTrue(
+            answered.rows.sumOf { it.paidPrincipal.minor + it.paidInterest.minor } > 0L,
+            "the answered loan must carry the payment",
+        )
+        assertEquals(
+            store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor + it.paidInterest.minor },
+            answered.rows.sumOf { it.paidPrincipal.minor + it.paidInterest.minor },
+        )
+        db.close()
+    }
+
     /** docs/05 5.1(3): a late failure rolls the posting back with the plan save. */
     @Test
     fun `a failing plan save rolls back the posting in the same transaction`() {
