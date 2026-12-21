@@ -912,8 +912,16 @@ class LoansScreenTest {
         assertEquals(1, f.store.readStored().events.count { it.note == "Loan payment" })
         assertEquals(egp("100"), f.store.recordedPayment(pendingId)?.terms?.amount)
 
-        // And that one payment is acknowledged: the loan it was paid on now owes 100 less.
-        val outstandingAfter = f.store.readStored().loanOutstanding(loan, today)
+        // And that one payment is acknowledged on screen: the recorded line appears, which is what
+        // "settled" draws. Without the reconcile-before-rotate this line never appears - the screen
+        // moves to a fresh id and the money that landed is never spoken for.
+        waitFor(str(R.string.loan_pay_recorded))
+
+        // The loan it was paid on now owes 100 less. It is read again first: the copy in hand
+        // predates the payment, and asking it what is owed would answer from the rows as they were
+        // before the money moved.
+        val paidLoan = f.store.loadLoans().single { it.id == loan.id }
+        val outstandingAfter = f.store.readStored().loanOutstanding(paidLoan, today)
         assertEquals(outstandingBefore.minor - 100, outstandingAfter.minor)
     }
 
@@ -954,11 +962,18 @@ class LoansScreenTest {
         waitFor(str(R.string.loan_schedule))
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { entered.count == 0L }
 
-        // A usable quote is typed, so the only thing that can be holding the button is the reconcile.
+        // A quote is typed while the reconcile is out, and the payoff is still closed: the same
+        // quote opens it once the attempt has settled, so the state follows the reconcile.
         field(1).performScrollTo().performTextReplacement("100")
         rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().assertIsNotEnabled()
 
         release.countDown()
+        // The funding chips are closed by the same flags, so the account is chosen after the settle
+        // and the quote is untouched by that.
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            runCatching { rule.onNodeWithText("CIB").performScrollTo().assertIsEnabled() }.isSuccess
+        }
+        rule.onNodeWithText("CIB").performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
             runCatching {
                 rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().assertIsEnabled()
