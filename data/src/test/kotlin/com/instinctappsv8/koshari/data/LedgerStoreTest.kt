@@ -557,11 +557,13 @@ class LedgerStoreTest {
         store.saveLoan(second)
 
         val ledger2 = store.readStored()
+        // Two disbursements are already stored, so the tail starts after the second one.
+        val watermark = ledger2.events.size - 1
         val paid = ledger2.payLoan(
             store.loadLoans().single { it.id == first.id }, egp("100.00"), cash.id,
             LocalDate.of(2026, 2, 1), tick(1), "pay-on-first",
         )
-        store.savePostingWithLoan(ledger2, fromSeqExclusive = 0, paid, expectedVersion = null)
+        store.savePostingWithLoan(ledger2, fromSeqExclusive = watermark, paid, expectedVersion = null)
 
         // The payment names the first loan, and settles an attempt on it.
         assertEquals(first.id, store.recordedPayment("pay-on-first")?.terms?.loanId)
@@ -611,8 +613,9 @@ class LedgerStoreTest {
 
         val ledger2 = store.readStored()
         val before = store.loadLoans().single()
+        val watermark = ledger2.events.size - 1
         val paid = ledger2.payLoan(before, egp("1100.00"), cash.id, LocalDate.of(2026, 2, 1), tick(1), "pay-once")
-        store.savePostingWithLoan(ledger2, fromSeqExclusive = 0, paid, expectedVersion = null)
+        store.savePostingWithLoan(ledger2, fromSeqExclusive = watermark, paid, expectedVersion = null)
 
         val outcome = com.instinctappsv8.koshari.domain.ReconcileLoanPayment(store)(loan.id, "pay-once")
         val answered = (outcome as com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.Recorded).loan
