@@ -158,7 +158,8 @@ class ReconcileLoanPayment(private val repo: LedgerRepository) {
             // credit and debit do not agree - another currency, or a leg this build cannot read -
             // states none. Nothing settles on terms that do not state what moved.
             recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER &&
-                recorded.terms.creditedAccountId == loan.loanAccountId ->
+                recorded.terms.creditedAccountId == loan.loanAccountId &&
+                recorded.terms.amount != null ->
                 LoanPaymentReconciliation.Recorded(loan)
             // The id is in use by something that is not this payment: reusing it would let a later
             // payment of the same amount be acknowledged without posting.
