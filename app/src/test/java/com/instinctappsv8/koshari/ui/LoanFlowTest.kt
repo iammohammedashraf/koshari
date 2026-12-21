@@ -133,9 +133,12 @@ class LoanFlowTest {
         assertEquals(listOf(first.id, second.id), rows.map { it.loan.id })
         assertEquals(LocalDate.of(2026, 12, 1), rows.first().next?.dueDate)
         assertEquals("Car loan", rows.first().accountName)
-        val settled = second.copy(closed = true)
-        val withSettled = LoansView.rows(f.store.readStored(), listOf(settled, first), accounts(f), issued)
-        assertEquals(listOf(first.id, second.id), withSettled.map { it.loan.id })
+        // The settled loan is the one with the EARLIER due date, so the order can only stay this way
+        // because it is closed. Settling the later loan proved nothing: it sorted last either way, so
+        // the assertion passed whichever order the list actually used (issue 447).
+        val settled = first.copy(closed = true)
+        val withSettled = LoansView.rows(f.store.readStored(), listOf(settled, second), accounts(f), issued)
+        assertEquals(listOf(second.id, settled.id), withSettled.map { it.loan.id })
         assertTrue(withSettled.last().loan.closed)
     }
 

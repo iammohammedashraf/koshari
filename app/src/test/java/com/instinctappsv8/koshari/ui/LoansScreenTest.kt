@@ -917,6 +917,88 @@ class LoansScreenTest {
         assertEquals(outstandingBefore.minor - 100, outstandingAfter.minor)
     }
 
+    /**
+     * The payoff is a second writer on the same loan, so it waits on the same thing the payment
+     * button waits on: while an attempt is being reconciled, or the ledger refused to answer, a
+     * payoff could change the terms of the attempt underneath it. Nothing pinned that guard before,
+     * so it could have been dropped without a test noticing (issue 447).
+     */
+    @Test
+    fun `the payoff stays disabled while the attempt is being reconciled`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
+            ctx,
+            loan.id,
+            com.instinctappsv8.koshari.ledger.newId(),
+        )
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val repo = object : LedgerRepository by f.store {
+            override fun loadLoans(): List<Loan> {
+                val loans = f.store.loadLoans()
+                if (armed.get()) {
+                    entered.countDown()
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                }
+                return loans
+            }
+        }
+        render { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+
+        armed.set(true)
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        waitFor(str(R.string.loan_schedule))
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) { entered.count == 0L }
+
+        // A usable quote is typed, so the only thing that can be holding the button is the reconcile.
+        field(1).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().assertIsNotEnabled()
+
+        release.countDown()
+        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+            runCatching {
+                rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().assertIsEnabled()
+            }.isSuccess
+        }
+    }
+
+    /**
+     * The other half of the same guard: when the ledger refuses to answer the reconcile, nothing is
+     * known about the attempt, so a payoff must not be opened over it either.
+     */
+    @Test
+    fun `the payoff stays disabled when the reconcile failed`() {
+        val f = seed()
+        val loan = LoanFlow.create(f.store, loanForm(f).copy(countText = "1"), now, com.instinctappsv8.koshari.ledger.newId())
+            .getOrThrow()
+        com.instinctappsv8.koshari.settings.PrefsSettingsStore.putPendingLoanPayment(
+            ctx,
+            loan.id,
+            com.instinctappsv8.koshari.ledger.newId(),
+        )
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val repo = object : LedgerRepository by f.store {
+            override fun loadLoans(): List<Loan> {
+                if (armed.get()) throw IllegalStateException("the ledger did not answer")
+                return f.store.loadLoans()
+            }
+        }
+        render { LoansScreen(repo, onClose = {}, now = { now }, waitForNextDay = holdDay) }
+        waitFor(str(R.string.loan_new))
+
+        armed.set(true)
+        rule.onAllNodesWithText("Car loan")[0].performScrollTo().performClick()
+        waitFor(str(R.string.loan_schedule))
+        // The screen says the check failed and offers to try again; the form stays closed.
+        waitFor(str(R.string.loan_pay_reconcile_retry))
+        field(1).performScrollTo().performTextReplacement("100")
+        rule.onNodeWithText(str(R.string.loan_payoff)).performScrollTo().assertIsNotEnabled()
+    }
+
     private fun capture(name: String) {
         val f = seed()
         render { LoansScreen(f.store, onClose = {}, now = { now }, waitForNextDay = holdDay) }
