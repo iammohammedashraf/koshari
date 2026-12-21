@@ -15,3 +15,21 @@ Gradle wrapper at that version, so CI and a local checkout run the same Gradle: 
 The emulator lanes need KVM and an Android image at API 29 (smoke) or API 36
 (motion and benchmark). The motion and benchmark lanes are path-scoped and
 non-blocking; they are diagnostic evidence, not merge gates.
+
+## The verdict pack and its RUN line
+
+```
+GITHUB_TOKEN=... GITHUB_REPOSITORY=iammohammedashraf/koshari PR_NUMBER=<n> \
+  python3 ci/gemini-verdict-check.py --print-scope --pr <n>
+```
+
+Prints the block a verdict carries, with the head, base, merge base and change-set digest read
+from one pull request snapshot. Since D-101 the block no longer carries a model line that decides
+anything: the comment that posts it also carries `RUN: <model id exactly as the run settings show
+it>` outside the block, with a screenshot of those settings attached. That line is the operator's
+statement of the configuration the review ran under and it is what the gate reads. The checker's
+own selftest runs the same way as the other gate selftests:
+
+```
+python3 ci/gemini-verdict-selftest.py
+```
