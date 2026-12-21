@@ -26,6 +26,7 @@ import com.instinctappsv8.koshari.ledger.Ledger
 import com.instinctappsv8.koshari.money.Currency
 import com.instinctappsv8.koshari.money.Money
 import com.instinctappsv8.koshari.plans.InterestTiming
+import com.instinctappsv8.koshari.plans.disburseLoan
 import com.instinctappsv8.koshari.plans.Loan
 import com.instinctappsv8.koshari.plans.LoanInterest
 import java.time.Instant
