@@ -1,6 +1,6 @@
 package com.instinctappsv8.koshari.ui
 
-import com.instinctappsv8.koshari.domain.loadAsOf
+import com.instinctappsv8.koshari.domain.loadAsOfWithPending
 import com.instinctappsv8.koshari.domain.LedgerRepository
 import com.instinctappsv8.koshari.domain.ReconcileAccount
 import com.instinctappsv8.koshari.ledger.Account
@@ -20,6 +20,14 @@ enum class ReconcileError {
     CATEGORY_MISSING,
     REASON_BLANK,
     REASON_TOO_LONG,
+
+    /**
+     * The account's due interest could not be posted, so the figure the app shows is short by it.
+     * Reconciling against that figure would post the difference as an adjustment and then the
+     * interest would land on top of it, leaving the balance wrong in the other direction. The
+     * person is told instead (issue 434).
+     */
+    INTEREST_PENDING,
 }
 
 data class ReconcileForm(
@@ -105,7 +113,15 @@ object ReconcileFlow {
         // The boundary read, so the figure the person is matching already carries the interest that
         // has come due on the account. Computing the adjustment from the raw ledger and recognising
         // that interest afterwards posts it twice (issue 430).
-        val errors = validate(form, repo.loadAsOf(form.date))
+        val asOf = repo.loadAsOfWithPending(form.date)
+        // And when that read could not catch the account up, there is no figure here worth
+        // reconciling against: the adjustment would be computed from a balance that is short by the
+        // interest still waiting, and posting it would leave the account wrong once the interest
+        // lands. Refused rather than adjusted.
+        if (form.accountId != null && form.accountId in asOf.interestPendingOn) {
+            return ReconcileOutcome.Refused(listOf(ReconcileError.INTEREST_PENDING))
+        }
+        val errors = validate(form, asOf.ledger)
         if (errors.isNotEmpty()) return ReconcileOutcome.Refused(errors)
 
         val event = ReconcileAccount(repo)(

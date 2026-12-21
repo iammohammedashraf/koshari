@@ -262,6 +262,7 @@
     <string name="reconcile_err_reason_long">The reason is too long.</string>
     <string name="reconcile_err_storage">That could not be saved. Nothing was recorded; try again.</string>
     <string name="reconcile_balance_unavailable">Balance unavailable for this date</string>
+    <string name="reconcile_err_interest_pending">The interest due on a loan could not be posted, so this balance is short by it. Nothing was recorded; try again once it can be posted.</string>
     <string name="reconcile_no_account_reconcilable">No account can be reconciled for this date.</string>
     <string name="accounts_amount_unavailable">Amount unavailable</string>
     <string name="detail_closing_balance_unavailable">Balance unavailable for this period</string>

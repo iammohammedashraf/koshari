@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.instinctappsv8.koshari.R
 import com.instinctappsv8.koshari.domain.LedgerRepository
+import com.instinctappsv8.koshari.domain.loadAsOfWithPending
 import com.instinctappsv8.koshari.ledger.Account
 import com.instinctappsv8.koshari.ledger.Category
 import com.instinctappsv8.koshari.ledger.localDate
@@ -103,6 +104,10 @@ fun ReconcileScreen(
     val unavailableText = stringResource(R.string.reconcile_balance_unavailable)
     var loadFailed by remember { mutableStateOf(false) }
     var writeFailed by remember { mutableStateOf(false) }
+    // Accounts whose due interest the ledger refused to post. Their figure is short by it, so they
+    // cannot be reconciled until it lands: the adjustment would be computed from a balance the app
+    // itself knows is incomplete.
+    var interestPending by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     // Item 25: system Back does what Cancel does, and does nothing while a save is in flight.
     // The handler stays ENABLED and swallows the press instead of being disabled: a disabled
@@ -115,7 +120,12 @@ fun ReconcileScreen(
     // screen opened.
     LaunchedEffect(date) {
         try {
-            val ledger = withContext(Dispatchers.IO) { repo.readStored() }
+            // The same boundary read the submit uses: the figures on screen carry the interest that
+            // has come due, exactly as the adjustment will be computed. Reading the raw ledger here
+            // showed a balance the save then disagreed with (issue 434).
+            val asOf = withContext(Dispatchers.IO) { repo.loadAsOfWithPending(date) }
+            val ledger = asOf.ledger
+            interestPending = asOf.interestPendingOn
             accounts = ReconcileFlow.selectableAccounts(ledger)
             categories = ReconcileFlow.reasonCategories(ledger)
             // D-081: one account's unrepresentable figure is that account's state, not the
@@ -306,6 +316,7 @@ fun ReconcileScreen(
             Button(
                 enabled = loaded && !submitting && !loadFailed && balancesDate == date &&
                     accountId?.let { it in balances } == true &&
+                    accountId?.let { it in interestPending } != true &&
                     accounts.isNotEmpty() && categories.isNotEmpty(),
                 onClick = { submitting = true; confirmed = false; writeFailed = false; saveRequested = true },
             ) { Text(stringResource(R.string.entry_save)) }
@@ -321,4 +332,5 @@ internal fun reconcileErrorText(error: ReconcileError): Int = when (error) {
     ReconcileError.CATEGORY_MISSING -> R.string.reconcile_err_category
     ReconcileError.REASON_BLANK -> R.string.reconcile_err_reason
     ReconcileError.REASON_TOO_LONG -> R.string.reconcile_err_reason_long
+    ReconcileError.INTEREST_PENDING -> R.string.reconcile_err_interest_pending
 }
