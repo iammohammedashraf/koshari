@@ -20,7 +20,23 @@ data class RecordedPaymentTerms(
     val debitedAccountId: String?,
     val amount: Money?,
     val date: LocalDate,
+    /**
+     * The loan this payment was recorded for, when the ledger wrote one. A payment made before this
+     * was recorded carries a group id that names no loan, so this is null for those (issue 434).
+     */
+    val loanId: String? = null,
 )
+
+/**
+ * Whether the loan a payment was recorded for is the loan a caller is asking about.
+ *
+ * One account can carry several loans, so the account legs cannot say which one a payment settled;
+ * the loan id can. A payment written before the id was recorded carries a group id that names no
+ * loan at all - that is an older record, not another loan's payment - so it still settles, and only
+ * a group id that names a *different* loan refuses.
+ */
+fun loanIdAgrees(recordedLoanId: String?, askedLoanId: String, knownLoanIds: Set<String>): Boolean =
+    recordedLoanId == null || recordedLoanId == askedLoanId || recordedLoanId !in knownLoanIds
 
 /**
  * What the ledger holds under one payment id, whether or not the caller can name the terms it was
@@ -66,6 +82,8 @@ fun LedgerEvent.answerPaymentAttempt(
     loanAccountId: String,
     fundingAccountId: String,
     amount: Money,
+    /** The loan the attempt was made for, when the caller knows it. */
+    loanId: String? = null,
 ): PaymentAttemptAnswer {
     val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.amount == amount }
     val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.amount == -amount }
@@ -73,7 +91,10 @@ fun LedgerEvent.answerPaymentAttempt(
     // asking about a payment that is recorded as something else still needs to be told what the id
     // holds, and building them from the failed match would hand back nulls for values the event has.
     val terms = recordedPayment().terms.copy(paymentId = paymentId)
-    return if (kind == EventKind.TRANSFER && loanLeg != null && fundingLeg != null) {
+    // The legs say which accounts moved and how much; they cannot say which of two loans on the
+    // same account this settled, so the loan the payment names is checked too.
+    val sameLoan = loanId == null || groupId == loanId
+    return if (kind == EventKind.TRANSFER && loanLeg != null && fundingLeg != null && sameLoan) {
         PaymentAttemptAnswer.Recorded(terms)
     } else {
         PaymentAttemptAnswer.HeldByAnotherPayment(terms)
@@ -118,6 +139,7 @@ fun LedgerEvent.recordedPayment(): RecordedPayment {
             debitedAccountId = debited?.accountId,
             amount = credited?.amount,
             date = effectiveDate,
+            loanId = groupId,
         ),
         kind = kind,
     )

@@ -115,6 +115,12 @@ fun Ledger.postTransfer(
      * ledger refuses the second one instead of recording the money again.
      */
     eventId: String = newId(),
+    /**
+     * The group this transfer belongs to. A loan payment passes the loan's own id, so the payment
+     * says which loan it was made for rather than leaving a caller to infer it from an account two
+     * loans can share. Callers with nothing to say about a group keep the default.
+     */
+    groupId: String = newId(),
 ): List<LedgerEvent> {
     // Validate everything before recording anything: a fee problem must not
     // leave the transfer half-posted (P-03/P-18 atomic group).
@@ -132,7 +138,6 @@ fun Ledger.postTransfer(
             "a transfer fee needs an expense category"
         }
     }
-    val groupId = newId()
     // P-18, and the Owner's ruling of 18 December 2026: a transfer and its fee are ONE transaction.
     // The fee is a categorized leg inside the transfer event, not a second event in the same group,
     // so the lists draw one row and the fee is part of it. Its category is carried on the leg, which

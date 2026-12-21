@@ -329,6 +329,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 // the legs disagree the terms carry no amount, so nothing settles on them.
                 amount = matchedAmount(credited, debited),
                 date = LocalDate.parse(event.effectiveDate),
+                loanId = event.groupId,
             ),
             kind = EventKind.valueOf(event.kind),
         )
@@ -358,6 +359,7 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         loanAccountId: String,
         fundingAccountId: String,
         amount: Money,
+        loanId: String?,
     ): PaymentAttemptAnswer {
         val event = db.eventDao().eventById(paymentId) ?: return PaymentAttemptAnswer.NotRecorded
         val legs = db.eventDao().legsOf(paymentId)
@@ -375,8 +377,17 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
             debitedAccountId = debited?.accountId,
             amount = credited?.storedMoney(),
             date = java.time.LocalDate.parse(event.effectiveDate),
+            loanId = event.groupId,
         )
-        return if (event.kind == EventKind.TRANSFER.name && loanLeg != null && fundingLeg != null) {
+        // One account can carry several loans, so the legs are not enough: the loan the payment
+        // names is compared too. A payment written before the loan id was recorded names no loan at
+        // all, and that is an older record rather than another loan's payment (issue 434).
+        val sameLoan = loanId == null || com.instinctappsv8.koshari.domain.loanIdAgrees(
+            event.groupId,
+            loanId,
+            loadLoans().map { it.id }.toSet(),
+        )
+        return if (event.kind == EventKind.TRANSFER.name && loanLeg != null && fundingLeg != null && sameLoan) {
             PaymentAttemptAnswer.Recorded(terms)
         } else {
             PaymentAttemptAnswer.HeldByAnotherPayment(terms)

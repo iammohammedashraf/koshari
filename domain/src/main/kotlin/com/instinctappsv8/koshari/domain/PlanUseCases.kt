@@ -78,7 +78,7 @@ class PayLoan(private val repo: LedgerRepository) {
         // Only the payment this attempt actually made counts. The same id arriving with another
         // loan, another amount or another account is a different payment wearing a used id, and
         // acknowledging that would tell the person their money moved when it did not.
-        when (repo.answerPaymentAttempt(paymentId, loan.loanAccountId, fundingAccountId, amount)) {
+        when (repo.answerPaymentAttempt(paymentId, loan.loanAccountId, fundingAccountId, amount, loan.id)) {
             // The payment is in the ledger, so the loan is re-read rather than returned as it was
             // read before the answer: the copy in hand predates the payment it is acknowledging, and
             // handing it back would tell the caller the money is recorded while showing the balance
@@ -159,8 +159,16 @@ class ReconcileLoanPayment(private val repo: LedgerRepository) {
             // states none. Nothing settles on terms that do not state what moved.
             recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER &&
                 recorded.terms.creditedAccountId == loan.loanAccountId &&
-                recorded.terms.amount != null ->
-                LoanPaymentReconciliation.Recorded(loan)
+                recorded.terms.amount != null &&
+                // The account is not enough to name the loan: one account can carry several, so the
+                // loan the payment was recorded for is compared too (issue 434).
+                loanIdAgrees(recorded.terms.loanId, loanId, repo.loadLoans().map { it.id }.toSet()) ->
+                // The loan as the ledger holds it now, not the copy read before the payment: the
+                // caller is told the attempt is recorded, so it must not be handed a balance from
+                // before the money moved (issue 434).
+                LoanPaymentReconciliation.Recorded(
+                    repo.loadLoans().firstOrNull { it.id == loanId } ?: loan,
+                )
             // The id is in use by something that is not this payment: reusing it would let a later
             // payment of the same amount be acknowledged without posting.
             else -> LoanPaymentReconciliation.IdTakenByAnotherPayment(loan)
