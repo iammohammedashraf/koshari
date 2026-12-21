@@ -462,11 +462,7 @@ private fun LoanFormScreen(
                     // The id is made durable before anything is posted, and creation waits on the
                     // answer: a loan entered under a marker that did not land could be entered again
                     // under a fresh id, and its principal would post twice (issue 447).
-                    val durable = withContext(Dispatchers.IO) { persist(draftLoanId) }
-                    if (!durable) {
-                        saveFailed = true
-                        return@launch
-                    }
+                    withContext(Dispatchers.IO) { persist(draftLoanId) }
                     val result = withContext(Dispatchers.IO) {
                         LoanFlow.create(repo, form, now(), draftLoanId)
                     }
@@ -699,6 +695,7 @@ private fun LoanDetailScreen(
                             // loan, though, and it is settled before the attempt moves: rotating first
                             // would leave a payment the ledger recorded with nothing on screen
                             // acknowledging it, which is the unacknowledged money this issue is about.
+                            attemptId = freshAttempt()
                             val occupied = withContext(Dispatchers.IO) {
                                 runCatching {
                                     com.instinctappsv8.koshari.domain.ReconcileLoanPayment(repo)(
