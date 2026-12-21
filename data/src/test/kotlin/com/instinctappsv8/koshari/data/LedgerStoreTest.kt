@@ -417,6 +417,112 @@ class LedgerStoreTest {
         db.close()
     }
 
+    /**
+     * Both legs of a payment are read, not only the credit. A credit in one currency with a debit in
+     * another is not a payment this ledger can vouch for: an amount taken from the credit alone would
+     * acknowledge, as one figure, money that never moved as one. The terms then state no amount, so
+     * nothing settles on them - the reconcile refuses rather than acknowledging (issue 447).
+     */
+    @Test
+    fun `a payment whose legs are in different currencies states no amount and settles nothing`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+        val ledger = Ledger(mapOf(cash.id to cash, card.id to card), categories)
+        val loan = ledger.disburseLoan(
+            loanAccountId = card.id, fundingAccountId = cash.id, interestCategoryId = food.id,
+            principal = egp("6000.00"),
+            interest = com.instinctappsv8.koshari.plans.LoanInterest.Fixed(egp("600.00")),
+            timing = com.instinctappsv8.koshari.plans.InterestTiming.SPREAD_EVENLY,
+            count = 6, firstDueDate = LocalDate.of(2026, 2, 1),
+            date = LocalDate.of(2026, 1, 1), createdAt = t0,
+        )
+        store.savePosting(ledger, fromSeqExclusive = -1)
+        store.saveLoan(loan)
+
+        // A payment written by something other than this app: the credit is EGP, the debit is JPY.
+        val paymentId = "pay-cross-currency"
+        db.eventDao().insertEvents(
+            listOf(
+                com.instinctappsv8.koshari.data.LedgerEventEntity(
+                    id = paymentId, effectiveDate = "2026-02-01", createdAt = t0.toEpochMilli(),
+                    kind = "TRANSFER", groupId = paymentId, source = "test", seq = 9_000,
+                ),
+            ),
+        )
+        db.eventDao().insertLegs(
+            listOf(
+                com.instinctappsv8.koshari.data.LedgerLegEntity(
+                    id = "leg-credit", eventId = paymentId, accountId = card.id,
+                    amountMinor = 110_000, currency = "EGP",
+                ),
+                com.instinctappsv8.koshari.data.LedgerLegEntity(
+                    id = "leg-debit", eventId = paymentId, accountId = cash.id,
+                    amountMinor = -110_000, currency = "JPY",
+                ),
+            ),
+        )
+
+        val recorded = store.recordedPayment(paymentId)
+        assertEquals(null, recorded?.terms?.amount)
+        assertEquals(cash.id, recorded?.terms?.debitedAccountId)
+        // The same id cannot be answered as this payment either: its legs do not match.
+        assertTrue(
+            store.answerPaymentAttempt(paymentId, card.id, cash.id, egp("1100.00")) is
+                com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.HeldByAnotherPayment,
+        )
+        // And the reconcile refuses it instead of acknowledging money it cannot state.
+        assertTrue(
+            com.instinctappsv8.koshari.domain.ReconcileLoanPayment(store)(loan.id, paymentId) is
+                com.instinctappsv8.koshari.domain.LoanPaymentReconciliation.IdTakenByAnotherPayment,
+        )
+        db.close()
+    }
+
+    /**
+     * A currency this build does not know cannot be read, and reading it must not throw out of a
+     * reconcile: the terms state no amount, and the attempt is refused like any other payment whose
+     * legs do not agree.
+     */
+    @Test
+    fun `a payment with an unreadable currency states no amount instead of throwing`() {
+        val (db, store) = newStore()
+        val card = Account("acc-card", "Card", AccountKind.CARD)
+        store.saveAccounts(listOf(cash, card))
+        store.saveCategories(listOf(opening, food))
+
+        val paymentId = "pay-unknown-currency"
+        db.eventDao().insertEvents(
+            listOf(
+                com.instinctappsv8.koshari.data.LedgerEventEntity(
+                    id = paymentId, effectiveDate = "2026-02-01", createdAt = t0.toEpochMilli(),
+                    kind = "TRANSFER", groupId = paymentId, source = "test", seq = 9_001,
+                ),
+            ),
+        )
+        db.eventDao().insertLegs(
+            listOf(
+                com.instinctappsv8.koshari.data.LedgerLegEntity(
+                    id = "leg-credit", eventId = paymentId, accountId = card.id,
+                    amountMinor = 110_000, currency = "EGP",
+                ),
+                com.instinctappsv8.koshari.data.LedgerLegEntity(
+                    id = "leg-debit", eventId = paymentId, accountId = cash.id,
+                    amountMinor = -110_000, currency = "XYZ",
+                ),
+            ),
+        )
+
+        val recorded = store.recordedPayment(paymentId)
+        assertEquals(null, recorded?.terms?.amount)
+        assertTrue(
+            store.answerPaymentAttempt(paymentId, card.id, cash.id, egp("1100.00")) is
+                com.instinctappsv8.koshari.domain.PaymentAttemptAnswer.HeldByAnotherPayment,
+        )
+        db.close()
+    }
+
     /** docs/05 5.1(3): a late failure rolls the posting back with the plan save. */
     @Test
     fun `a failing plan save rolls back the posting in the same transaction`() {
