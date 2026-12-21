@@ -121,6 +121,10 @@ def key_lines(inner):
     return lines, out
 
 
+# The operator's run line, outside the verdict block: `RUN: <model id as the run settings show it>`.
+RUN_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?RUN(?:\*\*)?[ \t]*:[ \t]*(.+)$", re.I | re.M)
+
+
 def model_line(body):
     """The first model line in a comment body, or None."""
     for line in (body or "").replace("\r\n", "\n").split("\n"):
@@ -238,7 +242,20 @@ def parse(body):
     m, keys = block
     out = {"verdict": None, "head": None, "base": None, "merge_base": None,
            "diff_sha": None, "findings": None, "model": None, "model_id": None,
-           "platform": None, "platform_id": None}
+           "platform": None, "platform_id": None, "run": None, "run_id": None}
+
+    # The operator's own statement of the configuration the review ran under. It is written
+    # outside the fenced block, in the same comment, and read from the body with the fenced
+    # blocks removed: a line inside the block is the reviewer's answer form, and the reviewer
+    # does not reliably know which model served it. The operator does, because the run
+    # settings are on their screen.
+    outside = FENCE.sub("\n", body)
+    rm = RUN_LINE.search(outside)
+    if rm:
+        run = rm.group(1).strip().strip("`").strip()
+        if run:
+            out["run"] = run
+            out["run_id"] = approved_model(run)
 
     inner = m.group(1).replace("\r\n", "\n")
     lines, found = key_lines(inner)
@@ -341,18 +358,36 @@ def approved_model(line):
 
 PLATFORM_RULE_EFFECTIVE = datetime(2026, 12, 19, 22, tzinfo=timezone.utc)
 
+# D-101: from this instant the reviewer's own PLATFORM and Model lines decide nothing, and the
+# operator's RUN line outside the block names the configuration. The reviewer cannot establish
+# which model served it - four passes on one head produced four different self-reports while the
+# run settings stayed on one approved model - and the operator can. The check moves from the
+# weaker source to the stronger one; it is not removed.
+RUN_RULE_EFFECTIVE = datetime(2026, 12, 21, 18, 0, tzinfo=timezone.utc)
 
-def _platform_rule_applies(created_at):
-    """Unknown or malformed GitHub creation times take the new, fail-closed rule."""
+
+def _effective(created_at, instant):
+    """Whether a verdict's trusted creation time is at or after `instant`.
+
+    Unknown or malformed creation times take the newer, fail-closed rule.
+    """
     if not created_at:
         return True
     try:
         created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
         if created.tzinfo is None:
             return True
-        return created.astimezone(timezone.utc) >= PLATFORM_RULE_EFFECTIVE
+        return created.astimezone(timezone.utc) >= instant
     except (TypeError, ValueError, OverflowError):
         return True
+
+
+def _platform_rule_applies(created_at):
+    return _effective(created_at, PLATFORM_RULE_EFFECTIVE)
+
+
+def _run_rule_applies(created_at):
+    return _effective(created_at, RUN_RULE_EFFECTIVE)
 
 
 def classify(c, head_sha, created_at=None):
@@ -371,6 +406,16 @@ def classify(c, head_sha, created_at=None):
         return "INCOMPLETE", "no DIFF-SHA256 line naming the change set the reviewer read"
     if c["findings"] is None:
         return "INCOMPLETE", "no FINDINGS section"
+    if _run_rule_applies(created_at):
+        # D-101: the reviewer's PLATFORM and Model lines are recorded and decide nothing. What
+        # the gate reads is the operator's RUN line, written outside the block beside the run
+        # settings screenshot.
+        if not c.get("run"):
+            return "INVALID", ("no RUN line outside the block stating the model the run settings "
+                              "showed, for a verdict created on or after 2026-12-21T18:00:00Z")
+        if not c.get("run_id"):
+            return "INVALID", "RUN line does not name an approved reviewer"
+        return ("CURRENT" if c["head"] == head_sha else "STALE"), None
     if not c["model"]:
         return "INVALID", "no Model line"
     if _platform_rule_applies(created_at):
@@ -587,6 +632,7 @@ def evaluate(comments, head_sha, live=None):
             "findings": p["findings"],
             "model": p["model"],
             "platform": p["platform"],
+            "run": p.get("run"),
             "state": state,
             "reason": reason,
             "url": c.get("html_url") or "",
@@ -911,20 +957,24 @@ def print_scope(number):
     print("\n".join([
         "# Verdict pack scope for #%d, from one pull request snapshot taken %s" % (number, taken),
         "# Target branch: %s" % target,
-        "# The block below is the pack's answer form. Fill in VERDICT, Platform, Model and",
-        "# FINDINGS; every SHA is the value the gate checks, so none of them is copied or rebuilt",
-        "# by hand. Platform is the model the platform itself reported for this run, copied from",
-        "# the run record and the response header; Model is the reviewer's own declaration.",
+        "# The block below is the pack's answer form. Fill in VERDICT and FINDINGS; every SHA is",
+        "# the value the gate checks, so none of them is copied or rebuilt by hand.",
+        "#",
+        "# The block is the reviewer's words and nothing is added to it. The gate does not read a",
+        "# model out of it: a reviewer cannot reliably establish which model served the run, so",
+        "# its PLATFORM and Model lines - if it writes any - are recorded and decide nothing",
+        "# (D-101). What the gate reads is the RUN line below the block, written by the operator",
+        "# from the run settings, with a screenshot of those settings attached to the same comment.",
         "```",
         "VERDICT: <APPROVE or REJECT>",
         "HEAD: %s" % live["head"],
         "BASE: %s" % live["base"],
         "MERGE-BASE: %s" % live["merge_base"],
         "DIFF-SHA256: %s" % live["diff_sha"],
-        "PLATFORM: <the model the platform reported for this run>",
-        "Model: <the selector the review ran under, as the reviewer states it>",
         "FINDINGS: <one short line per finding, or \"none\">",
         "```",
+        "",
+        "RUN: <the model id exactly as the run settings show it, e.g. gemini-3.5-flash-lite>",
     ]))
     return 0
 
