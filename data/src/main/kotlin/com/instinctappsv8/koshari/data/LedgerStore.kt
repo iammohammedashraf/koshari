@@ -323,11 +323,29 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
                 paymentId = paymentId,
                 creditedAccountId = credited?.accountId,
                 debitedAccountId = debited?.accountId,
-                amount = credited?.storedMoney(),
+                // Both legs are read, and they have to agree. A credit in one currency with a debit in
+                // another is not a payment this ledger can vouch for, and an amount taken from the
+                // credit alone would acknowledge as one figure money that never moved as one. Where
+                // the legs disagree the terms carry no amount, so nothing settles on them.
+                amount = matchedAmount(credited, debited),
                 date = LocalDate.parse(event.effectiveDate),
             ),
             kind = EventKind.valueOf(event.kind),
         )
+    }
+
+    /**
+     * The amount a pair of legs states, or null when they do not state one: the credit and the debit
+     * must be the same currency and the same magnitude. A leg whose currency this build does not know
+     * cannot be read either, so it answers null rather than throwing out of a reconcile.
+     */
+    private fun matchedAmount(
+        credited: com.instinctappsv8.koshari.data.LedgerLegEntity?,
+        debited: com.instinctappsv8.koshari.data.LedgerLegEntity?,
+    ): Money? {
+        val credit = credited?.storedMoneyOrNull() ?: return null
+        val debit = debited?.storedMoneyOrNull() ?: return null
+        return if (debit.currency == credit.currency && debit.minor == -credit.minor) credit else null
     }
 
     /**
@@ -345,8 +363,8 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
         val legs = db.eventDao().legsOf(paymentId)
         // The stored currency is read and compared, not assumed: a leg recorded in another currency
         // must not answer as this payment because its minor units happen to match (issue 427).
-        val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.storedMoney() == amount }
-        val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.storedMoney() == -amount }
+        val loanLeg = legs.firstOrNull { it.accountId == loanAccountId && it.storedMoneyOrNull() == amount }
+        val fundingLeg = legs.firstOrNull { it.accountId == fundingAccountId && it.storedMoneyOrNull() == -amount }
         // The event's own terms, independent of what matched: a payment recorded as something else
         // still has an account, an amount and a date, and the caller is owed them.
         val credited = legs.firstOrNull { it.accountId != null && it.amountMinor > 0 }
@@ -630,6 +648,10 @@ class LedgerStore(private val db: KoshariDatabase) : LedgerRepository {
      */
     private fun com.instinctappsv8.koshari.data.LedgerLegEntity.storedMoney(): Money =
         Money.ofMinor(amountMinor, Currency.valueOf(currency))
+
+    /** The same, or null for a currency this build does not know: an unreadable leg matches nothing. */
+    private fun com.instinctappsv8.koshari.data.LedgerLegEntity.storedMoneyOrNull(): Money? =
+        runCatching { storedMoney() }.getOrNull()
 
     private fun requireExpectedVersion(entityId: String, expectedVersion: Int?) {
         if (expectedVersion == null) return

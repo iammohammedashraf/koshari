@@ -154,8 +154,12 @@ class ReconcileLoanPayment(private val repo: LedgerRepository) {
         return when {
             // A transfer that credited this loan is this payment, whatever the screen was showing
             // when it asked: the amount and the source are the ledger's own record of them.
+            // The terms must also state an amount: the ledger reads both legs, and a payment whose
+            // credit and debit do not agree - another currency, or a leg this build cannot read -
+            // states none. Nothing settles on terms that do not state what moved.
             recorded.kind == com.instinctappsv8.koshari.ledger.EventKind.TRANSFER &&
-                recorded.terms.creditedAccountId == loan.loanAccountId ->
+                recorded.terms.creditedAccountId == loan.loanAccountId &&
+                recorded.terms.amount != null ->
                 LoanPaymentReconciliation.Recorded(loan)
             // The id is in use by something that is not this payment: reusing it would let a later
             // payment of the same amount be acknowledged without posting.
