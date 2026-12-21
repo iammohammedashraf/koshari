@@ -286,4 +286,20 @@ The rule now:
 - A verdict whose `Model:` line names an unapproved model is accepted when its `PLATFORM:` line names an approved one, and the disagreement between the two lines is part of the record rather than a reason to discard the review.
 - This rule takes effect at midnight at the start of 20 December 2026 in Mohamed's timezone, Africa/Cairo, which is `2026-12-19T22:00:00Z`. A verdict whose trusted GitHub `created_at` timestamp is at or after that instant must carry a `PLATFORM:` line naming an approved route; otherwise it is INVALID. If the creation timestamp is absent, malformed or has no timezone, the gate treats the verdict as new and requires the approved `PLATFORM:` line. A verdict created before that instant is judged on its `Model:` line alone: it must name an approved model, and a `PLATFORM:` line does not change that legacy test. The comparison uses the normalized UTC instant so the boundary is the same for every runner.
 
+## The run settings are what gate; neither model line in the block decides
+
+Ruled by Mohamed Ashraf as Owner on 21 December 2026 (D-101), on the evidence of the previous section and of the day it broke again.
+
+The rule above moved the check from the model's own statement to the platform's, and kept it inside the reviewer's block. On 21 December that also failed, and the same way: four passes on one head, on one selector, produced four different pairs of lines - `GitHub Actions`, `macOS arm64`, `Gemini 1.5 Pro`, and one that named the approved selector - while AI Studio's run settings named `gemini-3.5-flash-lite` for every one of them. The one pass that named the approved model was the pass where the operator had described in the prompt what the line meant. A field that has to be told what to say is not evidence of anything.
+
+The rule now:
+
+- The gate does not read `PLATFORM:` or `Model:` from the verdict block, and neither line is required. The block may carry them or not; nothing depends on either.
+- Everything else is required and validated exactly as before: `VERDICT`, `HEAD` naming the pull request's head exactly, `BASE`, `MERGE-BASE`, `DIFF-SHA256`, the required checks, the reviewer account's approval on the exact head, and a written disposition for every finding.
+- One operator-attested line is added, in the same comment and outside the block: `RUN: <model id exactly as the run settings show it>`. The gate requires that line to name an approved reviewer, and the comment carries a screenshot of the run settings as its evidence. The id is read off the settings panel, never typed from memory or copied from the block.
+- This rule takes effect at `2026-12-21T18:00:00Z`. A verdict created at or after that instant is judged on its `RUN:` line; one created before it keeps the rule it was posted under. Unknown or malformed creation times take the new rule.
+- The block remains the reviewer's words and nobody edits it. The `RUN:` line is the operator stating which configuration they ran, which is a fact the operator can establish and the reviewer cannot. The check moved from the weaker source to the stronger one; it was not removed.
+
+What this trades, stated plainly: the `RUN:` line is written by the operator, so it records what the operator ran and not what answered. It is not proof of which model served the run, and nothing on this route is. It is strictly better evidence than either line it replaces, because it is a fact someone can check against a screenshot rather than a guess the reviewer makes about itself.
+
 What this trades, stated plainly: the `PLATFORM:` line is filled in by the person or agent who ran the review, so it is as forgeable as the `Model:` line was. It is better in one specific way and no other - it records what the platform said rather than what the model said about itself, so an honest run cannot be blocked by a model that misreports itself. It is not proof of which model answered, and nothing on this route is. A future change that moves the verdict out of the implementer's hands, so that the gate reads comment authorship instead of any field, would be proof; that is not this change and would replace the approved route.

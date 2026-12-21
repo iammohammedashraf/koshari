@@ -326,15 +326,21 @@ def pr_target_event(number, action="synchronize"):
 def verdict(verdict_word="APPROVE", head=HEAD, findings="none", base=BASE,
             merge_base=MERGE_BASE, diff=DIFF, omit=(),
             model="Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio, 5 December 2026",
-            platform=None):
+            platform=None, run="gemini-3.5-flash-lite", run_in_block=False):
     lines = ["VERDICT: %s" % verdict_word, "HEAD: %s" % head, "BASE: %s" % base,
              "MERGE-BASE: %s" % merge_base, "DIFF-SHA256: %s" % diff]
     if platform is not None:
         lines.append("PLATFORM: %s" % platform)
+    if run is not None and run_in_block:
+        lines.append("RUN: %s" % run)
     lines.append("FINDINGS: %s" % findings)
     lines = [l for l in lines if l.split(":", 1)[0] not in omit]
-    return ("## Gemini verdict \u2014 head `%s`\n\n```\n%s\n```\n\n"
-            "- Model: %s\n- Head reviewed: `%s`\n" % (head, "\n".join(lines), model, head))
+    outside = ""
+    if run is not None and not run_in_block and "RUN" not in omit:
+        # D-101: the operator's statement of the run settings, outside the reviewer's block.
+        outside = "RUN: %s\n\n" % run
+    return ("## Gemini verdict \u2014 head `%s`\n\n%s```\n%s\n```\n\n"
+            "- Model: %s\n- Head reviewed: `%s`\n" % (head, outside, "\n".join(lines), model, head))
 
 
 # --------------------------------------------------------------------------- #
@@ -432,7 +438,27 @@ def parser_tests():
         ("approved Model with missing Platform after effective date", verdict(), "iammohammedashraf", "INVALID", "2026-12-19T22:00:00Z"),
         ("approved Model with unapproved Platform after effective date", verdict(platform="anthropic/claude-3.5-sonnet"), "iammohammedashraf", "INVALID", "2026-12-19T22:00:00Z"),
         ("old verdict without Platform is judged by its approved Model", verdict(), "iammohammedashraf", "CURRENT", "2026-12-19T21:59:59Z"),
-        ("unknown creation time requires Platform", verdict(), "iammohammedashraf", "INVALID", None),
+        ("unknown creation time requires the operator's RUN line", verdict(run=None), "iammohammedashraf", "INVALID", None),
+        # D-101: from 2026-12-21T18:00:00Z the operator's RUN line decides, and the reviewer's
+        # own Model and PLATFORM lines decide nothing.
+        ("after the RUN rule, an approved RUN line outside the block",
+         verdict(), "iammohammedashraf", "CURRENT", "2026-12-21T18:00:00Z"),
+        ("after the RUN rule, a reviewer Model line naming another vendor does not decide",
+         verdict(model="anthropic/claude-3.5-sonnet"), "iammohammedashraf", "CURRENT", "2026-12-21T18:00:00Z"),
+        ("after the RUN rule, no RUN line",
+         verdict(run=None), "iammohammedashraf", "INVALID", "2026-12-21T18:00:00Z"),
+        ("after the RUN rule, a RUN line that names an unapproved model",
+         verdict(run="gemini-3-pro"), "iammohammedashraf", "INVALID", "2026-12-21T18:00:00Z"),
+        ("after the RUN rule, a RUN line naming another vendor",
+         verdict(run="anthropic/claude-3.5-sonnet"), "iammohammedashraf", "INVALID", "2026-12-21T18:00:00Z"),
+        ("after the RUN rule, a RUN line inside the block is not the operator's statement",
+         verdict(run="gemini-3.5-flash-lite", run_in_block=True, omit=("PLATFORM",)),
+         "iammohammedashraf", "INVALID", "2026-12-21T18:00:00Z"),
+        ("after the RUN rule, the RUN line accepts the display name with the id",
+         verdict(run="Gemini 3.5 Flash Lite (gemini-3.5-flash-lite)"),
+         "iammohammedashraf", "CURRENT", "2026-12-21T18:00:00Z"),
+        ("before the PLATFORM rule, an approved Model alone still decides and no RUN line is required",
+         verdict(model="gemini-3.5-flash-lite", run=None), "iammohammedashraf", "CURRENT", "2026-12-19T21:59:59Z"),
         ("plain discussion", "Nice fix, thanks.", "iammohammedashraf", "NOT_A_VERDICT"),
         ("unfenced prose that merely mentions the words", "VERDICT: APPROVE and HEAD: %s somewhere in prose" % HEAD, "iammohammedashraf", "NOT_A_VERDICT"),
     ]
@@ -441,7 +467,7 @@ def parser_tests():
         created_at = case[4] if len(case) > 4 else "2026-12-05T13:00:00Z"
         got, reason = state_for(body, author, created_at=created_at)
         check("parser: %s" % name, got == want, "got %s (%s)" % (got, reason))
-    check("parser: %d cases executed" % len(cases), len(cases) == 39, "count %d" % len(cases))
+    check("parser: %d cases executed" % len(cases), len(cases) == 47, "count %d" % len(cases))
 
     # The scope comparison on its own, so a change to it is caught without a comment body.
     p = g.parse(verdict())
@@ -1216,10 +1242,8 @@ def print_scope_tests():
         """The printed block with the reviewer's own lines filled in and every SHA as printed."""
         return (block
                 .replace("<APPROVE or REJECT>", word)
-                .replace("<the selector the review ran under, as the reviewer states it>",
-                         "Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) through Google AI Studio, 9 December 2026")
-                .replace("<the model the platform reported for this run>",
-                         "Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`)")
+                .replace("<the model id exactly as the run settings show it, e.g. gemini-3.5-flash-lite>",
+                         "gemini-3.5-flash-lite")
                 .replace('<one short line per finding, or "none">', findings))
 
     fake = Fake()
@@ -1234,8 +1258,10 @@ def print_scope_tests():
           "```" in out and "BASE: %s" % BASE in out and "MERGE-BASE: %s" % MERGE_BASE in out
           and "DIFF-SHA256: %s" % DIFF in out, out[:400])
     check("scope print: the reviewer's own lines are placeholders",
-          "<APPROVE or REJECT>" in out and "Model: <" in out and "PLATFORM: <" in out and
-          "FINDINGS: <" in out, out[:500])
+          "<APPROVE or REJECT>" in out and "FINDINGS: <" in out and
+          "Model: <" not in out and "PLATFORM: <" not in out, out[:500])
+    check("scope print: the operator's RUN line sits outside the block and is a placeholder",
+          "RUN: <the model id exactly as the run settings show it" in out, out[:600])
     check("scope print: the block names the target branch it was read for",
           "Target branch: main" in out, out[:400])
 
@@ -1267,7 +1293,7 @@ def print_scope_tests():
           str(compares))
 
     # The block the pack printed is the block the gate passes, so the two cannot disagree.
-    fake.add_comment(filled(out))
+    fake.add_comment(filled(out), created="2026-12-21T18:00:00Z")
     gate_proc, summary, _ = gate_run(51, fake)
     check("scope print: the gate passes on the block the pack printed",
           gate_proc.returncode == 0 and HEAD in summary,
@@ -1285,7 +1311,7 @@ def print_scope_tests():
     check("scope print: the comparisons use the snapshot's head, not the moved one",
           all(path.endswith("..." + HEAD) for path in [c[1] for c in calls if "/compare/" in c[1]]),
           str(calls))
-    fake.add_comment(filled(out))
+    fake.add_comment(filled(out), created="2026-12-21T18:00:00Z")
     gate_proc, summary, _ = gate_run(52, fake)
     check("scope print: the live gate rejects that block as stale at the moved head",
           gate_proc.returncode == 1 and "STALE" in summary,
