@@ -617,8 +617,8 @@ class LedgerStoreTest {
         // The row was paid, so the copy handed back is the one the ledger holds now, not the one read
         // before the payment.
         assertTrue(
-            "the answered loan must carry the payment",
             answered.rows.sumOf { it.paidPrincipal.minor + it.paidInterest.minor } > 0L,
+            "the answered loan must carry the payment",
         )
         assertEquals(
             store.loadLoans().single().rows.sumOf { it.paidPrincipal.minor + it.paidInterest.minor },
