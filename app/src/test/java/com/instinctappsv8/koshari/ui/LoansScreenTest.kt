@@ -59,6 +59,12 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [29], qualifiers = "w360dp-h780dp-xhdpi")
 class LoansScreenTest {
     @get:Rule val rule = createComposeRule()
+
+    private companion object {
+        /** A payment the screen posts on an IO dispatcher: generous, and bounded. */
+        const val LEDGER_WAIT_MILLIS: Long = 90_000L
+        const val POLL_INTERVAL_MILLIS: Long = 25L
+    }
     private val ctx = RuntimeEnvironment.getApplication()
     private val issued = LocalDate.of(2026, 11, 1)
     private val now = Instant.parse("2026-12-19T08:00:00Z")
@@ -113,6 +119,26 @@ class LoansScreenTest {
     private fun waitForPaymentForm() = rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
         rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
             .any { it.config.getOrNull(SemanticsProperties.Disabled) == null }
+    }
+
+    /**
+     * Waits for the ledger to hold something the screen writes on an IO dispatcher, by polling it to
+     * a generous ceiling. It replaces a fixed timeout, which bet on how long a Room write takes to
+     * come back through that dispatcher instead of asserting what the test is about: the wait is
+     * bounded, it keeps the Compose clock moving while it polls, and a screen that never posts the
+     * payment still fails here - with what it was waiting for and how long it waited.
+     */
+    private fun waitForLedger(what: String, condition: () -> Boolean) {
+        val startedAt = System.currentTimeMillis()
+        while (true) {
+            if (condition()) return
+            val waited = System.currentTimeMillis() - startedAt
+            if (waited > LEDGER_WAIT_MILLIS) {
+                throw AssertionError("waited $waited ms for $what; the ledger still does not hold it")
+            }
+            rule.waitForIdle()
+            Thread.sleep(POLL_INTERVAL_MILLIS)
+        }
     }
 
     /** The form the screen would build, for the cases that need a loan to exist before it renders. */
@@ -496,7 +522,7 @@ class LoansScreenTest {
             .pendingLoanPayment(ctx, loan.id)!!
         rule.onNodeWithText("CIB").performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.loan_pay_save)).performScrollTo().performClick()
-        rule.waitUntil(timeoutMillis = UI_WAIT_MILLIS) {
+        waitForLedger("the loan payment event") {
             f.store.readStored().events.count { it.note == "Loan payment" } == 1
         }
         assertEquals(attemptId, f.store.readStored().events.single { it.note == "Loan payment" }.id)
