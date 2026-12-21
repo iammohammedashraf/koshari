@@ -118,6 +118,9 @@ object ReconcileFlow {
         // reconciling against: the adjustment would be computed from a balance that is short by the
         // interest still waiting, and posting it would leave the account wrong once the interest
         // lands. Refused rather than adjusted.
+        if (form.accountId != null && form.accountId in asOf.interestPendingOn) {
+            return ReconcileOutcome.Refused(listOf(ReconcileError.INTEREST_PENDING))
+        }
         val errors = validate(form, asOf.ledger)
         if (errors.isNotEmpty()) return ReconcileOutcome.Refused(errors)
 
